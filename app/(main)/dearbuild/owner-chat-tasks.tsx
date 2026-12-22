@@ -55,7 +55,7 @@ export function TaskReport({ w }: { w: Workflow }) {
           {w.guidance.match === "advisory" ? "Suggested feature" : "Selected feature"} · {w.guidance.label} · {w.guidance.count} approved
         </p>}
       {w.stage==="plan" && w.guidance?.difference && <p role="alert">The Library check differs from approved guidance. Review the evidence before approving edits. Automatic push is off.</p>}
-      {w.paused && <p role="status">Paused. Request a revised plan to continue.</p>}
+      {w.paused && <p role="status">{w.interrupt==="finished" && "The run finished before the stop was confirmed. "}Paused. Request a revised plan to continue.</p>}
       <p>{result.what}</p>
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
         <dt className="text-form-muted">Why</dt><dd>{result.why}</dd>

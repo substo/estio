@@ -49,6 +49,7 @@ export const taskCommand = z.discriminatedUnion("stage", [
 export type Command = z.infer<typeof taskCommand>;
 export const delegation = z.enum(["confirmed","unconfirmed"]);
 export const workflow = z.object({
+  interrupt: z.enum(["available","requested","released","stopped","expired","finished"]).optional(),
   directOnly: z.literal(true).optional(),
   modelReported: z.literal(true).optional(),
   stage, options: taskOptions, route, index: z.number().int().min(0).max(5), steps: z.array(step).max(6),
@@ -105,6 +106,11 @@ export function requiresSubagents(w: Workflow) {
 
 export function needsChild(w: Workflow) {
   return delegatedStep(w) || (w.stage === "verify" && w.options.independent === true);
+}
+
+// Stopping a parent does not establish that its delegated work stopped.
+export function mayInterrupt(w:Workflow) {
+  return ["plan","implement","verify"].includes(w.stage) && !needsChild(w) && !w.result;
 }
 
 export function missingChildEvidence(w: Workflow) {
@@ -177,7 +183,7 @@ export function advance(command: Command, prior?: Workflow, automatic = false, s
       JSON.stringify(command.approve) !== JSON.stringify(expected.approve)) throw Error("Plan approval mismatch");
   if (prior.modelPlan && "route" in command && "route" in expected && command.route !== expected.route)
     throw Error("Model differs from the plan");
-  return { ...prior, modelReported:undefined, directOnly:undefined, delegation:undefined, revising: undefined, waiting: undefined, stage: command.stage, index: prior.index + Number(prior.stage === "implement" && command.stage === "implement"),
+  return { ...prior, interrupt:undefined, modelReported:undefined, directOnly:undefined, delegation:undefined, revising: undefined, waiting: undefined, stage: command.stage, index: prior.index + Number(prior.stage === "implement" && command.stage === "implement"),
     route: "route" in command ? command.route : prior.route, result: undefined, automatic };
 }
 export function taskText(w: Workflow) {

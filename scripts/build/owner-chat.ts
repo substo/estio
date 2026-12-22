@@ -70,8 +70,9 @@ async function main() {
       if (result.expired) console.warn("Expired entries require separate review. Count", result.expired);
       return;
     }
+    const interrupt=tasks ? await local.interruptCapability() : undefined;
     do {
-      const handled = await runChatPoll({ ...config, tasks, taskModels }, local.call, relay, key);
+      const handled = await runChatPoll({ ...config, tasks, taskModels, interrupt }, local.call, relay, key);
       if (mode === "--once") return;
       await sleep(handled ? 1000 : 12000);
     } while (true);

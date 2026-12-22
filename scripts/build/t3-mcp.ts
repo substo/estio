@@ -260,7 +260,9 @@ export async function connectT3(directory: string): Promise<void> {
   }, "replace");
 }
 
+export type InterruptRun=(threadId:string,runId:string,turnId:string)=>Promise<void>;
 type T3Client = {
+  interruptCapability:()=>Promise<InterruptRun | undefined>;
   call: (tool: string, args: Record<string, unknown>) => Promise<unknown>;
   close: () => Promise<void>;
 };
@@ -311,7 +313,41 @@ export async function openT3(directory: string): Promise<T3Client> {
   }
 
   let closing: Promise<void> | undefined;
+  // Never send a thread-only interrupt. Older hosts without the exact-run
+  // selector keep their normal question, plan and pause behavior.
+  async function interruptCapability():Promise<InterruptRun | undefined> {
+    let cursor:string|undefined;
+    try {
+      for(let page=0;page<8;page++){
+        checkExpiry();
+        const result=await client.listTools({cursor},{timeout:httpTimeout});
+        const tool=result.tools.find(item=>item.name==="t3_thread_interrupt");
+        if(tool){
+          const fields=tool.inputSchema.properties;
+          if(!fields || !Object.hasOwn(fields,"runId") || !Object.hasOwn(fields,"threadId") ||
+             !Object.hasOwn(fields,"clientRequestId")) return;
+          return async(threadId,runId,turnId)=>{
+            const valid=(id:string)=>typeof id==="string" && /^[^\s\x00-\x1f]{1,500}$/.test(id);
+            if(closing || !valid(threadId) || !valid(runId) || !valid(turnId)) throw Error("Invalid stop request");
+            checkExpiry();
+            const result=await client.callTool({name:"t3_thread_interrupt",arguments:{
+              threadId,runId,clientRequestId:"dearbuild-stop-"+turnId,
+            }},undefined,{timeout:httpTimeout});
+            const data=result.structuredContent;
+            if(result.isError || !data || typeof data!=="object" ||
+               !("threadId" in data) || data.threadId!==threadId || !("runId" in data) || data.runId!==runId ||
+               !("status" in data) ||
+               !["interrupt_requested","interrupted","cancelled","completed"].includes(String(data.status)))
+              throw Error("No matching stop receipt");
+          };
+        }
+        if(!result.nextCursor || result.nextCursor===cursor) return;
+        cursor=result.nextCursor;
+      }
+    } catch { return; }
+  }
   return {
+    interruptCapability,
     async call(tool, args) {
       if (!tools.has(tool)) throw new Error("T3 Code tool is outside the Ask AI allowlist.");
       if (closing) throw new Error("The T3 Code connection is closed.");

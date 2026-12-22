@@ -546,7 +546,7 @@ export function OwnerChat({ planning, cancelPlanning, recheckPlanning, visible =
         <OwnerInquiry key={homeInquiry.ref} inquiry={homeInquiry} draft={inquiryDraft(homeThread,homeLatest.id,homeInquiry)}
           disabled={staleDetail || !!session.busy} submit={answers=>void session.answer(homeThread,homeLatest.id,homeInquiry.ref,answers)} />}
       {planFromAnswer(session.snapshot?.threads.find(t => t.id === homeThread), homeLatest)}
-      <PauseTask turn={homeLatest} disabled={staleDetail || !!session.busy} pause={action => void session.pause(homeThread, homeLatest.id, action)} />
+      <PauseTask key={homeLatest.id} turn={homeLatest} disabled={staleDetail || !!session.busy} pause={action => void session.pause(homeThread, homeLatest.id, action)} />
       {homeLatest.workflow && (homeLatest.canReplan || session.threads[homeThread]?.publication || homeLatest.status === "answered" || (homeLatest.status === "uncertain" && homeLatest.workflow.stage === "ship")) &&
         <TaskAction directOnly={directOnly} releaseNotice={session.releaseNotice} thread={session.threads[homeThread]!} stopped={homeLatest.canReplan} key={homeLatest.id} w={homeLatest.workflow} choices={choices} disabled={staleDetail || !canSend}
           decline={head => void session.decline(homeThread, homeLatest.id, head)} submit={(command, note) => proceed(command, homeThread, note)} />}
@@ -692,7 +692,7 @@ export function OwnerChat({ planning, cancelPlanning, recheckPlanning, visible =
             disabled={staleDetail || !!session.busy} submit={answers=>void session.answer(selection.id,latest.id,latestInquiry.ref,answers)} />}
         {!earlier && planFromAnswer(summary, latest)}
         {latest?.workflow ? <>
-          <PauseTask turn={latest} disabled={staleDetail || !!session.busy} pause={action => void session.pause(selection.id, latest.id, action)} />
+          <PauseTask key={latest.id} turn={latest} disabled={staleDetail || !!session.busy} pause={action => void session.pause(selection.id, latest.id, action)} />
           {!earlier && (thread.publication || latest.status === "answered" || latest.canReplan || (latest.status === "uncertain" && latest.workflow.stage === "ship")) && <TaskAction directOnly={directOnly} releaseNotice={session.releaseNotice} thread={thread} stopped={latest.canReplan} key={latest.id} w={latest.workflow} choices={choices} disabled={staleDetail || !canSend}
             decline={head => void session.decline(selection.id, latest.id, head)} submit={(command, note) => proceed(command, selection.id, note)} />}
           <FormButton size="sm" disabled={!!session.busy} onClick={() => void session.read(selection.id)}>Refresh task</FormButton>
@@ -817,12 +817,34 @@ const turnStatus: Record<ChatTurn["status"], string> = {
   blocked: "The Mac could not answer this question.",
 };
 
-function PauseTask({ turn, disabled, pause }: { turn: ChatTurn; disabled: boolean; pause: (action:"pause" | "cancel") => void }) {
+function PauseTask({ turn, disabled, pause }: { turn: ChatTurn; disabled: boolean; pause: (action:"pause" | "cancel" | "interrupt") => void }) {
+  const [confirm,setConfirm]=useState(false);
+  const stop=useRef<HTMLButtonElement>(null);
+  const keep=useRef<HTMLButtonElement>(null);
+  useEffect(()=>{
+    if (turn.workflow?.interrupt!=="available") setConfirm(false);
+    else if (confirm) keep.current?.focus();
+  },[confirm,turn.workflow?.interrupt]);
   if (turn.status === "queued" && turn.workflow)
     return <FormButton size="sm" disabled={disabled} onClick={() => pause("cancel")}>Cancel queued step</FormButton>;
-  if (turn.status !== "sending" || !turn.workflow || turn.workflow.paused ||
+  if (turn.status !== "sending" || !turn.workflow ||
       !["plan","implement","verify"].includes(turn.workflow.stage)) return null;
-  return <FormButton size="sm" disabled={disabled} onClick={() => pause("pause")}>Pause after this step</FormButton>;
+  const leave=()=>{setConfirm(false);stop.current?.focus();};
+  return <div className="flex flex-wrap items-center gap-2">
+    {!turn.workflow.paused && <FormButton size="sm" disabled={disabled} onClick={() => pause("pause")}>Pause after this step</FormButton>}
+    {turn.workflow.interrupt==="available" && <>
+      <FormButton ref={stop} size="sm" disabled={disabled} aria-expanded={confirm}
+        onClick={()=>setConfirm(!confirm)}>Stop current run</FormButton>
+      {confirm && <div role="group" aria-label="Confirm stop" className="w-full space-y-2 rounded-lg bg-form-soft p-3 text-sm"
+        onKeyDown={event=>{if(event.key==="Escape"){event.preventDefault();leave();}}}>
+        <p>Stop this T3 run and pause later steps? Changes already made will stay in the task checkout.</p>
+        <div className="flex flex-wrap gap-2">
+          <FormButton size="sm" ref={keep} disabled={disabled} onClick={leave}>Keep running</FormButton>
+          <FormButton size="sm" disabled={disabled} onClick={()=>{leave();pause("interrupt");}}>Confirm stop</FormButton>
+        </div>
+      </div>}
+    </>}
+  </div>;
 }
 
 type SourceProps = {products?: LookupProduct[]; refresh?: () => void};
@@ -874,7 +896,11 @@ function Turn({ turn, conversation, progress, products, refresh, stepRef }: {
         {turn.guidance && <GuidanceSources source={turn.guidance} products={products} refresh={refresh} />}
         {turn.answer === null ? <div className="space-y-1 text-sm text-form-muted">
           {turn.workflow && <p className="font-medium">{labels[turn.workflow.stage]} · {routeLabel(turn.workflow.route)}</p>}
-          <p>{turn.workflow?.cancelled ? "Cancelled before delivery. No further steps will start." : input?.waiting && turn.status === "sending"
+          <p>{turn.workflow?.interrupt==="stopped" ? "T3 stopped this run. No further steps will start. Existing changes remain in the task checkout."
+            : turn.workflow?.interrupt==="requested" || turn.workflow?.interrupt==="released"
+              ? turn.status==="uncertain" ? "Stop unconfirmed. Further steps are paused." : "Stop requested. Waiting for T3 to confirm."
+            : turn.workflow?.interrupt==="expired" ? "The stop request expired. This run may continue. Later steps are paused."
+            : turn.workflow?.cancelled ? "Cancelled before delivery. No further steps will start." : input?.waiting && turn.status === "sending"
             ? input.inquiry ? (input.inquiry.status === "open" ?
                 "Waiting for your answer in this conversation." : "Waiting for T3 to continue.") :
               <>T3 is waiting for input. Open <strong>{title}</strong> in T3 Code.
@@ -884,8 +910,8 @@ function Turn({ turn, conversation, progress, products, refresh, stepRef }: {
           {turn.status === "sending" && progress === delayedTaskLabel && <p role="status">
             The task may still be running. Do not send it again. This chat checks for updates when the Mac reconnects.
           </p>}
-          {turn.workflow?.paused && <p role="status">This step can finish. Further steps are paused.</p>}
-          {turn.workflow?.stage !== "ship" && turn.status === "uncertain" && <p>
+          {turn.workflow?.paused && (!turn.workflow.interrupt || turn.workflow.interrupt==="available") && <p role="status">This step can finish. Further steps are paused.</p>}
+          {turn.workflow?.interrupt!=="stopped" && turn.workflow?.stage !== "ship" && turn.status === "uncertain" && <p>
             {turn.workflow ? "Refresh the task" : "Check for an answer"} here first. If the result is still missing,
             check <strong>{title}</strong> in T3 Code before starting more work.
           </p>}

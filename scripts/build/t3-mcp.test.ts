@@ -220,6 +220,7 @@ function saveCredential(directory: string, credential: string, origin: string, e
 
 test("MCP initializes, returns structured JSON or SSE results, and closes the session", async t => {
   const calls: unknown[] = [];
+  let interruptSchema = true;
   let deletes = 0;
   let authStatus = 200;
   const { origin, directory, credential } = await fixture(t, async (req, res) => {
@@ -251,8 +252,19 @@ test("MCP initializes, returns structured JSON or SSE results, and closes the se
       res.writeHead(202).end();
       return;
     }
+    if (message.method==="tools/list") {
+      const field={type:"string"};
+      json(res,reply({tools:[{name:"t3_thread_interrupt",inputSchema:{type:"object",properties:{
+        threadId:field,clientRequestId:field,...(interruptSchema ? {runId:field} : {})
+      }}}]}));
+      return;
+    }
     assert.equal(message.method, "tools/call");
     calls.push(message.params);
+    if(message.params.name==="t3_thread_interrupt") {
+      json(res,reply({content:[],structuredContent:{threadId:"private",runId:"current",status:"interrupt_requested"}}));
+      return;
+    }
     if (authStatus === 401) {
       res.writeHead(401).end("fixture-private-value");
       return;
@@ -287,6 +299,16 @@ test("MCP initializes, returns structured JSON or SSE results, and closes the se
   }
   await assert.rejects(mcp.call("t3_thread_send", {}), /successful structured result/);
   await assert.rejects(mcp.call("t3_thread_read", {}), /successful structured result/);
+  await assert.rejects(mcp.call("t3_thread_interrupt",{}),/allowlist/);
+  const interrupt=await mcp.interruptCapability();
+  assert.ok(interrupt);
+  await assert.rejects(interrupt("private","","turn"),/Invalid stop/);
+  await interrupt("private","current","turn");
+  assert.deepEqual(calls.at(-1),{name:"t3_thread_interrupt",arguments:{
+    threadId:"private",runId:"current",clientRequestId:"dearbuild-stop-turn"}});
+  await assert.rejects(interrupt("private","wrong","turn2"),/matching stop receipt/);
+  interruptSchema=false;
+  assert.equal(await mcp.interruptCapability(),undefined);
   authStatus = 401;
   await assert.rejects(mcp.call("t3_thread_list", {}), { message: "T3 Code rejected the local credential. Run Ask AI with --connect to grant local T3 Code access." });
   authStatus = 307;
@@ -295,7 +317,7 @@ test("MCP initializes, returns structured JSON or SSE results, and closes the se
   t.mock.method(AbortSignal, "timeout", (milliseconds: number) => timeout(milliseconds === 55_000 ? 50 : milliseconds));
   authStatus = 408;
   await assert.rejects(mcp.call("t3_thread_wait", {}), /timed out during t3_thread_wait/);
-  assert.equal(calls.length, allowed.length + 5);
+  assert.equal(calls.length, allowed.length + 7);
   await Promise.all([mcp.close(), mcp.close()]);
   assert.equal(deletes, 1);
   await assert.rejects(mcp.call("t3_project_list", {}), /closed/);
@@ -362,7 +384,7 @@ test("Bundled Mac preflight reads T3 metadata and checks the web release without
       assert.equal(data.action,"preflight");
       assert.equal(data.taskProtocol,2);
       assert.equal(data.routes.length,6);
-      return Response.json({buildId:"fixture-release",taskProtocol:2,supportsAskInput:true,taskEvidenceVersion:1,models:["gpt-6.2-sol"],
+      return Response.json({buildId:"fixture-release",taskProtocol:2,supportsAskInput:true,taskEvidenceVersion:2,models:["gpt-6.2-sol"],
         routes:data.routes,queued:0,sending:0,expired:0});
     };
   `);

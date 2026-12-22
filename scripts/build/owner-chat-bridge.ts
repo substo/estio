@@ -14,11 +14,12 @@ import { isPilotRepository, localGit } from "../../lib/build/worker-diagnostics"
 import { privateDirectory, readPrivateJson, writePrivateJson } from "../../lib/build/worker-storage";
 
 import { prepareTask, taskResult, verifyRemote, verifySelection } from "./chat-task-bridge";
-import { taskBranch, needsChild, requiresSubagents, requiredRoutes, reportText, routeIds, routes } from "../../lib/build/chat-task";
+import type { InterruptRun } from "./t3-mcp";
+import { taskBranch, mayInterrupt, needsChild, requiresSubagents, requiredRoutes, reportText, routeIds, routes } from "../../lib/build/chat-task";
 
 type Call = (tool: string, args: Record<string, unknown>) => Promise<unknown>;
 type Relay = (request: RelayRequest) => Promise<unknown>;
-export type Connection = { directory: string; projectId: string; root: string; checkout: string; models: string[]; tasks?: boolean; taskModels?: string[] };
+export type Connection = { interrupt?:InterruptRun; directory: string; projectId: string; root: string; checkout: string; models: string[]; tasks?: boolean; taskModels?: string[] };
 const provider = "codex";
 const key = z.string().min(1).max(500).regex(/^[^\s\x00-\x1f]+$/);
 const modes = { runtimeMode: "approval-required", interactionMode: "plan" } as const;
@@ -355,6 +356,31 @@ async function poll(config:Connection, call:Call, relay:Relay, receiptKey?:strin
   return followRun(config,call,relay,running,store,active);
 }
 
+// Inspect only the active task. A newer run, different checkout or native
+// child invalidates the grant. The sender must still pin the exact run ID.
+async function interruptTask(config:Connection,call:Call,running:ActiveChat,receipt:unknown,until:number) {
+  const {thread,run,start,task,count}=running;
+  const w=task.workflow;
+  verify(config.interrupt && w && mayInterrupt(w) && config.tasks && start.branch===taskBranch(task.conversation));
+  z.object({ok:z.literal(true),interrupt:z.object({
+    id:z.literal(task.id),thread:z.literal(thread),run:z.literal(run),
+  }).strict()}).strict().parse(receipt);
+  await inspectProject(config,call);
+  await verifySelection(call,thread,w.route);
+  z.object({thread:z.object({
+    ...settledWork,threadId:z.literal(thread),projectId:z.literal(config.projectId),model:z.literal(task.model),
+    parentThreadId:z.null(),providerInstanceId:z.literal(provider),interactionMode:z.literal("default"),
+    runtimeMode:z.literal("approval-required"),readOnly:z.never().nullish(),settled:z.literal(false),
+    archived:z.literal(false),snoozed:z.literal(false),activeRunId:z.literal(run),latestRunId:z.literal(run),
+    branch:z.literal(start.branch),worktreePath:z.literal(start.checkout),runCount:z.literal(count),
+    status:z.enum(["waiting","running"]),
+  })}).parse(await call("t3_thread_read",{threadId:thread,view:"messages",limit:1,runLimit:1,maxCharsPerItem:1}));
+  const current=readBinding({...config,checkout:start.checkout},start.branch);
+  verify(JSON.stringify({...current,head:start.head})===JSON.stringify(start) &&
+    (w.stage==="implement" || current.head===start.head) && Date.now()<Math.min(running.deadline,until));
+  await config.interrupt(thread,run,task.id);
+}
+
 // No launch, prompt release, send or model change is available on restart.
 async function followRun(config:Connection,call:Call,relay:Relay,running:ActiveChat,
   store?:ReturnType<typeof chatReceipt>,active?:ReturnType<typeof activeChat>) {
@@ -364,6 +390,8 @@ async function followRun(config:Connection,call:Call,relay:Relay,running:ActiveC
   const project={...config,checkout:start.checkout};
   const completed={thread,run,count,model:task.model,branch:start.branch,...(w ? {task:true} : {})};
   const attempted = new Set(running.attempted);
+  let interruptCollected=false;
+  const interruptible=config.interrupt && w && mayInterrupt(w);
   let preserve=false;
   // When the transport fails, keep watching this acknowledged run on
   // restart. Validation errors and uncertain writes are never retried.
@@ -384,8 +412,19 @@ async function followRun(config:Connection,call:Call,relay:Relay,running:ActiveC
           ? await inspectInquiry({turn:ticket.id,thread,run,model:task.model,count,
               ...(w ? {} : {askOnly:true}),
               checkout:project.checkout,branch:start.branch,projectId:project.projectId},call) : undefined;
+        // Include transport and metadata checks in the local grant lifetime.
+        const until=Date.now()+45_000;
         const receipt=await observe(relay({ action: "heartbeat", ...ticket, ...(w || waiting ? {waiting} : {}),
+          ...(interruptible && result.runId===run ? {active:{thread,run}} : {}),
           ...(question && !attempted.has(question.offer.ref) ? {inquiry:question.offer} : {}) }));
+        if (receipt && typeof receipt==="object" && "interrupt" in receipt) {
+          verify(interruptible && !interruptCollected);
+          interruptCollected=true;
+          // Even if T3 loses the reply, only the terminal wait can confirm
+          // interruption. Never repeat the command. The server paused follow-up.
+          await interruptTask(config,call,running,receipt,until).catch(()=>undefined);
+          continue;
+        }
         if (question && receipt && typeof receipt==="object" && "answers" in receipt &&
             !attempted.has(question.offer.ref)) {
           attempted.add(question.offer.ref);
@@ -397,6 +436,11 @@ async function followRun(config:Connection,call:Call,relay:Relay,running:ActiveC
         }
         if (!result.timedOut) await sleep(10000);
         continue;
+      }
+      if(interruptible && result.runId===run && (result.status==="interrupted" || result.status==="cancelled")){
+        await relay({action:"stop",...ticket,interrupted:{thread,run}});
+        active?.clear();
+        return true;
       }
       verify(result.runId === run && result.status === "completed");
       break;

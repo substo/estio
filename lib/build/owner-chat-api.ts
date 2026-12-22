@@ -59,6 +59,7 @@ export const chatRequest = z.discriminatedUnion("action", [
   z.object({ action: z.literal("cancel"), threadId: uuid, turnId: uuid }).strict(),
   z.object({ action: z.literal("answer-question"), threadId: uuid, turnId: uuid,
     ref: inquiryRef, answers: inquiryAnswers }).strict(),
+  z.object({ action: z.literal("interrupt"), threadId: uuid, turnId: uuid }).strict(),
   z.object({ action: z.literal("pause"), threadId: uuid, turnId: uuid }).strict(),
   z.object({ action: z.literal("decline"), threadId: uuid, turnId: uuid, head: revision }).strict(),
   z.object({

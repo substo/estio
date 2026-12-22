@@ -284,7 +284,7 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
     },threadId);
   }
 
-  function pause(threadId: string, turnId: string, action: "pause" | "cancel" = "pause") {
+  function pause(threadId: string, turnId: string, action: "pause" | "cancel" | "interrupt" = "pause") {
     return run(action, async signal => {
       setNotice("");
       try {
@@ -293,6 +293,19 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
         watchAnswer(threadId, data.thread);
       } catch (error) {
         if (signal.aborted || isDenied() || disabled(error)) return;
+        if (action==="interrupt") {
+          // A lost response never authorizes another interrupt.
+          try {
+            const data=await request({action:"read",threadId},signal);
+            apply(data,threadId);
+            watchAnswer(threadId,data.thread);
+            const state=data.thread?.turns.at(-1)?.workflow?.interrupt;
+            if(state && state!=="available") return;
+          } catch {
+            if(signal.aborted || isDenied()) return;
+          }
+          return setNotice("Stop unconfirmed. Check the latest task status before trying again.");
+        }
         setNotice(action === "cancel" ? "Couldn’t confirm cancellation. Check whether the Mac already started this step."
           : "Couldn’t confirm the pause. Refresh this task to see which step is active.");
       }

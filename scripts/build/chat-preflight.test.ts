@@ -7,7 +7,7 @@ import { routeIds } from "../../lib/build/chat-task";
 import { checkRelay } from "./chat-preflight";
 
 const models = ["gpt-6.2-sol","gpt-6.3-astra"];
-const base = {buildId:"new-build",taskProtocol:2,supportsAskInput:true,taskEvidenceVersion:1,models:models.slice(0,1),routes:routeIds,queued:0,sending:0,expired:0};
+const base = {buildId:"new-build",taskProtocol:2,supportsAskInput:true,taskEvidenceVersion:2,models:models.slice(0,1),routes:routeIds,queued:0,sending:0,expired:0};
 function fixture(t:TestContext) {
   const dir=mkdtempSync(path.join(tmpdir(),"dearbuild-check-"));
   t.after(()=>rmSync(dir,{recursive:true,force:true}));
@@ -37,7 +37,7 @@ test("An old app, partial catalog or busy queue never passes preflight", async t
   await assert.rejects(run(base,"old-build"),/public version/);
   await assert.rejects(run(base,"new-build",routeIds.slice(1)),/configured models/);
   assert.deepEqual(calls,["version"]);
-  for(const delta of [{taskEvidenceVersion:undefined},{taskEvidenceVersion:2},{supportsAskInput:undefined},{taskProtocol:1},{buildId:"old-build"},{buildId:null},{models:[]},{routes:routeIds.slice(1)},
+  for(const delta of [{taskEvidenceVersion:undefined},{taskEvidenceVersion:1},{taskEvidenceVersion:3},{supportsAskInput:undefined},{taskProtocol:1},{buildId:"old-build"},{buildId:null},{models:[]},{routes:routeIds.slice(1)},
     {routes:routeIds.map(()=>routeIds[0])},{queued:1},{sending:1},{sending:-1},{claim:"unexpected"}])
     await assert.rejects(run({...base,...delta}));
   await assert.rejects(run(null));
