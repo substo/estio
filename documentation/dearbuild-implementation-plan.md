@@ -6,7 +6,7 @@ DearBuild helps a team explain a decision once. A later agent can find the goal,
 
 ## Candidate checkpoint · 22 December 2026
 
-The [Ask AI workflow](2026-12-21-dearbuild/task-questions.md) supports ordinary questions inside a read-only conversation. The owner can reuse the latest answer in a separate review plan. The task retains its own checkout and thread through implementation and verification. The fourth additive migration stores pending Ask-only input. The [Mac upgrade check](2026-12-21-dearbuild/relay-rollout.md) requires this migration.
+The [Ask AI workflow](2026-12-21-dearbuild/task-questions.md) presents ordinary T3 questions one at a time in chat and during tasks. Unsent answers stay in memory while the owner changes views in the same tab. The owner can reuse the latest answer in a separate review plan. The task retains its own checkout and thread through implementation and verification. The fourth additive migration stores pending Ask-only input. The [Mac upgrade check](2026-12-21-dearbuild/relay-rollout.md) requires this migration.
 
 See the [owner audit](2026-12-21-dearbuild/implementation-audit.md) and [implementation and acceptance record](2026-12-21-dearbuild/implementation-progress.md). The [second-project rehearsal](2026-12-21-dearbuild/project-rehearsal.md) uses isolated repositories. The original production pilot restriction remains in force.
 
@@ -26,7 +26,7 @@ The last public version check returned `0eb3d9889`. The table describes local ca
 | Explain a rule once | [Consent, separate approval and cited guidance](2026-12-21-dearbuild/guidance-runtime.md) | Verify the separate production roles and keys. Confirm the approved rule appears on the intended edition only. |
 | Pin a problem in Library and find it later | [Browser save, tab close, exact retry and Locate](2026-12-21-dearbuild/reported-runtime.md) | Verify the original request at the public edge and the release lock through commit. Keep the selection labelled reviewer-reported. |
 | Reach the right discussion once | [Transactional receipt, race and restore checks](2026-12-21-dearbuild/conditional-routing.md#postgresql-discussion-host--22-december-2026) | Verify a native discussion host with independent history and authority. A normal thread send cannot substitute for this check. |
-| Know what changed and whether it worked | [Publication history](2026-12-21-dearbuild/change-history.md) and [Library checks](2026-12-21-dearbuild/library-check.md) | Reconcile the first real release with the serving artifact. Measure behavior against a confirmed criterion. |
+| Know what changed and whether it worked | [Publication history](2026-12-21-dearbuild/change-history.md) and [Library differences on Home](2026-12-21-dearbuild/library-check.md#find-a-difference-on-home--22-december-2026) | Reconcile the first real release with the serving artifact. Measure behavior against a confirmed criterion. |
 | Use an independent project | [Separate accounts, databases, connectors and recovery](2026-12-21-dearbuild/project-service.md) | Enroll a real owner, a second repository and an independent harness. Verify revocation and restore before opening onboarding. |
 
 ## Local pilot checkpoint · 20 December 2026

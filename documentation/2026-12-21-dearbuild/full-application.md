@@ -60,3 +60,9 @@ The listener rejected anonymous chat access. Review remained unavailable. The te
 The build still skips type validation. The dynamic import warning in @protobufjs/inquire and outdated browser data remain. The synthetic build deliberately omitted production credentials. The earlier repository-wide type diagnostics remain outside this check.
 
 The separate strict TypeScript check passed for 211 changed files and their imports. It excluded instrumentation.ts, which participated in the full Next build. Git whitespace checks passed.
+
+## Home differences and long conversations · 22 December 2026
+
+The isolated production-mode build of `c81d8e37d3880d76d93183875a9fc16dc9056f64` generated all 103 static pages. The [listener test](../../tests/dearbuild-built/relay.smoke.ts) passed with zero skips. It requested the optional Library check on Home without signing in. The compiled owner panel returned HTTP 403, a no-store response and only the error field. The relay preflight and both simulated capability settings passed. No task started.
+
+The temporary build used synthetic configuration, a private database and the standard release listener arguments. The runner removed the archive. No account signed in. No public traffic changed. The build skipped type validation as before. The existing protobuf import and Browserslist warnings remain. See [combined verification](implementation-progress.md#current-combined-verification) for the separate type check and signed-in simulations.

@@ -50,3 +50,15 @@ node --import tsx scripts/build/library-proof.ts assemble < signed.json > candid
 ```
 
 The [test](../../scripts/build/library-proof.test.ts) uses temporary keys. It checks valid signatures, an incorrect signer, conflicting editions, repeated fields, inconsistent source rows and changed retries.
+
+## Find a difference on Home · 22 December 2026
+
+**Needs you** can show that a dated Library import test differed from an approved rule. Select **Check Estio result** or **Check Substo result**. Product opens the matching feature and edition. It reads the current overview again, even if the same feature was open earlier. Expand **Compare rule and result** to see the individual criteria. A withdrawn or replaced observation can disappear. An absent observation does not establish a match.
+
+The prompt stays in the browser. The shortcut does not submit it. It cannot change a rule, record feedback or start an edit. Return to Home to check for new differences. The dashboard does not monitor the release while idle.
+
+The Home reader uses the same optional header as Product. Other panel views and older callers retain their original responses. The server checks the two signatures, serving publication and exact rule with its feedback citation. It requires the same evidence version after the Product read. It sends at most one shortcut per requested edition. A shortcut contains the feature ID, revision, edition and test date. It contains no feedback, decision text, test payload, signer details or model instructions.
+
+The [Home test](../../app/%28main%29/dearbuild/owner-library-difference.browser.test.ts) runs at 390 and 1440 pixels. It opens a difference by keyboard, returns to Home, changes the publication and opens the same feature again. The previous comparison disappears. The test checks the draft, keyboard focus, revocation and unchanged database records. The [handler test](../../lib/build/library-check.db.test.ts) also checks an agreeing result, a tampered observation, old clients, edition boundaries and replacement of a decision at the same feature revision.
+
+The server needs independently signed evidence and the existing Library checks switch. No live evidence was created. Sign-in, test publications and the two signers were local fixtures.

@@ -10,6 +10,8 @@ The [relay restart rehearsal](relay-restart.md) interrupts a real relay process 
 
 The [discussion receiver](conditional-routing.md#postgresql-discussion-host--22-december-2026) records one reference and a signed receipt in one transaction on a compatible PostgreSQL host. **Find receipt** is available immediately after a queued request or lost reply. The standard T3 connection cannot perform the required conditional append. Live delivery remains off.
 
+The [Library difference on Home](library-check.md#find-a-difference-on-home--22-december-2026) points to a fresh comparison. A shortcut can appear only for a dated test and its matching approved rule. The owner can check the result without sending a question or starting work.
+
 The [owner change history](change-history.md) covers edition filtering, older releases, original tasks and repeat publications. Settings includes a short guide to plan approval, external reports and Product rules.
 
 The [full application rehearsal](full-application.md#task-evidence-and-delegation--22-december-2026) built all 103 static pages. The compiled application checked the preflight version and accepted both direct and delegation-capable relay heartbeats. It rejected anonymous chat access. See the listener limitation before changing how Next starts.
@@ -229,6 +231,17 @@ The [independent project service](project-service.md) uses a separate database, 
 4. Connect delivery only after the actual destination can accept a conditional request and return a durable receipt. Verify the first real project and external harness in their own environment. Confirm revocation and restore before broader access.
 
 ## Current combined verification
+
+The [isolated build](full-application.md#home-differences-and-long-conversations--22-december-2026) at `c81d8e37d` generated all 103 pages. The compiled listener denied anonymous Home access, including requests for Library evidence. The separate type check passed again on that commit. The web release, Mac relay upgrade and live acceptance remain pending.
+
+On 22 December, the focused suite at `badd49850` passed **114 checks in 28 files** with zero skips. The 62 checks from the [question rehearsal](task-questions.md#several-questions-and-long-tasks--22-december-2026) ran again in this suite. All seven dashboard cases passed in the combined run. The separate strict TypeScript check passed for 219 changed files and their imports, excluding instrumentation.ts. The suite used five temporary Prisma clients, disposable PostgreSQL, local Chrome, synthetic authority and simulated T3. The Prisma SetNull warning remains.
+
+```zsh
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B scripts/test-dearbuild-combined.py \
+  'app/(main)/dearbuild/'{owner-panels,owner-lookup*,owner-library*,owner-dashboard,owner-chat*,owner-task*}.browser.test.ts \
+  lib/build/{owner-panels-api,owner-panels.db,library-check.db,owner-chat.db}.test.ts \
+  scripts/build/{chat-*,t3-mcp}.test.ts
+```
 
 After the 1,993-check baseline, the [relay suite](relay-rollout.md#reproduce-the-22-december-checks) passed 110 checks. The follow-up preflight checks passed all 11 repeated cases. These counts overlap. They cover model evidence, independent reviewers, loss of a later model and recovery on the phone.
 
