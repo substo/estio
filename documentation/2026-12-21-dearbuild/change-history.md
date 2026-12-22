@@ -64,3 +64,23 @@ The private chat handler verifies the active owner and the confirmed Product rec
 The browser checks the returned ID, revision and edition. Each linked chat and change carries its original Product revision. An earlier revision remains readable. Start new work against the current feature. If the record changes during paging, refresh Product and open its current record. The original task, approvals and releases remain unchanged. Clients without the v2 read header keep their previous unfiltered response shape.
 
 The [PostgreSQL and Chrome test](../../app/%28main%29/dearbuild/owner-product-work.browser.test.ts) uses 52 attributed Estio changes, one earlier question, another edition, two unrelated records and a previous membership. It checks three change pages, two chat pages and a rename. A simulated release supplies publication evidence. The test compares every stored chat turn before and after the reads. It sends no prompt to a model.
+
+### Open tasks on Product · 22 December 2026
+
+Choose **Product** and open the feature or process. Choose an edition for a shared record. Under **Next**, **Open Ask AI tasks** shows work from your current membership. **Build jobs** has its own list and evidence. Use **Refresh overview** to check both sources again. The reads can finish at different times.
+
+The first three tasks show their next action or current state. Expand that list for up to 50 tasks per page. Use **Older tasks** to find earlier work. Select a row to open the original conversation. **Open in Product** returns to the current record. The draft stays in this tab. The selected product and edition apply to the next question.
+
+Only an explicit Product selection links a conversation. A rename keeps the permanent ID. Each older task shows its starting revision. Read its details in Chats. Start new work on the current revision. A handoff can stay open while publication evidence is missing. **Linked chats and changes** also includes completed tasks and read-only questions.
+
+The private chat handler accepts `browse` with `kind: "product-tasks"` for release reads v3. It requires the current Product ID, revision, edition and owner access. It filters by membership, edition and Product before selecting open work and applying the page limit. Confirmed publications, declined plans, cancellations and stopped runs leave this list. The request creates no work. The server verifies the owner again when opening the conversation.
+
+The Chrome and PostgreSQL journey exercises 390 px and 1440 px layouts. It opens a second-page task by keyboard, checks focus, returns to Product and switches editions. It verifies the original draft and unchanged chat rows. Separate fixture changes exercise an earlier revision, an unconfirmed publication, terminal states and revoked access. Refresh detects revocation. An idle view can retain its last result until another read.
+
+The first regression run exposed two **Plan from this answer** controls. React received the same key for the plan and pause controls. The pause control now has a separate key on Home and in Chats. The test checks the number of planning controls and browser warnings.
+
+At `217f70d82`, all 80 focused tests passed with zero skips. The scoped TypeScript check covered 260 changed files and imports with a private Prisma client. It excluded the instrumentation entry. Tests used local Chrome, disposable PostgreSQL, simulated sign-in, a T3 fixture and local release records. No production prompt or data change occurred.
+
+```zsh
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B scripts/test-dearbuild-combined.py 'app/(main)/dearbuild/'{owner-product-work,owner-chat-pages,owner-dashboard,owner-chat,owner-chat-tasks,owner-chat-journey,owner-chat-plan,owner-lookup,owner-lookup-journey,owner-task-relay,owner-task-publication,owner-task-queued-publication,owner-task-lost-reply,product-overview}.browser.test.ts lib/build/owner-chat.db.test.ts
+```
