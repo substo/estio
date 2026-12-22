@@ -22,10 +22,15 @@ function selection(id: Route) {
 export async function verifySelection(call: Call, threadId: string, id: Route, change = false, runtimeMode: TaskMode = supervised) {
   const expected = selection(id);
   const request = change ? { threadId, modelSelection: expected } : { threadId };
+  const receipt = await call("t3_thread_configure", request);
+  // T3 can acknowledge a write with only a sequence number. That receipt
+  // proves no settings. Read the same thread once, without another write.
+  const acknowledged = change && z.object({sequence:z.number().int().nonnegative().safe()}).strict().safeParse(receipt).success;
+  const settings = acknowledged ? await call("t3_thread_configure", {threadId}) : receipt;
   const response = z.object({ threadId: remote, interactionMode: z.literal("default"), runtimeMode: z.literal(runtimeMode),
     modelSelection: z.object({ instanceId: z.literal("codex"), model: z.string(),
       options: z.union([z.array(z.object({ id: z.string(), value: z.unknown() })), z.object({ reasoningEffort: z.string() })]) })
-  }).parse(await call("t3_thread_configure", request));
+  }).parse(settings);
   const { model, options } = response.modelSelection;
   if (Array.isArray(options)) check(options.filter(o => o.id === "reasoningEffort").length === 1);
   const effort = Array.isArray(options) ? options.find(o => o.id === "reasoningEffort")?.value : options.reasoningEffort;

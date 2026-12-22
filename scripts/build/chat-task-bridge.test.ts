@@ -127,6 +127,29 @@ test("A clarification stops automatic work. An answer keeps the step limit and r
   assert.equal(revised.options.push,false);
 });
 
+test("A configure sequence requires an independent read of the exact task model and permissions",async () => {
+  const selected={instanceId:"codex",model:"gpt-6.3-astra",options:{reasoningEffort:"low"}};
+  const current={threadId:"x",runtimeMode:"full-access",interactionMode:"default",modelSelection:selected};
+  for (const result of [current,{...current,threadId:"other"},{...current,runtimeMode:"approval-required"},
+    {...current,interactionMode:"plan"},{...current,modelSelection:{...selected,model:"gpt-6.2-sol"}},
+    {...current,modelSelection:{...selected,options:{reasoningEffort:"high"}}},{sequence:23}]) {
+    const calls:unknown[]=[];
+    const attempt=verifySelection(async(tool,args)=>{
+      assert.equal(tool,"t3_thread_configure");
+      calls.push(args);
+      return args.modelSelection ? {sequence:23} : result;
+    },"x","astra-low",true,"full-access");
+    if(result===current) await attempt;
+    else await assert.rejects(attempt);
+    assert.deepEqual(calls,[{threadId:"x",modelSelection:selected},{threadId:"x"}]);
+  }
+  for(const receipt of [{sequence:-1},{sequence:1.2},{sequence:"1"},{sequence:9,threadId:"other"},{}]) {
+    let calls=0;
+    await assert.rejects(verifySelection(async()=>{calls++;return receipt},"x","astra-low",true,"full-access"));
+    assert.equal(calls,1);
+  }
+});
+
 test("Changed effort, runtime or invalid evidence stops the task",async () => {
   for (const [mode,effort] of [["full-access","high"],["approval-required","low"]]) {
     await assert.rejects(verifySelection(async()=>({threadId:"x",runtimeMode:mode,interactionMode:"default",
@@ -212,7 +235,10 @@ test("One isolated task across models, delegated work and restart in " + runtime
       case "t3_thread_list":return {threads:args.includeSubagents && count===3 ? [thread,asking?waitingChild:child] : [thread],nextCursor:null};
       case "t3_thread_configure":
         assert.equal(args.threadId,threadId);
-        if(args.modelSelection) selected=args.modelSelection as typeof selected;
+        if(args.modelSelection) {
+          selected=args.modelSelection as typeof selected;
+          if(runtimeMode==="full-access") return {sequence:count+1};
+        }
         return {...thread,modelSelection:selected};
       case "t3_pending_request":
         if(asking){
