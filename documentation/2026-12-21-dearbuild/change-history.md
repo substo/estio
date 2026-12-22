@@ -55,7 +55,7 @@ python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B scrip
 
 ## Product history
 
-Choose the feature or process in Product. Select the edition for a shared record. Open **Linked chats and changes**. The first page contains up to 50 conversations started with that selection. Use **Older chats** to find earlier conversations. The list includes questions and tasks. A name match or an advisory answer cannot attach a conversation.
+Choose the feature or process in Product. Select the edition for a shared record. Open **Linked chats and changes**. The first page contains up to 50 conversations linked by an explicit selection. This includes [tasks clarified before edits](task-questions.md#choose-a-product-for-an-unclear-plan). The list keeps the original request as the title. Use **Older chats** to find earlier conversations. The list includes questions and tasks. A name match or an advisory answer cannot attach a conversation.
 
 **View linked changes** shows successful edits and their available checks. Open a row to see what changed, why, how and which checks ran. **Open task** shows the original thread. **Back to changes** returns to the expanded row on the same page. **Open in Product** selects the current record in the conversation’s edition. This can change the context for an unsent question. The text stays in the tab.
 

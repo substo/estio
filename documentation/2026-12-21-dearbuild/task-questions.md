@@ -228,3 +228,28 @@ The [server check](../../lib/build/owner-scope-review.ts) requires explicit sele
 The [Chrome test](../../app/%28main%29/dearbuild/owner-scope-review.browser.test.ts) starts with an automatic plan that permits a branch push. Another rule invalidates the first comparison. The owner refreshes on a phone and reviews three rules. Only a separate approval starts implementation. Verification ends without a push. A second task still needs its own review. The owner declines that task without starting an edit.
 
 At `29b604091`, 85 checks passed in 26 files with zero skips. They used five isolated Prisma clients, private PostgreSQL, Chrome, simulated sign-in and a simulated relay. The checks cover task controls, related work, release holds, stale confirmations, repeated requests and permission loss. This change requires no new database migration.
+
+## Choose a product for an unclear plan
+
+On Home or in Chats, open **Choose a product for this task**. This option appears when an unlinked plan needs product guidance or asks a question without a match. Only planning turns can precede this choice.
+
+1. Search by name, area or ID. The list includes the task edition and shared products.
+2. Select one feature or process. Check its ID and revision. Even a single result needs a selection.
+3. Answer the planner's question if one appears.
+4. Choose **Replan with selected product**. Check **Guidance used** when approved sources are available.
+5. Review the revised steps and models. Approve only when ready for edits.
+
+An ordinary text answer remains available. It can suggest guidance without linking the task. The explicit choice links the task from the revised plan onward. The original turn keeps its question and evidence. The new plan uses review mode and turns off automatic push. Another selection cannot replace the first. A different product needs a separate request.
+
+The private handler checks the active owner, account, task history, edition, ID, kind, area, name and revision. It uses the original wording and research reference to check for duplicate tasks. The server reads the current product briefing before saving a plan. The relay checks context again before releasing the prompt. An older client can read the thread. An older server rejects the new selection field.
+
+The [offline journey](../../app/%28main%29/dearbuild/owner-product-selection.browser.test.ts) tests Home at 1440 pixels and Chats at 390 pixels. Two devices race different products. Only one choice succeeds. Another case blocks a competing request, rejects a stale choice, then checks the linked plan in Product and reopens it from an unlinked request. The test checks the original conversation, both citations and the first authorized edit prompt. Chrome uses real handlers and disposable PostgreSQL. Sign-in and T3 replies are simulated.
+
+### Selection and approval checks
+
+At `e922c8242`, the selection regression run passed 88 tests. At `fa1050ee2`, the follow-up run passed 15 tests, including repeated cases. Neither run skipped any tests. Strict TypeScript passed for 284 changed files and imports with a private generated client. This check excludes the root instrumentation entry. Live sign-in, delivery and release remain unverified.
+
+```zsh
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B scripts/test-dearbuild-combined.py 'app/(main)/dearbuild/'{owner-product-selection,owner-scope-review,owner-chat-pages,owner-plan-rules,owner-product-rules,owner-approval-recovery,owner-linked-work,owner-dashboard,owner-product-work,owner-chat-plan,owner-chat-journey,owner-chat-tasks,owner-chat,owner-task-relay,owner-task-autonomous,owner-task-recovery,owner-task-duplicate,owner-task-filing,owner-task-expiry}.browser.test.ts lib/build/{library-check.db,agent-briefing.db,owner-chat.db}.test.ts scripts/build/{chat-inquiry,chat-task-bridge,chat-delegation,chat-active,chat-result}.test.ts 'app/(main)/dearbuild/plan-rule-comparison.test.ts'
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B scripts/test-dearbuild-combined.py 'app/(main)/dearbuild/'{owner-plan-rules,owner-product-selection,owner-task-duplicate,owner-product-rules,owner-scope-review,owner-chat-plan,owner-approval-recovery,owner-linked-work,owner-product-work}.browser.test.ts
+```

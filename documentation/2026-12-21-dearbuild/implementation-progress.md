@@ -4,6 +4,8 @@ This record follows the [owner audit](implementation-audit.md). It covers local 
 
 The [conversation workflow](task-questions.md) presents ordinary T3 questions one at a time. An unsent answer survives navigation in the same tab. The dashboard follows each task stage separately. **Plan from this answer** carries reviewed research into a separate task. Edits require approval. Native command permissions still belong to T3.
 
+An owner can [select the exact product](task-questions.md#choose-a-product-for-an-unclear-plan) for a held plan before edits. The revised plan stays in the original chat. [Saving a rule during review](../2026-12-22-dearbuild/product-rules.md#save-a-rule-during-plan-review) requires the existing owner rule permission. Approval of a new rule invalidates the plan.
+
 The [Mac upgrade check](relay-rollout.md) compares both web build IDs, available models and unfinished work. A previous relay can still serve questions. New tasks need a compatible planner heartbeat.
 
 The [relay restart rehearsal](relay-restart.md) interrupts a real relay process after a simulated T3 send. The replacement recovers the original run without a second send. A late plan can arrive after the 15-minute timeout. The owner can check the original result and request a new plan. Expired tasks cannot restart automatic edits. Upgrade the web handler before the Mac relay.

@@ -10,13 +10,23 @@
 4. Approve the entry once. Select **Done**. Open **Decisions and feedback** to inspect the original feedback and the accepted revision.
 5. To correct your own entry, select **Correct decision** or **Correct goal** on its current revision. Compare the old and new terms. Select **Approve correction**. The earlier acceptance stays in history with the number of the active revision.
 
-In Chats, an answered question linked to a current Product revision offers the same blank editor. No question, answer or private comment is copied. The editor uses the conversation edition. A task or an older Product revision cannot open that shortcut.
+In Chats, an answered question linked to a current Product revision offers the same blank editor. No question, answer or private comment is copied. The editor uses the conversation edition. An older Product revision cannot open that shortcut.
 
 A general question can show a suggested match. Open **Guidance used** to check the sources. Select **Select suggested product** to open its edition in Product. This changes the context for an unsent question. The text stays intact. The original conversation keeps its original scope. No rule, task or new conversation starts from this selection.
 
 If the reply is lost, use **Check receipt** in the same editor. This action can only read. If you have closed the editor, use **Check approval** while that editor is still mounted. After navigation or a reload, check **Decisions and feedback** before creating another entry. A missing receipt is not evidence that a write failed.
 
 A correction can stop an earlier plan. [Compare the changed rules](../2026-12-21-dearbuild/task-questions.md#compare-approved-rules-before-replanning) before requesting a revised plan.
+
+## Save a rule during plan review
+
+Use **Add decision or goal** on Home or in Chats. The plan must identify one confirmed product in the task edition. Check the product name and revision in the dialog. The form starts blank. Write only the guidance you want future tasks to use. For a change to this task alone, use **Request changes** instead.
+
+Approving a rule records project guidance. It grants no permission to edit, push or deploy. Select **Done** to recheck the plan. A changed rule removes the previous implementation approval action. Check the comparison, update the plan and review its steps again. If the read fails, check the latest task before continuing. Shared rules and incomplete sources can still hold the revised plan.
+
+This shortcut uses the existing owner rule permission. It stays hidden on unlinked plans, advisory matches and outdated records. For an unclear request, [choose a product before edits](../2026-12-21-dearbuild/task-questions.md#choose-a-product-for-an-unclear-plan).
+
+The [Chrome journey](../../app/%28main%29/dearbuild/owner-plan-rules.browser.test.ts) saves a new goal during plan review. Preview leaves the journal unchanged. Approval adds three events and sends no prompt. The comparison shows the new goal. The owner requests a revised plan in the original conversation. Its prompt includes the goal. The revision waits for separate implementation approval.
 
 ## Preview the AI briefing
 
