@@ -23,7 +23,8 @@ The [full application rehearsal](full-application.md#task-evidence-and-delegatio
 3. Answer a question or request a revision in the same conversation. The new plan needs fresh approval. Revisions retain the original checkout and comparison base. They clear automatic push.
 4. Cancel a queued step before the Mac claims it. Pause a running sequence after the current step. Reopen pending tasks from Home or Work. Use **Explain and replan** after a failed check.
 5. Check Work → Recent changes. A task branch push, a release request, a published commit and current inclusion have different meanings. The open feed checks pending publication requests. Refresh the feed after an external release. Check behavior separately.
-6. On Platform, use the directory at phone width. Use an exact email to locate memberships in the selected edition. The action checks administrator access. The email stays out of URLs and response data.
+6. Choose a feature and edition in Product. Open **Linked chats and changes** for that record. Use **Open in Product** from a conversation to see the current feature. An unsent question stays in the tab.
+7. On Platform, use the directory at phone width. Use an exact email to locate memberships in the selected edition. The action checks administrator access. The email stays out of URLs and response data.
 
 Product, unsent preview and Ask AI show the [Library check](library-check.md) with its approved rule. **Compare rule and result** separates duplicate sources, human notes and retries. The server requires the current publication and exact approved citations. A difference returns an automatic plan to review. Production has no issuer set up by this work.
 
@@ -231,6 +232,12 @@ The [independent project service](project-service.md) uses a separate database, 
 4. Connect delivery only after the actual destination can accept a conditional request and return a durable receipt. Verify the first real project and external harness in their own environment. Confirm revocation and restore before broader access.
 
 ## Current combined verification
+
+On 22 December, the [linked Product history](change-history.md#product-history) suite at `05a0989cf` passed **143 checks in 32 files** with zero skips. Phone and desktop Chrome opened a task from Product and returned to the same change. The opposite path reopened the correct edition from Work. A rename during browsing withheld the old pages until the owner refreshed Product. This run used five temporary Prisma clients, disposable PostgreSQL and simulated sign-in, model and release evidence. Focused strict TypeScript passed for 228 changed files and imports. It excluded instrumentation.ts. The Prisma SetNull warning remains. The previous full application build predates this change.
+
+```zsh
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B scripts/test-dearbuild-combined.py 'app/(main)/dearbuild/'{owner-product-work,owner-change-history,owner-panels,owner-lookup*,owner-library*,owner-dashboard,owner-chat*,owner-task*}.browser.test.ts lib/build/{release-ancestry,release-evidence,owner-panels-api,owner-panels.db,library-check.db,owner-chat.db}.test.ts scripts/build/{chat-*,t3-mcp}.test.ts
+```
 
 The [Saved comments journey](reported-runtime.md#older-originals-and-related-requests--22-december-2026) covers older unfiled originals, return focus and related requests. Feature guidance appears only after an explicit check. Both the history and filing switches retain their existing defaults. All 168 focused checks in 19 files passed on `92bbd00bc`. Strict TypeScript passed for 227 changed files and imports with a temporary Prisma client. The check excluded instrumentation.ts. The earlier full build did not include these history changes. The current Prisma SetNull warning remains.
 

@@ -18,6 +18,8 @@ The complete [candidate check](2026-12-21-dearbuild/implementation-progress.md#c
 
 The [Library owner workflow](2026-12-21-dearbuild/reported-runtime.md#older-originals-and-related-requests--22-december-2026) covers earlier unfiled pins and a check of accepted guidance beside a filed original. Related requests require a current feature assignment. Delivery remains a separate action.
 
+The [linked Product history](2026-12-21-dearbuild/change-history.md#product-history) connects a selected feature to its Ask AI conversations, checks and changes. The owner can follow earlier revisions after a rename. A conversation can reopen the current feature in its original edition. These reads cannot approve a plan or start an edit.
+
 ### Acceptance still required
 
 The last public version check returned `0eb3d9889`. The table describes local candidate evidence. Keep the optional capabilities closed until each has its own acceptance.
