@@ -11,7 +11,7 @@ import { talkSubject } from "./talk-subject";
 import { currentAgentWork, readAgentBriefing } from "./agent-briefing";
 import { currentLibraryCheck, checkedBriefing } from "./library-check";
 import { confirmedProductSubject } from "./product-identity-store";
-import { activityHeader, relatedCounts, relatedWorkHeader, existingTask, taskWording, researchExcerpt, taskDefaults, chatGuidance, chatModel, chatSnapshot, type ChatRequest, type ExistingTask } from "./owner-chat-api";
+import { activityHeader, relatedCounts, relatedWorkHeader, existingTask, taskWording, researchExcerpt, taskDefaults, chatGuidance, chatModel, chatSnapshot, type ChatRequest, type ExistingTask, type ContextChange } from "./owner-chat-api";
 import { chatPrompt, chatAssignment, type PreflightRequest, type RelayRequest } from "./owner-chat-protocol";
 import { mayInterrupt, separatePublicationHead, delayedTaskLabel, failedReleaseHead, unconfirmedReleaseHead, releaseCheck, missingChildEvidence, needsChild, requiresSubagents, advance, conversationLimit, revisionRequest, turnsNeeded, canAutomate, requiredRoutes, validatePlan, nextCommand, reportText, routes, taskText, workflow, type Workflow, type Route } from "./chat-task";
 import { taskPrompt, changes, publishedLookup } from "./chat-task-server";
@@ -131,6 +131,10 @@ function taskStatus(value: Turn["workflow"], status: string, wasPublished?: (com
 // Only disclose approved rules that actually reached the agent. Do not send the
 // raw prompt, work identifiers, unapproved records or the project key.
 const workPrefix = "Other Ask AI tasks linked to this product and edition by last stage: ";
+function savedCounts(evidence: string) {
+  const line = evidence.replace(researchStamp,"").replace(chatStamp,"").split("\n",1)[0];
+  return line.startsWith(workPrefix) ? relatedCounts.parse(JSON.parse(line.slice(workPrefix.length))) : null;
+}
 function displayedGuidance(evidence: string, app: Turn["app"], project: string, showWork: boolean) {
   const block = /\n<dearbuild-evidence>\n([^\n]+)\n<\/dearbuild-evidence>$/.exec(evidence);
   if (!block) return;
@@ -147,8 +151,7 @@ function displayedGuidance(evidence: string, app: Turn["app"], project: string, 
           feedback:{recordId:feedbackCitation.recordId,revision:feedbackCitation.revision}});
       }
     }
-    const line = showWork && evidence.replace(researchStamp,"").replace(chatStamp,"").split("\n",1)[0];
-    const related = line && line.startsWith(workPrefix) ? relatedCounts.parse(JSON.parse(line.slice(workPrefix.length))) : undefined;
+    const related = showWork ? savedCounts(evidence) ?? undefined : undefined;
     return chatGuidance.parse({related,check:release?.status==="sampled" ? release : undefined,name:subject.name,id:subject.id,revision:subject.revision,app,match,rules});
   } catch { return; }
 }
@@ -282,7 +285,7 @@ async function relatedWork(tx: Tx, o: Identity, threadId: string,
     FROM outstanding GROUP BY stage, requested ORDER BY stage, requested`;
   const published = rows.some(row => row.requested) ? await publishedLookup() : undefined;
   const open = rows.filter(row => !row.requested || !published?.(row.requested));
-  if (!open.length) return { version, note: "" };
+  if (!open.length) return { version, note: "", counts:null };
   const counts = { plan:0, implement:0, verify:0, push:0, ship:0, review:0, earlierRevision:0 };
   for (const {stage, total, earlier} of open) {
     counts.earlierRevision += earlier;
@@ -293,6 +296,7 @@ async function relatedWork(tx: Tx, o: Identity, threadId: string,
   // Equal totals do not establish that the same tasks are still open.
   return {
     version: createHash("sha256").update(JSON.stringify(["related-work-v1", version, open])).digest("hex"),
+    counts,
     note: workPrefix + JSON.stringify(relatedCounts.parse(counts)) +
       "\nThese counts exclude this conversation. Earlier revisions are a subset. Consider overlap before proposing edits. " +
       "They do not prove a duplicate, a release or permission to resume other work.\n",
@@ -302,7 +306,8 @@ async function relatedWork(tx: Tx, o: Identity, threadId: string,
 // Bind other tasks when the Mac collects a new question or plan. All later
 // checks in that workflow use the original observation, including before edits.
 async function currentContext(tx: Tx, o: Identity, threadId: string, app: Turn["app"], product: string | null,
-  evidence: string, version: string, phase: "prepare" | "capture" | "check" = "check") {
+  evidence: string, version: string, phase: "prepare" | "capture" | "check" = "check",
+  report?: (change: ContextChange) => void) {
   const project = o.projectId;
   const baseline = await guidanceVersion(tx, project, app, product);
   if (phase !== "check" && version !== baseline) return false;
@@ -313,11 +318,26 @@ async function currentContext(tx: Tx, o: Identity, threadId: string, app: Turn["
   const parsed = storedContext.safeParse(data);
   if (!parsed.success) return false;
   const { subject, match, openWork } = parsed.data;
-  if (!subject) return !product && match === "none" && openWork.status === "unknown" && version === baseline;
+  if (!subject) {
+    if (product || match !== "none" || openWork.status !== "unknown") return false;
+    if (version !== baseline) report?.({kind:"guidance"});
+    return version === baseline;
+  }
   if (subject.app !== app || (product ? product !== subject.id || match !== "explicit" : match !== "advisory")) return false;
-  if (!isDeepStrictEqual(await currentAgentWork(tx, project, subject), openWork)) return false;
+  if (!isDeepStrictEqual(await currentAgentWork(tx, project, subject), openWork)) {
+    report?.({kind:"build"});
+    return false;
+  }
   if (phase === "prepare" || !chatPolicy()?.tasks) return version === baseline;
   const work = await relatedWork(tx, o, threadId, subject, baseline);
+  if (report && version !== work.version) {
+    // A changed identity or status can leave every count unchanged. Do
+    // not attribute that to a guidance edit or expose the other task.
+    let before;
+    try { before = savedCounts(evidence); } catch { return false; }
+    if (!isDeepStrictEqual(before,work.counts)) report({kind:"tasks",before,now:work.counts});
+    else if (!before) report({kind:"guidance"});
+  }
   return phase === "capture" ? work : version === work.version;
 }
 
@@ -547,7 +567,8 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
   const capability = follow && request?.headers.get(activityHeader);
   const activityCheck = capability === "check-v1" && input.action === "list" && !input.preferences;
   const activity = capability === "v1" || activityCheck;
-  const showWork = follow && config.tasks && request?.headers.get(relatedWorkHeader) === "v1";
+  const detail = follow && config.tasks && request?.headers.get(relatedWorkHeader);
+  const showWork = detail === "v1" || detail === "v2";
   const releaseRead=follow ? "v2" : version;
   const project = projectIdOf(adminProject(actor, "read"));
   let evidence = "";
@@ -796,9 +817,13 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
     const canReplan = newest?.status === "blocked" && latest && revisionRequest(latest, true) &&
       !!(await tx.$queryRaw<unknown[]>`SELECT 1 FROM "BuildChatTurn" WHERE id=${newest.id}::uuid
         AND "t3Thread" IS NULL AND "t3Run" IS NULL AND status IN ('queued','blocked')`).length;
-    if (newest && latest?.guidance && latest.result && latest.stage !== "ship") {
-      const item = threads.find(t => t.id === selected);
-      if (item && !await currentContext(tx, o, item.id, item.app, item.productId, newest.evidence, latest.guidance.version))
+    const item = threads.find(t => t.id === selected);
+    const productOutdated = detail === "v2" && item?.productId && item.productRevision &&
+      !await productCurrent(tx,{projectId:project,productId:item.productId,revision:item.productRevision,app:item.app});
+    let change: ContextChange | undefined;
+    if (newest && latest?.guidance && latest.result && latest.stage !== "ship" && item) {
+      if (productOutdated || !await currentContext(tx, o, item.id, item.app, item.productId, newest.evidence, latest.guidance.version,
+        "check", detail === "v2" && newest.status === "answered" ? reason => { change = reason; } : undefined))
         latest.guidanceChanged = true;
     }
     // A long T3 run can have hundreds of status reads. Rebuild the release
@@ -846,7 +871,9 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
               ? head => completed.has(head) : wasPublished, follow) : undefined,
         };
       }),
-      thread: selected ? { id: selected, publication: recent?.publication, turns: turns.map(({evidence,app,askInput,...t}) => ({ ...t,
+      thread: selected ? { id: selected, productOutdated:productOutdated ? true : undefined,
+        publication: recent?.publication, turns: turns.map(({evidence,app,askInput,...t}) => ({ ...t,
+        change: t.id === newest?.id ? change : undefined,
         ...(releaseRead==="v2" && askInput ? {askInput} : {}),
         canReplan: canReplan && t.id === newest?.id ? true : undefined, workflow: t.workflow ? {...t.workflow, interrupt: releaseRead==="v2" ? t.workflow.interrupt : undefined, directOnly:undefined, modelReported:releaseRead==="v2" ? t.workflow.modelReported : undefined} : undefined, created: t.created.toISOString(),
         guidance:t.status === "answered" && (!t.workflow || t.workflow.stage === "plan") ?

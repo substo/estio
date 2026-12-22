@@ -562,7 +562,7 @@ test("Plan approval, same-thread execution, verification, release gate and autom
   assert.equal((await post({...approval,threadId:memoryPlan.conversation,previous:memoryPlan.id,turnId:randomUUID()})).status,409);
   await button("Continue in Chats").click();
   await button("Refresh task").click();
-  await page.getByText(/Product guidance or related work changed/).waitFor();
+  await page.getByText(/Product guidance or its supporting evidence changed/).waitFor();
   await button("Request changes").click();
   await page.getByLabel("What should change?").fill("Use the latest decision.");
   await button("Revise plan").click();

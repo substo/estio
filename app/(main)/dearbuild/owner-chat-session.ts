@@ -74,7 +74,7 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
     try {
       const response = await fetch("/api/build/owner-chat", {
         method: "POST", cache: "no-store", mode: "same-origin", redirect: "error",
-        headers: { "content-type": "application/json", [releaseReadHeader]:"v3", [relatedWorkHeader]:"v1", [activityHeader]:activityCheck ? "check-v1" : "v1" },
+        headers: { "content-type": "application/json", [releaseReadHeader]:"v3", [relatedWorkHeader]:"v2", [activityHeader]:activityCheck ? "check-v1" : "v1" },
         body: JSON.stringify(input),
         signal: AbortSignal.any([signal, deadline.signal]),
       });
@@ -373,6 +373,7 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
       let data: ChatSnapshot;
       try {
         data = await request({ action: "read", threadId: input.threadId }, signal);
+        if (input.previous && !data.thread) throw new Error("Missing conversation");
         apply(data, input.threadId);
       } catch (error) {
         // The pilot returns 409 when a new thread is absent. Check the list
@@ -396,6 +397,19 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
       }
       unsaved.current = input;
       if (input.fromFiling) return setFailedFiling(input.fromFiling);
+      if (input.previous && input.task) {
+        const last = data.thread?.turns.at(-1);
+        if (last && last.id !== input.previous) {
+          unsaved.current = null;
+          return setNotice("This task already changed. Showing the latest step. No additional step was sent.");
+        }
+        if (conflict && (data.thread?.productOutdated || last?.workflow?.guidanceChanged)) {
+          unsaved.current = null;
+          return setNotice("This step did not start. Check what changed below.");
+        }
+        return setNotice(conflict ? "This step did not start. Check the latest task details before continuing."
+          : "The latest check did not find this step. Check the current plan before trying again.");
+      }
       setNotice(conflict
         ? "The conversation or product changed. Review the current details before sending again."
         : "The latest check did not find your question. Your draft is still available.");
@@ -572,5 +586,6 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
   const releaseNotice = follow ? followMessage || "Checking for publication every minute while this view is open." : undefined;
 
   return { snapshot, request, failedFiling, interrupted, releaseNotice, defaults, saveDefaults, availability, threads, busy, recovery: !!recovery, notice,
+    taskRecovery: !!recovery?.input.task,
     watching: watch?.id, refresh, read, send, decline, pause, answer, checkSend, duplicate, openExisting };
 }

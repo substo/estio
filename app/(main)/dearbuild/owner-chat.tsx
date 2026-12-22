@@ -183,6 +183,14 @@ export function OwnerChat({ planning, cancelPlanning, recheckPlanning, visible =
   const latest = thread?.turns.at(-1);
   const canReply = !!thread && thread.turns.length < conversationLimit && latest?.status === "answered";
   const homeLatest = homeThread ? session.threads[homeThread]?.turns.at(-1) : undefined;
+  const homeSummary = session.snapshot?.threads.find(t => t.id === homeThread);
+  const homeOutdated = !!(homeThread && session.threads[homeThread]?.productOutdated) ||
+    !!(homeSummary?.productRevision && products?.some(item => item.id === homeSummary.productId &&
+      isInEdition(item,homeSummary.app) && item.revision > homeSummary.productRevision!));
+  const changedProduct = <div role="alert" className="space-y-2 text-sm">
+    <p>The original Product revision is no longer current. Start new work from Product.</p>
+    {refreshProducts && <FormButton size="sm" onClick={refreshProducts}>Refresh Product</FormButton>}
+  </div>;
   const latestInquiry = latest?.workflow?.inquiry ?? latest?.askInput?.inquiry;
   const homeInquiry = homeLatest?.workflow?.inquiry ?? homeLatest?.askInput?.inquiry;
   const summary = session.snapshot?.threads.find(item => item.id === selection?.id) ?? selection;
@@ -390,8 +398,12 @@ export function OwnerChat({ planning, cancelPlanning, recheckPlanning, visible =
         <FormButton size="sm" disabled={!!session.busy} onClick={() => void session.read(displayed)}>Check latest update</FormButton>}
     </div>}
     {session.recovery && <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-form-soft p-3">
-      <p role="status" className="text-sm">The send result is unknown. Check the conversation before sending again.</p>
-      <FormButton size="sm" disabled={!!session.busy} onClick={() => void session.checkSend()}>Check sent question</FormButton>
+      <p role="status" className="text-sm">{session.taskRecovery
+        ? "Couldn’t confirm this task. Checking its status will not send another request."
+        : "The send result is unknown. Check the conversation before sending again."}</p>
+      <FormButton size="sm" disabled={!!session.busy} onClick={() => void session.checkSend()}>
+        {session.taskRecovery ? "Check task status" : "Check sent question"}
+      </FormButton>
     </div>}
     {session.notice && <p role="status" className="rounded-xl bg-form-soft p-3 text-sm text-form-body">{session.notice}</p>}
   </>;
@@ -578,15 +590,16 @@ export function OwnerChat({ planning, cancelPlanning, recheckPlanning, visible =
     {homeLatest && homeThread && <div className="space-y-2 border-t border-form-line pt-4">
       <h3 className="font-semibold">Latest question</h3>
       <div role="log" aria-label="Latest question and reply" className={homeLatest.workflow?.stage === "plan" ? "min-w-0" : "max-h-80 space-y-3 overflow-auto p-0.5"}>
-        <Turn turn={homeLatest} conversation={homeThread}
-          progress={session.snapshot?.threads.find(t => t.id === homeThread)?.task?.label} products={products} refresh={refreshProducts} />
+        <Turn turn={homeLatest} conversation={homeThread} outdated={homeOutdated}
+          progress={homeSummary?.task?.label} products={products} refresh={refreshProducts} />
       </div>
       {homeLatest.status==="sending" && homeInquiry &&
         <OwnerInquiry key={homeInquiry.ref} inquiry={homeInquiry} draft={inquiryDraft(homeThread,homeLatest.id,homeInquiry)}
           disabled={staleDetail || !!session.busy} submit={answers=>void session.answer(homeThread,homeLatest.id,homeInquiry.ref,answers)} />}
-      {planFromAnswer(session.snapshot?.threads.find(t => t.id === homeThread), homeLatest)}
+      {homeOutdated ? changedProduct : planFromAnswer(homeSummary, homeLatest)}
       <PauseTask key={"pause-" + homeLatest.id} turn={homeLatest} disabled={staleDetail || !!session.busy} pause={action => void session.pause(homeThread, homeLatest.id, action)} />
-      {homeLatest.workflow && (homeLatest.canReplan || session.threads[homeThread]?.publication || homeLatest.status === "answered" || (homeLatest.status === "uncertain" && homeLatest.workflow.stage === "ship")) &&
+      {homeLatest.workflow && (!homeOutdated || session.threads[homeThread]?.publication || homeLatest.workflow.stage === "ship") &&
+        (homeLatest.canReplan || session.threads[homeThread]?.publication || homeLatest.status === "answered" || (homeLatest.status === "uncertain" && homeLatest.workflow.stage === "ship")) &&
         <TaskAction directOnly={directOnly} releaseNotice={session.releaseNotice} thread={session.threads[homeThread]!} stopped={homeLatest.canReplan} key={homeLatest.id} w={homeLatest.workflow} choices={choices} disabled={staleDetail || !canSend}
           decline={head => void session.decline(homeThread, homeLatest.id, head)} submit={(command, note) => proceed(command, homeThread, note)} />}
       {homeLatest.workflow && ((homeLatest.status === "uncertain" && homeLatest.workflow.interrupt!=="stopped") ||
@@ -682,7 +695,8 @@ export function OwnerChat({ planning, cancelPlanning, recheckPlanning, visible =
     const originalRevision = summary.productRevision ?? selection.productRevision;
     const record = products?.find(item => item.id === summary.productId && isInEdition(item, summary.app));
     const earlier = !!originalRevision && record && originalRevision < record.revision;
-    const currentRecord = record && originalRevision && originalRevision <= record.revision ? record : undefined;
+    const outdated = !!earlier || thread?.productOutdated;
+    const currentRecord = record && originalRevision && (earlier || !outdated && originalRevision === record.revision) ? record : undefined;
     const replyDraft = replies[summary.id] ?? "";
     const replyHint = isOngoing(latest) ? "Wait for the current answer before replying."
       : !online ? "Check the Mac connection in Settings."
@@ -703,6 +717,7 @@ export function OwnerChat({ planning, cancelPlanning, recheckPlanning, visible =
       {notices}
       {earlier &&
         <p className="text-sm text-form-muted">This conversation used Product revision {originalRevision}. The current revision is {record.revision}. Start new work from Product.</p>}
+      {!earlier && outdated && changedProduct}
       {thread && !readingSelection && !staleDetail && currentRecord && openProduct && <div className="flex flex-wrap items-center gap-2">
         <FormButton size="sm" disabled={!!session.busy} onClick={() => openProduct(currentRecord, summary.app)}>
           <span className="min-w-0 truncate">Open in Product · {currentRecord.name}</span>
@@ -720,7 +735,7 @@ export function OwnerChat({ planning, cancelPlanning, recheckPlanning, visible =
             latestStep.current?.scrollIntoView({block:"start"});
           }}>Jump to latest step</FormButton>}
         <div role="log" aria-label="Questions and answers" className="space-y-5">
-          {thread.turns.map(turn => <Turn key={turn.id} turn={turn} conversation={thread.id}
+          {thread.turns.map(turn => <Turn key={turn.id} turn={turn} conversation={thread.id} outdated={outdated || turn !== latest}
             stepRef={turn === latest && latest.workflow ? latestStep : undefined}
             progress={turn === latest ? summary.task?.label : undefined} products={products} refresh={refreshProducts} />)}
         </div>
@@ -729,13 +744,13 @@ export function OwnerChat({ planning, cancelPlanning, recheckPlanning, visible =
         {latest?.status==="sending" && latestInquiry &&
           <OwnerInquiry key={latestInquiry.ref} inquiry={latestInquiry} draft={inquiryDraft(selection.id,latest.id,latestInquiry)}
             disabled={staleDetail || !!session.busy} submit={answers=>void session.answer(selection.id,latest.id,latestInquiry.ref,answers)} />}
-        {!earlier && planFromAnswer(summary, latest)}
+        {!outdated && planFromAnswer(summary, latest)}
         {latest?.workflow ? <>
           <PauseTask key={"pause-" + latest.id} turn={latest} disabled={staleDetail || !!session.busy} pause={action => void session.pause(selection.id, latest.id, action)} />
-          {!earlier && (thread.publication || latest.status === "answered" || latest.canReplan || (latest.status === "uncertain" && latest.workflow.stage === "ship")) && <TaskAction directOnly={directOnly} releaseNotice={session.releaseNotice} thread={thread} stopped={latest.canReplan} key={latest.id} w={latest.workflow} choices={choices} disabled={staleDetail || !canSend}
+          {(!outdated || thread.publication || latest.workflow.stage === "ship") && (thread.publication || latest.status === "answered" || latest.canReplan || (latest.status === "uncertain" && latest.workflow.stage === "ship")) && <TaskAction directOnly={directOnly} releaseNotice={session.releaseNotice} thread={thread} stopped={latest.canReplan} key={latest.id} w={latest.workflow} choices={choices} disabled={staleDetail || !canSend}
             decline={head => void session.decline(selection.id, latest.id, head)} submit={(command, note) => proceed(command, selection.id, note)} />}
           {latest.workflow.interrupt!=="stopped" && <FormButton size="sm" disabled={!!session.busy} onClick={() => void session.read(selection.id)}>Refresh task</FormButton>}
-        </> : !earlier && !latest?.askInput && <Composer label="Reply" placeholder="Continue this conversation" value={replyDraft}
+        </> : !outdated && !latest?.askInput && <Composer label="Reply" placeholder="Continue this conversation" value={replyDraft}
           setValue={value => setReplies(current => ({ ...current, [summary.id]: value }))}
           ready={!staleDetail && canSend && canReply && replyModelAvailable}
           busy={session.busy?.action === "send" && session.busy.threadId === selection.id} submit={reply} hint={replyHint} />}
@@ -925,7 +940,8 @@ function GuidanceSources({source,products,refresh}:SourceProps & {source:NonNull
   </details>;
 }
 
-function Turn({ turn, conversation, progress, products, refresh, stepRef }: {
+function Turn({ turn, conversation, progress, products, refresh, stepRef, outdated }: {
+  outdated?:boolean;
   turn: ChatTurn; conversation: string; progress?: string; stepRef?: React.RefObject<HTMLElement | null>;
 } & SourceProps) {
   const input = turn.workflow ?? turn.askInput;
@@ -965,7 +981,7 @@ function Turn({ turn, conversation, progress, products, refresh, stepRef }: {
             check <strong>{title}</strong> in T3 Code before starting more work.
           </p>}
         </div>
-          : turn.workflow ? <TaskReport w={turn.workflow} /> : <p className="whitespace-pre-wrap text-sm leading-relaxed text-form-body">{turn.answer}</p>}
+          : turn.workflow ? <TaskReport w={turn.workflow} change={turn.change} outdated={outdated} /> : <p className="whitespace-pre-wrap text-sm leading-relaxed text-form-body">{turn.answer}</p>}
       </div>
     </div>
   </article>;

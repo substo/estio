@@ -115,15 +115,38 @@ test("A fresh prompt sees only related task stages and a changed peer holds auto
   assert.doesNotMatch(revisedRequest.prompt,/Another private change|Private rationale/);
   await relay({...next,action:"finish",run:"revision-run",answer:reportText(result),completion:{head,result}});
   await page.clock.runFor(3500);
+  // Another device closes the related plan after this one is on screen.
+  await button("Approve plan and models").waitFor();
+  assert.equal((await decline(replacement)).status,200);
+  await button("Approve plan and models").click();
+  await button("Approve plan and models").waitFor({state:"detached"});
+  const alert = page.getByRole("alert").filter({hasText:"Related Ask AI tasks changed"});
+  await alert.waitFor({timeout:4000});
+  assert.match(await alert.innerText(),/Planning · 1 → 0/);
+  assert.doesNotMatch(await alert.innerText(),/Another private change|private-thread|Private rationale/);
+  assert.equal(await db.buildChatTurn.count({where:{threadId:input.threadId}}),2);
+  assert.equal(await relay(poll),null);
+  await button("Update plan").click();
+  await page.getByText("Waiting for the Mac…").waitFor();
+  const retry = await relay(poll);
+  assert.equal(retry.conversation,input.threadId);
+  assert.equal(retry.workflow.options.mode,"review");
+  assert.equal(retry.workflow.options.push,false);
+  const fresh = {id:retry.id,claim:retry.claim,thread:ticket.thread};
+  assert.equal(counts((await relay({...fresh,action:"release"})).prompt),null);
+  await relay({...fresh,action:"finish",run:"fresh-run",answer:reportText(result),completion:{head,result}});
+  assert.equal(await relay(poll),null);
+  await page.clock.runFor(3500);
   await button("Approve plan and models").click();
   await page.getByText("Waiting for the Mac…").waitFor();
   const edit = await relay(poll);
   assert.equal(edit.workflow.stage,"implement");
   // A change after approval and claim must still stop prompt release.
-  assert.equal((await decline(replacement)).status,200);
+  sql("-c", `UPDATE "BuildChatTurn" SET workflow=workflow-'declined' WHERE id='${replacement.turnId}'`);
   await relay({action:"release",id:edit.id,claim:edit.claim,thread:ticket.thread},409);
   assert.equal((await db.buildChatTurn.findUniqueOrThrow({where:{id:edit.id}})).t3Thread,null);
   await relay({action:"stop",id:edit.id,claim:edit.claim});
+  assert.equal((await decline(replacement)).status,200);
   assert.equal(await relay(poll),null);
 
   // The prompt budget must not depend on the number of related conversations.

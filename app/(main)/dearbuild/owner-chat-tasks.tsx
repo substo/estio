@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { FormButton } from "@/components/form";
-import type { ChatSnapshot } from "@/lib/build/owner-chat-api";
+import type { ChatSnapshot, ContextChange } from "@/lib/build/owner-chat-api";
 import { taskLaunchTitle, failedReleaseHead, unconfirmedReleaseHead, releaseCheck, taskBranch, missingChildEvidence, requiresSubagents, advance, conversationLimit, turnsNeeded, labels, nextCommand, revisionRequest, requiredRoutes, routeLabel, type Command, type Preferences, type Route, type Workflow } from "@/lib/build/chat-task";
 
 const names = { plan: "Planning", easy: "Simple changes", standard: "Standard changes", hard: "Complex changes", verify: "Verification" };
@@ -34,7 +34,29 @@ export function TaskSettings({ auto, push, setPush, directOnly }: { directOnly?:
   </div>;
 }
 
-export function TaskReport({ w }: { w: Workflow }) {
+const stages = {
+  plan:"Planning", implement:"Implementation", verify:"Verification", push:"Branch push",
+  ship:"Release request", review:"Needs review", earlierRevision:"From earlier revisions",
+};
+function ChangeNotice({change,w}: {change?:ContextChange; w:Workflow}) {
+  return <div role="alert" className="space-y-1 rounded-xl bg-form-soft p-3">
+    <strong>{change?.kind === "tasks" ? "Related Ask AI tasks changed."
+      : change?.kind === "build" ? "Linked Build work changed."
+      : change?.kind === "guidance" ? "Product guidance or its supporting evidence changed."
+      : "Product guidance or related work changed."}</strong>
+    {change?.kind === "tasks" && <>
+      <p className="text-form-muted">When planned → Last check</p>
+      {(Object.keys(stages) as (keyof typeof stages)[]).map(key => {
+        const from = change.before?.[key] ?? 0, to = change.now?.[key] ?? 0;
+        return from === to ? null : <p key={key}>{stages[key]} · {from} → {to}</p>;
+      })}
+    </>}
+    {w.stage==="push" ? <p>Deployment is on hold. Check the current work before starting a new task.</p>
+      : revisionRequest(w) && <p>Review an updated plan before continuing.</p>}
+  </div>;
+}
+
+export function TaskReport({ w, change, outdated }: { w: Workflow; change?:ContextChange; outdated?:boolean }) {
   const result = w.result;
   return <div className="space-y-2 text-sm">
     <p className="font-semibold">{labels[w.stage]} · {routeLabel(w.route)}{w.automatic && " · Automatic"}</p>
@@ -49,7 +71,7 @@ export function TaskReport({ w }: { w: Workflow }) {
       {w.declined && <strong>Plan declined. No changes started.</strong>}
       {result.question ? <div className="rounded-xl bg-form-soft p-3"><strong>AI needs your answer</strong>
         <p>{result.question}</p></div> : !result.ok && <strong>Stopped for review</strong>}
-      {w.guidanceChanged ? <p role="alert">Product guidance or related work changed. Request a revised plan before continuing.</p>
+      {w.guidanceChanged ? !outdated && !w.declined && <ChangeNotice w={w} change={change} />
         : w.guidance?.review ? <p role="alert">Check product guidance before continuing. Clarify the feature in a revised plan.</p>
         : w.stage === "plan" && w.guidance?.label && <p className="text-form-muted">
           {w.guidance.match === "advisory" ? "Suggested feature" : "Selected feature"} · {w.guidance.label} · {w.guidance.count} approved
@@ -138,11 +160,17 @@ export function TaskAction({ w, choices, disabled, submit, decline, thread, stop
     return <>{action}{!next && <p role="status">Reconnect the fresh reviewer to replan this task.</p>}</>;
   if (!request) return action;
   if (!hasRoom(request)) return <>{action}{(!next || hasRoom(next)) && limit}</>;
+  const available = choices.includes(w.options.models.plan);
   if (!editing) return <div className="space-y-2">
     {action}
+    {w.stage === "plan" && w.guidanceChanged && !w.guidance?.review && w.result?.ok && !w.result.question && <>
+      <p>Keep the original request and check current guidance and work. No edits start until you approve the new plan.</p>
+      <FormButton variant="primary" size="sm" disabled={disabled || !available} onClick={() =>
+        submit(request,"Update the plan for my original request using the latest guidance and related work.")}>Update plan</FormButton>
+      {!available && <p role="status">The original planning model is unavailable.</p>}
+    </>}
     <FormButton size="sm" onClick={() => edit(true)}>{stopped ? "Replan stopped step" : w.result?.question ? "Answer question" : w.result?.ok ? "Request changes" : "Explain and replan"}</FormButton>
   </div>;
-  const available = choices.includes(w.options.models.plan);
   return <form className="space-y-3 rounded-xl bg-form-soft p-3 text-sm" onSubmit={event => {
     event.preventDefault();
     if (available && !disabled && note.trim()) submit(request, note);

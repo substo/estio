@@ -92,6 +92,14 @@ export const relatedCounts = z.object({
   return total <= 2147483647 && total > 0 && c.earlierRevision <= total;
 });
 export type ChatRequest = z.infer<typeof chatRequest>;
+// Only verified differences from the latest read. Never include a task ID,
+// question, prompt or internal freshness hash from a different conversation.
+const contextChange = z.discriminatedUnion("kind", [
+  z.object({kind:z.literal("build")}).strict(),
+  z.object({kind:z.literal("guidance")}).strict(),
+  z.object({kind:z.literal("tasks"), before:relatedCounts.nullable(), now:relatedCounts.nullable()}).strict(),
+]).refine(change => change.kind !== "tasks" || JSON.stringify(change.before) !== JSON.stringify(change.now));
+export type ContextChange = z.infer<typeof contextChange>;
 const cited = z.object({recordId:id, revision:z.number().int().positive()}).strict();
 export const chatGuidance = z.object({
   related: relatedCounts.optional(),
@@ -108,12 +116,14 @@ export const chatGuidance = z.object({
     value.rules.filter(rule => matchesLibraryRule(value.check!,rule)).length===1)));
 const askInput = z.object({ waiting:z.literal(true), inquiry:inquiryView.optional() }).strict();
 const turn = z.object({
+  change:contextChange.optional(),
   askInput:askInput.optional(),
   canReplan: z.literal(true).optional(),
   guidance:chatGuidance.optional(),
   id: uuid, workflow: workflow.optional(), question, answer: chatAnswer.nullable(), created: z.string().datetime(),
   status: z.enum(["queued", "sending", "answered", "uncertain", "blocked"]),
 }).strict().refine(t => (t.status === "answered") === (t.answer !== null) &&
+  (!t.change || (t.status === "answered" && t.workflow?.guidanceChanged && !!t.workflow.result && t.workflow.stage !== "ship")) &&
   (!t.askInput || (!t.workflow && t.status === "sending")));
 const summary = z.object({
   pending: z.enum(["active", "delayed"]).optional(),
@@ -144,10 +154,12 @@ export const chatSnapshot = z.object({
   relayIssue: z.literal("upgrade").optional(),
   busy: z.literal(true).optional(), online: z.boolean(), models: z.array(chatModel).max(16), threads: z.array(summary).max(50),
   thread: z.object({
+    productOutdated: z.literal(true).optional(),
     id: uuid, turns: z.array(turn).min(1).max(50),
     publication: z.object({ head:revision, revision, at:z.string().datetime(),
       included:z.enum(["yes","no","unknown"]) }).strict().optional(),
   }).strict().refine(value => {
+    if (value.turns.slice(0,-1).some(turn => turn.change)) return false;
     if (!value.publication) return true;
     const latest = value.turns.at(-1);
     if (latest?.status === "answered" && latest.workflow?.stage === "ship" && latest.workflow.result?.ok === false)
