@@ -25,7 +25,7 @@ The [full application rehearsal](full-application.md#task-evidence-and-delegatio
 1. Describe the outcome in Ask AI. Choose Review plan or Autonomous. Settings can limit the plan to one through six steps and request a fresh reviewer. The planner selects each step, model, effort and delegation within the allowed choices.
 2. Open the approved guidance under a reply. Inspect either the decision or its original feedback. A name match is advisory. Ambiguous scope requires clarification. Private comments and pending proposals stay outside the briefing.
 3. Answer a question or request a revision in the same conversation. The new plan needs fresh approval. Revisions retain the original checkout and comparison base. They clear automatic push.
-4. Cancel a queued step before the Mac claims it. Pause a running sequence after the current step. Reopen pending tasks from Home or Work. Use **Explain and replan** after a failed check.
+4. Cancel a queued step before the Mac claims it. Pause a running sequence after the current step. Use **Stop current run** to interrupt an eligible direct step. Reopen pending tasks from Home or Work. Use **Explain and replan** after a failed check.
 5. Check Work → Recent changes. A task branch push, a release request, a published commit and current inclusion have different meanings. The open feed checks pending publication requests. Refresh the feed after an external release. Check behavior separately.
 6. Choose a feature and edition in Product. Open **Linked chats and changes** for that record. Use **Open in Product** from a conversation to see the current feature. An unsent question stays in the tab.
 7. On Platform, use the directory at phone width. Use an exact email to locate memberships in the selected edition. The action checks administrator access. The email stays out of URLs and response data.
@@ -212,10 +212,10 @@ The [proxy test](reported-runtime.md#signed-requests-through-the-proxy) now cove
 
 | Outcome | Local evidence | Outstanding acceptance |
 | --- | --- | --- |
-| Owner task from a hint | Model planning, corrections, questions, checks and release review in one chat | One signed-in phone task with the updated relay, actual child evidence and keeper acceptance |
+| Owner task from a hint | Planning, corrections, questions, pause, stop, checks and release review in one chat | Signed-in phone task with the new relay, direct stop check, actual child evidence and keeper acceptance |
 | Reusable guidance | Selected or advisory feature, fresh approved evidence, related work checks and paired citations | Real first prompt in each supported external harness |
 | Comment to decision | Reported capture, exact retry, Locate, filing and separate owner consent and approval | Enrolled original request signer, production roles, keys, release gate and live owner test |
-| Discussion and release history | Conditional handoff rehearsal, explicit purpose choice, publication and rollback evidence | Independent destination inventory, verified prior run and a destination that can enforce one conditional acceptance |
+| Discussion and release history | Conditional handoff rehearsal, queued reference, delivery history, publication and rollback evidence | Independent destination inventory, verified prior run and a destination that can enforce one conditional acceptance |
 | Second project | Isolated console, repository maps, limited connectors, retention, disconnect and restore | Separate deployment, authenticated directory, live devices and recovery sign-off |
 
 Keep deployment approval separate from task approval. A T3 permission can still need the native application. The pilot has no implicit permission to use a second project or to send a saved comment. Never substitute example approvals or measured results for an owner decision.
@@ -263,7 +263,7 @@ The [delivery history](conditional-routing.md#read-delivery-history) at `70d19dc
 
 The [edit stop](../../app/%28main%29/dearbuild/owner-task-stop-edit.browser.test.ts) and [verification stop](../../app/%28main%29/dearbuild/owner-task-stop-verify.browser.test.ts) tests simulate a T3 wait failure after the stop command. A new relay poll resumes the original run without the interrupt tool. The edit test checks both the saved commit and uncommitted changes. The verification test checks that no push starts even with earlier permission.
 
-All 20 stop and relay checks passed. The focused suites had no skips. The scoped strict TypeScript check covered 246 changed files and their imports, excluding root `instrumentation.ts`. Git whitespace checks passed. The tests used isolated PostgreSQL, Chrome, simulated authentication and local fixtures. They did not build or change the live application, connect a real discussion or replace the Mac relay. The compiled listener still needs a new check with evidence version 2.
+All 20 stop and relay checks passed. The focused suites had no skips. The scoped strict TypeScript check covered 246 changed files and their imports, excluding root `instrumentation.ts`. Git whitespace checks passed. The tests used isolated PostgreSQL, Chrome, simulated authentication and local fixtures. They did not build or change the live application, connect a real discussion or replace the Mac relay. The [compiled listener check](full-application.md#stop-and-delivery-history--22-december-2026) subsequently passed with evidence version 2.
 
 ## Current combined verification
 

@@ -66,3 +66,11 @@ The separate strict TypeScript check passed for 211 changed files and their impo
 The isolated production-mode build of `c81d8e37d3880d76d93183875a9fc16dc9056f64` generated all 103 static pages. The [listener test](../../tests/dearbuild-built/relay.smoke.ts) passed with zero skips. It requested the optional Library check on Home without signing in. The compiled owner panel returned HTTP 403, a no-store response and only the error field. The relay preflight and both simulated capability settings passed. No task started.
 
 The temporary build used synthetic configuration, a private database and the standard release listener arguments. The runner removed the archive. No account signed in. No public traffic changed. The build skipped type validation as before. The existing protobuf import and Browserslist warnings remain. See [combined verification](implementation-progress.md#current-combined-verification) for the separate type check and signed-in simulations.
+
+## Stop and delivery history · 22 December 2026
+
+The isolated application build at `d1cdf17cc1d4afcd62a706300b06fe8f6579b625` generated all 103 static pages. The compiled listener passed one test with no skips. It checked the public build ID against the authenticated relay preflight. It confirmed task evidence version 2, the planner heartbeat, access denial for anonymous owner requests and the closed Review endpoint. The script removed the build directory.
+
+The build skips type validation. The separate strict check passed for 246 changed files and their imports, excluding root `instrumentation.ts`. The existing protobuf dynamic dependency and outdated browser data warnings remain. Node also warned about `module.register()` in the test runner.
+
+The test used temporary PostgreSQL, local Git and simulated T3. It did not issue a real interrupt, apply a production migration, deploy a build or change the running Mac relay.

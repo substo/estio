@@ -6,6 +6,10 @@ The [original plan](../dearbuild-implementation-plan.md) asks the team to explai
 
 The dashboard can plan work. The biggest gap comes after the first plan. The owner can approve it, but cannot reliably manage revisions, permission requests, failed checks and release confirmation inside DearBuild.
 
+## Follow-up · 22 December
+
+The findings below describe the earlier serving pilot. The local candidate now lets the owner revise a plan, answer ordinary T3 questions and recover from failed verification. It also checks changed guidance before edits and retains publication history. Native command permissions still require T3. See [what is ready and what needs live verification](implementation-progress.md#release-conditions-for-this-candidate).
+
 ## What the pilot delivers
 
 1. **Workspace — live for one project.** Home, Product, Chats, Work, Playbook and Settings share a private owner dashboard. The owner confirmed 40 features. The [14 setup proposals](../2026-12-20-dearbuild/pilot-import.md) require individual decisions. Catalog confirmation gives no approval. The list alone cannot establish that the map covers every screen or stays current after releases.
