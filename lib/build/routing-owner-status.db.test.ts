@@ -50,6 +50,8 @@ test("saved routing status through the original owner's Product memory POST", { 
   }
   const read = async (id: string = eventId) =>
     routingStatusFor(id).parse(await send(make(JSON.stringify({ ...input, eventId: id }))));
+  const historyRequest=(id:string=eventId)=>make(JSON.stringify({...input,eventId:id,includeAttempts:true}));
+  const history=async (id:string=eventId)=>routingStatusFor(id,0,true).parse(await send(historyRequest(id)));
   const deny = () => send(make(), 403);
   const preview = (classificationRevision: number, id: string = eventId) =>
     ({ action: "preview-review-note-routing", eventId: id, classificationRevision } satisfies OwnerMemoryRequest);
@@ -265,6 +267,12 @@ test("saved routing status through the original owner's Product memory POST", { 
     await checkPreview(1, "delivery", { ...possible, state: "verified-rejection" });
     await db.buildRoutingAttempt.create({ data: retry });
     await check(first, outstanding);
+    const historyBefore=await snapshot();
+    const attempts=(await history())?.attempts;
+    assert.deepEqual(attempts?.map(a=>[a.sequence,a.state,!!a.receivedAt]),[
+      [2,"possible-send",false],[1,"verified-rejection",true],
+    ]);
+    assert.deepEqual(await snapshot(),historyBefore);
     assert.deepEqual(await read(other), { eventId: other, current: { ...first, revision: 4 }, delivery: missing });
   });
 
@@ -317,6 +325,13 @@ test("saved routing status through the original owner's Product memory POST", { 
     } });
     await check(removed, { ...historical, state: "confirmed" });
     await checkPreview(3, "delivery", { ...historical, state: "confirmed" });
+    const data=await history();
+    assert.deepEqual(data?.attempts?.map(a=>[a.sequence,a.classificationRevision,a.state]),
+      [[2,1,"confirmed"],[1,1,"verified-rejection"]]);
+    assert.equal(data?.current?.target,null);
+    assert.doesNotMatch(JSON.stringify(data), /attemptId|receiptId|talkId|threadId|Private|workerId|historyProofId/);
+    assert.equal(await history(foreign),null);
+    assert.equal(await history(substo),null);
     session.userId = "second";
     try { assert.equal(await read(), null); } finally { session.userId = "clerk"; }
     assert.equal(await read(substo), null);
@@ -324,6 +339,8 @@ test("saved routing status through the original owner's Product memory POST", { 
 
   await t.test("session, owner or administrator loss during the receipt lookup suppresses the complete result", async () => {
     const saved = session.sessionId;
+    await blocked(receiptLock,()=>send(historyRequest(),403),async()=>{session.sessionId="replacement";});
+    session.sessionId=saved;
     await blocked(receiptLock, deny, async () => { session.sessionId = "replacement"; });
     session.sessionId = saved;
     await blocked(receiptLock, deny, async tx => {
@@ -338,6 +355,18 @@ test("saved routing status through the original owner's Product memory POST", { 
     assert.equal((await read())?.delivery.state, "confirmed");
   });
 
+  await t.test("a duplicated historical attempt cannot supply a history",async()=>{
+    run(`ALTER TABLE "BuildRoutingAttempt" RENAME TO original_attempts;
+      CREATE TABLE "BuildRoutingAttempt" AS TABLE original_attempts;
+      INSERT INTO "BuildRoutingAttempt" SELECT * FROM original_attempts WHERE sequence=1`);
+    try {
+      const result=await history();
+      assert.equal(result?.attempts,undefined);
+      assert.deepEqual(result?.delivery,{state:"unknown",reason:"inconsistent"});
+    } finally {
+      run('DROP TABLE "BuildRoutingAttempt"; ALTER TABLE original_attempts RENAME TO "BuildRoutingAttempt"');
+    }
+  });
   await t.test("a broken predecessor in an isolated restore copy cannot prove delivery", async () => {
     run(`ALTER TABLE "BuildRoutingReceipt" RENAME TO original_receipts;
       CREATE TABLE "BuildRoutingReceipt" AS SELECT * FROM original_receipts WHERE outcome='confirmed'`);

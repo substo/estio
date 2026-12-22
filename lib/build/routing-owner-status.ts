@@ -5,7 +5,7 @@ import { AssociationConflict, associationEvidenceDigest, type AssociationScope }
 import { libraryAssociationSnapshot } from "./review-note-features";
 import { withLibraryReviewNote, type ReviewHistoryEntry, type SavedNote } from "./review-note-history";
 import { ownerRoutingEnabled } from "./owner-filing-access";
-import { waitingStatus, type RoutingStatus } from "./routing-owner-status-api";
+import { attemptLimit, routingStatusFor, waitingStatus, type RoutingStatus } from "./routing-owner-status-api";
 
 type Tx = Pick<Prisma.TransactionClient, "$queryRaw">;
 type Choice = Pick<BuildReviewNoteAssociation, "revision" | "expectedRevision" | "authorId" | "editionKey" |
@@ -93,8 +93,46 @@ export async function currentRequest(tx: Tx, scope: AssociationScope, note: Save
   if (prior.state === "unknown" && prior.reason !== "inconsistent") return filing;
 }
 
-export function readRoutingStatus(eventId: string, entry: ReviewHistoryEntry) {
+// Include one extra predecessor to verify the oldest visible retry. No
+// destination, worker, internal receipt ID or discussion text leaves the server.
+async function withAttempts(tx:Tx,scope:AssociationScope,status:RoutingStatus):Promise<RoutingStatus> {
+  const {delivery}=status;
+  if (delivery.state==="unknown") return status;
+  const rows=await tx.$queryRaw<{
+    sequence:number; classificationRevision:number; attemptedAt:Date; receivedAt:Date|null;
+    previousReceiptId:string|null; receiptId:string|null; outcome:string|null; filed:boolean;
+  }[]>`
+    SELECT a.sequence, a."classificationRevision", a."recordedAt" AS "attemptedAt",
+      a."previousReceiptId", r."receiptId", r."recordedAt" AS "receivedAt", r.outcome,
+      (j.disposition='request' AND j."featureId" IS NOT NULL AND j."featureRevision" IS NOT NULL
+       AND j."authorId"=${scope.authorId} AND j."editionKey"=${scope.editionKey}) AS filed
+    FROM public."BuildRoutingAttempt" a
+    LEFT JOIN public."BuildReviewNoteAssociation" j ON j."projectId"=a."projectId" AND j."eventId"=a."eventId"
+      AND j.revision=a."classificationRevision"
+    LEFT JOIN public."BuildRoutingReceipt" r ON r."projectId"=a."projectId" AND r."attemptId"=a."attemptId"
+    WHERE a."projectId"=${scope.projectId} AND a."eventId"=${scope.eventId}
+    ORDER BY a.sequence DESC LIMIT ${attemptLimit+2}`;
+  const inconsistent:RoutingStatus={...status,delivery:{state:"unknown",reason:"inconsistent"}};
+  if (rows.length!==Math.min(delivery.sequence,attemptLimit+2) || !rows.every((row,i)=>
+    row.sequence===delivery.sequence-i && row.filed &&
+    (i===0 || row.outcome==="rejected") &&
+    (row.outcome===null ? !row.receiptId && !row.receivedAt :
+      (row.outcome==="rejected" || row.outcome==="confirmed") && row.receiptId && row.receivedAt) &&
+    (row.sequence===1 ? row.previousReceiptId===null :
+      !!row.previousReceiptId && (i===rows.length-1 || row.previousReceiptId===rows[i+1].receiptId))
+  )) return inconsistent;
+  const attempts=rows.slice(0,attemptLimit).map(row=>({
+    sequence:row.sequence, classificationRevision:row.classificationRevision,
+    attemptedAt:row.attemptedAt.toISOString(),receivedAt:row.receivedAt?.toISOString() ?? null,
+    state:row.outcome===null ? "possible-send" : row.outcome==="confirmed" ? "confirmed" : "verified-rejection",
+  }));
+  const result=routingStatusFor(scope.eventId,0,true).safeParse({...status,attempts});
+  return result.success && result.data ? result.data : inconsistent;
+}
+
+export function readRoutingStatus(eventId: string, entry: ReviewHistoryEntry, includeAttempts=false) {
   return withRoutingStatus(eventId, entry, async (tx, scope, _recordedAt, status) => {
+    if (includeAttempts && status.delivery.state!=="unknown") return withAttempts(tx,scope,status);
     if (!ownerRoutingEnabled() || !status.current || status.delivery.state!=="unknown" ||
         status.delivery.reason==="inconsistent") return status;
     const queue=(await import("./routing-entry")).routingEntry()?.queue;

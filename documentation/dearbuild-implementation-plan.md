@@ -314,6 +314,8 @@ Follow the [review access plan](2026-12-19-dearbuild/phase-3.md#32--authorize-re
 | 4.5 | A | 4.4 | Trace changed files through old and new consumers, explicit links and affected features. Compare evidence, accepted criteria, tests and runtime checks. Record deployed code separately from verified behavior. Save bounded findings with citations and create a reviewable diff for contradictions. A rollback changes current observations and preserves intent. |
 | 4.6 | S | 4.5 | Use approved watched sources to investigate a specific evidence gap. Deduplicate by release, feature, source digest and analysis version. Respect the approved models, usage budget, pause and device readiness. Store dated citations. Treat external content as untrusted evidence. |
 
+[Delivery history](2026-12-21-dearbuild/conditional-routing.md#read-delivery-history) shows the original owner up to 20 attempts, including rejections before a later confirmation. The dashboard identifies earlier filings separately. Reading history starts no work.
+
 ### First routing milestone
 
 The [unmatched request journey](2026-12-21-dearbuild/conditional-routing.md#plan-an-unmatched-request) opens a Review plan only after a positive check of the empty discussion inventory, current filing and planning policy. The owner writes a separate request. A simulated relay received only the new request and permitted project context. Live routing remains closed.

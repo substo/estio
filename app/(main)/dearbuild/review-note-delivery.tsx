@@ -157,9 +157,11 @@ export function useCommentDelivery({ eventId, session, filing, visible, comparis
     }
   }
 
-  async function run(kind: "delivery" | "preview" | "recover", choice?: string, watching=false) {
+  async function run(kind: "delivery" | "preview" | "recover" | "attempts", choice?: string, watching=false) {
     if (check?.state === "staging" || blocked || filedComments.pending() || !session.canRequest() || check?.state === "invalid") return;
     if (kind === "recover" && (pending.current || !clarification?.recover)) return;
+    const prior=kind==="attempts" && check?.state==="ready" ? check.data.delivery : undefined;
+    if (kind==="attempts" && (!prior || prior.state==="unknown" || pending.current || stale)) return;
     const previous = kind === "preview" && check?.state === "ready" ? check : undefined;
     if (kind === "preview" && (!previous || pending.current || previous.version !== filedComments.version()
       || (previous.data.current?.revision ?? 0) < readMinimum())) return;
@@ -231,7 +233,7 @@ export function useCommentDelivery({ eventId, session, filing, visible, comparis
         const result = routingPreviewFor(eventId, classificationRevision).parse(value);
         if (result === null) return missing();
         setCheck({ ...previous, state: "ready", advice: deliveryHold ? undefined : result.advice,
-          clarification: deliveryHold, data: { ...previous.data, delivery: result.delivery } });
+          clarification: deliveryHold, data: { ...previous.data, delivery: result.delivery, attempts:undefined, queue:undefined } });
         return;
       }
       if (kind === "recover") {
@@ -239,11 +241,23 @@ export function useCommentDelivery({ eventId, session, filing, visible, comparis
         await clarification?.recover?.(eventId);
         if (!active()) return;
       }
-      const input = routingStatusRequest.parse({ action: "read-review-note-routing", eventId });
+      const input = routingStatusRequest.parse({ action: "read-review-note-routing", eventId,
+        ...(kind==="attempts" ? {includeAttempts:true} : {}) });
       const value = await session.request(input);
       if (!active()) return;
       const needsRefresh = changed();
-      const data = routingStatusFor(eventId, readMinimum()).parse(value);
+      const data = routingStatusFor(eventId, readMinimum(),kind==="attempts").parse(value);
+      if (data && prior && prior.state!=="unknown") {
+        const latest=data.delivery;
+        const seen=data.attempts?.find(row=>row.sequence===prior.sequence);
+        if (latest.state==="unknown") {
+          if (latest.reason!=="inconsistent") throw Error("Missing delivery evidence");
+        } else if (latest.sequence<prior.sequence || (prior.state==="confirmed" && latest.sequence!==prior.sequence) ||
+            (seen && (seen.classificationRevision!==prior.classificationRevision ||
+              (prior.state!=="possible-send" && prior.state!==seen.state)))) {
+          throw Error("Delivery evidence changed");
+        }
+      }
       if (data?.current) filedComments.remember(eventId, data.current.revision, true);
       if (needsRefresh) return setCheck({ state: "changed" });
       if (data === null) return missing();
@@ -294,7 +308,7 @@ export function useCommentDelivery({ eventId, session, filing, visible, comparis
     recover: clarification?.recover && !stale && (check?.state === "queued" || check?.state === "uncertain" ||
       (check?.state === "ready" && check.data.delivery.state === "possible-send"))
       ? () => void run("recover") : undefined,
-    refresh: () => void run("delivery"), preview: () => void run("preview"), choose: (choice: string) => void run("preview", choice) };
+    attempts: () => void run("attempts"), refresh: () => void run("delivery"), preview: () => void run("preview"), choose: (choice: string) => void run("preview", choice) };
 }
 
 export function CommentDelivery({ delivery, comparison, draftPlan }: {
@@ -344,6 +358,7 @@ export function CommentDelivery({ delivery, comparison, draftPlan }: {
             <p>Check the confirmed purposes before you preview routing again.</p>}
         </div>}
       </div>
+      {check.state==="ready" && check.data.attempts && <DeliveryHistory status={check.data} trigger={toggleButton} />}
       {clarification?.advice === "wait" && delivery.watch && <div className="space-y-2">
         <p>{delivery.watching ? "Checking every 15 seconds while this view stays open." :
           "Check this discussion every 15 seconds for up to 3 minutes."} Nothing is sent without your confirmation.</p>
@@ -394,6 +409,10 @@ export function CommentDelivery({ delivery, comparison, draftPlan }: {
           delivery.recover?.();
         }}>Find receipt</FormButton>
       </div>}
+      {check.state==="ready" && check.data.delivery.state!=="unknown" && !check.data.attempts &&
+        <FormButton size="sm" aria-disabled={blocked} onClick={()=>{
+          if (!blocked) { toggleButton.current?.focus(); delivery.attempts(); }
+        }}>Show delivery history</FormButton>}
       {check.state !== "invalid" && check.state !== "staging" && <FormButton size="sm" aria-disabled={blocked} onClick={refresh}>Refresh delivery</FormButton>}
     </section>}
   </div>;
@@ -438,7 +457,33 @@ function DeliveryResult({ status, comparison, advice, pendingWait }: {
         {status.queue.state==="held" && <p>The checks stopped delivery. Preview routing to review the current options.</p>}
         {status.queue.state==="expired" && <p>The 10-minute wait ended.</p>}
         <p>No delivery attempt was recorded.</p>
-      </> : describeRoutingDelivery(status)}</dd>
+      </> : describeRoutingDelivery(status)}
+      </dd>
     </div>}
   </dl>;
+}
+
+function DeliveryHistory({status,trigger}:{status:RoutingStatus; trigger:{current:HTMLButtonElement|null}}) {
+  const title=useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(()=>{
+    // Leave the long list out of the live region. Never move focus if
+    // the owner has already gone to another control while waiting.
+    if (trigger.current===document.activeElement) title.current?.focus();
+  },[trigger]);
+  const {attempts,current}=status;
+  if (!attempts) return null;
+  return <section className="space-y-1">
+    <h4 ref={title} tabIndex={-1} className="font-medium">Delivery history</h4>
+    {attempts.at(-1)!.sequence>1 && <p>Showing the latest {attempts.length} attempts.</p>}
+    <ol className="divide-y divide-form-line" aria-label="Delivery attempts, newest first">
+      {attempts.map(row=><li key={row.sequence} className="py-2">
+        <p>Attempt {row.sequence} · Filing change {row.classificationRevision}
+          {row.classificationRevision!==current?.revision && " · Earlier filing"}</p>
+        <p className="fm-meta">Recorded <time dateTime={row.attemptedAt}>{new Date(row.attemptedAt).toLocaleString()}</time></p>
+        <p>{row.receivedAt ? <>{row.state==="confirmed" ? "Confirmed" : "Rejected"}{" "}
+          <time dateTime={row.receivedAt}>{new Date(row.receivedAt).toLocaleString()}</time></> :
+          "No receipt yet. Delivery is uncertain."}</p>
+      </li>)}
+    </ol>
+  </section>;
 }

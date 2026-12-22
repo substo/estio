@@ -93,9 +93,9 @@ async function routing(input: Extract<OwnerMemoryRequest,{action:"preview-review
     if (result === "busy" || result === "changed") return failure(409, "Product memory conflict");
     return Response.json(routingPreviewFor(input.eventId, input.classificationRevision).parse(result), { headers });
   }
-  const result = await readRoutingStatus(input.eventId, entry);
+  const result = await readRoutingStatus(input.eventId, entry, input.includeAttempts);
   if (result === "busy") return failure(409, "Product memory conflict");
-  return Response.json(routingStatusFor(input.eventId).parse(result), { headers });
+  return Response.json(routingStatusFor(input.eventId,0,input.includeAttempts).parse(result), { headers });
 }
 
 export async function POST(request: Request) {

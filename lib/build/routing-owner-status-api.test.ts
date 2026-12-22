@@ -37,6 +37,29 @@ test("only the requested event, saved choice and coherent attempt result cross t
   }
 });
 
+test("a bounded history follows the latest result and includes only rejected predecessors",()=>{
+  const request={...input,includeAttempts:true};
+  assert.deepEqual(routingStatusRequest.parse(request),request);
+  assert.equal(routingStatusRequest.safeParse({...request,includeAttempts:false}).success,false);
+  const history=routingStatusFor(eventId,3,true);
+  const at="2026-12-22T10:00:00.000Z";
+  const first={sequence:2,classificationRevision:3,state:"confirmed",attemptedAt:at,receivedAt:at};
+  const prior={...first,sequence:1,classificationRevision:1,state:"verified-rejection"};
+  const result={...value,attempts:[first,prior]};
+  assert.deepEqual(history.parse(result),result);
+  assert.equal(schema.safeParse(result).success,false);
+  for (const attempts of [undefined,[],[first],[first,first],[prior,first],[{...first,state:"verified-rejection"},prior],
+    [first,{...prior,state:"confirmed"}],[first,{...prior,attemptId:"private"}],[first,{...prior,receivedAt:null}],
+    [first,{...prior,classificationRevision:4}],[{...first,attemptedAt:"invalid"},prior]]) {
+    assert.equal(history.safeParse({...result,attempts}).success,false);
+  }
+  const long={...result,delivery:{...delivery,sequence:21},
+    attempts:[{...first,sequence:21},...Array.from({length:19},(_,i)=>({...prior,sequence:20-i}))]};
+  assert.deepEqual(history.parse(long),long);
+  assert.equal(history.safeParse({...long,attempts:[...long.attempts,prior]}).success,false);
+  assert.equal(history.safeParse({...result,delivery:{state:"unknown",reason:"held"}}).success,false);
+});
+
 test("absence never proves an unsent note and old results refer only to their own revision", () => {
   for (const reason of ["held", "no-evidence", "inconsistent"]) {
     const status = schema.parse({ eventId, current: null, delivery: { state: "unknown", reason } });

@@ -128,6 +128,39 @@ for (const width of [390, 1440]) test(`checks delivery by keyboard with filing d
   assert.equal(await count(), 6);
 });
 
+for(const width of [390,1440]) test(`inspect a receipt after a corrected filing without new work at ${width}px`,async t=>{
+  const {page,press,dialog,count,button}=await start(t,width);
+  const delivery={...possibleSend,state:"confirmed",sequence:2,relation:"superseded"};
+  const result={eventId,current:{...currentRequest,revision:2},delivery};
+  const row={classificationRevision:1,attemptedAt:recordedAt,receivedAt:recordedAt};
+  const attempts=[{...row,sequence:2,state:"confirmed"},{...row,sequence:1,state:"verified-rejection"}];
+  await press("Check delivery");
+  await call(page,3,memory,routing);
+  await reply(page,3,200,result);
+  await press("Show delivery history");
+  await call(page,4,memory,{...routing,includeAttempts:true});
+  await reply(page,4,200,{...result,attempts});
+  const list=dialog.getByRole("list",{name:"Delivery attempts, newest first"});
+  await list.waitFor({timeout:4000});
+  assert.equal(await dialog.getByRole("heading",{name:"Delivery history"}).evaluate(el=>el===document.activeElement),true);
+  const items=list.getByRole("listitem");
+  assert.equal(await items.count(),2);
+  assert.match(await items.first().innerText(),/Attempt 2 · Filing change 1 · Earlier filing[\s\S]*Confirmed/);
+  assert.match(await items.last().innerText(),/Attempt 1 · Filing change 1 · Earlier filing[\s\S]*Rejected/);
+  assert.equal(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth),true);
+  await press("Preview routing");
+  await call(page,5,memory,preview(2));
+  await reply(page,5,200,{eventId,classificationRevision:2,advice:"delivery",delivery});
+  await button("Show delivery history").waitFor({timeout:4000});
+  assert.equal(await list.count(),0);
+  await press("Show delivery history");
+  await call(page,6,memory,{...routing,includeAttempts:true});
+  await reply(page,6,200,{...result,attempts:[attempts[0]]});
+  await page.clock.runFor(50);
+  assert.equal(await list.count(),0);
+  assert.equal(await count(),7);
+});
+
 test("delivery scopes names, drops older checks at the same revision and rejects invalid evidence", async t => {
   const { page, press, dialog, count } = await start(t, 390);
   const delivery = dialog.getByRole("region", { name: "Delivery check" });
@@ -296,7 +329,7 @@ test("routing advice uses the response’s own delivery evidence and requires a 
     ["Current assignment at last check", "Routing advice", "Delivery evidence"]);
   assert.equal(await delivery.getByText(/Routing is on hold/).count(), 0);
   assert.equal(await delivery.getByRole("link").count(), 0);
-  assert.deepEqual(await delivery.getByRole("button").allTextContents(), ["Refresh delivery"]);
+  assert.deepEqual(await delivery.getByRole("button").allTextContents(), ["Show delivery history", "Refresh delivery"]);
   await review(10, snapshot(2));
   assert.equal(await why.inputValue(), "Unsent reason");
   await press("Refresh filing");

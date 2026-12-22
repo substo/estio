@@ -2,6 +2,18 @@
 
 In Saved comments, open the original, choose **Check delivery**, then **Preview routing**. Choose the intended result. **Confirm and queue reference** authorizes one reference. It does not disclose the comment or goal. It starts no work. After a queued request or missing reply, choose **Find receipt** directly. This checks only the original destination. DearBuild reads the current filing and delivery history before displaying confirmation. A correction cannot transfer an earlier receipt to a new filing.
 
+## Read delivery history
+
+Open **Saved comments**. Choose an original. Select **Check delivery**. If the check finds a recorded attempt, select **Show delivery history**. The newest attempt appears first. Each row identifies the filing change that applied at the time. A later correction or removal cannot acquire that result.
+
+**Recorded** gives the time the system stored the attempt. A separate timestamp identifies the receipt. An attempt can exist even if no message arrived. A missing receipt leaves the result uncertain. A confirmed delivery does not prove that work started.
+
+The owner can inspect up to 20 attempts. The view indicates when earlier attempts exist. A new preview or delivery check clears the earlier list. Use **Show delivery history** again to read a fresh list. A new check never authorizes delivery.
+
+The [optional status request](../../lib/build/routing-owner-status-api.ts) accepts `includeAttempts: true`. Ordinary reads retain their original contract. The [server](../../lib/build/routing-owner-status.ts) checks the current owner, original author and filing in the same transaction. The attempt order must be contiguous. Each retry must reference the preceding rejection. The service checks the predecessor at the display boundary. It withholds the list if records disagree. This is a bounded check of the displayed evidence. It does not certify the full archive.
+
+The browser receives no discussion ID, worker ID, proof, receipt identifier or message text. No new roles or tables are necessary. Check read permission for the two recorded timestamps before enabling the pilot. The [phone journey](../../app/%28main%29/dearbuild/delivery-history.browser.test.ts) uses 21 local attempts and a confirmation after removal. It checks access loss and verifies that the view changes no data.
+
 ## Server conditions
 
 Apply the additive 20261221160000_dearbuild_routing_dispatch migration with the release. Preserve the binding table in every backup with the inbox, attempts and receipts. The immutable row stores digests, a public-key fingerprint and an expiry. It holds no message, session, raw discussion ID or reusable permission. A previous client can still read its attempt rows. Do not mix writers. An older client cannot validate a new signed receipt. Close the switch before rollback. Keep the table and restore with delivery closed until the complete signed history and grants are reconciled.
