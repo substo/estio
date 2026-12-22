@@ -1,5 +1,5 @@
 import { boundMode, checkMode, taskMode, type BoundMode, type TaskMode } from "./chat-access";
-import { activeChat, exclusivePoll, type ActiveChat } from "./chat-active";
+import { activeChat, exclusivePoll, maxBranchRechecks, type ActiveChat } from "./chat-active";
 import { delegationBaseline, settledWork, watchDelegation } from "./chat-delegation";
 import { inspectDelegatedInquiry, inspectInquiry, runningInputPending } from "./chat-inquiry";
 import { chatReceipt } from "./chat-receipt";
@@ -14,7 +14,7 @@ import { planningContext } from "./plan-context";
 import { isPilotRepository, localGit } from "../../lib/build/worker-diagnostics";
 import { privateDirectory, readPrivateJson, writePrivateJson } from "../../lib/build/worker-storage";
 
-import { prepareTask, taskResult, verifyRemote, verifySelection } from "./chat-task-bridge";
+import { prepareTask, RemoteReadUnavailable, taskResult, verifyRemote, verifySelection } from "./chat-task-bridge";
 import type { InterruptRun } from "./t3-mcp";
 import { taskBranch, mayInterrupt, needsChild, requiresSubagents, requiredRoutes, reportText, routeIds, routes } from "../../lib/build/chat-task";
 
@@ -533,6 +533,14 @@ async function followRun(config:Connection,call:Call,relay:Relay,running:ActiveC
     store?.clear();
     return true;
   } catch (error) {
+    // Keep the original deadline and claim. The next poll reauthorizes
+    // the same completed run and checks the branch without a second send.
+    const failures = running.branchReadFailures ?? 0;
+    if (error instanceof RemoteReadUnavailable && w?.stage === "push" && active &&
+        failures < maxBranchRechecks && Date.now() < deadline) {
+      active.save({...running, attempted:[...attempted], branchReadFailures:failures+1});
+      throw error;
+    }
     if (!preserve) {
       await relay({ action: "stop", ...ticket }).catch(() => undefined);
       active?.clear();

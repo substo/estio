@@ -10,6 +10,7 @@ import { privateRecord } from "./chat-receipt";
 
 const id = z.string().min(1).max(500).regex(/^[^\s\x00-\x1f]+$/);
 const identity = z.tuple([z.string(),z.string()]);
+export const maxBranchRechecks = 2;
 const active = z.object({
   task: chatAssignment, runtimeMode: taskMode.optional(),
   start: z.object({
@@ -19,6 +20,7 @@ const active = z.object({
   thread:id,run:id,count:z.number().int().positive(),
   deadline:z.number().int().positive(), children:z.array(id).max(2000).nullable(),
   attempted:z.array(inquiryRef).max(256),
+  branchReadFailures:z.number().int().min(1).max(maxBranchRechecks).optional(),
   // Record the attempt before calling T3. Only a terminal wait can advance it.
   interrupt:z.enum(["attempted","observed"]).optional(),
 }).strict();

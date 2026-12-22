@@ -8,7 +8,29 @@ import { requiredRoutes, turnsNeeded, revisionRequest, advance, defaults, nextCo
 import type { Assignment, RelayRequest } from "../../lib/build/owner-chat-protocol";
 import { planningContext } from "./plan-context";
 import { approvedCatalog, runChatPoll } from "./owner-chat-bridge";
-import { taskResult, verifySelection, waitForCheckout } from "./chat-task-bridge";
+import { RemoteReadUnavailable, taskResult, verifyRemote, verifySelection, waitForCheckout } from "./chat-task-bridge";
+
+test("an absent, malformed or contradictory task ref cannot count as a temporary outage", t => {
+  const {directory,checkout} = taskRepo(t);
+  const branch = taskBranch(randomUUID());
+  const origin = offlineTaskRef(t,directory,branch);
+  const head = "a".repeat(40);
+  const line = head+"\trefs/heads/"+branch+"\n";
+  const read = () => verifyRemote(checkout,branch,head);
+  const respond = (output:string, status:number) => {
+    writeFileSync(directory+"/bin/response",output);
+    writeFileSync(directory+"/bin/status",String(status));
+  };
+  respond("",128);
+  assert.throws(read, RemoteReadUnavailable);
+  for (const [output,status] of [["",0],["",1],[line,128],[line+line,0],[line.trim(),0],[" "+line,0]] as const) {
+    respond(output,status);
+    assert.throws(read,/Unverified DearBuild task/);
+  }
+  respond(line,0);
+  read();
+  assert.deepEqual(origin.reads(),Array(8).fill("refs/heads/"+branch));
+});
 
 test("A short catalog admits only exact configured models and their explicit effort choices",async()=>{
   const models=["gpt-6.2-sol","gpt-6.3-astra"];

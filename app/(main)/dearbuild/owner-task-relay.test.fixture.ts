@@ -10,7 +10,7 @@ import { runChatPoll } from "../../../scripts/build/owner-chat-bridge";
 import { offlineTaskRef, taskRepo } from "../../../scripts/build/chat-task-repo.test.fixture";
 import { taskWorkspace } from "./owner-task.test.fixture";
 
-export async function phoneRelease(t: TestContext, bin: string, scenario: "late-result" | "review" | "failed-handoff" | "lost-reply" | "auto" | "recovery" | "model-setup" | "unusable-plan" | "external" | "queued-publication" | "interrupt" | "late-stop" | "swapped-stop" | "stop-edit" | "stop-verify") {
+export async function phoneRelease(t: TestContext, bin: string, scenario: "late-result" | "review" | "failed-handoff" | "lost-reply" | "auto" | "recovery" | "model-setup" | "unusable-plan" | "external" | "queued-publication" | "interrupt" | "late-stop" | "swapped-stop" | "stop-edit" | "stop-verify" | "branch-recovered" | "branch-mismatch" | "branch-outage") {
   const failed = scenario === "failed-handoff";
   const recovery = scenario === "recovery";
   const lostReply = scenario === "lost-reply";
@@ -18,7 +18,8 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "late-
   const stopMode = stopAt>1 || ["interrupt","late-stop","swapped-stop"].includes(scenario);
   const stopped = scenario==="interrupt" || stopAt>1;
   const unusable = scenario === "unusable-plan";
-  const automatic = scenario === "late-result" || scenario === "auto" || stopMode || unusable;
+  const checkBranch = scenario.startsWith("branch-");
+  const automatic = checkBranch || scenario === "late-result" || scenario === "auto" || stopMode || unusable;
   let beats=0;
   const stops:string[][]=[];
   const { session, post, relay, secret, db, web, sql } = await taskWorkspace(t, bin);
@@ -32,7 +33,7 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "late-
   const baseline = git("-C", root, "rev-parse", "HEAD");
   const projectId = "test-project", threadId = "private-thread";
   const models = ["gpt-6.2-sol","gpt-6.3-astra"];
-  const full = scenario === "late-result" || scenario === "review" || scenario === "auto" || scenario === "model-setup";
+  const full = checkBranch || scenario === "late-result" || scenario === "review" || scenario === "auto" || scenario === "model-setup";
   const runtimeMode = full ? "full-access" : "approval-required";
   const config = {root, checkout, directory, projectId, tasks:true, models, fullAccess:full,
     interrupt:stopMode ? async (...ids:string[]) => {
@@ -527,6 +528,34 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "late-
     assert.equal(sent.length,4);
     assert.equal((await db.buildChatTurn.findFirstOrThrow({where:{ordinal:4}})).status,"sending");
     assert.deepEqual(origin.reads(),[]);
+  }
+  if (checkBranch) {
+    const status = async () => (await db.buildChatTurn.findFirstOrThrow({where:{ordinal:4}})).status;
+    origin.unavailable();
+    const failures = scenario==="branch-mismatch" ? 1 : 2;
+    for (let i=1;i<=failures;i++) {
+      await assert.rejects(poll());
+      assert.equal(await status(),"sending");
+      assert.deepEqual(origin.reads(),Array(i).fill("refs/heads/"+branch));
+      assert.equal(sent.length,4);
+    }
+    if (scenario==="branch-recovered") {
+      origin.record(changed);
+      assert.equal(await poll(),true);
+      assert.equal(await status(),"answered");
+    } else {
+      if (scenario==="branch-mismatch") origin.record(baseline);
+      await assert.rejects(poll());
+      assert.equal(await status(),"uncertain");
+    }
+    assert.equal(await poll(),false);
+    await page.clock.runFor(3500);
+    if (scenario==="branch-recovered") await button("Request deployment").waitFor();
+    else assert.equal(await button("Request deployment").count(),0);
+    assert.equal(await button("Push task branch").count(),0);
+    assert.deepEqual(origin.reads(),Array(failures+1).fill("refs/heads/"+branch));
+    assert.equal(sent.length,4);
+    return;
   }
   assert.equal(await poll(),true);
   assert.deepEqual(origin.reads(),["refs/heads/"+branch]);

@@ -38,6 +38,8 @@ if [ "$1" = ls-remote ]; then
     [ "$4" = refs/heads/${branch} ] || exit 4
   cd "$(dirname "$0")"
   printf '%s\\n' "$4" >> reads
+  [ ! -f offline ] || exit 128
+  if [ -f response ]; then cat response; exit "$(cat status)"; fi
   printf '%s\\t%s\\n' "$(cat head)" "$4"
   exit 0
 fi
@@ -48,9 +50,11 @@ exec "${git}" "$@"
   process.env.PATH = bin+":"+oldPath;
   t.after(()=>{process.env.PATH=oldPath;});
   return {
+    unavailable:()=>writeFileSync(bin+"/offline",""),
     record(head:string) {
       if (!/^[a-f0-9]{40}$/.test(head)) throw Error("Expected one test commit");
       writeFileSync(bin+"/head",head);
+      rmSync(bin+"/offline",{force:true});
     },
     reads:()=>readFileSync(bin+"/reads","utf8").split("\n").filter(Boolean),
   };

@@ -66,6 +66,22 @@ The server checks the heartbeat deadline when it writes the result. A new worker
 
 For a successful paused plan, open **Chats** and select **Request changes**. Describe what to recheck. Select **Revise plan**. The revision retains the conversation and original comparison commit. It requires review and clears automatic push. The original task permission cannot start the next edit.
 
+## Branch check after a push
+
+The local candidate checks GitHub after T3 reports a successful push. If Git times out or exits with status 128 and returns no output, the Mac keeps the existing run. Its private record counts the failed reads. The relay can check the same branch twice more on subsequent polls. Each poll requires the original authorization, run, model, checkout and commit. The deadline stays fixed. No poll repeats the push.
+
+Only one exact ref and commit can confirm the result. A missing ref, unexpected output or different commit ends recovery immediately. Three unavailable reads also leave the result uncertain. Check the original branch and commit before taking any action. An uncertain push cannot authorize a deployment. Both checks before a deployment request still stop on the first failure.
+
+Keep the updated relay installed until each pending check finishes. An older Mac reader rejects an active record with the new failure count. Preserve the private files during recovery.
+
+The earlier relay marked the first failed read uncertain. The phone tests use disposable PostgreSQL, offline Chrome and simulated T3 and GitHub replies. Each scenario loses a completed result read first. The next polls recover the same commit, reject a different commit or exhaust the retry limit. All three send one simulated push instruction. None requests deployment.
+
+The broader run passed 47 checks across 20 files with zero skips. Strict TypeScript passed for nine changed files and their imports. The relay bundle passed a syntax check. The existing Prisma SetNull warning remains. No live push or relay installation tested this recovery change.
+
+```sh
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 10 python3 -B scripts/test-dearbuild-combined.py 'app/(main)/dearbuild/'owner-task-branch-{check,mismatch,outage}.browser.test.ts scripts/build/chat-task-bridge.test.ts
+```
+
 ## Operator checks
 
 1. Deploy the web handler with the read-only `resume` action before updating the relay. Keep the existing private directory, key and dedicated checkout. Preserve the previous launcher. Follow the [relay upgrade checks](relay-rollout.md).

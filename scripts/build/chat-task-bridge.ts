@@ -1,5 +1,5 @@
 import { checkMode, supervised, taskMode, type TaskMode } from "./chat-access";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { z } from "zod";
@@ -97,14 +97,21 @@ export async function prepareTask(config: Connection, call: Call, task: Assignme
   return { checkout, runtimeMode, thread: launch.threadId, run: null, model: task.model, count: 0, branch, start };
 }
 
+export class RemoteReadUnavailable extends Error {}
+
 export function verifyRemote(checkout: string, branch: string, head: string) {
   // Read only the one task ref at the fixed Estio origin. Never push from the relay.
   const ref = "refs/heads/" + branch;
-  const output = execFileSync("git", ["ls-remote", "--refs", "https://github.com/substo/estio.git", ref], {
+  const read = spawnSync("git", ["ls-remote", "--refs", "https://github.com/substo/estio.git", ref], {
     cwd: checkout, timeout: 15000, encoding: "utf8", stdio: ["ignore","pipe","ignore"],
     env: { NODE_ENV: "production", PATH: process.env.PATH, HOME: process.env.HOME, GIT_TERMINAL_PROMPT: "0", GIT_ALLOW_PROTOCOL: "https" }
   });
-  check(output.trim() === head + "\t" + ref);
+  // Only an unavailable read with no output is recoverable. A successful
+  // empty response means the ref is missing. Never retry contradictory data.
+  const timeout = (read.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT";
+  if (read.stdout === "" && (timeout || (!read.error && read.status === 128)))
+    throw new RemoteReadUnavailable("Task branch check unavailable");
+  check(!read.error && read.status === 0 && read.stdout === head + "\t" + ref + "\n");
 }
 
 export function taskResult(w: Workflow, checkout: string, branch: string, before: string, after: string, text: string) {
