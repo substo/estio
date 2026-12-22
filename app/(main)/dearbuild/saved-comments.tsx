@@ -32,7 +32,7 @@ function RecordedTime({ at }: { at: string }) {
 type HistorySession = Pick<ProductMemorySession, "request" | "disabled" | "canRequest">;
 export function SavedComments(props: {
   clarification?: RoutingClarificationAdapter;
-  draftPlan?: (offer:PlanningOffer)=>void;
+  draftPlan?: (offer:PlanningOffer, eventId:string)=>void;
   historyOnly: true; session: HistorySession; savedPin?: SavedPinCapability; routing?: ProductMemorySession["filedComments"];
   ownerFiling?: ProductMemorySession["filedComments"]; guidance?: GuidanceCapability;
 } | {
@@ -162,7 +162,7 @@ export function SavedComments(props: {
       <OriginalComment note={note} />
       {pin}
       {(props.ownerFiling || props.routing) && <HistoryDelivery key={eventId} eventId={eventId} filing={filing}
-        draftPlan={props.draftPlan && (offer=>{ close(); props.draftPlan?.(offer); })}
+        draftPlan={props.draftPlan && (offer=>{ close(); props.draftPlan?.(offer,eventId); })}
         visible={visible} clarification={clarification} allowFiling={!!props.ownerFiling} allowDelivery={!!props.routing}
         session={{...session,filedComments:props.ownerFiling ?? props.routing!}} missing={missing} disable={disable} />}
     </> : <ReviewNoteFeaturesView key={eventId} eventId={eventId} session={props.session}

@@ -115,6 +115,16 @@ test("An unmatched request can start one separately worded Review plan", {skip:!
   assert.equal(await db.buildChatTurn.count({where:{status:"queued"}}),0);
   const goal="Explain what changes during a video import.";
   await field.fill(goal);
+  lifetime=-1;
+  await button("Create plan").click();
+  await button("Recheck routing").press("Enter");
+  await page.getByText(/Routing is unavailable or the filing changed/).waitFor();
+  assert.ok(await button("Create plan").isDisabled());
+  lifetime=60000;
+  await button("Recheck routing").click();
+  await button("Recheck routing").waitFor({state:"hidden"});
+  assert.equal(await field.inputValue(),goal);
+  assert.equal(await db.buildChatTurn.count({where:{status:"queued"}}),0);
   await button("Create plan").click();
   await prompt.waitFor();
   assert.equal(await prompt.inputValue(),"My unsent unrelated draft");

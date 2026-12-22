@@ -21,6 +21,7 @@ type Edition = ChatSummary["app"];
 type OwnerChatProps = {
   planning?: PlanningOffer;
   cancelPlanning?: ()=>void;
+  recheckPlanning?: ()=>Promise<boolean>;
   visible?: boolean;
   onAttention?: (needed:boolean) => void;
   onAvailable?: (ready:boolean) => void;
@@ -72,7 +73,8 @@ function ModeOptions() {
   return <><option value="ask">Ask only</option><option value="review">Review plan</option><option value="auto">Autonomous</option></>;
 }
 
-export function OwnerChat({ planning, cancelPlanning, visible = true, onAttention, onAvailable, linked, returnProduct, openProduct, allChats, products, refreshProducts, contextRequest = 0, navigate, view, app, product, draft, setDraft }: OwnerChatProps) {
+export function OwnerChat({ planning, cancelPlanning, recheckPlanning, visible = true, onAttention, onAvailable, linked, returnProduct, openProduct, allChats, products, refreshProducts, contextRequest = 0, navigate, view, app, product, draft, setDraft }: OwnerChatProps) {
+  const [checkingPlan, setCheckingPlan] = useState<"checking"|"held">();
   const [planningDraft, setPlanningDraft] = useState("");
   const [homeThread, setHomeThread] = useState<string>();
   const changeOpener = useRef<HTMLElement | null>(null);
@@ -233,6 +235,13 @@ export function OwnerChat({ planning, cancelPlanning, visible = true, onAttentio
   }
 
   function filingPlan(offer:PlanningOffer) {
+    const recheck=session.failedFiling===offer.offer;
+    async function checkAgain() {
+      if (!recheck || checkingPlan==="checking" || !recheckPlanning) return;
+      setCheckingPlan("checking");
+      const renewed=await recheckPlanning().catch(()=>false);
+      setCheckingPlan(renewed ? undefined : "held");
+    }
     const source=products?.find(item=>item.kind==="feature" && item.id===offer.product.id &&
       item.revision===offer.product.revision && isInEdition(item,"estio"));
     const unavailable = app==="substo" ? "Select Estio to continue."
@@ -241,6 +250,7 @@ export function OwnerChat({ planning, cancelPlanning, visible = true, onAttentio
       : occupied ? "The Mac is busy. Wait for the current step to finish."
       : !plannerAvailable ? "Check the planning model in Settings." : reviewerIssue;
     function closeDraft() {
+      setCheckingPlan(undefined);
       setPlanningDraft("");
       cancelPlanning?.();
     }
@@ -248,9 +258,9 @@ export function OwnerChat({ planning, cancelPlanning, visible = true, onAttentio
       <h3 className="font-medium">Review plan · Estio{source && " · " + source.name}</h3>
       <p className="fm-meta">Only include details you want to share with T3. The comment and goal stay private. Review the plan before edits start.</p>
       <Composer label="New planning request" actionName="Create plan" placeholder="Describe the change to plan"
-        value={planningDraft} setValue={setPlanningDraft} ready={canSend && !unavailable}
+        value={planningDraft} setValue={setPlanningDraft} ready={canSend && !unavailable && !recheck}
         busy={session.busy?.action==="send"} hint={unavailable ?? undefined} submit={()=>{
-          if (!canSend || unavailable || !canSubmit(planningDraft)) return;
+          if (recheck || !canSend || unavailable || !canSubmit(planningDraft)) return;
           const input=chatRequest.safeParse({
             action:"send", threadId:crypto.randomUUID(), turnId:crypto.randomUUID(), previous:null,
             app:"estio", model:plannerModel, product:offer.product, question:planningDraft, fromFiling:offer.offer,
@@ -262,8 +272,15 @@ export function OwnerChat({ planning, cancelPlanning, visible = true, onAttentio
             setHomeThread(id);
           });
         }}>
-        <FormButton type="button" size="sm" disabled={!!session.busy || !!session.recovery} onClick={closeDraft}>Discard request</FormButton>
+        <FormButton type="button" size="sm" disabled={checkingPlan==="checking" || !!session.busy || !!session.recovery} onClick={closeDraft}>Discard request</FormButton>
       </Composer>
+      {recheck && <div className="space-y-2">
+        <p role="status" className="text-sm">{checkingPlan==="held"
+          ? "Routing is unavailable or the filing changed. Your draft is still here."
+          : "No new plan was found. Recheck routing without sending your draft."}</p>
+        <FormButton size="sm" loading={checkingPlan==="checking"} disabled={!!session.busy || app==="substo"}
+          onClick={checkAgain}>Recheck routing</FormButton>
+      </div>}
       {existingNotice(planningDraft,"estio",source)}
     </div>;
   }

@@ -63,7 +63,7 @@ export async function taskHarness(t: TestContext, {request, sql}:Pick<Awaited<Re
       assert.ok(handler, url.pathname);
       const response = await handler(request({ url: origin + url.pathname + url.search, method: incoming.method(),
         headers:{...headers, "x-dearbuild-routing":incoming.headers()["x-dearbuild-routing"] ?? null, [releaseReadHeader]:incoming.headers()[releaseReadHeader] ?? null}, body: incoming.postData() }));
-      if (filing && incoming.postDataJSON()?.action==="send") {
+      if (filing && incoming.postDataJSON()?.action==="send" && response.status!==409) {
         assert.equal(response.status,200);
         filing.sent.push(incoming.postDataJSON());
         return route.abort("connectionreset");

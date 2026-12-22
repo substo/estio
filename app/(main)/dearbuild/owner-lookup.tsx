@@ -14,7 +14,7 @@ import { PublicationSummaryView, type PublicationSummaryReader } from "./publica
 import type { GuidanceCapability } from "./review-note-guidance";
 import { LocateHost, usePilotPins } from "./locate-saved-comment";
 import { FiledComments } from "./filed-comments";
-import type { PlanningOffer } from "@/lib/build/routing-clarification-api";
+import { planningOffer, type PlanningOffer } from "@/lib/build/routing-clarification-api";
 import { useRouteComment } from "./review-note-delivery";
 import { SavedComments } from "./saved-comments";
 import { OwnerChat } from "./owner-chat";
@@ -65,7 +65,7 @@ export function OwnerLookupView({ initial, pilotSetup, review, guidance }: { ini
   const [app, setApp] = useState<LookupEdition>();
   const [view, setView] = useState<OwnerView>("home");
   const [taskAttention, setTaskAttention] = useState(false);
-  const [planning, setPlanning] = useState<PlanningOffer>();
+  const [planning, setPlanning] = useState<{offer:PlanningOffer;eventId:string}>();
   const [chatAvailable, setChatAvailable] = useState(false);
   const [linked, setLinked] = useState<{ product: LookupProduct; app: LookupEdition }>();
   const [chatView, setChatView] = useState<"home" | "chats" | "settings" | "work">("home");
@@ -147,6 +147,21 @@ export function OwnerLookupView({ initial, pilotSetup, review, guidance }: { ini
     if (view === "product" && product !== lastProduct.current && !history) selectionHeading.current?.focus();
     lastProduct.current = view === "product" ? product : undefined;
   }, [product, history, view]);
+
+  // Only the filing API receives the private event ID. A refreshed offer
+  // cannot move unsent wording to another feature or a corrected filing.
+  async function recheckPlanning() {
+    if (!planning || !catalog.conditionalRouting || isDenied()) return false;
+    const {eventId,offer}=planning;
+    const reply=await routeComment().compare({action:"preview-review-note-routing",eventId,
+      classificationRevision:offer.classificationRevision});
+    const result=planningOffer.safeParse(reply);
+    if (!result.success || isDenied() || result.data.offer===offer.offer ||
+        result.data.classificationRevision!==offer.classificationRevision ||
+        result.data.product.id!==offer.product.id || result.data.product.revision!==offer.product.revision) return false;
+    setPlanning(current=>current===planning ? {eventId,offer:result.data} : current);
+    return true;
+  }
 
   function navigate(next: OwnerView) {
     setView(next);
@@ -264,7 +279,7 @@ export function OwnerLookupView({ initial, pilotSetup, review, guidance }: { ini
   return <OwnerDashboardShell taskAttention={taskAttention} view={view} setView={navigate} app={app} setApp={filter}>
     <div className={view === "home" ? "grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(21rem,1fr)] lg:gap-6" : "contents"}>
       <div ref={composer} hidden={!chatVisible} className="min-w-0 empty:hidden">
-        <OwnerChat planning={planning} cancelPlanning={()=>setPlanning(undefined)} visible={chatVisible} onAttention={setTaskAttention} onAvailable={setChatAvailable}
+        <OwnerChat planning={planning?.offer} recheckPlanning={recheckPlanning} cancelPlanning={()=>setPlanning(undefined)} visible={chatVisible} onAttention={setTaskAttention} onAvailable={setChatAvailable}
           openProduct={mapReady ? (item, edition) => {
             filter(edition);
             chooseProduct(item);
@@ -322,8 +337,8 @@ export function OwnerLookupView({ initial, pilotSetup, review, guidance }: { ini
           {catalog.savedComments && mapReady && review &&
             <LocateHost.Provider value={connect}><div hidden={app === "substo"}>{review}</div></LocateHost.Provider>}
           {catalog.savedComments && mapVisible && mapReady && app !== "substo" &&
-            <SavedComments historyOnly draftPlan={chatAvailable && !planning ? offer=>{
-              setPlanning(offer);
+            <SavedComments historyOnly draftPlan={chatAvailable && !planning ? (offer,eventId)=>{
+              setPlanning({offer,eventId});
               navigate("home");
               requestAnimationFrame(()=>composer.current?.querySelector("textarea")?.focus());
             } : undefined} clarification={catalog.conditionalRouting && catalog.commentRouting && catalog.commentFiling ? routeComment : undefined}

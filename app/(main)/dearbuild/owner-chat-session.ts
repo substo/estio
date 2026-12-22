@@ -60,6 +60,7 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
   const [threads, setThreads] = useState<Record<string, Thread | null>>({});
   const [watch, setWatch] = useState<ReturnType<typeof watchTurn>>();
   const [busy, setBusy] = useState<{ action: ChatRequest["action"]; threadId?: string }>();
+  const [failedFiling, setFailedFiling] = useState<string>();
   const [recovery, setRecovery] = useState<ReceiptCheck>();
   const [duplicate, setDuplicate] = useState<{ input: Send; existing: ExistingTask }>();
   const [notice, setNotice] = useState("");
@@ -339,9 +340,8 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
         return;
       }
       unsaved.current = input;
-      setNotice(input.fromFiling
-        ? "No plan was found. Check routing in Saved comments again before requesting a new plan."
-        : conflict
+      if (input.fromFiling) return setFailedFiling(input.fromFiling);
+      setNotice(conflict
         ? "The conversation or product changed. Review the current details before sending again."
         : "The latest check did not find your question. Your draft is still available.");
     } catch (error) {
@@ -512,6 +512,6 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
   },[apply, disabled, follow, followHead, followStatus, followThread, followTurn, isDenied, request, run]);
   const releaseNotice = follow ? followMessage || "Checking for publication every minute while this view is open." : undefined;
 
-  return { snapshot, request, interrupted, releaseNotice, defaults, saveDefaults, availability, threads, busy, recovery: !!recovery, notice,
+  return { snapshot, request, failedFiling, interrupted, releaseNotice, defaults, saveDefaults, availability, threads, busy, recovery: !!recovery, notice,
     watching: watch?.id, refresh, read, send, decline, pause, answer, checkSend, duplicate, openExisting };
 }
