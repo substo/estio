@@ -8,10 +8,12 @@ import { runChatPoll } from "../../../scripts/build/owner-chat-bridge";
 import { offlineTaskRef, taskRepo } from "../../../scripts/build/chat-task-repo.test.fixture";
 import { taskWorkspace } from "./owner-task.test.fixture";
 
-export async function phoneRelease(t: TestContext, bin: string, scenario: "review" | "lost-reply" | "auto" | "recovery" | "external" | "queued-publication" | "interrupt" | "late-stop" | "swapped-stop") {
+export async function phoneRelease(t: TestContext, bin: string, scenario: "review" | "lost-reply" | "auto" | "recovery" | "external" | "queued-publication" | "interrupt" | "late-stop" | "swapped-stop" | "stop-edit" | "stop-verify") {
   const recovery = scenario === "recovery";
   const lostReply = scenario === "lost-reply";
-  const stopMode = ["interrupt","late-stop","swapped-stop"].includes(scenario);
+  const stopAt=scenario==="stop-edit" ? 2 : scenario==="stop-verify" ? 3 : 1;
+  const stopMode = stopAt>1 || ["interrupt","late-stop","swapped-stop"].includes(scenario);
+  const stopped = scenario==="interrupt" || stopAt>1;
   const automatic = scenario === "auto" || stopMode;
   let beats=0;
   const stops:string[][]=[];
@@ -92,7 +94,7 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
         return {...thread,modelSelection:selection};
       case "t3_thread_read":
         assert.equal(args.threadId,threadId);
-        if (stopMode && count===1 && args.maxCharsPerItem===1)
+        if (stopMode && count===stopAt && args.maxCharsPerItem===1)
           return {thread:{...thread,status:"running",activeRunId:scenario==="swapped-stop" ? "unrelated" : run}};
         return {thread,recentRuns:run?[{runId:run,status:"completed",model:sent[count-1].model,
           executedModel:lostReply && count===1 ? null : sent[count-1].model,providerInstanceId:"codex"}]:[],
@@ -114,6 +116,7 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
           writeFileSync(tree+"/"+file, "export default () => "+content+";\n");
           git("-C",tree,"add",file);
           commit(tree);
+          if (scenario==="stop-edit") writeFileSync(tree+"/"+file,content+" // unsaved local edits");
         }
         if (stage==="verify") {
           const head = git("-C",tree,"rev-parse","HEAD");
@@ -136,7 +139,7 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
       case "t3_thread_wait":
         assert.equal(args.untilDelegatedWorkSettled,true);
         assert.equal(args.runId,run);
-        if (stopMode && count===1) {
+        if (stopMode && count===stopAt) {
           if (++beats===2) {
             await page.clock.runFor(3500);
             const stop=button("Stop current run");
@@ -149,8 +152,9 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
             await page.getByText(/Stop requested/).first().waitFor({timeout:5000});
             if (scenario==="late-stop") return {runId:run,status:"completed",timedOut:false};
           }
+          if (beats===3 && stopAt>1) throw Error("T3 wait offline");
           if (beats<=3) return {timedOut:true,runId:run,status:"running"};
-          return {timedOut:false,runId:run,status:scenario==="interrupt" ? "interrupted" : "completed"};
+          return {timedOut:false,runId:run,status:stopped ? "interrupted" : "completed"};
         }
         if (automatic && count<=3) {
           // Simulate two long stages in the browser clock. The verification
@@ -203,20 +207,32 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
   assert.match(sent[0].message,/<table at line 1/);
   assert.equal(git("-C",tree,"rev-parse","HEAD"),baseline);
   if (stopMode) {
+    if (stopAt>1) {
+      if (stopAt===3) assert.equal(await poll(),true);
+      await assert.rejects(poll(),/T3 wait offline/);
+      assert.equal(stops.length,1);
+      // Reopen the local checkpoint with no interrupt capability. Observe
+      // the original run only. Existing commits and dirty edits must survive.
+      const current=git("-C",tree,"rev-parse","HEAD");
+      assert.notEqual(current,baseline);
+      assert.equal(await runChatPoll({...config,interrupt:undefined},call,relay,secret),true);
+      assert.equal(git("-C",tree,"rev-parse","HEAD"),current);
+      if (stopAt===2) assert.match(readFileSync(tree+"/"+file,"utf8"),/unsaved local edits/);
+    }
     await page.clock.runFor(3500);
-    const [turn]=await db.buildChatTurn.findMany();
-    assert.deepEqual(stops,scenario==="interrupt" ? [[threadId,"test-run-1",turn.id]] : []);
-    assert.equal(turn.status,scenario==="interrupt" ? "uncertain" : "answered");
+    const [turn]=await db.buildChatTurn.findMany({orderBy:{ordinal:"desc"}});
+    assert.deepEqual(stops,stopped ? [[threadId,"test-run-"+stopAt,turn.id]] : []);
+    assert.equal(turn.status,stopped ? "uncertain" : "answered");
     const state=turn.workflow as {paused:boolean;interrupt:string};
     assert.equal(state.paused,true);
-    assert.equal(state.interrupt,scenario==="interrupt" ? "stopped" : "finished");
+    assert.equal(state.interrupt,stopped ? "stopped" : "finished");
     assert.equal(await poll(),false);
-    assert.equal(await db.buildChatTurn.count(),1);
-    assert.equal(sent.length,1);
-    const copy=scenario==="interrupt" ? /T3 stopped this run/ : /finished before|finished despite|completed before/;
+    assert.equal(await db.buildChatTurn.count(),stopAt);
+    assert.equal(sent.length,stopAt);
+    const copy=stopped ? /T3 stopped this run/ : /finished before|finished despite|completed before/;
     await page.getByText(copy).first().waitFor({timeout:5000});
     assert.equal(await button("Stop current run").count(),0);
-    if (scenario==="interrupt") {
+    if (stopped) {
       assert.equal(await button("Refresh task").count(),0);
       await button("Continue in Chats").click();
       await page.getByText(copy).first().waitFor({timeout:5000});

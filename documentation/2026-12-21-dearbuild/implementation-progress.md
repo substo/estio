@@ -257,6 +257,14 @@ The [phone test](../../app/%28main%29/dearbuild/owner-task-interrupt.browser.tes
 
 The tests used offline Chrome, disposable PostgreSQL, a local MCP fixture and synthetic T3 runs. The Mac preflight now requires task evidence version 2. No new migration, live model call, deployment or relay update occurred.
 
+## Delivery history and stop recovery · 22 December
+
+The [delivery history](conditional-routing.md#read-delivery-history) at `70d19dc99` passed 187 checks in 23 files. The first focused run caught an old assertion that allowed only the Refresh button. The revised test requires both read actions. The final phone test uses the real private handlers and checks that 21 attempts yield the latest 20, with no writes or message sends. An earlier rejection remains visible after a correction. The history clears on access loss.
+
+The [edit stop](../../app/%28main%29/dearbuild/owner-task-stop-edit.browser.test.ts) and [verification stop](../../app/%28main%29/dearbuild/owner-task-stop-verify.browser.test.ts) tests simulate a T3 wait failure after the stop command. A new relay poll resumes the original run without the interrupt tool. The edit test checks both the saved commit and uncommitted changes. The verification test checks that no push starts even with earlier permission.
+
+All 20 stop and relay checks passed. The focused suites had no skips. The scoped strict TypeScript check covered 246 changed files and their imports, excluding root `instrumentation.ts`. Git whitespace checks passed. The tests used isolated PostgreSQL, Chrome, simulated authentication and local fixtures. They did not build or change the live application, connect a real discussion or replace the Mac relay. The compiled listener still needs a new check with evidence version 2.
+
 ## Current combined verification
 
 On 22 December the full DearBuild run at `e7dfa5ffbb141f8840089b986b3c05e422de5b8e` passed **2,018 checks in 235 files**. No checks failed, skipped or were cancelled. The run lasted 19 minutes and 36 seconds. It included the focused checks below. The runner created five private Prisma clients and removed the temporary checkout. It used offline Chrome, PostgreSQL 17 and simulated external services. The existing Prisma `SetNull` warning remains.
