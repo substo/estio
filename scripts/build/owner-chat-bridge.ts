@@ -9,7 +9,7 @@ import path from "node:path";
 import { z } from "zod";
 import { completedText } from "./chat-result";
 import { askLaunchTitle, chatModel, chatRunWindow } from "../../lib/build/owner-chat-api";
-import { chatAssignment, chatPrompt, type Assignment, type RelayRequest } from "../../lib/build/owner-chat-protocol";
+import { chatAssignment, chatPrompt, receiptCheck, type Assignment, type RelayRequest } from "../../lib/build/owner-chat-protocol";
 import { planningContext } from "./plan-context";
 import { isPilotRepository, localGit } from "../../lib/build/worker-diagnostics";
 import { privateDirectory, readPrivateJson, writePrivateJson } from "../../lib/build/worker-storage";
@@ -224,9 +224,10 @@ async function poll(config:Connection, call:Call, relay:Relay, receiptKey?:strin
   }
   const active = receiptKey ? activeChat(config.directory,config.projectId,receiptKey) : undefined;
   const store = receiptKey ? chatReceipt(config.directory, config.projectId, receiptKey) : undefined;
-  const saved = store?.read();
+  const checkpoint = store?.read();
   const pending = active?.read();
-  if (saved) {
+  if (checkpoint) {
+    const saved = checkpoint.finish;
     // A crash between saving the result and retiring the active run can
     // leave both checkpoints. Only the exact finish may take precedence.
     if (pending) {
@@ -234,7 +235,18 @@ async function poll(config:Connection, call:Call, relay:Relay, receiptKey?:strin
         pending.thread===saved.thread && pending.run===saved.run);
       active!.clear();
     }
-    await relay(saved);
+    if (checkpoint.late) {
+      const {id,claim,thread,run} = saved;
+      const {receipt} = receiptCheck.parse(await relay({action:"check-finish",id,claim,thread,run}));
+      if (receipt === "wait") return false;
+      if (receipt === "denied") {
+        store!.clear();
+        throw Error("DearBuild result no longer authorized");
+      }
+    }
+    // Keep recovery passive even if the server clock changes after the check.
+    const finish = checkpoint.late ? {...saved, receiptOnly:true as const} : saved;
+    z.object({ok:z.literal(true)}).strict().parse(await relay(finish));
     store!.clear();
     return true;
   }

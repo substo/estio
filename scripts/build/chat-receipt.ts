@@ -43,17 +43,12 @@ export function chatReceipt(directory:string, project:string, secret:string) {
       if (lstatSync(file,{throwIfNoEntry:false})) throw Error("Outstanding DearBuild acknowledgement");
       record.save({at:Date.now(),finish});
     },
-    read(): Finish | undefined {
+    read(): {finish:Finish; late:boolean} | undefined {
       const value=record.read();
       if(value===undefined) return;
       const {at,finish} = z.object({at:z.number().int(),finish:chatRelayRequest}).strict().parse(value);
       if (finish.action !== "finish" || at > Date.now()) throw Error("Invalid DearBuild acknowledgement");
-      if (Date.now() - at >= 15 * 60_000) {
-        // Do not advance unattended work after the uncertainty window.
-        unlinkSync(file);
-        throw Error("Expired DearBuild acknowledgement. Check the conversation.");
-      }
-      return finish;
+      return {finish, late:Date.now()-at >= 15 * 60_000};
     },
     clear() { unlinkSync(file); }
   };

@@ -34,9 +34,27 @@ The relay must have the exact T3 response that reports a started run. It stores 
 | After 15 minutes without a heartbeat | Refuse resume and new heartbeats. If a valid result is already on its way, keep it and pause any plan, edit or verification. |
 | After revocation or a changed binding | Withhold recovery. Missing credentials or unreadable files require operator review. |
 
-The server checks the claim, project policy, released thread, current owner and product. The last update must be less than 15 minutes old. The check neither updates the heartbeat nor collects an answer. The original observation deadline also applies. Ask only has 12 minutes and a task step has 90 minutes from the original acknowledgement. A restart cannot extend either deadline.
+To resume monitoring, the server checks the claim, project policy, released thread, current owner and product. The last update must be less than 15 minutes old. The check neither updates the heartbeat nor collects an answer. The original observation deadline also applies. Ask only has 12 minutes and a task step has 90 minutes from the original acknowledgement. A restart cannot extend either deadline.
 
 The Mac checks the original project, checkout directories, Git metadata, branch, allowed model, turn receipt and conversation record. An edit may be in progress. Only implementation may advance the commit. The relay rechecks the clean checkout and final result before reporting completion. Delegated work keeps its original child list. Owner pauses, prior approvals and authorization checks still apply to the next step.
+
+## Completed results after Mac sleep
+
+The local candidate can recover a completed result that the Mac saved before losing contact. Return to the same conversation and use **Refresh task** or **Check for answer**. A recovered plan, edit or verification stays paused. Review the result before continuing. This procedure cannot recover a missing result from an earlier uncertain send.
+
+The earlier relay deleted the encrypted result after 15 minutes. The updated relay keeps the same file format. At that deadline it sends only the turn ID, claim, T3 thread and run to the authenticated `check-finish` handler. It sends no prompt or answer with that check.
+
+* If the server still sees a current heartbeat, the Mac waits. A lost or invalid response also leaves the encrypted result intact.
+* If the server denies the claim, the Mac removes the expired result without sending its contents. A stopped turn cannot resume.
+* If the server confirms the binding and current access, the Mac submits the saved result with `receiptOnly`. The server validates the result again. This flag prevents automatic follow-up even if the server clock changes. An identical acknowledgement after a lost reply leaves the original record unchanged.
+
+This path never contacts T3. It cannot restore a file that a previous relay already deleted. Keep the existing private directory, project and key. Follow the [upgrade order](relay-rollout.md#completed-result-compatibility).
+
+### Verification
+
+The [Mac test](../../scripts/build/chat-active.test.ts) reproduced loss at exactly 15 minutes on the earlier reader. The [phone test](../../app/%28main%29/dearbuild/owner-task-late-result.browser.test.ts) blocked both verification uploads, aged the saved result and server heartbeat by 16 minutes, then restarted polling. It simulated a clock correction after authorization and lost the first acknowledgement. A second check confirmed the same paused result. The database held three turns. No additional model call or push occurred.
+
+The focused suite passed 41 checks across 13 files with zero skips. Strict targeted TypeScript passed. The tests used offline Chrome, disposable PostgreSQL, simulated sign-in and a T3 fixture. The Prisma clients retained the existing `SetNull` warning. This test did not change the running relay.
 
 ## When the answer is long or arrives late
 

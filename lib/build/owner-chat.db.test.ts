@@ -57,6 +57,7 @@ test("Ask AI with private PostgreSQL, actual handlers and a local T3 protocol fi
   sql("-f","prisma/migrations/20261222120000_dearbuild_task_access/migration.sql");
   const idle = await relay(probe);
   assert.deepEqual(await relay({...probe,modelCheck:true}),{...idle,modelCheck:true});
+  assert.deepEqual(await relay({...probe,modelCheck:true,lateReceipt:true}),{...idle,modelCheck:true,lateReceipt:true});
   assert.deepEqual(idle, {buildId:idle.buildId, taskProtocol:2,supportsAskInput:true,taskEvidenceVersion:2,models:[model],routes:[],queued:0,sending:0,expired:0});
   assert.equal(await db.buildChatRelay.count(),0);
   for (const [action, access, key, status] of [
@@ -294,10 +295,18 @@ test("Ask AI with private PostgreSQL, actual handlers and a local T3 protocol fi
   assert.equal((await worker(relayRequest({ ...release, claim: randomUUID() }))).status, 409);
   assert.equal((await worker(relayRequest({ ...release, thread: remote }))).status, 409);
   const resume = {...release, action:"resume"};
+  const check = {...release, action:"check-finish", run:"original-run"};
+  const denied = {receipt:"denied"};
+  assert.deepEqual(await relay(check),denied);
+  assert.equal((await worker(relayRequest({...check,answer:"not metadata"}))).status,400);
+  assert.equal((await worker(relayRequest(check,"wrong"))).status,404);
   assert.deepEqual(await relay(resume),{ok:false});
   await relay(release);
   assert.equal((await worker(relayRequest(release))).status, 409);
   const original = await db.buildChatTurn.findUniqueOrThrow({where:{id}});
+  assert.deepEqual(await relay(check),{receipt:"wait"});
+  assert.deepEqual(await relay({...check,claim:randomUUID()}),denied);
+  assert.deepEqual(await relay({...check,thread:remote}),denied);
   assert.deepEqual(await relay({...resume,claim:randomUUID()}),{ok:false});
   assert.deepEqual(await relay({...resume,thread:remote}),{ok:false});
   assert.deepEqual(await relay(resume),{ok:true});
@@ -305,6 +314,7 @@ test("Ask AI with private PostgreSQL, actual handlers and a local T3 protocol fi
   sql("-c", `UPDATE "BuildChatTurn" SET updated=now()-interval '16 minutes' WHERE id='${id}'`);
   assert.deepEqual(await relay(resume),{ok:false});
   const expired = await db.buildChatTurn.findUniqueOrThrow({where:{id}});
+  assert.deepEqual(await relay(check),{receipt:"ready"});
   assert.equal((await worker(relayRequest({action:"heartbeat",id,claim,waiting:true}))).status,409);
   assert.deepEqual(await db.buildChatTurn.findUnique({where:{id}}),expired);
   assert.deepEqual(await relay(resume),{ok:false});
@@ -329,6 +339,7 @@ test("Ask AI with private PostgreSQL, actual handlers and a local T3 protocol fi
   assert.deepEqual(await relay(changed),{ok:true});
   assert.equal(await reply(changed.inquiry.ref),200);
   sql("-c", `UPDATE "BuildProjectMember" SET "revokedAt"=now()`);
+  assert.deepEqual(await relay(check),denied);
   assert.equal(await reply(changed.inquiry.ref),403);
   assert.equal((await worker(relayRequest(changed))).status,409);
   await relay({action:"stop",id,claim});

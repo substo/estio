@@ -96,3 +96,52 @@ test("A crash between checkpoint writes only retries the exact finish",async t=>
   assert.equal(active.read(),undefined);
   assert.equal(finish.read(),undefined);
 });
+
+test("After sleep the Mac checks permission before sending only the completed result", async t => {
+  const { config, secret, pending, directory, active }=setup(t);
+  const { task, thread, run }=pending;
+  const receipt=chatReceipt(directory,config.projectId,secret);
+  const ticket={id:task.id,claim:task.claim,thread,run};
+  const finish={action:"finish",...ticket,answer:"Private local answer"} as const;
+  const check={action:"check-finish",...ticket};
+  const unavailable=async()=>{ throw Error("Unexpected T3 call"); };
+  const now=Date.now();
+  t.mock.timers.enable({apis:["Date"],now});
+  receipt.save(finish);
+  t.mock.timers.setTime(now+15*60_000);
+  const file=directory+"/pending-chat-finish.json";
+  const encrypted=readFileSync(file);
+  assert.ok(!encrypted.includes(finish.answer));
+  await assert.rejects(runChatPoll(config,unavailable,async input=>{
+    assert.deepEqual(input,check);
+    throw Error("Connection interrupted");
+  },secret),/Connection interrupted/);
+  assert.equal(active.read(),undefined);
+  assert.deepEqual(readFileSync(file),encrypted);
+  for (const response of [{ok:true},{receipt:"ready",unexpected:true}]) {
+    await assert.rejects(runChatPoll(config,unavailable,async input=>{
+      assert.deepEqual(input,check);
+      return response;
+    },secret));
+    assert.deepEqual(readFileSync(file),encrypted);
+  }
+  assert.equal(await runChatPoll(config,unavailable,async input=>{
+    assert.deepEqual(input,check);
+    return {receipt:"wait"};
+  },secret),false);
+  assert.deepEqual(readFileSync(file),encrypted);
+  const sent:unknown[]=[];
+  assert.equal(await runChatPoll(config,unavailable, async input=>{
+    sent.push(input);
+    return input.action==="finish" ? {ok:true} : {receipt:"ready"};
+  },secret),true);
+  assert.deepEqual(sent,[check,{...finish,receiptOnly:true}]);
+  assert.equal(receipt.read(),undefined);
+  receipt.save(finish);
+  t.mock.timers.setTime(now+31*60_000);
+  await assert.rejects(runChatPoll(config,unavailable,async input=>{
+    assert.deepEqual(input,check);
+    return {receipt:"denied"};
+  },secret),/no longer authorized/);
+  assert.equal(receipt.read(),undefined);
+});

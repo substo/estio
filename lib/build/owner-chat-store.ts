@@ -1095,7 +1095,8 @@ export async function inspectRelay(input: PreflightRequest, config: Policy) {
                        OR (status='sending' AND updated <= now()-interval '15 minutes'))::int AS expired
     FROM "BuildChatTurn" WHERE "projectId"='estio-pilot' AND status IN ('queued','sending')`;
   requireCurrent(counts?.supportsAskInput);
-  return { taskProtocol: 2, taskEvidenceVersion: 2, ...(input.modelCheck ? {modelCheck:true} : {}), models, routes: choices, ...counts };
+  return { taskProtocol: 2, taskEvidenceVersion: 2, ...(input.modelCheck ? {modelCheck:true} : {}),
+    ...(input.lateReceipt ? {lateReceipt:true} : {}), models, routes: choices, ...counts };
 }
 
 // Both checks must use the last actual answer. A blocked turn with no
@@ -1156,6 +1157,19 @@ export async function relayChat(input: RelayRequest, config: Policy, access?: Ta
     }
     const [turn] = await tx.$queryRaw<Turn[]>`SELECT * FROM "BuildChatTurn" WHERE "projectId"=${project}
       AND id=${input.id}::uuid AND claim=${input.claim}::uuid AND policy=${config.policy} FOR UPDATE`;
+    if (input.action === "check-finish") {
+      // No result bytes, prompt, heartbeat or permission to resume a run.
+      // The exact finish still goes through the normal validation below.
+      if (!turn || !["sending","answered"].includes(turn.status) || turn.t3Thread !== input.thread ||
+          (turn.t3Run && turn.t3Run !== input.run) || !await authorized(tx,turn,config))
+        return {receipt:"denied"};
+      if (turn.status === "answered") return {receipt:turn.t3Run === input.run ? "ready" : "denied"};
+      // Wait out any clock difference. An expired heartbeat cannot be renewed.
+      const [row] = await tx.$queryRaw<{expired:boolean}[]>`
+        SELECT updated <= clock_timestamp()-interval '15 minutes' AS expired
+        FROM "BuildChatTurn" WHERE id=${turn.id}::uuid`;
+      return {receipt:row.expired ? "ready" : "wait"};
+    }
     if (input.action === "resume") {
       // Read only. Do not refresh a heartbeat or collect an outstanding answer
       // until the Mac has inspected the acknowledged run again.
@@ -1316,11 +1330,11 @@ export async function relayChat(input: RelayRequest, config: Policy, access?: Ta
       UPDATE "BuildChatTurn" SET status='answered', "askInput"=NULL, answer=${input.answer},
         workflow=${completed ? JSON.stringify(completed) : null}::jsonb ||
           CASE WHEN workflow->>'stage' IN ('plan','implement','verify')
-                    AND updated <= clock_timestamp()-interval '15 minutes'
+                    AND (${!!input.receiptOnly} OR updated <= clock_timestamp()-interval '15 minutes')
                THEN '{"paused":true}'::jsonb ELSE '{}'::jsonb END,
         "t3Run"=${input.run},updated=clock_timestamp() WHERE id=${turn.id}::uuid
       RETURNING workflow @> '{"paused":true}'::jsonb AS paused`;
-    if (completed && !receipt.paused) {
+    if (completed && !input.receiptOnly && !receipt.paused) {
       const command = nextCommand(completed);
       if (command && canAutomate(completed, command)) {
         const child = advance(command, completed, true);

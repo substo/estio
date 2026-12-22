@@ -34,11 +34,14 @@ export async function checkRelay(
     throw new PreflightError("T3 does not offer all configured models and reasoning levels. Check the Mac settings.");
   if (await version() !== expected) throw new PreflightError("The public version differs from the intended build.");
   const input = preflightRequest.parse({
-    action: "preflight", taskProtocol: 2, planner: true, modelCheck: true, routes: catalog.choices, models: catalog.models,
+    action: "preflight", taskProtocol: 2, planner: true, modelCheck: true, lateReceipt: true,
+    routes: catalog.choices, models: catalog.models,
   });
   const result = preflightResult.parse(await inspect(input));
   if (!result.modelCheck)
     throw new PreflightError("The web build must support model checks before prompt release.");
+  if (!result.lateReceipt)
+    throw new PreflightError("The web build must support recovery of completed results after a disconnect.");
   if (result.buildId !== expected)
     throw new PreflightError("The private relay endpoint serves a different build.");
   if (!sameMembers(result.models, chatModels) || !sameMembers(result.routes, required))

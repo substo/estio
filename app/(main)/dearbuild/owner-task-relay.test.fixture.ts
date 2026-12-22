@@ -5,11 +5,12 @@ import type { TestContext } from "node:test";
 import { taskBranch, type Report } from "@/lib/build/chat-task";
 import { chatSnapshot } from "@/lib/build/owner-chat-api";
 import { interruptPoll } from "../../../scripts/build/chat-interruption.test.fixture";
+import { privateRecord } from "../../../scripts/build/chat-receipt";
 import { runChatPoll } from "../../../scripts/build/owner-chat-bridge";
 import { offlineTaskRef, taskRepo } from "../../../scripts/build/chat-task-repo.test.fixture";
 import { taskWorkspace } from "./owner-task.test.fixture";
 
-export async function phoneRelease(t: TestContext, bin: string, scenario: "review" | "failed-handoff" | "lost-reply" | "auto" | "recovery" | "model-setup" | "unusable-plan" | "external" | "queued-publication" | "interrupt" | "late-stop" | "swapped-stop" | "stop-edit" | "stop-verify") {
+export async function phoneRelease(t: TestContext, bin: string, scenario: "late-result" | "review" | "failed-handoff" | "lost-reply" | "auto" | "recovery" | "model-setup" | "unusable-plan" | "external" | "queued-publication" | "interrupt" | "late-stop" | "swapped-stop" | "stop-edit" | "stop-verify") {
   const failed = scenario === "failed-handoff";
   const recovery = scenario === "recovery";
   const lostReply = scenario === "lost-reply";
@@ -17,7 +18,7 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
   const stopMode = stopAt>1 || ["interrupt","late-stop","swapped-stop"].includes(scenario);
   const stopped = scenario==="interrupt" || stopAt>1;
   const unusable = scenario === "unusable-plan";
-  const automatic = scenario === "auto" || stopMode || unusable;
+  const automatic = scenario === "late-result" || scenario === "auto" || stopMode || unusable;
   let beats=0;
   const stops:string[][]=[];
   const { session, post, relay, secret, db, web, sql } = await taskWorkspace(t, bin);
@@ -31,7 +32,7 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
   const baseline = git("-C", root, "rev-parse", "HEAD");
   const projectId = "test-project", threadId = "private-thread";
   const models = ["gpt-6.2-sol","gpt-6.3-astra"];
-  const full = scenario === "review" || scenario === "auto" || scenario === "model-setup";
+  const full = scenario === "late-result" || scenario === "review" || scenario === "auto" || scenario === "model-setup";
   const runtimeMode = full ? "full-access" : "approval-required";
   const config = {root, checkout, directory, projectId, tasks:true, models, fullAccess:full,
     interrupt:stopMode ? async (...ids:string[]) => {
@@ -404,6 +405,66 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
     return;
   }
   assert.equal(await poll(),true);
+  if (scenario==="late-result") {
+    const attempts:unknown[]=[];
+    await assert.rejects(runChatPoll(config,call,async (request, access)=>{
+      if (request.action==="finish") {
+        attempts.push(request);
+        throw Error("Verification upload offline");
+      }
+      return relay(request, access);
+    },secret),/Verification upload offline/);
+    assert.equal(attempts.length,2);
+    assert.deepEqual(attempts[0],attempts[1]);
+    const file=directory+"/pending-chat-finish.json";
+    const receipt=privateRecord(file,projectId,secret,"DearBuild chat finish v1");
+    const saved=receipt.read() as {at:number;finish:object};
+    assert.deepEqual(saved.finish,JSON.parse(JSON.stringify(attempts[0])));
+    receipt.save({...saved,at:Date.now()-16*60_000});
+    const turn=await db.buildChatTurn.findFirstOrThrow({where:{threadId:id,ordinal:3}});
+    assert.equal(turn.status,"sending");
+    assert.equal(turn.answer,null);
+    sql("-c",`UPDATE "BuildChatTurn" SET updated=clock_timestamp()-interval '16 minutes' WHERE id='${turn.id}'`);
+    await page.clock.runFor(3500);
+    await page.getByText("The Mac could not confirm delivery.").waitFor({timeout:5000});
+    const noT3=async()=>{ throw Error("Unexpected T3 call during recovery"); };
+    const seen:string[]=[];
+    async function recover(drop:boolean) {
+      return runChatPoll(config,noT3,async request=>{
+        seen.push(request.action);
+        if (request.action==="check-finish") {
+          assert.deepEqual(request,{action:"check-finish",id:turn.id,claim:turn.claim,thread:threadId,run:"test-run-3"});
+          if(!drop) assert.deepEqual(await relay({...request,run:"wrong-run"}),{receipt:"denied"});
+          const permission=await relay(request);
+          // Simulate a clock correction after authorization. Recovery must still pause.
+          if(drop) sql("-c",`UPDATE "BuildChatTurn" SET updated=clock_timestamp() WHERE id='${turn.id}'`);
+          return permission;
+        }
+        assert.deepEqual(request,{...saved.finish,receiptOnly:true});
+        const response=await relay(request);
+        if(drop) throw Error("Lost recovery reply");
+        return response;
+      },secret);
+    }
+    await assert.rejects(recover(true),/Lost recovery reply/);
+    assert.equal(await db.buildChatTurn.count(),3);
+    const answered=await db.buildChatTurn.findUniqueOrThrow({where:{id:turn.id}});
+    assert.equal(answered.status,"answered");
+    assert.partialDeepStrictEqual(answered.workflow,{stage:"verify",paused:true,options:{push:true},result:{ok:true}});
+    assert.equal(await recover(false),true);
+    assert.deepEqual(seen,["check-finish","finish","check-finish","finish"]);
+    assert.equal(receipt.read(),undefined);
+    assert.deepEqual(await db.buildChatTurn.findUnique({where:{id:turn.id}}),answered);
+    assert.equal(await poll(),false);
+    assert.equal(await db.buildChatTurn.count(),3);
+    assert.equal(sent.length,3);
+    assert.equal(launches,1);
+    await button("Refresh task").click({timeout:5000});
+    await page.getByText("Verified the wrapper",{exact:true}).waitFor({timeout:5000});
+    await page.getByText(/Paused. Request a revised plan/).waitFor({timeout:5000});
+    assert.equal(await button("Push task branch").count(),0);
+    return;
+  }
   assert.equal(await poll(),true);
   if (scenario==="review") assert.ok(checkedAccessConflict);
   if (!automatic) {

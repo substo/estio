@@ -6,6 +6,8 @@ DearBuild helps a team explain a decision once. A later agent can find the goal,
 
 ## Candidate checkpoint · 22 December 2026
 
+The [Mac recovery change](2026-12-21-dearbuild/relay-restart.md#completed-results-after-mac-sleep) keeps a completed result across a long disconnect. It rechecks access before sending the saved answer. A recovered verification cannot start an automatic push. This change remains local.
+
 The [combined Library and approval test](2026-12-21-dearbuild/reported-runtime.md#use-library-capture-and-owner-approval-together) found a conflict between two database permissions. The local migration lets the approval reader recognize the Library login's existing permission. A separate owner confirmation on the second slot made the rule available only to Estio. Production permissions remain unchanged.
 
 The [Review dashboard connection](2026-12-21-dearbuild/reported-runtime.md#dashboard-requests-during-review) now serves the Library, owner history, Home and Work on the supervised slot. Only the three exact Review targets received proofs. The two local slots stopped accepting both signed and ordinary requests after withdrawal. The public connection remains unverified.

@@ -104,6 +104,12 @@ Signed-in Work showed **Local commit** and **Verification → Passed**. The chat
 
 A separate temporary combination of `40cc47f32` and `a2b2652f4` passed focused strict TypeScript and 66 checks with zero skips. These checks overlap the task suite. The two branches remain separate.
 
+### Completed result compatibility
+
+For the local [recovery change](relay-restart.md#completed-results-after-mac-sleep), upgrade the web handler first. The new Mac preflight requires `lateReceipt: true`. The handler returns this field only to a client that requests it. Earlier clients keep their existing response. No new database migration or permission is required for this change.
+
+Before any downgrade, resolve pending results on the compatible web and Mac versions. An older Mac can delete a result after 15 minutes. An older web handler cannot check its claim. Do not remove pending files to pass preflight.
+
 ### Model check compatibility · local candidate
 
 Deploy the updated web handler first. The current Mac can continue using it. New task polls and preflight requests include `modelCheck: true`. The earlier handler rejects these requests before claiming work. The updated preflight requires explicit confirmation. An earlier client receives its original response shape.
