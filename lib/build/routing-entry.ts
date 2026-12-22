@@ -4,7 +4,7 @@ import { ownerRoutingEnabled } from "./owner-filing-access";
 import { BuildForbidden } from "./project-access";
 import { withRoutingOwnerRequest } from "./review-note-history";
 import { routingCommand, routingHeader, routingResponse, type RoutingCommand } from "./routing-clarification-api";
-import { conditionalDestination, type ConditionalReceiver, type RoutingArchive } from "./routing-destination";
+import { conditionalDestination, type ConditionalReceiver, type TransactionalReceiver, type RoutingArchive } from "./routing-destination";
 import { reviewHandoff } from "./routing-handoff";
 import { recoverRoutingReceipt } from "./routing-inbox";
 import type { ClarificationReaders } from "./routing-outcome-choice";
@@ -12,7 +12,7 @@ import type { ClarificationReaders } from "./routing-outcome-choice";
 type Pending = { view:ReturnType<typeof reviewHandoff>; authority:string; expires:number; tokens:string[] };
 export type RoutingEnrollment = {
   readers: ClarificationReaders;
-  receiver: ConditionalReceiver;
+  receiver: ConditionalReceiver | TransactionalReceiver;
   archive: RoutingArchive;
 };
 
@@ -72,14 +72,27 @@ const registry=globalThis as typeof globalThis & { dearbuildRoutingEntry?:Handle
 export function registerRoutingDestination(enrollment:RoutingEnrollment) {
   if (registry.dearbuildRoutingEntry) throw new Error("Routing destination already registered");
   const receiver=enrollment.receiver;
-  const handler:Handler=createRoutingEntry({...enrollment,receiver:{
+  const check=()=>{ if (routingEntry()!==handler) throw new BuildForbidden(); };
+  const shared={
     receiptKey:receiver.receiptKey,
-    authorize:scope=>routingEntry()===handler ? receiver.authorize(scope) : Promise.resolve(null),
+    authorize: (scope:Parameters<ConditionalReceiver["authorize"]>[0]) =>
+      routingEntry()===handler ? receiver.authorize(scope) : Promise.resolve(null),
+  };
+  const guarded:TransactionalReceiver | ConditionalReceiver="append" in receiver ? {
+    ...shared,
+    append:async(tx,scope,packet)=>{
+      check();
+      await receiver.append(tx,scope,packet);
+      check();
+    },
+  } : {
+    ...shared,
     compareAndAccept:packet=>{
-      if (routingEntry()!==handler) throw new BuildForbidden();
+      check();
       return receiver.compareAndAccept(packet);
     },
-  }});
+  };
+  const handler:Handler=createRoutingEntry({...enrollment,receiver:guarded});
   registry.dearbuildRoutingEntry=handler;
   return ()=>{ if (registry.dearbuildRoutingEntry===handler) delete registry.dearbuildRoutingEntry; };
 }

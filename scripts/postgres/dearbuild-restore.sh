@@ -30,6 +30,15 @@ restore_dearbuild() (
     applied 20261220090000_dearbuild_publication_map
     for table in original issuance claim; do require_data guidance_evidence "$table"; done
     require_data publication_history observation
+    # The optional discussion archive belongs to a separately enrolled host.
+    # Recover its signatures only. Do not recover sender grants or the host.
+    local destination=false
+    if grep -Fq ' TABLE dearbuild_destination ' "$archive/database.toc" ||
+       grep -Fq ' TABLE dearbuild_destination ' <<<"$contents"; then
+        applied 20261221160000_dearbuild_routing_dispatch
+        require_data dearbuild_destination result
+        destination=true
+    fi
     "${sql[@]}" <<'SQL'
 BEGIN;
 SET LOCAL search_path = pg_catalog, pg_temp;
@@ -49,6 +58,32 @@ SQL
     # Admission is transient. Never load a challenge, serving generation or nonce.
     "${restore[@]}" --schema-only --schema=review_admission < "$archive/database.dump"
     "${restore[@]}" --schema=guidance_evidence --schema=publication_history < "$archive/database.dump"
+    if [[ $destination == true ]]; then
+        "${sql[@]}" <<'SQL'
+CREATE SCHEMA dearbuild_destination AUTHORIZATION :"owner";
+SQL
+        "${restore[@]}" --schema=dearbuild_destination --schema-only < "$archive/database.dump"
+        "${restore[@]}" --schema=dearbuild_destination --table=result --data-only < "$archive/database.dump"
+        "${sql[@]}" <<'SQL'
+BEGIN;
+SET LOCAL ROLE :"owner";
+SET LOCAL search_path = pg_catalog, pg_temp;
+REVOKE ALL ON SCHEMA dearbuild_destination FROM PUBLIC;
+REVOKE ALL ON ALL TABLES IN SCHEMA dearbuild_destination FROM PUBLIC;
+REVOKE ALL ON ALL FUNCTIONS IN SCHEMA dearbuild_destination FROM PUBLIC;
+DO $$ BEGIN
+ IF EXISTS (SELECT FROM dearbuild_destination.enrollment)
+    OR to_regprocedure('dearbuild_destination.read_result(text,uuid)') IS NULL
+    OR EXISTS (SELECT FROM dearbuild_destination.result r
+       LEFT JOIN public."BuildRoutingDispatch" d ON (d."projectId",d."attemptId")=(r.project,r.attempt)
+       LEFT JOIN public."BuildRoutingAttempt" a ON (a."projectId",a."attemptId")=(r.project,r.attempt)
+       WHERE (r.dispatch,r.signer,r.event::text,r.proof) IS DISTINCT FROM
+             (d.digest,d.signer,a."eventId",a."historyProofId"))
+    THEN RAISE EXCEPTION 'Unsafe discussion archive'; END IF;
+END $$;
+COMMIT;
+SQL
+    fi
     "${sql[@]}" <<'SQL'
 BEGIN;
 SET LOCAL ROLE :"owner";
@@ -63,7 +98,8 @@ FROM pg_proc p WHERE p.pronamespace='public'::regnamespace AND left(p.proname,6)
 DO $$
 DECLARE ns oid;
 BEGIN
- FOREACH ns IN ARRAY ARRAY['review_admission'::regnamespace,'guidance_evidence'::regnamespace,'publication_history'::regnamespace] LOOP
+ FOREACH ns IN ARRAY ARRAY['review_admission'::regnamespace,'guidance_evidence'::regnamespace,'publication_history'::regnamespace,to_regnamespace('dearbuild_destination')] LOOP
+   CONTINUE WHEN ns IS NULL;
    IF EXISTS (SELECT FROM pg_namespace n, aclexplode(n.nspacl) a WHERE n.oid=ns AND a.grantee<>n.nspowner)
     OR EXISTS (SELECT FROM pg_class t WHERE t.relnamespace=ns AND t.relkind='r' AND (
       NOT t.relrowsecurity OR EXISTS(SELECT FROM pg_policy WHERE polrelid=t.oid)

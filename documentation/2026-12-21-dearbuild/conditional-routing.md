@@ -14,7 +14,37 @@ The application has no registered live destination. The normal T3 chat send cann
 
 The separate DEARBUILD_OWNER_ROUTING_WRITE_ENABLED switch defaults off. In the lookup pilot it also requires history, filing, its review key and routing reads. In the normal workspace it requires owner memory. Both require the original author and current owner authority. The exact filing POST uses the x-dearbuild-routing marker with value v1 and a separate strict body. Ordinary filing and preview do not submit a reference. A missing capability keeps existing advice available.
 
-The database commit precedes the single delivery call. A process loss before the call can leave a permanently uncertain attempt. This conservative policy prevents an automatic duplicate. Only a signed, matching terminal result can resolve that attempt through the new service. Neither the live deployment nor the Mac grant changed.
+For a remote conditional receiver, the database commit precedes the single delivery call. A process loss before the call can leave a permanently uncertain attempt. This conservative policy prevents an automatic duplicate. Only a signed, matching terminal result can resolve that attempt through the new service. Neither the live deployment nor the Mac grant changed.
+
+## PostgreSQL discussion host · 22 December 2026
+
+A [transactional receiver](../../lib/build/routing-postgres.ts) can now accept a reference on a host that owns the actual discussion in the same PostgreSQL database. The native run, dispatch, attempt, proof consumption and signed result commit together. A rejection rolls back the transaction. An interrupted HTTP response can leave the browser unsure. Use **Find receipt**. Recovery reads the archive and verifies the signature against the original dispatch. A filing correction never transfers an earlier result.
+
+**Availability.** This is an optional host package. The standard Estio migration list does not install it. The pilot has no enrolled discussion host. The Mac T3 send operation cannot participate in this transaction. Keep ordinary T3 sending disconnected.
+
+### Host requirements
+
+1. Apply the routing dispatch migration first. Install the [private schema](../../scripts/postgres/dearbuild-routing-receiver.sql) under a dedicated non-login owner. Use an isolated test database first. Check privileges on every role and schema. The installation refuses inherited default grants to other roles. Keep application roles separate from the database owner.
+2. Implement the two operations below in the protected dearbuild_host schema. Only the trusted owner of the wrapper functions may invoke them. Never permit untrusted object creation in that schema. Check the original session login. Give the dedicated sender only schema usage and execution of reserve and accept. Give the receipt reader only schema usage and execution of read_result. Do not grant application access to either table.
+3. Enroll the operator-selected project, fresh random version 4 UUID generation, Ed25519 public key fingerprint and rolling daily limit. The row starts paused. Use a separate, trusted server process to hold the signing key. Keep past public keys for receipt recovery. Pass the same generation and private key to postgresRoutingReceiver. Pass only public keys to postgresRoutingArchive. Supply both adapters and independent readers to registerRoutingDestination. A host must check real authority before opening its gate.
+4. Verify the actual host, revocation, restart, backup and receipt recovery before enabling any sender. Pausing the host blocks new accepts. Removing enrollment leaves past results readable by the authorized reader. Removing the application registration closes the owner route.
+
+The host functions have these signatures.
+
+```sql
+dearbuild_host.reserve_reference(sender text, generation uuid, scope text)
+  RETURNS TABLE(proof uuid, expires bigint)
+dearbuild_host.append_reference(sender text, generation uuid, scope text, packet jsonb, requested_run uuid)
+  RETURNS TABLE(run text)
+```
+
+Derive the scope with routingPermitDigest from verified facts. It covers the author, note, filing revision, purpose, assignment, policy, environment, worker, project, thread and last run. Check the complete owner and access history. A matching digest alone grants no permission. Reserve only one unconsumed proof for an unsent reference. Its Unix millisecond expiry must be within 60 seconds. Return no row if history is incomplete.
+
+During append, lock the authorization and native discussion. Recheck the proof, scope, complete packet, expiry, current owner, work, policy, eligibility, assignment, idle status and expected previous run. Consume the proof once. Append only the structured reference with the requested new run ID. Return exactly that ID. Do not call a network service or queue a later send. Raise an error on any discrepancy. The server signs the proposed receipt before the database call. The archive exposes it only after commit.
+
+### Restore
+
+Use the [private restore helper](../../scripts/postgres/dearbuild-restore.sh) on an isolated database. It restores the signed results and checks their dispatch bindings. It omits the enrollment and host schema. The host operator must independently restore the native discussion and reconcile all deliveries, including changes after the backup. Retain the old public keys. Verify each signature before accepting a receipt. Use a new generation only after reconciliation. Never infer unsent history from a missing row.
 
 ## Reproduction
 

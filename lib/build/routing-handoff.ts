@@ -22,7 +22,7 @@ const hash=(value:string)=>createHash("sha256").update(value).digest("hex");
 
 // An enrolled destination has to verify history and ownership independently,
 // enforce its budget and atomically compare the exact expected run on consume.
-// The stage function only inserts a conditional outbox row with this tx. No
+// Stage stores the binding or appends to a native host in this tx. No
 // direct T3 send, network calls, approval or new conversation is allowed here.
 export type ConditionalDestination={
   authorize(scope:Readonly<Permit>):Promise<{historyProofId:string;expires:number;limitPerDay:number}|null>;
