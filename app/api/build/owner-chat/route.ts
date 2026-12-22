@@ -16,7 +16,7 @@ export async function POST(request: Request) {
       const input = await readOwnerRequest(request, chatRequest).catch(() => null);
       if (!input) return fail(400);
       const version = request.headers.get(releaseReadHeader);
-      const releaseRead = version === "v1" || version === "v2" ? version : undefined;
+      const releaseRead = version === "v1" || version === "v2" || version === "v3" ? version : undefined;
       return Response.json(await ownerChat(input, actor, check, config, releaseRead, request), { headers });
     });
   } catch (error) {

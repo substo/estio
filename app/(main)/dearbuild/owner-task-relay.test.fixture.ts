@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import type { TestContext } from "node:test";
 import { taskBranch, type Report } from "@/lib/build/chat-task";
@@ -8,7 +9,8 @@ import { runChatPoll } from "../../../scripts/build/owner-chat-bridge";
 import { offlineTaskRef, taskRepo } from "../../../scripts/build/chat-task-repo.test.fixture";
 import { taskWorkspace } from "./owner-task.test.fixture";
 
-export async function phoneRelease(t: TestContext, bin: string, scenario: "review" | "lost-reply" | "auto" | "recovery" | "external" | "queued-publication" | "interrupt" | "late-stop" | "swapped-stop" | "stop-edit" | "stop-verify") {
+export async function phoneRelease(t: TestContext, bin: string, scenario: "review" | "failed-handoff" | "lost-reply" | "auto" | "recovery" | "external" | "queued-publication" | "interrupt" | "late-stop" | "swapped-stop" | "stop-edit" | "stop-verify") {
+  const failed = scenario === "failed-handoff";
   const recovery = scenario === "recovery";
   const lostReply = scenario === "lost-reply";
   const stopAt=scenario==="stop-edit" ? 2 : scenario==="stop-verify" ? 3 : 1;
@@ -404,7 +406,8 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
     assert.equal(sent.length,4);
     return;
   }
-  results.push({...base,what:"Requested release",checks:"Await publication.",steps:[]});
+  results.push({...base,ok:!failed,what:failed ? "Could not request release" : "Requested release",
+    checks:failed ? "The handoff failed." : "Await publication.",steps:[]});
   await page.getByRole("checkbox",{name:/I approve one guarded/}).check();
   await release.click();
   await page.getByText("Waiting for the Mac…").waitFor();
@@ -442,8 +445,34 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
     await page.getByText("The Mac could not confirm delivery.").waitFor();
     assert.equal(await release.count(), 0);
     await status.getByText("Release request unconfirmed",{exact:true}).waitFor({timeout:3000});
+  } else if (failed) {
+    await status.getByText("Release handoff failed",{exact:true}).waitFor({timeout:5000});
+    assert.equal(await status.getByText("Release requested",{exact:true}).count(),0);
+    assert.equal(await release.count(),0);
   } else await status.getByText("Release requested",{exact:true}).waitFor();
   await status.getByText(/Checking for publication every minute/).waitFor();
+  const active=async (version="v3")=>chatSnapshot.parse(await (await post({
+    action:"browse",kind:"active",app:"estio",before:null,
+  },version)).json());
+  const repeat=()=>post({action:"send",threadId:randomUUID(),turnId:randomUUID(),previous:null,
+    question,app:"estio",product:null,model:models[0],
+    task:{stage:"plan",planner:true,options:allTurns[0].workflow!.options}},"v2");
+  if (scenario==="review") {
+    const duplicate=await repeat();
+    assert.equal(duplicate.status,409,"Another window cannot start the same task while publication is pending");
+    assert.equal((await duplicate.json()).threadId,id);
+    const pending=await active();
+    assert.equal(pending.threads[0]?.id,id);
+    assert.equal(pending.threads[0]?.task?.state,"running");
+    assert.equal(pending.busy,undefined);
+    assert.equal((await active("v2")).threads.length,0);
+    const reopened=await session(390);
+    const list=reopened.page.getByRole("region",{name:"Active tasks"});
+    await list.getByText("Awaiting publication",{exact:true}).waitFor({timeout:5000});
+    await list.getByRole("button",{name:/platform overview/i}).press("Enter");
+    await reopened.page.getByRole("region",{name:"Release status"}).getByText("Release requested",{exact:true}).waitFor();
+    await reopened.page.close();
+  }
   await publish();
   await page.clock.runFor(61_000);
   await status.getByText("Published in 777777777777").waitFor();
@@ -452,7 +481,7 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
   await button("Refresh task").click();
   await status.getByText("This commit is outside the current release history.").waitFor();
   const legacy=chatSnapshot.parse(await (await post({action:"read", threadId:id})).json());
-  const final=chatSnapshot.parse(await (await post({action:"read", threadId:id}, "v1")).json());
+  const final=chatSnapshot.parse(await (await post({action:"read", threadId:id}, failed ? "v3" : "v1")).json());
   if (lostReply) {
     assert.equal(legacy.thread?.publication, undefined);
     const invalid = await post({action:"read", threadId:id}, "v1, v1");
@@ -468,6 +497,21 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
       publication:{...final.thread!.publication,head:baseline}}}).success,false);
     assert.equal(chatSnapshot.safeParse({...final,thread:{...final.thread,
       turns:final.thread!.turns.filter(turn=>turn.workflow?.stage!=="push")}}).success,false);
+  } else if (failed) {
+    assert.equal(legacy.thread?.publication,undefined);
+    for (const version of ["v1","v2","v3, v3"]) {
+      const old = await post({action:"read",threadId:id},version);
+      assert.equal(chatSnapshot.parse(await old.json()).thread?.publication,undefined);
+    }
+    assert.equal(final.threads[0].task?.state,"attention");
+    assert.equal(final.threads[0].task?.label,"Commit published · Handoff failed");
+    assert.equal(final.thread?.turns.at(-1)?.workflow?.result?.ok,false);
+    await status.getByText("Release handoff failed",{exact:true}).waitFor();
+    assert.equal(await release.count(),0);
+    assert.equal(chatSnapshot.safeParse({...final,thread:{...final.thread,
+      publication:{...final.thread!.publication,head:baseline}}}).success,false);
+    assert.equal(chatSnapshot.safeParse({...final,thread:{...final.thread,
+      turns:final.thread!.turns.filter(turn=>turn.workflow?.stage!=="verify")}}).success,false);
   } else assert.deepEqual(final.thread, legacy.thread);
   assert.deepEqual(final.thread?.turns.map(turn=>turn.workflow?.stage),stages);
   assert.deepEqual(final.thread?.turns.map(turn=>turn.workflow?.automatic),
@@ -509,6 +553,23 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
   assert.equal(git("-C",root,"rev-parse","HEAD"),baseline);
   assert.equal(await db.buildJob.count(),0);
   assert.equal(await db.buildTalk.count(),0);
+  if (scenario==="review") {
+    assert.equal((await active()).threads.length,0);
+    // Hide an older, unpublished handoff behind more than a page of
+    // published ones. Filtering after the page limit would lose it.
+    sql("-c", `INSERT INTO "BuildChatTurn" (id,"threadId","projectId","userId","ownerVersion","accountVersion",
+      ordinal,app,model,policy,question,evidence,updated,status,workflow,"t3Thread","t3Run",answer)
+      SELECT gen_random_uuid(),gen_random_uuid(),"projectId","userId","ownerVersion","accountVersion",
+        1,app,model,policy,'Handoff '||n,'',updated+n*interval '1 second',status,
+        CASE WHEN n=1 THEN jsonb_set(workflow,'{head}',to_jsonb(repeat('9',40))) ELSE workflow END,
+        'other-thread-'||n,'other-run-'||n,answer
+      FROM "BuildChatTurn", generate_series(1,52) n
+      WHERE "threadId"='${id}'::uuid AND workflow->>'stage'='ship'`);
+    const pageOfTasks = await active();
+    assert.deepEqual(pageOfTasks.threads.map(t=>t.title),["Handoff 1"]);
+    assert.equal(pageOfTasks.page?.more,false);
+    assert.equal((await repeat()).status,200,"A verified publication ends the duplicate hold");
+  }
   if (lostReply) {
     sql("-c", `UPDATE "BuildProjectMember" SET "revokedAt"=now()`);
     assert.equal((await post({action:"read", threadId:id}, "v1")).status,403);

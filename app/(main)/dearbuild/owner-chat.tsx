@@ -84,7 +84,7 @@ export function OwnerChat({ planning, cancelPlanning, recheckPlanning, visible =
   const setSelection = (chat?: ChatSummary) => setPicked(chat && { chat, scope: linked });
   const [showChanges, setShowChanges] = useState<OwnerChatProps["linked"]>();
   const displayed = view === "home" ? homeThread : view === "chats" ? selection?.id : undefined;
-  const session = useOwnerChatSession(displayed, !visible ? undefined : view === "work" ? app ?? "all" : "task");
+  const session = useOwnerChatSession(displayed, !visible ? undefined : view === "work" || (view === "home" && !displayed) ? app ?? "all" : "task");
   const inquiryDraft=useInquiryDraft(session.threads);
   const staleDetail = !!displayed && session.interrupted === displayed;
   const [mode, setMode] = useState<Mode>("ask");
@@ -552,7 +552,7 @@ export function OwnerChat({ planning, cancelPlanning, recheckPlanning, visible =
           decline={head => void session.decline(homeThread, homeLatest.id, head)} submit={(command, note) => proceed(command, homeThread, note)} />}
       {homeLatest.workflow && ((homeLatest.status === "uncertain" && homeLatest.workflow.interrupt!=="stopped") ||
         (homeLatest.workflow.stage === "push" && homeLatest.workflow.result?.ok) ||
-        (homeLatest.workflow.stage === "ship" && (homeLatest.workflow.result?.ok || homeLatest.status === "blocked"))) &&
+        (homeLatest.workflow.stage === "ship" && (homeLatest.workflow.result || homeLatest.status === "blocked"))) &&
         <FormButton size="sm" disabled={!!session.busy} onClick={() => void session.read(homeThread)}>Refresh task</FormButton>}
       {shouldCheckAnswer(homeLatest, session.watching === homeThread) && <FormButton size="sm" disabled={!!session.busy}
         onClick={() => void session.read(homeThread)}>Check for answer</FormButton>}

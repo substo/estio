@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { unconfirmedReleaseHead } from "@/lib/build/chat-task";
+import { failedReleaseHead, unconfirmedReleaseHead } from "@/lib/build/chat-task";
 import { releaseReadHeader, chatRunWindow, chatSnapshot, existingTask, taskWording, type ExistingTask, type ChatRequest, type ChatSnapshot } from "@/lib/build/owner-chat-api";
 import { useCommittedCallback } from "./use-committed-callback";
 import { useBuildRequests } from "./access-boundary";
@@ -37,7 +37,7 @@ function publicationHead(thread: Thread) {
   const turn = thread.turns.at(-1);
   if (turn?.workflow?.stage !== "ship") return;
   return turn.status === "answered" && turn.workflow.result?.ok
-    ? turn.workflow.head : unconfirmedReleaseHead(thread.turns);
+    ? turn.workflow.head : unconfirmedReleaseHead(thread.turns) ?? failedReleaseHead(thread.turns);
 }
 
 class ChatStatus extends Error {
@@ -74,7 +74,7 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
     try {
       const response = await fetch("/api/build/owner-chat", {
         method: "POST", cache: "no-store", mode: "same-origin", redirect: "error",
-        headers: { "content-type": "application/json", [releaseReadHeader]:"v2" },
+        headers: { "content-type": "application/json", [releaseReadHeader]:"v3" },
         body: JSON.stringify(input),
         signal: AbortSignal.any([signal, deadline.signal]),
       });
@@ -472,7 +472,7 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
   }, [apply, disabled, isDenied, request, run, watch]);
 
   // A handoff can lose its reply. Publication is independent of delivery.
-  // Follow only the displayed task or the visible Work feed.
+  // Follow only the displayed task or the visible Home or Work feed.
   // Never reuse a send, renewal, approval or deployment command.
   const detail = displayed ? threads[displayed] : undefined;
   const last = detail?.turns.at(-1);

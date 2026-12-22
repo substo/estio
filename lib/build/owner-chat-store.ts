@@ -13,7 +13,7 @@ import { currentLibraryCheck, checkedBriefing } from "./library-check";
 import { confirmedProductSubject } from "./product-identity-store";
 import { existingTask, taskWording, researchExcerpt, taskDefaults, chatGuidance, chatModel, chatSnapshot, type ChatRequest, type ExistingTask } from "./owner-chat-api";
 import { chatPrompt, chatAssignment, type PreflightRequest, type RelayRequest } from "./owner-chat-protocol";
-import { mayInterrupt, separatePublicationHead, delayedTaskLabel, unconfirmedReleaseHead, releaseCheck, missingChildEvidence, needsChild, requiresSubagents, advance, conversationLimit, revisionRequest, turnsNeeded, canAutomate, requiredRoutes, validatePlan, nextCommand, reportText, routes, taskText, workflow, type Workflow, type Route } from "./chat-task";
+import { mayInterrupt, separatePublicationHead, delayedTaskLabel, failedReleaseHead, unconfirmedReleaseHead, releaseCheck, missingChildEvidence, needsChild, requiresSubagents, advance, conversationLimit, revisionRequest, turnsNeeded, canAutomate, requiredRoutes, validatePlan, nextCommand, reportText, routes, taskText, workflow, type Workflow, type Route } from "./chat-task";
 import { taskPrompt, changes, publishedLookup } from "./chat-task-server";
 
 type Tx = Prisma.TransactionClient;
@@ -82,7 +82,7 @@ async function productCurrent(tx: Tx, t: Pick<Turn, "projectId" | "productId" | 
   return p.app === t.app || p.app === "both";
 }
 // List items describe the last turn. Only a fresh read can authorize an action.
-function taskStatus(value: Turn["workflow"], status: string, wasPublished?: (commit: string) => boolean) {
+function taskStatus(value: Turn["workflow"], status: string, wasPublished?: (commit: string) => boolean, follow=false) {
   if (!value) return;
   const w = workflow.parse(value);
   const attention = (label: string) => ({state:"attention", label});
@@ -114,8 +114,14 @@ function taskStatus(value: Turn["workflow"], status: string, wasPublished?: (com
   if (w.paused) return attention("Paused · Revise the plan");
   if (missingChildEvidence(w)) return attention("Check the subagent model");
   if (w.guidanceChanged || w.guidance?.review) return attention("Check product guidance");
+  if (follow && w.stage === "ship" && w.result?.ok === false)
+    return attention(w.head && wasPublished?.(w.head) ? "Commit published · Handoff failed" : "Release handoff failed");
   if (!w.result?.ok) return attention(w.stage === "verify" ? "Check failed · Review findings" : "Check the stopped task");
-  if (w.stage === "ship") return {state:"done",label: w.head && wasPublished?.(w.head) ? "Published" : "Release requested"};
+  if (w.stage === "ship") {
+    if (w.head && wasPublished?.(w.head)) return {state:"done", label:"Published"};
+    if (follow && wasPublished) return {state:"running", label:"Awaiting publication"};
+    return {state:"done",label:"Release requested"};
+  }
   if (w.stage === "push") return attention("Review deployment request");
   if (w.stage === "verify") return attention("Review branch push");
   if (w.stage === "plan") return attention("Review plan and models");
@@ -339,8 +345,10 @@ async function lockNewTask(tx: Tx, o: Identity, input: Send) {
 }
 
 async function findOpenTask(tx: Tx, o: Identity, input: Send, match: Awaited<ReturnType<typeof lockNewTask>>) {
-  const [row] = await tx.$queryRaw<{threadId:string;firstTurn:string;mode:string}[]>`
-    SELECT initial."threadId", initial.id AS "firstTurn", initial.workflow #>> '{options,mode}' AS mode
+  const matches = await tx.$queryRaw<{threadId:string;firstTurn:string;mode:string;requested:string|null}[]>`
+    SELECT initial."threadId", initial.id AS "firstTurn", initial.workflow #>> '{options,mode}' AS mode,
+      CASE WHEN latest.status='answered' AND latest.workflow @> '{"stage":"ship","result":{"ok":true}}'
+        THEN latest.workflow->>'head' END AS requested
     FROM (
       SELECT id,"threadId",workflow FROM "BuildChatTurn"
       WHERE ${scope(o)} AND ordinal=1 AND app=${input.app} AND workflow->>'stage'='plan'
@@ -357,11 +365,16 @@ async function findOpenTask(tx: Tx, o: Identity, input: Send, match: Awaited<Ret
       ORDER BY ordinal DESC LIMIT 1 FOR SHARE
     ) latest
     WHERE NOT (latest.workflow @> '{"interrupt":"stopped"}' OR latest.workflow @> '{"declined":true}' OR latest.workflow @> '{"cancelled":true}'
-      OR (latest.status='answered' AND latest.workflow @> '{"stage":"ship","result":{"ok":true}}')
       OR (latest.ordinal=1 AND (latest.status='blocked' OR
         (latest.status='queued' AND latest.created < clock_timestamp()-interval '2 minutes'))))
-    ORDER BY initial."threadId" LIMIT 1`;
-  if (row) return existingTask.parse({ error:"existing-task", attempt:input.turnId, ...row, app:input.app, product:input.product });
+    ORDER BY initial."threadId"`;
+  // A T3 handoff ends only after the commit is observed in an accepted
+  // release. Keep this hold across clients, model choices and plan modes.
+  const pending = matches.find(row => !row.requested);
+  const published = !pending && matches.length ? await publishedLookup() : undefined;
+  const row = pending ?? matches.find(row => !published?.(row.requested!));
+  if (row) return existingTask.parse({ error:"existing-task", attempt:input.turnId,
+    threadId:row.threadId, firstTurn:row.firstTurn, mode:row.mode, app:input.app, product:input.product });
 }
 
 async function enqueue(tx: Tx, o: Identity, config: Policy, input: Send, evidence: string, choices: Route[], automatic = false, guidance?: Workflow["guidance"], subagents = false) {
@@ -471,7 +484,9 @@ async function ownerDefaults(tx: Tx, o: Identity, config: Policy, input: ChatReq
   return {version:version(revision),settings};
 }
 
-export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: () => Promise<void>, config: Policy, releaseRead?: "v1" | "v2", request?:Request) {
+export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: () => Promise<void>, config: Policy, version?: "v1" | "v2" | "v3", request?:Request) {
+  const follow=version==="v3";
+  const releaseRead=follow ? "v2" : version;
   const project = projectIdOf(adminProject(actor, "read"));
   let evidence = "";
   let guidance: Workflow["guidance"];
@@ -652,6 +667,21 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
     const activeOnly = browse?.kind === "active";
     if (activeOnly) requireCurrent(config.tasks);
     const before = browse?.before;
+    // Remove published handoffs before applying the page limit. Send the
+    // database only commits from this owner, never the repository graph.
+    let activeLookup:Awaited<ReturnType<typeof publishedLookup>> | undefined;
+    const completed=new Set<string>();
+    if (activeOnly && follow) {
+      const heads=await tx.$queryRaw<{head:string}[]>`
+        SELECT DISTINCT workflow->>'head' AS head FROM "BuildChatTurn"
+        WHERE ${scope(o)} AND status='answered' AND workflow @> '{"stage":"ship","result":{"ok":true}}'
+          AND workflow->>'head' IS NOT NULL
+          ${browse.app ? Prisma.sql`AND app=${browse.app}` : Prisma.empty}`;
+      if (heads.length) {
+        activeLookup=await publishedLookup();
+        for (const {head} of heads) if (activeLookup(head)) completed.add(head);
+      }
+    }
     const threads = await tx.$queryRaw<{ id: string; title: string; app: Turn["app"]; model: string; productRevision?: number | null; productId: string | null; updated: Date; currentTask: Turn["workflow"]; askWaiting:"answer"|"native"|"submitted"|null; delivery: string }[]>`
       SELECT "threadId" AS id, left(question,90) AS title, app,model,"productId",
         ${linked || releaseRead === "v2" ? Prisma.sql`revision AS "productRevision",` : Prisma.empty} last AS updated, "currentTask", "askWaiting", delivery FROM (
@@ -676,7 +706,8 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
           (last = ${new Date(before.updated)} AND "threadId" > ${before.id}::uuid))` : Prisma.empty}
         ${activeOnly ? Prisma.sql`AND "currentTask" IS NOT NULL
           AND NOT ("currentTask" @> '{"interrupt":"stopped"}' OR "currentTask" @> '{"cancelled":true}' OR "currentTask" @> '{"declined":true}'
-            OR (delivery='answered' AND "currentTask" @> '{"stage":"ship","result":{"ok":true}}'))` : Prisma.empty}
+            OR (delivery='answered' AND "currentTask" @> '{"stage":"ship","result":{"ok":true}}'
+              ${follow ? Prisma.sql`AND coalesce("currentTask"->>'head','')=ANY(${[...completed]}::text[])` : Prisma.empty}))` : Prisma.empty}
         ORDER BY ("threadId"=${selected}::uuid) DESC,last DESC,"threadId" LIMIT 51`;
     const more = threads.length > 50;
     if (more) threads.pop();
@@ -709,8 +740,9 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
     const recent = config.tasks && !pendingRead && !activeOnly && !linked ? await changes(await changeRows(tx, o, releaseRead === "v2"),
       latest?.stage === "ship" && newest?.status === "answered" && latest.result?.ok ? latest.head :
         input.action === "read" && releaseRead ? unconfirmedReleaseHead(turns) ??
+          (follow ? failedReleaseHead(turns) : undefined) ??
           (releaseRead === "v2" ? separatePublicationHead(turns) : undefined) : undefined) : undefined;
-    const wasPublished = recent?.wasPublished ?? (releaseRead === "v2" && (activeOnly || linked) &&
+    const wasPublished = recent?.wasPublished ?? activeLookup ?? (releaseRead === "v2" && (activeOnly || linked) &&
       threads.some(t => t.currentTask?.stage === "push" || t.currentTask?.stage === "ship")
       ? await publishedLookup() : undefined);
     // A Mac completion can commit between READ COMMITTED statements. Read
@@ -731,7 +763,9 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
       threads: threads.map(({currentTask, askWaiting, delivery, productRevision, ...t}) => ({ ...t,
         ...(productRevision && t.productId ? {productRevision} : {}),
         ...(releaseRead==="v2" && askWaiting ? {askWaiting} : {}), updated: t.updated.toISOString(),
-        task: config.tasks ? taskStatus(t.id === selected ? latest ?? null : currentTask,delivery,wasPublished) : undefined })),
+        task: config.tasks ? taskStatus(t.id === selected ? latest ?? null : currentTask,delivery,
+          activeOnly && follow && currentTask?.stage==="ship" && currentTask.result?.ok
+            ? head=>completed.has(head) : wasPublished,follow) : undefined })),
       thread: selected ? { id: selected, publication: recent?.publication, turns: turns.map(({evidence,app,askInput,...t}) => ({ ...t,
         ...(releaseRead==="v2" && askInput ? {askInput} : {}),
         canReplan: canReplan && t.id === newest?.id ? true : undefined, workflow: t.workflow ? {...t.workflow, interrupt: releaseRead==="v2" ? t.workflow.interrupt : undefined, directOnly:undefined, modelReported:releaseRead==="v2" ? t.workflow.modelReported : undefined} : undefined, created: t.created.toISOString(),

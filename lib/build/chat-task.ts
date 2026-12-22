@@ -233,10 +233,19 @@ export function unconfirmedReleaseHead(turns: readonly Receipt[]) {
   if (turns.at(-1)?.status === "uncertain") return deliveryHead(turns);
 }
 
-function deliveryHead(turns: readonly Receipt[]) {
+// A failed handoff and a publication can both be true. Never treat a
+// publication as a successful response from T3.
+export function failedReleaseHead(turns: readonly Receipt[]) {
+  const turn = turns.at(-1);
+  const w = turn?.workflow;
+  if (turn?.status === "answered" && w?.stage === "ship" && w.result?.ok === false &&
+      validatePlan(w, w.result)) return deliveryHead(turns, true);
+}
+
+function deliveryHead(turns: readonly Receipt[], failed = false) {
   const latest = turns.at(-1);
   const w = latest?.workflow;
-  if (w?.stage !== "ship" || !w.head || w.result || w.automatic ||
+  if (w?.stage !== "ship" || !w.head || (!failed && w.result) || w.automatic ||
       w.cancelled || w.declined) return;
   const proof = releaseCheck(turns.slice(0, -1));
   if (proof?.head === w.head && proof.base === w.base) return w.head;
