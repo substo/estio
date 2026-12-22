@@ -13,6 +13,7 @@ import { OriginalReviewTarget, targetName } from "./original-review-target";
 import type { ProductMemorySession } from "./product-memory";
 import { CommentFiling } from "./review-note-filing";
 import { useFilingSession } from "./use-comment-filing";
+import type { PlanningOffer } from "@/lib/build/routing-clarification-api";
 import { CommentDelivery, useCommentDelivery, type RoutingClarificationAdapter } from "./review-note-delivery";
 import { ReviewNoteFeaturesView } from "./review-note-features-view";
 import { ReviewNoteGuidance, type GuidanceCapability } from "./review-note-guidance";
@@ -31,6 +32,7 @@ function RecordedTime({ at }: { at: string }) {
 type HistorySession = Pick<ProductMemorySession, "request" | "disabled" | "canRequest">;
 export function SavedComments(props: {
   clarification?: RoutingClarificationAdapter;
+  draftPlan?: (offer:PlanningOffer)=>void;
   historyOnly: true; session: HistorySession; savedPin?: SavedPinCapability; routing?: ProductMemorySession["filedComments"];
   ownerFiling?: ProductMemorySession["filedComments"]; guidance?: GuidanceCapability;
 } | {
@@ -160,6 +162,7 @@ export function SavedComments(props: {
       <OriginalComment note={note} />
       {pin}
       {(props.ownerFiling || props.routing) && <HistoryDelivery key={eventId} eventId={eventId} filing={filing}
+        draftPlan={props.draftPlan && (offer=>{ close(); props.draftPlan?.(offer); })}
         visible={visible} clarification={clarification} allowFiling={!!props.ownerFiling} allowDelivery={!!props.routing}
         session={{...session,filedComments:props.ownerFiling ?? props.routing!}} missing={missing} disable={disable} />}
     </> : <ReviewNoteFeaturesView key={eventId} eventId={eventId} session={props.session}
@@ -259,9 +262,9 @@ function OriginalComment({ note }: { note: NonNullable<ReviewNoteDetail> }) {
 }
 
 function HistoryDelivery(props: Pick<Parameters<typeof useCommentDelivery>[0],"eventId"|"filing"|"session"|"missing"|"disable"|"visible"|"clarification"> &
-  {allowFiling:boolean;allowDelivery:boolean}) {
+  {allowFiling:boolean;allowDelivery:boolean;draftPlan?:(offer:PlanningOffer)=>void}) {
   const delivery = useCommentDelivery({...props,comparisonPending:false,conflict:()=>{}});
-  const status = props.allowDelivery ? <CommentDelivery delivery={delivery} /> : null;
+  const status = props.allowDelivery ? <CommentDelivery delivery={delivery} draftPlan={props.draftPlan} /> : null;
   if (!props.allowFiling) return status;
   return <CommentFiling session={props.visible ? props.session : undefined} eventId={props.eventId} filing={props.filing} missing={props.missing}
     canRequest={props.session.canRequest} onReview={delivery.invalidate} delivery={status}>

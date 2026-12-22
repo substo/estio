@@ -48,7 +48,7 @@ async function pendingJobs(tx: Tx, projectId: string, subject: Snapshot["subject
     LIMIT ${workLimit + 1}`;
 }
 
-export async function projectRoutingWork(tx: Tx, event: Event, chosen: z.infer<typeof selection>) {
+export async function projectRoutingWork(tx: Tx, event: Event, chosen: z.infer<typeof selection>, includeEmpty = false) {
   const { projectId } = event;
   const { subject, revision: classificationRevision } = chosen;
   // Even a clean, nonempty window cannot prove global coverage. Only the
@@ -115,7 +115,7 @@ export async function projectRoutingWork(tx: Tx, event: Event, chosen: z.infer<t
     });
   }
   if (remaining.size) return hold("conflicting");
-  if (!conversations.length) return hold("incomplete");
+  if (!conversations.length && !includeEmpty) return hold("incomplete");
   // Keep the private identities separate from the preview projection. A
   // replaced discussion or revised card can still have the same work stage.
   const bindings = eligible.map(({ id: talkId, threadId, updatedAt }) => ({

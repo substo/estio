@@ -63,11 +63,15 @@ export const chatRequest = z.discriminatedUnion("action", [
   z.object({ action: z.literal("decline"), threadId: uuid, turnId: uuid, head: revision }).strict(),
   z.object({
     action: z.literal("send"), task: taskCommand.optional(), threadId: uuid, turnId: uuid, previous: uuid.nullable(),
-    question, app: edition, product: chatProduct.nullable(), model: chatModel, fromChat:fromChat.optional(),
+    question, app: edition, product: chatProduct.nullable(), model: chatModel, fromChat:fromChat.optional(), fromFiling:uuid.optional(),
   }).strict(),
 ]).refine(input => !(input.action === "changes" || input.action === "browse") || !input.product ||
   (!!input.app && (input.action !== "browse" || input.kind === "chats")))
 .refine(input=>input.action !== "changes" || (input.index === 0) === (input.version === null))
+.refine(input => input.action !== "send" || !input.fromFiling ||
+  (!input.fromChat && input.app === "estio" && input.product && input.previous === null &&
+   input.task?.stage === "plan" && !input.task.reviseFrom && input.task.planner === true &&
+   input.task.options.mode === "review" && input.task.options.execution === "adaptive" && !input.task.options.push))
 .refine(input => input.action !== "send" || !input.fromChat ||
   (input.previous === null && input.threadId !== input.fromChat.threadId && input.task?.stage === "plan" &&
    !input.task.reviseFrom && input.task.options.mode === "review" && input.task.options.execution === "adaptive" &&

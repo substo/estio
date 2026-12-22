@@ -17,7 +17,7 @@ export async function POST(request: Request) {
       if (!input) return fail(400);
       const version = request.headers.get(releaseReadHeader);
       const releaseRead = version === "v1" || version === "v2" ? version : undefined;
-      return Response.json(await ownerChat(input, actor, check, config, releaseRead), { headers });
+      return Response.json(await ownerChat(input, actor, check, config, releaseRead, request), { headers });
     });
   } catch (error) {
     if (error instanceof OpenTaskConflict) return Response.json(error.task, { status: 409, headers });

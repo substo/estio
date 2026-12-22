@@ -327,7 +327,7 @@ export async function pinLibraryOwner(request: Request, reader: typeof db, path:
 
 // Only the checked HTTP entry may reuse the pin after consuming the body.
 // The stored runner checks the same account, session and role versions again.
-type PinnedLibraryOwner = Awaited<ReturnType<typeof pinLibraryOwner>>;
+export type PinnedLibraryOwner = Awaited<ReturnType<typeof pinLibraryOwner>>;
 const routingOwners = new WeakMap<Request,PinnedLibraryOwner>();
 export async function withRoutingOwnerRequest<T>(request: Request, read: (owner: PinnedLibraryOwner) => Promise<T>) {
   if (!ownerRoutingEnabled()) throw new BuildForbidden();
@@ -337,6 +337,23 @@ export async function withRoutingOwnerRequest<T>(request: Request, read: (owner:
   routingOwners.set(request, owner);
   try { return await read(owner); }
   finally { routingOwners.delete(request); }
+}
+
+// Only the owner-chat handler can consume an offered review plan. It supplies
+// its authenticated actor. No Library role may grant task access on its own.
+export async function lockedPlanningNote(tx: Tx, request: Request, actor: BuildAdmin, eventId: string, authority: string) {
+  if (ownerMode() !== "lookup" || !ownerRoutingEnabled()) throw new BuildForbidden();
+  const projectId = projectIdOf(adminProject(actor,"read"));
+  const scope = { ...library, projectId, reviewerId: actor.internalUserId };
+  const entry = { request, actor, sessionId: (await activeOwnerSession()).sessionId };
+  rejectAssociationSelectors(request);
+  await ownerSession(entry, true);
+  await lockBuildLedger(tx);
+  const projects = await tx.$queryRaw<unknown[]>`SELECT 1 FROM "BuildProject" WHERE id=${projectId} FOR UPDATE`;
+  if (projects.length !== 1) throw new BuildForbidden();
+  const versions = await ownerVersions(tx, scope, true);
+  if (JSON.stringify([actor.clerkUserId,entry.sessionId,versions]) !== authority) throw new BuildForbidden();
+  return savedNote(tx,scope,eventId);
 }
 
 // Filing in the pilot grants no authority to alter routing attempts or receipts.

@@ -129,6 +129,6 @@ export async function inspectionFixture(t: TestContext, bin: string) {
   const state = () => Promise.all([db.buildTalk.findMany({ orderBy: { id: "asc" } }), db.buildJob.findMany(), db.buildControl.findMany(),
     db.buildReviewNote.findMany(), db.buildReviewNoteAssociation.findMany(), db.buildRoutingInbox.findMany(),
     db.buildRoutingAttempt.findMany(), db.buildRoutingReceipt.findMany(), db.buildMemoryEvent.findMany()]);
-  return { db, pg, dir, socket, session, entry, event, blocked, network, inspectRoutingCandidate, run, root, worktreePath, base, fileUnder,
+  return { db, sql, request, pg, dir, socket, session, entry, event, blocked, network, inspectRoutingCandidate, run, root, worktreePath, base, fileUnder,
     search, selected, talk, profile, alternate, worker, control, evidence, receipt, probes, forbidden, fixture, state, denied };
 }

@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, ArrowUp, Cpu, MessageSquare, Radio, RefreshCw, Sparkles, X } from "lucide-react";
 import { Chip, EmptyState, FormButton, ListRowButton } from "@/components/form";
+import type { PlanningOffer } from "@/lib/build/routing-clarification-api";
 import { LibrarySample } from "./library-sample";
 import { matchesLibraryRule } from "@/lib/build/library-check-api";
 import { askLaunchTitle, chatRequest, researchExcerpt, taskWording, type TaskDefaults } from "@/lib/build/owner-chat-api";
@@ -18,6 +19,8 @@ import { useCommittedCallback } from "./use-committed-callback";
 
 type Edition = ChatSummary["app"];
 type OwnerChatProps = {
+  planning?: PlanningOffer;
+  cancelPlanning?: ()=>void;
   visible?: boolean;
   onAttention?: (needed:boolean) => void;
   onAvailable?: (ready:boolean) => void;
@@ -69,7 +72,8 @@ function ModeOptions() {
   return <><option value="ask">Ask only</option><option value="review">Review plan</option><option value="auto">Autonomous</option></>;
 }
 
-export function OwnerChat({ visible = true, onAttention, onAvailable, linked, returnProduct, openProduct, allChats, products, refreshProducts, contextRequest = 0, navigate, view, app, product, draft, setDraft }: OwnerChatProps) {
+export function OwnerChat({ planning, cancelPlanning, visible = true, onAttention, onAvailable, linked, returnProduct, openProduct, allChats, products, refreshProducts, contextRequest = 0, navigate, view, app, product, draft, setDraft }: OwnerChatProps) {
+  const [planningDraft, setPlanningDraft] = useState("");
   const [homeThread, setHomeThread] = useState<string>();
   const changeOpener = useRef<HTMLElement | null>(null);
   const changeHeading = useRef<HTMLHeadingElement>(null);
@@ -225,6 +229,42 @@ export function OwnerChat({ visible = true, onAttention, onAvailable, linked, re
       <p role="status">This {editionName[existing.app]} request already exists in {existing.mode === "review" ? "Review plan" : "Autonomous"} mode. No new task was created.</p>
       <FormButton type="button" size="sm" disabled={!!session.busy}
         onClick={() => void session.openExisting(showOriginal)}>Open existing task</FormButton>
+    </div>;
+  }
+
+  function filingPlan(offer:PlanningOffer) {
+    const source=products?.find(item=>item.kind==="feature" && item.id===offer.product.id &&
+      item.revision===offer.product.revision && isInEdition(item,"estio"));
+    const unavailable = app==="substo" ? "Select Estio to continue."
+      : !source ? "Refresh Product and check the filing again."
+      : !online ? "Check the Mac connection in Settings."
+      : occupied ? "The Mac is busy. Wait for the current step to finish."
+      : !plannerAvailable ? "Check the planning model in Settings." : reviewerIssue;
+    function closeDraft() {
+      setPlanningDraft("");
+      cancelPlanning?.();
+    }
+    return <div className="space-y-2">
+      <h3 className="font-medium">Review plan · Estio{source && " · " + source.name}</h3>
+      <p className="fm-meta">Only include details you want to share with T3. The comment and goal stay private. Review the plan before edits start.</p>
+      <Composer label="New planning request" actionName="Create plan" placeholder="Describe the change to plan"
+        value={planningDraft} setValue={setPlanningDraft} ready={canSend && !unavailable}
+        busy={session.busy?.action==="send"} hint={unavailable ?? undefined} submit={()=>{
+          if (!canSend || unavailable || !canSubmit(planningDraft)) return;
+          const input=chatRequest.safeParse({
+            action:"send", threadId:crypto.randomUUID(), turnId:crypto.randomUUID(), previous:null,
+            app:"estio", model:plannerModel, product:offer.product, question:planningDraft, fromFiling:offer.offer,
+            task:{stage:"plan",planner:true,options:{execution:"adaptive",models:savedModels,
+              ...(maxSteps<6 ? {maxSteps} : {}), ...(independent ? {independent:true} : {}), mode:"review", push:false}},
+          });
+          if (input.success && input.data.action==="send") void session.send(input.data,id=>{
+            closeDraft();
+            setHomeThread(id);
+          });
+        }}>
+        <FormButton type="button" size="sm" disabled={!!session.busy || !!session.recovery} onClick={closeDraft}>Discard request</FormButton>
+      </Composer>
+      {existingNotice(planningDraft,"estio",source)}
     </div>;
   }
 
@@ -421,7 +461,7 @@ export function OwnerChat({ visible = true, onAttention, onAvailable, linked, re
         T3 Code
       </button>}
     </div>
-    <Composer label="Question" actionName={mode === "auto" ? "Start autonomous task" : task ? "Create plan" : undefined} placeholder={task ? "What would you like to change?" : "What would you like to understand or plan?"} value={draft} setValue={setDraft}
+    {planning ? filingPlan(planning) : <Composer label="Question" actionName={mode === "auto" ? "Start autonomous task" : task ? "Create plan" : undefined} placeholder={task ? "What would you like to change?" : "What would you like to understand or plan?"} value={draft} setValue={setDraft}
       ready={canSend && (task ? plannerAvailable && !reviewerIssue : models.length > 0) && (!context || !edition || isInEdition(context, edition))}
       busy={session.busy?.action === "send" && !session.busy.threadId} submit={start} hint={guidance}>
       {app ? <span className="shrink-0 rounded-md bg-form-soft px-2.5 py-1.5 text-sm font-medium">{editionName[app]}</span>
@@ -456,8 +496,8 @@ export function OwnerChat({ visible = true, onAttention, onAvailable, linked, re
         onClick={() => setRemovedProduct(productKey)}>
         <span className="min-w-0 truncate">{context.name}</span><X className="size-3.5 shrink-0" aria-hidden="true" />
       </Chip>}
-    </Composer>
-    {task && existingNotice(draft, edition, context)}
+    </Composer>}
+    {!planning && task && existingNotice(draft, edition, context)}
     {!session.watching && (session.availability === "error" ||
       session.availability === "ready" && (upgrade || !online || task && (!plannerAvailable || directOnly) || !task && !models.length)) &&
       <FormButton size="sm" icon={<RefreshCw aria-hidden="true" />} disabled={!!session.busy}

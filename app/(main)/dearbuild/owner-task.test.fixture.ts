@@ -10,14 +10,24 @@ import { open } from "./offline-browser";
 export async function taskWorkspace(t: TestContext, bin: string) {
   const web = await webFixture(t);
   const { request, sql, db, blocked } = await reviewFixture(t, bin);
+  sql("-c", `INSERT INTO "BuildProjectMember" VALUES ('estio-pilot','private-admin','OWNER')`);
+  process.env.DEARBUILD_OWNER_PILOT_SETUP_ENABLED = "1";
+  const harness = await taskHarness(t, {request, sql});
+  const {prepare} = harness;
+  const { digest, decisions } = await (await prepare({ action: "preview" })).json();
+  assert.equal((await prepare({ action: "confirm-features", digest })).status, 200);
+  return {...harness, blocked, web, sql, db, digest, decisions};
+}
+
+export async function taskHarness(t: TestContext, {request, sql}:Pick<Awaited<ReturnType<typeof reviewFixture>>,"request"|"sql">,
+  filing?:{sent:unknown[]}) {
   sql("-f", "prisma/migrations/20261220120000_dearbuild_owner_chat/migration.sql");
   sql("-f", "prisma/migrations/20261220130000_dearbuild_chat_tasks/migration.sql");
   sql("-f","prisma/migrations/20261221170000_dearbuild_chat_input/migration.sql");
   sql("-f","prisma/migrations/20261221140000_dearbuild_task_preferences/migration.sql");
-  sql("-c", `INSERT INTO "BuildProjectMember" VALUES ('estio-pilot','private-admin','OWNER')`);
   const model = "gpt-6.2-sol", secret = randomBytes(32).toString("hex");
   Object.assign(process.env, {
-    DEARBUILD_OWNER_LOOKUP_ONLY: "1", DEARBUILD_OWNER_PILOT_SETUP_ENABLED: "1",
+    DEARBUILD_OWNER_LOOKUP_ONLY: "1",
     DEARBUILD_CHAT_RELAY_SECRET: secret, DEARBUILD_CHAT_MODELS: model, DEARBUILD_CHAT_TASK_MODELS: model + ",gpt-6.3-astra", DEARBUILD_CHAT_TASKS_ENABLED: "1", DEARBUILD_OWNER_CHAT_ENABLED: "1"
   });
   const catalog = await import("../../api/build/route");
@@ -30,8 +40,6 @@ export async function taskWorkspace(t: TestContext, bin: string) {
     "x-forwarded-port": "443", "x-studio-tenant": null, cookie: "__session=fixture"
   };
   const prepare = (input: unknown) => setup.POST(request({ url: origin + "/api/build/pilot-setup", headers, body: JSON.stringify(input) }));
-  const { digest, decisions } = await (await prepare({ action: "preview" })).json();
-  assert.equal((await prepare({ action: "confirm-features", digest })).status, 200);
   async function relay(input: unknown, status=200) {
     const response = await worker.POST(new Request(origin + "/api/build/chat-relay", {
       method: "POST",
@@ -46,6 +54,7 @@ export async function taskWorkspace(t: TestContext, bin: string) {
     ["POST /api/build/product-memory",(await import("../../api/build/product-memory/route")).POST],
     ["POST /api/build/owner-chat", chat.POST], ["POST /api/build/pilot-setup", setup.POST],
   ]);
+  if (filing) routes.set("POST /api/build/review-note-association",(await import("../../api/build/review-note-association/route")).POST);
   const attempts = { answers: 0, settings: 0 };
   const session=(width:number)=>open(t, {
     width, ownerDashboard: true, search: "?pilot-setup-fixture", network: async route => {
@@ -53,7 +62,12 @@ export async function taskWorkspace(t: TestContext, bin: string) {
       const handler = routes.get(incoming.method() + " " + url.pathname);
       assert.ok(handler, url.pathname);
       const response = await handler(request({ url: origin + url.pathname + url.search, method: incoming.method(),
-        headers:{...headers, [releaseReadHeader]:incoming.headers()[releaseReadHeader] ?? null}, body: incoming.postData() }));
+        headers:{...headers, "x-dearbuild-routing":incoming.headers()["x-dearbuild-routing"] ?? null, [releaseReadHeader]:incoming.headers()[releaseReadHeader] ?? null}, body: incoming.postData() }));
+      if (filing && incoming.postDataJSON()?.action==="send") {
+        assert.equal(response.status,200);
+        filing.sent.push(incoming.postDataJSON());
+        return route.abort("connectionreset");
+      }
       if (incoming.postDataJSON()?.action==="save-preferences" && ++attempts.settings===1) {
         assert.equal(response.status,200);
         return route.abort("connectionreset");
@@ -67,5 +81,5 @@ export async function taskWorkspace(t: TestContext, bin: string) {
   });
   const post = (body: unknown, capability?: string) => chat.POST(request({ url: origin + "/api/build/owner-chat",
     headers:{...headers, [releaseReadHeader]:capability ?? null}, body: JSON.stringify(body) }));
-  return { attempts, blocked, web, session, post, relay, poll, model, secret, sql, db, prepare, digest, decisions };
+  return { attempts, session, post, relay, poll, model, secret, prepare };
 }

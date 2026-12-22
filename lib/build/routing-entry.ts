@@ -1,4 +1,5 @@
 import "server-only";
+import { planningReview } from "./routing-plan";
 import { readOwnerRequest } from "./owner-request";
 import { ownerRoutingEnabled } from "./owner-filing-access";
 import { BuildForbidden } from "./project-access";
@@ -12,6 +13,7 @@ import type { ClarificationReaders } from "./routing-outcome-choice";
 type Pending = { view:ReturnType<typeof reviewHandoff>; authority:string; expires:number; tokens:string[] };
 export type RoutingEnrollment = {
   readers: ClarificationReaders;
+  planning?: (eventId:string)=>unknown;
   receiver: ConditionalReceiver | TransactionalReceiver;
   archive: RoutingArchive;
 };
@@ -29,7 +31,12 @@ export function createRoutingEntry(enrollment: RoutingEnrollment) {
     if (pending.size+tokens.length>512) throw new Error("Too many open comparisons");
     for (const token of tokens) pending.set(token,item);
   }
-  return async (request:Request) => withRoutingOwnerRequest(request,async owner=>{
+  const plans=enrollment.planning ? planningReview({
+    planning: enrollment.planning,
+    coverage: id=>enrollment.readers.coverage(id),
+    history: id=>enrollment.readers.history(id),
+  }) : undefined;
+  const handle = async (request:Request) => withRoutingOwnerRequest(request,async owner=>{
     if (request.headers.get(routingHeader)!=="v1") throw new BuildForbidden();
     let command:RoutingCommand;
     try { command = await readOwnerRequest(request,routingCommand); }
@@ -45,6 +52,8 @@ export function createRoutingEntry(enrollment: RoutingEnrollment) {
       if (c.operation==="recover") return recoverRoutingReceipt(request,c.eventId,enrollment.archive);
       const {input}=c;
       if (c.operation==="compare") {
+        const plan=await plans?.offer(owner,input);
+        if (plan) return plan;
         const view=reviewHandoff(enrollment.readers,destination);
         const shown=await view.compare(input,entry);
         if (shown && typeof shown!=="string" && shown.advice==="outcome") {
@@ -65,6 +74,7 @@ export function createRoutingEntry(enrollment: RoutingEnrollment) {
     await owner.run(null,false,async()=>null);
     return {result} as const;
   });
+  return Object.assign(handle,{plans});
 }
 
 type Handler=ReturnType<typeof createRoutingEntry>;

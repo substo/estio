@@ -14,6 +14,7 @@ import { PublicationSummaryView, type PublicationSummaryReader } from "./publica
 import type { GuidanceCapability } from "./review-note-guidance";
 import { LocateHost, usePilotPins } from "./locate-saved-comment";
 import { FiledComments } from "./filed-comments";
+import type { PlanningOffer } from "@/lib/build/routing-clarification-api";
 import { useRouteComment } from "./review-note-delivery";
 import { SavedComments } from "./saved-comments";
 import { OwnerChat } from "./owner-chat";
@@ -64,6 +65,7 @@ export function OwnerLookupView({ initial, pilotSetup, review, guidance }: { ini
   const [app, setApp] = useState<LookupEdition>();
   const [view, setView] = useState<OwnerView>("home");
   const [taskAttention, setTaskAttention] = useState(false);
+  const [planning, setPlanning] = useState<PlanningOffer>();
   const [chatAvailable, setChatAvailable] = useState(false);
   const [linked, setLinked] = useState<{ product: LookupProduct; app: LookupEdition }>();
   const [chatView, setChatView] = useState<"home" | "chats" | "settings" | "work">("home");
@@ -262,7 +264,7 @@ export function OwnerLookupView({ initial, pilotSetup, review, guidance }: { ini
   return <OwnerDashboardShell taskAttention={taskAttention} view={view} setView={navigate} app={app} setApp={filter}>
     <div className={view === "home" ? "grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(21rem,1fr)] lg:gap-6" : "contents"}>
       <div ref={composer} hidden={!chatVisible} className="min-w-0 empty:hidden">
-        <OwnerChat visible={chatVisible} onAttention={setTaskAttention} onAvailable={setChatAvailable}
+        <OwnerChat planning={planning} cancelPlanning={()=>setPlanning(undefined)} visible={chatVisible} onAttention={setTaskAttention} onAvailable={setChatAvailable}
           openProduct={mapReady ? (item, edition) => {
             filter(edition);
             chooseProduct(item);
@@ -320,7 +322,11 @@ export function OwnerLookupView({ initial, pilotSetup, review, guidance }: { ini
           {catalog.savedComments && mapReady && review &&
             <LocateHost.Provider value={connect}><div hidden={app === "substo"}>{review}</div></LocateHost.Provider>}
           {catalog.savedComments && mapVisible && mapReady && app !== "substo" &&
-            <SavedComments historyOnly clarification={catalog.conditionalRouting && catalog.commentRouting && catalog.commentFiling ? routeComment : undefined}
+            <SavedComments historyOnly draftPlan={chatAvailable && !planning ? offer=>{
+              setPlanning(offer);
+              navigate("home");
+              requestAnimationFrame(()=>composer.current?.querySelector("textarea")?.focus());
+            } : undefined} clarification={catalog.conditionalRouting && catalog.commentRouting && catalog.commentFiling ? routeComment : undefined}
               savedPin={review ? capability : undefined} routing={catalog.commentRouting ? filedComments : undefined}
               ownerFiling={catalog.commentFiling ? filedComments : undefined} guidance={catalog.commentFiling ? guidance : undefined}
               session={{disabled:false, canRequest:() => !isDenied(), request: productMemory}} />}

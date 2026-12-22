@@ -39,7 +39,7 @@ const proof = z.object({
   scope: z.unknown(), verified: z.literal(true), expiresAtMs: z.number().int().safe(), value: z.unknown(),
 }).strict();
 
-function verified(raw: unknown, scope: object) {
+export function verified(raw: unknown, scope: object) {
   const result = proof.safeParse(raw);
   if (!result.success || !same(result.data.scope, scope) || result.data.expiresAtMs <= Date.now()) return;
   return result.data.value;

@@ -3,7 +3,7 @@
 import { useMemo, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { FormButton } from "@/components/form";
 import type { ReviewNoteFeatures } from "@/lib/build/review-note-features-api";
-import { routingOffer, describeClarification, routingClarification, type RoutingClarification } from "@/lib/build/routing-clarification-api";
+import { routingOffer, describeClarification, routingClarification, type RoutingClarification, type PlanningOffer } from "@/lib/build/routing-clarification-api";
 import { describeRoutingPreview, routingPreviewFor, routingPreviewRequest, type OwnerRoutingPreview, type RoutingPreviewRequest } from "@/lib/build/routing-owner-preview-api";
 import { describeRoutingDelivery, routingStatusFor, routingStatusRequest, type RoutingStatus } from "@/lib/build/routing-owner-status-api";
 import { BuildRequestError, useBuildRequests } from "./access-boundary";
@@ -156,6 +156,13 @@ export function useCommentDelivery({ eventId, session, filing, visible, comparis
           const selected = routingOffer.safeParse(response);
           const view = selected.success && reader.confirm && option && selected.data.purpose === option.purpose
             ? routingClarification.parse({advice:"suggest", purpose:option.purpose}) : routingClarification.parse(response);
+          if (view.advice === "plan") {
+            const filing = previous.data.current;
+            if (option || view.classificationRevision !== classificationRevision ||
+                filing?.disposition !== "request" || filing.target?.comparison !== "matched" ||
+                view.product.id !== filing.target.id || view.product.revision !== filing.target.revision)
+              throw new Error("Unexpected plan scope");
+          }
           if (selected.success) offer.current = { confirmation:selected.data.confirmation, input, reader };
           if ((option && view.advice === "outcome") || ("purpose" in view && view.purpose !== option?.purpose)) {
             throw new Error("Unexpected routing clarification");
@@ -218,7 +225,8 @@ export function useCommentDelivery({ eventId, session, filing, visible, comparis
     refresh: () => void run("delivery"), preview: () => void run("preview"), choose: (choice: string) => void run("preview", choice) };
 }
 
-export function CommentDelivery({ delivery, comparison }: {
+export function CommentDelivery({ delivery, comparison, draftPlan }: {
+  draftPlan?: (offer:PlanningOffer)=>void;
   delivery: ReturnType<typeof useCommentDelivery>;
   comparison?: ReviewNoteFeatures;
 }) {
@@ -260,6 +268,10 @@ export function CommentDelivery({ delivery, comparison }: {
             <p>Check the confirmed purposes before you preview routing again.</p>}
         </div>}
       </div>
+      {clarification?.advice === "plan" && !blocked && draftPlan && <div className="space-y-2">
+        <p>Write a separate request in Ask AI. Your comment and goal stay private.</p>
+        <FormButton size="sm" onClick={()=>draftPlan(clarification)}>Draft a review plan</FormButton>
+      </div>}
       {clarification?.advice === "suggest" && delivery.confirm && <div className="space-y-2">
         <p>Queue a reference for this discussion. Your comment and goal stay private. This starts no work.</p>
         <FormButton size="sm" onClick={() => {

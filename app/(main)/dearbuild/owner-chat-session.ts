@@ -27,7 +27,7 @@ export function isOngoing(turn?: ChatTurn) {
 }
 
 function sameQuestion(first: Send, second: Send) {
-  return JSON.stringify(first.fromChat) === JSON.stringify(second.fromChat) &&
+  return first.fromFiling === second.fromFiling && JSON.stringify(first.fromChat) === JSON.stringify(second.fromChat) &&
     (!first.previous || first.threadId === second.threadId) && JSON.stringify(first.task) === JSON.stringify(second.task) &&
     first.previous === second.previous && first.question === second.question && first.app === second.app &&
     first.model === second.model && first.product?.id === second.product?.id && first.product?.revision === second.product?.revision;
@@ -339,7 +339,9 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
         return;
       }
       unsaved.current = input;
-      setNotice(conflict
+      setNotice(input.fromFiling
+        ? "No plan was found. Check routing in Saved comments again before requesting a new plan."
+        : conflict
         ? "The conversation or product changed. Review the current details before sending again."
         : "The latest check did not find your question. Your draft is still available.");
     } catch (error) {

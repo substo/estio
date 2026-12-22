@@ -85,6 +85,13 @@ async function delivery(tx: Tx, scope: AssociationScope, current: RoutingStatus[
   };
 }
 
+export async function currentRequest(tx: Tx, scope: AssociationScope, note: SavedNote) {
+  const filing = await classification(tx, scope, note);
+  if (filing?.disposition !== "request" || filing.target?.comparison !== "matched") return;
+  const prior = await delivery(tx, scope, filing);
+  if (prior.state === "unknown" && prior.reason !== "inconsistent") return filing;
+}
+
 export function readRoutingStatus(eventId: string, entry: ReviewHistoryEntry) {
   return withRoutingStatus(eventId, entry, async (_tx, _scope, _recordedAt, status) => status);
 }

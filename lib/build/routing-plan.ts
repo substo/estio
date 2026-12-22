@@ -1,0 +1,105 @@
+import "server-only";
+import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual as same } from "node:util";
+import type { Prisma } from "@prisma/client";
+import { z } from "zod";
+import { activePlanner } from "./owner-chat-store";
+import type { ChatRequest } from "./owner-chat-api";
+import { ownerMode, type BuildAdmin } from "./project-access";
+import { lockedPlanningNote, type PinnedLibraryOwner, type SavedNote } from "./review-note-history";
+import { currentRoutingSelection } from "./routing-association";
+import { planningOffer } from "./routing-clarification-api";
+import { verified, type ClarificationReaders } from "./routing-outcome-choice";
+import type { RoutingPreviewRequest } from "./routing-owner-preview-api";
+import { currentRequest } from "./routing-owner-status";
+import { projectRoutingWork } from "./routing-work-evidence";
+
+type Tx = Prisma.TransactionClient;
+type Send = Extract<ChatRequest,{action:"send"}>;
+type Readers = Pick<ClarificationReaders,"coverage"|"history"> & {planning(eventId:string):unknown};
+const permit = z.object({
+  mode:z.literal("review"), worker:z.literal("online"),
+  policyRevision:z.number().int().positive().safe(), limitPerDay:z.number().int().min(1).max(100),
+}).strict();
+
+// Local absence alone never means that no discussion exists. Require the
+// independent history, complete inventory and explicit planning policy too.
+async function basis(tx:Tx, note:SavedNote, authorId:string, projectId:string, input:RoutingPreviewRequest, readers:Readers) {
+  const { eventId, classificationRevision } = input;
+  if (projectId !== "estio-pilot" || note.edition !== "estio" || note.eventId !== eventId) return;
+  const event = { projectId, editionKey:"estio", eventId } as const;
+  const filing = await currentRequest(tx,{...event,authorId},note);
+  if (!filing?.target || filing.revision !== classificationRevision) return;
+  const selected = await currentRoutingSelection(tx,event,authorId);
+  if (selected?.disposition !== "request" || selected.selection.revision !== classificationRevision) return;
+  const { subject } = selected.selection;
+  if (subject.id !== filing.target.id || subject.revision !== filing.target.revision) return;
+  const work = await projectRoutingWork(tx,event,selected.selection,true);
+  if (work.status !== "observed" || work.bindings.length || work.snapshot.conversations.length) return;
+  const scope = {...event, authorId, classificationRevision, subject, recordedAt:note.recordedAt};
+  const policy = () => {
+    if (verified(readers.history(eventId),scope) !== "verified-unsent" ||
+        !same(verified(readers.coverage(eventId),scope), {complete:true,open:[]})) return;
+    const result = permit.safeParse(verified(readers.planning(eventId),scope));
+    return result.success ? result.data : undefined;
+  };
+  const grant = policy();
+  if (!grant || !await activePlanner(tx,projectId)) return;
+  const control=await tx.buildControl.findUnique({where:{id:"build"},select:{projectId:true,paused:true,revision:true}});
+  if (!control || control.projectId!==projectId || control.paused || control.revision!==grant.policyRevision) return;
+  // Include other owners without exposing their tasks. Count all project
+  // plans against the cap. A completed release never removes its budget cost.
+  const [check] = await tx.$queryRaw<{busy:boolean; capped:boolean}[]>`
+    SELECT EXISTS (
+      SELECT 1 FROM (
+        SELECT DISTINCT ON ("threadId") status, workflow, ordinal FROM "BuildChatTurn"
+        WHERE "projectId"=${projectId} AND app='estio' AND "productId"=${subject.id}
+        ORDER BY "threadId",ordinal DESC
+      ) recent WHERE workflow IS NOT NULL AND NOT (
+        workflow @> '{"declined":true}' OR workflow @> '{"cancelled":true}' OR
+        (ordinal=1 AND status='blocked') OR
+        (status='answered' AND workflow @> '{"stage":"ship","result":{"ok":true}}'))
+    ) AS busy, (SELECT count(*) FROM "BuildChatTurn" WHERE "projectId"=${projectId}
+      AND ordinal=1 AND workflow->>'stage'='plan' AND created >= clock_timestamp()-interval '24 hours')
+      >= ${grant.limitPerDay} AS capped`;
+  if (!check || check.busy || check.capped || !same(grant,policy())) return;
+  return { scope, grant, current:()=>same(grant,policy()) };
+}
+
+type Proof = NonNullable<Awaited<ReturnType<typeof basis>>>;
+type Held = Pick<Proof,"scope"|"grant"> & { authority:string; expires:number; input:RoutingPreviewRequest };
+
+// One enrolled host owns these short-lived offers. Losing the process or
+// withdrawing the enrollment requires another preview. Never retain note text.
+export function planningReview(readers:Readers) {
+  const held = new Map<string,Held>();
+  return {
+    async offer(owner:PinnedLibraryOwner,input:RoutingPreviewRequest) {
+      if (ownerMode() !== "lookup") return;
+      const result = await owner.run(input.eventId,false,(tx,note,author,project)=>
+        basis(tx,note,author,project,input,readers));
+      if (!result || !result.current()) return;
+      const now=Date.now();
+      for (const [id,item] of held) if (item.expires<=now) held.delete(id);
+      if (held.size>=256) return;
+      const {scope,grant}=result;
+      const offer=randomUUID();
+      held.set(offer,{authority:owner.authority,scope,grant,input,expires:now+5*60_000});
+      return planningOffer.parse({advice:"plan",offer,classificationRevision:input.classificationRevision,
+        product:{id:scope.subject.id,revision:scope.subject.revision}});
+    },
+    async consume(tx:Tx,request:Request,actor:BuildAdmin,input:Send) {
+      const offer=input.fromFiling;
+      if (!offer) return;
+      const saved=held.get(offer);
+      if (!saved || saved.expires<=Date.now() || saved.scope.authorId!==actor.internalUserId ||
+          input.product?.id!==saved.scope.subject.id || input.product.revision!==saved.scope.subject.revision) return;
+      held.delete(offer);
+      const note=await lockedPlanningNote(tx,request,actor,saved.scope.eventId,saved.authority);
+      if (!note) return;
+      const next=await basis(tx,note,actor.internalUserId,saved.scope.projectId,saved.input,readers);
+      if (!next || !same(next.scope,saved.scope) || !same(next.grant,saved.grant)) return;
+      return ()=>saved.expires>Date.now() && next.current();
+    },
+  };
+}

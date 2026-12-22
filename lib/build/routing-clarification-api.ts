@@ -1,3 +1,4 @@
+import { featureId } from "./contract";
 import { z } from "zod";
 import { describeRoutingPreview, routingPreviewRequest } from "./routing-owner-preview-api";
 
@@ -16,7 +17,15 @@ const options = z.array(clarificationAnswer.extend({ purpose: purposeLine })).mi
   .refine(rows => new Set(rows.map(r => r.choice)).size === rows.length &&
     new Set(rows.map(r => r.purpose.normalize())).size === rows.length);
 
+export const planningOffer = z.object({
+  advice: z.literal("plan"), offer: z.string().uuid(),
+  classificationRevision: z.number().int().positive().safe(),
+  product: z.object({ id: featureId, revision: z.number().int().positive().max(2147483647) }).strict(),
+}).strict();
+export type PlanningOffer = z.infer<typeof planningOffer>;
+
 export const routingClarification = z.union([
+  planningOffer,
   z.object({ advice: z.literal("outcome"), choices: options }).strict(),
   z.object({ advice: z.enum(["suggest", "wait", "blocked"]), purpose: purposeLine }).strict(),
   z.object({ advice: z.enum([
@@ -28,6 +37,7 @@ export type RoutingClarification = z.infer<typeof routingClarification>;
 
 export function describeClarification({ advice }: RoutingClarification) {
   switch (advice) {
+    case "plan": return "No open discussion matches this request. You can ask for a new plan.";
     case "history-unknown": return "DearBuild cannot verify whether this comment was sent before.";
     case "purpose-unknown": return "Each open discussion needs a distinct purpose confirmed by you.";
     case "stale-choice": return "This choice expired or the comparison changed. Check the discussion purposes again.";

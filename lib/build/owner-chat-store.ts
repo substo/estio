@@ -179,6 +179,13 @@ async function available(tx: Tx, project: string, config: Policy) {
     ? current.routes.filter(r => routes[r] && config.taskModels.includes(routes[r][0])) : [];
   return { models, choices, subagents, legacy: config.tasks && current?.policy === config.policy };
 }
+// Do not offer planning from a filing against an offline or incompatible relay.
+export async function activePlanner(tx:Tx, project:string) {
+  const config=chatPolicy();
+  if (!config?.tasks) return false;
+  const {choices}=await available(tx,project,config);
+  return choices.length > 0;
+}
 function transition(input: Send, previous: Turn | undefined, choices: Route[], automatic: boolean) {
   if (!input.task) {
     requireCurrent(!previous?.workflow);
@@ -460,7 +467,7 @@ async function ownerDefaults(tx: Tx, o: Identity, config: Policy, input: ChatReq
   return {version:version(revision),settings};
 }
 
-export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: () => Promise<void>, config: Policy, releaseRead?: "v1" | "v2") {
+export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: () => Promise<void>, config: Policy, releaseRead?: "v1" | "v2", request?:Request) {
   const project = projectIdOf(adminProject(actor, "read"));
   let evidence = "";
   let guidance: Workflow["guidance"];
@@ -517,6 +524,15 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
     }
   }
   return db.$transaction(async tx => {
+    let confirmPlan:(()=>boolean)|undefined;
+    if (input.action==="send" && input.fromFiling) {
+      requireCurrent(request && releaseRead==="v2" && config.tasks);
+      const { routingEntry } = await import("./routing-entry");
+      const handler=routingEntry();
+      const current=await handler?.plans?.consume(tx,request,actor,input);
+      requireCurrent(current);
+      confirmPlan=()=>routingEntry()===handler && current();
+    }
     const o = await owner(tx, project, actor.internalUserId, actor.clerkUserId);
     if (!o) throw new BuildForbidden();
     const {models, choices, legacy, subagents} = await available(tx, project, config);
@@ -685,6 +701,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
           OR (status='queued' AND created > clock_timestamp()-interval '2 minutes')) LIMIT 1`;
     await check();
     requireCurrent(chatPolicy()?.policy === config.policy && JSON.stringify(chatPolicy()?.taskModels) === JSON.stringify(config.taskModels));
+    if (confirmPlan) requireCurrent(confirmPlan());
     return chatSnapshot.parse({
       ...(releaseRead === "v2" && choices.length && !subagents ? {directOnly:true} : {}),
       ...(legacy && releaseRead === "v2" ? { relayIssue: "upgrade" } : {}),
