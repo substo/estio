@@ -232,6 +232,8 @@ The [independent project service](project-service.md) uses a separate database, 
 
 ## Current combined verification
 
+The [Saved comments journey](reported-runtime.md#older-originals-and-related-requests--22-december-2026) covers older unfiled originals, return focus and related requests. Feature guidance appears only after an explicit check. Both the history and filing switches retain their existing defaults. All 168 focused checks in 19 files passed on `92bbd00bc`. Strict TypeScript passed for 227 changed files and imports with a temporary Prisma client. The check excluded instrumentation.ts. The earlier full build did not include these history changes. The current Prisma SetNull warning remains.
+
 The [isolated build](full-application.md#home-differences-and-long-conversations--22-december-2026) at `c81d8e37d` generated all 103 pages. The compiled listener denied anonymous Home access, including requests for Library evidence. The separate type check passed again on that commit. The web release, Mac relay upgrade and live acceptance remain pending.
 
 On 22 December, the focused suite at `badd49850` passed **114 checks in 28 files** with zero skips. The 62 checks from the [question rehearsal](task-questions.md#several-questions-and-long-tasks--22-december-2026) ran again in this suite. All seven dashboard cases passed in the combined run. The separate strict TypeScript check passed for 219 changed files and their imports, excluding instrumentation.ts. The suite used five temporary Prisma clients, disposable PostgreSQL, local Chrome, synthetic authority and simulated T3. The Prisma SetNull warning remains.

@@ -16,6 +16,8 @@ The [relay restart test](2026-12-21-dearbuild/relay-restart.md) stops the Mac pr
 
 The complete [candidate check](2026-12-21-dearbuild/implementation-progress.md#current-combined-verification) passed all 1,993 checks in 226 files on `154aa0c98`. It included the owner comparison and the [first-prompt evidence](2026-12-21-dearbuild/first-question-evidence.md). All external sign-in, model and release operations in this run were simulations.
 
+The [Library owner workflow](2026-12-21-dearbuild/reported-runtime.md#older-originals-and-related-requests--22-december-2026) covers earlier unfiled pins and a check of accepted guidance beside a filed original. Related requests require a current feature assignment. Delivery remains a separate action.
+
 ### Acceptance still required
 
 The last public version check returned `0eb3d9889`. The table describes local candidate evidence. Keep the optional capabilities closed until each has its own acceptance.

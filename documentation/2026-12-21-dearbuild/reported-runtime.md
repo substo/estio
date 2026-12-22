@@ -63,6 +63,34 @@ The authorized owner page shares its Library launcher with Saved comments. **Loc
 
 Dismissal clears a pending marker immediately. Missing controls and stale identity require reattachment. The capture and reopen Chrome journey exercises the reported placement receiver with simulated authority. All 74 capture, reopen, picker and dashboard checks passed with no skips. Scoped TypeScript passed for ten changed files and imports. Live launches remain disabled.
 
+### Older originals and related requests · 22 December 2026
+
+Open **Saved comments**. Use **Older comments** and **Newer comments** to browse the original owner's Library observations. Unfiled comments stay in this list. Open one and return to the same row. Use **Refresh comments** to start with the latest page.
+
+The first read still uses `recent-review-notes`. Each page holds up to 20 private references without prose. The new `page-review-notes` action requires the direction, event ID and time of the boundary row. The server checks the original owner and project again. The query requires the same edition, origin, environment and Library route. It orders by recorded time and uses the event ID to resolve ties. A new comment does not shift the boundary. A missing, foreign or exhausted boundary gives the same empty result. Refresh remains available if an earlier server rejects this action.
+
+Each read sees the current database. The browser checks the page direction and boundary before it shows the result. It checks the ID, time, selection type and placement key before it shows an original. No new table, key or permission is necessary. Test query time again before expanding beyond the pilot. The current reviewer index does not cover the full sort order.
+
+With filing enabled, choose **Review filing** and then **Check guidance and requests**. This option needs an exact feature and revision in the current choices. An unfiled comment or an earlier feature revision cannot select a new target automatically. The screen shows accepted Estio and shared guidance with reasons and both citations. Other requests come from the latest page of that feature’s private filings. Ideas, undecided items and the current comment are excluded. Open **Filed comments** in Product for older pages.
+
+Choose **Read request** to open one other private original. The browser reads that text only on selection. It rechecks the selected filing on the same page and the starting assignment before display. A correction during those reads can withhold the result. Use **Refresh filing** after a change. These reads preserve an unsent correction. They do not file, share, send or approve anything. The result describes the last check. Changes made elsewhere after the final read require a fresh check.
+
+#### Verify private history
+
+The [history test](../../app/%28main%29/dearbuild/saved-comments-pages.browser.test.ts) opens 45 tied originals at 390 and 1440 pixels. It inserts a newer comment, reconnects the database client and opens the oldest unfiled original. It checks both directions, Refresh, keyboard focus, unchanged database contents between inserts and access loss.
+
+The [context test](../../app/%28main%29/dearbuild/filed-feature-context.browser.test.ts) checks the real private routes with disposable PostgreSQL and simulated sign-in. It corrects the related request while its text is in transit. It then corrects the starting comment before the final filing read. Neither obsolete result appears. A late denial after closing the check clears the private workspace. Phone and desktop checks used Chrome. No live owner data was used.
+
+Run the suite in zsh from the candidate checkout.
+
+```zsh
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B scripts/test-dearbuild-combined.py \
+  lib/build/{review-history-api.db,review-note-history.db,feature-comments.db,feature-comments-api,owner-lookup.db}.test.ts \
+  'app/(main)/dearbuild/'{filed-feature-context,saved-comments*,filed-comments*,owner-dashboard,owner-lookup-journey,filing-owner-journey,review-note-features-view,review-note-filing,guidance,locate-saved-comment,routing-clarification,compare-owner-journey}.browser.test.ts
+```
+
+All 168 checks in 19 files passed on `92bbd00bc` with zero skips. Earlier checks caught two test fixtures whose second row reused the first row's timestamp. The corrected fixtures use the selected row's timestamp. One headless Chrome launch stalled before opening a page. An isolated repeat and the full focused rerun passed.
+
 ## Find a comment from a feature
 
 With owner history enabled, open Product, select Estio, then select a confirmed Studio feature. **Filed comments** uses the same paged reference reader as the full workspace. It checks the current page before opening an original. Without delivery access, it checks that page again after reading the note. With delivery access it verifies the current assignment against the status record. Both paths respect the latest filing revision observed in the workspace.
