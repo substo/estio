@@ -23,6 +23,10 @@ test("a populated console upgrade keeps the old map and requires a fresh device 
   const checkout=dir+"/archive";
   mkdirSync(checkout+"/app/new",{recursive:true});
   writeFileSync(checkout+"/app/new/page.tsx","not exported");
+  mkdirSync(checkout+"/src/pages/help",{recursive:true});
+  writeFileSync(checkout+"/src/pages/help/index.js","not exported");
+  mkdirSync(checkout+"/app/_hidden");
+  writeFileSync(checkout+"/app/_hidden/page.tsx","not exported");
   const git=(...args:string[])=>execFileSync("git",args,{cwd:checkout,encoding:"utf8",stdio:["ignore","pipe","pipe"]}).trim();
   git("init");
   git("remote","add","origin","https://"+repository);
@@ -48,6 +52,7 @@ test("a populated console upgrade keeps the old map and requires a fresh device 
   const preview=await owner({action:"review-pages",project,generation});
   assert.ok(preview.kind==="pages" && preview.token);
   assert.deepEqual(preview.changes.removed,["/old"]);
+  assert.deepEqual(preview.changes.added,["/new","/help"]);
   const updated=await owner({action:"update-pages",project,token:preview.token});
   assert.ok(updated.kind==="detail" && updated.detail.controls);
   const current=updated.detail.controls.generation;
@@ -56,6 +61,6 @@ test("a populated console upgrade keeps the old map and requires a fresh device 
   const result=await read(current,(await read(current,null)).event);
   assert.ok(result.operation==="read-context" && "revision" in result);
   assert.equal(result.revision,revision);
-  assert.deepEqual(result.proposedPages,[{name:"New",route:"/new"}]);
+  assert.deepEqual(result.proposedPages,[{name:"New",route:"/new"},{name:"Help",route:"/help"}]);
   assert.equal(sql("-Atc","SELECT pages->0->>'route' FROM build_connection.page_history").toString().trim(),"/old");
 });

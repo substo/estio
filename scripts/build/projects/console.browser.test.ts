@@ -21,9 +21,28 @@ test("owner registers a paused project, pairs, limits and revokes without exposi
   const repository="github.com/example/shop";
   git("init");
   git("remote","add","origin","https://"+repository+".git");
-  git("add",".");
-  git("-c","user.name=fixture","-c","user.email=test@example.invalid","commit","-m","fixture");
-  const source={repository,checkout,revision:git("rev-parse","HEAD")};
+  const save=(name:string)=>{
+    git("add",".");
+    git("-c","user.name=fixture","-c","user.email=test@example.invalid","commit","-m",name);
+    return git("rev-parse","HEAD");
+  };
+  git("-c","user.name=fixture","-c","user.email=test@example.invalid","commit","--allow-empty","-m","empty");
+  const empty=git("rev-parse","HEAD");
+  writeFileSync(checkout+"/README.md","NEVER_RETURN_SOURCE");
+  git("add","README.md");
+  git("-c","user.name=fixture","-c","user.email=test@example.invalid","commit","-m","readme");
+  const unrecognized=git("rev-parse","HEAD");
+  mkdirSync(checkout+"/pages/catalog",{recursive:true});
+  writeFileSync(checkout+"/pages/catalog/index.jsx","NEVER_RETURN_SOURCE");
+  const duplicate=save("ambiguous catalog");
+  git("rm","pages/catalog/index.jsx");
+  mkdirSync(checkout+"/app/catalog/@filters");
+  writeFileSync(checkout+"/app/catalog/@filters/page.tsx","NEVER_RETURN_SOURCE");
+  mkdirSync(checkout+"/pages/help",{recursive:true});
+  writeFileSync(checkout+"/pages/help/index.jsx","NEVER_RETURN_SOURCE");
+  mkdirSync(checkout+"/pages/api");
+  writeFileSync(checkout+"/pages/api/hidden.ts","NEVER_RETURN_SOURCE");
+  const source={repository,checkout,revision:save("fixture")};
   sql("-c",`INSERT INTO build_directory.source(account,repository,checkout,revision)
     VALUES ('alice','${repository}','${checkout}','${source.revision}');
     INSERT INTO build_directory.reviewer VALUES ('alice','bob')`);
@@ -46,7 +65,7 @@ test("owner registers a paused project, pairs, limits and revokes without exposi
     await page.exposeFunction("ask",async(input:ProjectCommand)=>{
       if(input.action==="confirm") confirmation=input;
       const result=await api(input);
-      assert.doesNotMatch(JSON.stringify(result),/private-checkout|NEVER_RETURN_SOURCE/);
+      assert.doesNotMatch(JSON.stringify(result),/private-checkout|NEVER_RETURN_SOURCE|api\/hidden|@filters/);
       return result;
     });
     await page.route("**/*",route=>{
@@ -60,10 +79,29 @@ test("owner registers a paused project, pairs, limits and revokes without exposi
     return {page,press};
   };
   const {page,press}=await visit(390,owner);
-  for(const [key,value] of Object.entries({name:"Shop",audience:"Visitors",outcome:"Find products",success:"View a result"}))
-    await page.locator('input[name="'+key+'"]').fill(value);
-  await press("Preview pages");
+  const preview=async(revision:string)=>{
+    // Let the list finish checking its directory before the operator changes the pin.
+    await page.getByLabel("Project name").waitFor();
+    git("checkout","--detach",revision);
+    sql("-c",`UPDATE build_directory.source SET revision='${revision}'`);
+    for(const [key,value] of Object.entries({name:"Shop",audience:"Visitors",outcome:"Find products",success:"View a result"}))
+      await page.locator('input[name="'+key+'"]').fill(value);
+    await press("Preview pages");
+  };
+  await preview(empty);
+  await page.getByText(/This commit has no files/).waitFor();
+  await press("All projects");
+  await preview(unrecognized);
+  await page.getByText(/No standard Next.js pages found/).waitFor();
+  await press("All projects");
+  await preview(duplicate);
+  await page.getByText("Resolve duplicate route /catalog before registration.").waitFor();
+  assert.ok(await page.getByRole("button",{name:"Register project"}).isDisabled());
+  await press("All projects");
+  await preview(source.revision);
   await page.getByText("Catalog · /catalog").waitFor();
+  await page.getByText("Help · /help").waitFor();
+  await page.getByText(/Live pages can differ/).waitFor();
   assert.equal(sql("-Atc","SELECT count(*) FROM build_connection.profile").toString().trim(),"0");
   await press("Register project");
   await page.getByText("Connections · Paused").waitFor();
@@ -216,14 +254,13 @@ test("owner registers a paused project, pairs, limits and revokes without exposi
   const previousGeneration=scalar("SELECT generation FROM build_connection.profile");
   const original=await owner({action:"open",project});
   assert.ok(original.kind==="detail");
-  const oldLink=original.detail.pages[0].id;
+  assert.deepEqual(original.detail.pages.map(p=>p.route).sort(),["/catalog","/help"]);
+  const oldLink=original.detail.pages.find(p=>p.route==="/catalog")!.id;
   const review={action:"review-pages",project,generation:previousGeneration} as const;
   const record=()=>scalar("SELECT jsonb_agg(d ORDER BY number) FROM build_connection.decision d");
   const earlier=record();
   const publish=()=>{
-    git("add",".");
-    git("-c","user.name=fixture","-c","user.email=test@example.invalid","commit","-m","change");
-    const revision=git("rev-parse","HEAD");
+    const revision=save("change");
     sql("-c",`UPDATE build_directory.source SET revision='${revision}'`);
     return revision;
   };
@@ -233,13 +270,13 @@ test("owner registers a paused project, pairs, limits and revokes without exposi
   assert.ok(missing.kind==="pages" && !missing.token);
   assert.deepEqual(missing.changes.linked,[{name:"Product search",route:"/catalog"}]);
   git("restore","--source="+source.revision,"--","app/catalog/page.tsx");
-  mkdirSync(checkout+"/app/orders");
-  writeFileSync(checkout+"/app/orders/page.tsx","NEVER_RETURN_SOURCE");
+  writeFileSync(checkout+"/pages/orders.js","NEVER_RETURN_SOURCE");
   publish();
   const pending=await owner(review);
   assert.ok(pending.kind==="pages" && pending.token);
   mkdirSync(checkout+"/app/returns");
-  writeFileSync(checkout+"/app/returns/page.tsx","NEVER_RETURN_SOURCE");
+  writeFileSync(checkout+"/app/returns/page.jsx","NEVER_RETURN_SOURCE");
+  writeFileSync(checkout+"/pages/unmapped name.js","NEVER_RETURN_SOURCE");
   const revised=publish();
   await assert.rejects(owner({action:"update-pages",project,token:pending.token}));
   assert.equal(scalar("SELECT revision FROM build_connection.profile"),source.revision);
@@ -253,6 +290,7 @@ test("owner registers a paused project, pairs, limits and revokes without exposi
   await press("Review page changes");
   await page.getByText("Added · /orders").waitFor();
   await page.getByText("Added · /returns").waitFor();
+  await page.getByText(/Some page names could not be mapped/).waitFor();
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   assert.equal(scalar("SELECT revision FROM build_connection.profile"),source.revision);
   await press("Update page map");
@@ -272,7 +310,7 @@ test("owner registers a paused project, pairs, limits and revokes without exposi
   const reopened=await reader({action:"open",project,feature});
   assert.ok(reopened.kind==="detail" && !reopened.detail.controls);
   assert.equal(reopened.detail.target?.name,"Product search");
-  assert.equal(reopened.detail.pages.length,3);
+  assert.deepEqual(reopened.detail.pages.map(p=>p.route).sort(),["/catalog","/help","/orders","/returns"]);
   sql("-c","DELETE FROM build_directory.reviewer");
   await press("All projects");
   await press("Shop · OWNER");

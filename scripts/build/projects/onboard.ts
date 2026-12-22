@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { localGit } from "../../../lib/build/worker-diagnostics";
-import { label, pageRoute } from "../../../lib/build/experience";
+import { projectPages } from "./project-pages";
 
 const description = z.string().trim().min(1).max(400).regex(/^[^\x00-\x1f]+$/);
 export const brief = z.object({
@@ -33,29 +33,20 @@ export function previewProject(checkout:string, value: Registration) {
   const planned = input.parse(value);
   const verify = () => verifyCheckout(checkout,planned);
   verify();
-  const pages = new Map<string,string>();
-  const ambiguous = new Set<string>();
   const tree = localGit(checkout,"--no-replace-objects","ls-tree","-rz",planned.revision);
-  for (const row of tree.split("\0")) {
-    const match = /^100(?:644|755) blob [0-9a-f]{40}\t((?:src\/)?app\/[a-zA-Z0-9_./()@\[\]-]{0,300})$/.exec(row);
-    const route = match && pageRoute(match[1].replace(/^src\//,""));
-    if (!route) continue;
-    if (pages.has(route)) ambiguous.add(route);
-    pages.set(route,label(route.split("/").at(-1) || "Home"));
-    if (pages.size > 500) throw Error("Review a smaller inventory");
-  }
+  const map=projectPages(tree);
   verify();
-  return {...planned, pages:[...pages].filter(([route]) => !ambiguous.has(route)).map(([route,name])=>({route,name})),
-    gaps:[...ambiguous]};
+  return {...planned,...map};
 }
 
 // The standalone console rechecks the signed-in directory under lock. The
 // Estio-only database constraint is independent and remains in force.
 export type CheckSession = (tx: Prisma.TransactionClient) => Promise<void>;
 export async function registerProject(db:PrismaClient, owner:string, checkout:string, approved:ReturnType<typeof previewProject>, check?:CheckSession) {
-  const {pages,gaps,...definition} = approved;
+  const {pages,gaps,coverage,...definition} = approved;
   const verified = previewProject(checkout,definition);
-  if (gaps.length || JSON.stringify(verified.pages)!==JSON.stringify(pages)) throw Error("Review the project map");
+  if (gaps.length || verified.gaps.length || coverage!==verified.coverage ||
+      JSON.stringify(verified.pages)!==JSON.stringify(pages)) throw Error("Review the project map");
   const project = "project-"+randomUUID();
   await db.$transaction(async tx => {
     await check?.(tx);

@@ -267,6 +267,35 @@ The [Chrome journey](../../scripts/build/projects/console.browser.test.ts) copie
 
 At `814453ac8`, all 14 focused project and release evidence tests passed without skips. The scoped TypeScript check covered 292 changed files and imports with a private Prisma client. It excluded root instrumentation. Verification used disposable PostgreSQL, Chrome at 390 and 1440 pixels and synthetic accounts. These independent console changes follow the earlier full run. Real directory access and a second physical device remain unverified.
 
+## Review the first page map
+
+Select an approved repository under **Add project**. Enter the audience, intended result and success test. Select **Preview pages**. Check the repository and commit. Review the routes before you select **Register project**. The project starts paused.
+
+The [independent scanner](../../scripts/build/projects/project-pages.ts) reads names from the approved Git tree. It proposes conventional Next.js pages with `.js`, `.jsx`, `.ts` or `.tsx` extensions. It checks `app` and `pages` separately. A root directory takes priority over its counterpart under `src`. For example, a project can use both `app/catalog/page.tsx` and `src/pages/help/index.js`. The console proposes **Catalog · /catalog** and **Help · /help**.
+
+The preview preserves dynamic route patterns. It omits App Router groups from the address. It skips private App folders, parallel panels, intercepted routes, Pages API handlers, framework files, declarations and symbolic links. Uncommitted edits stay out. The scanner does not load project code, configuration or rewrites. The list cannot prove that a page is deployed or visible.
+
+| Preview | Owner action |
+| --- | --- |
+| Commit has no files | Register the empty project and add features without page links. |
+| No recognized pages | Check the selected repository. Other frameworks and custom file layouts can produce an empty list. |
+| Some names could not be mapped | Review the remaining proposals. Unsupported file names stay private. |
+| Duplicate route | Resolve the collision before registration or a map update. Two dynamic routes can differ only in parameter names. |
+
+Use the next approved commit to update an existing project. Installing the scanner does not replace a saved map or change a device's permissions. The Estio operator map uses its existing reader.
+
+### Independent map verification
+
+The [three scanner tests](../../scripts/build/projects/onboard.test.ts) failed on the earlier reader. The [Chrome test](../../scripts/build/projects/console.browser.test.ts) reviewed an empty commit, a repository without recognized pages and two conflicting catalog files. Registration remained disabled for the conflict. A later preview offered Catalog and Help. It excluded the parallel filter panel and the private API file. The database had no project profile before the owner confirmed.
+
+After a map update, the reviewer saw exactly Catalog, Help, Orders and Returns. The [upgrade test](../../scripts/build/projects/page-map.db.test.ts) verified the saved map and a new JavaScript route from a device. The previous negotiation failed. The earlier map stayed available in the private history.
+
+All 19 tests in the eight project suites passed with zero skips. Strict TypeScript passed for seven changed inputs and imports. The run used synthetic Git repositories, local Chrome and disposable PostgreSQL. Prisma retained the existing `SetNull` warning. It did not enroll a live device or call a model.
+
+```sh
+python3 -B scripts/local-heavy-work.py run typecheck python3 -B scripts/test-dearbuild-combined.py scripts/build/projects/*.test.ts
+```
+
 ## Review a new repository commit
 
 This applies only to the separate project console. New independent installations include [page-map.sql](../../scripts/build/projects/page-map.sql). For an earlier installation with decision support, stop both services and back up the isolated database. Run this file once as its operator with `psql -X -1 -v ON_ERROR_STOP=1` against the dedicated socket and `dearbuild_projects`. Do not apply it to Estio. The services check the history table and role permissions on connection.

@@ -56,6 +56,6 @@ export async function reviewPageMap(db:PrismaClient,session:Session,project:stri
     await check(tx);
     requireMap(!approved || Date.now()<approved.expires);
     return {review,changes:{name:draft.brief.name,repository:draft.repository,previous:stored.revision,
-      revision:draft.revision,added,removed,linked,gaps:draft.gaps,total:draft.pages.length}};
+      revision:draft.revision,added,removed,linked,gaps:draft.gaps,total:draft.pages.length,coverage:draft.coverage}};
   });
 }

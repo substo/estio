@@ -11,7 +11,7 @@ The [Chrome journey](../../scripts/build/projects/console.browser.test.ts) uses 
 ## Owner checklist
 
 1. Record the audience, intended result and success test. Verify the local repository, approved GitHub identity and commit independently.
-2. Use previewProject to read committed page paths. An empty inventory is valid. Resolve duplicate paths first. Confirm the preview before registerProject. The server verifies the map again. It creates a paused profile.
+2. Select **Preview pages**. [Check the page list](project-service.md#review-the-first-page-map) and resolve duplicate routes. An empty project can start without page links. Select **Register project** to recheck the map and create a paused profile.
 3. Use listProjects and readProject with an authenticated internal user. Share only the project and returned page locator. The reader checks membership each time. The page is a proposal. It carries no decision or execution authority.
 4. Use administer to add or revoke reviewers. Reviewers cannot change devices, export the work log or run work. Pair one Ed25519 public key for each authorized device. Keep private keys on their devices. Select the harness and smallest capability set. Set daily request and retention limits before resuming.
 5. Negotiate version 1 for each connection. Send signed messages to the isolated HTTP adapter or the MCP tool dearbuild_project_v1. Use the schema order and signingBytes. Each signature covers a fresh timestamp, project, repository, device, harness, generation, negotiation, event ID and body. Never put a private key in a request.

@@ -328,6 +328,16 @@ function OwnerSettings({controls:c,detail,change}:{detail:Detail;controls:NonNul
   </>;
 }
 
+function MapCoverage({coverage}:{coverage:Extract<ProjectReply,{kind:"preview"}>["draft"]["coverage"]}) {
+  const messages={
+    empty:"This commit has no files. You can add features without linking a page.",
+    unrecognized:"No standard Next.js pages found. You can add features without linking a page.",
+    partial:"Some page names could not be mapped. Check the list before you continue.",
+    recognized:"These pages come from file names in the approved commit. Live pages can differ.",
+  };
+  return <p className="text-sm text-form-muted">{messages[coverage]}</p>;
+}
+
 // A trusted host supplies one private session. Changing it discards all local state.
 export function ProjectConsole({request}:{request:ProjectClient}) {
   const [view,setView]=useState<ProjectReply>();
@@ -399,7 +409,8 @@ export function ProjectConsole({request}:{request:ProjectClient}) {
       <p>{view.draft.repository} · {view.draft.revision}</p>
       <p>{view.draft.origin ?? "No site linked"}</p>
       <p>{view.draft.brief.audience} · {view.draft.brief.outcome} · {view.draft.brief.success}</p>
-      <p>{view.draft.pages.length} proposed pages. Connections start paused.</p>
+      <p>{view.draft.pages.length} proposed {view.draft.pages.length===1?"page":"pages"}. Connections start paused.</p>
+      <MapCoverage coverage={view.draft.coverage}/>
       {view.draft.pages.map(p=><p key={p.route}>{p.name} · {p.route}</p>)}
       {view.draft.gaps.map(route=><p key={route}>Resolve duplicate route {route} before registration.</p>)}
       <FormButton disabled={!!view.draft.gaps.length} onClick={()=>send({action:"confirm",token:view.token})}>Register project</FormButton>
@@ -409,8 +420,9 @@ export function ProjectConsole({request}:{request:ProjectClient}) {
       <p>{view.changes.repository}</p>
       <p>Saved commit · {view.changes.previous}</p>
       <p>Proposed commit · {view.changes.revision}</p>
-      <p>{view.changes.total} proposed pages</p>
-      {!view.changes.added.length && !view.changes.removed.length && <p>The routes are unchanged.</p>}
+      <p>{view.changes.total} proposed {view.changes.total===1?"page":"pages"}</p>
+      <MapCoverage coverage={view.changes.coverage}/>
+      {!view.changes.gaps.length && !view.changes.added.length && !view.changes.removed.length && <p>The proposed routes are unchanged.</p>}
       {view.changes.added.map(route=><p key={route}>Added · {route}</p>)}
       {view.changes.removed.map(route=><p key={route}>Removed · {route}</p>)}
       {view.changes.gaps.map(route=><p key={route}>Resolve duplicate route {route} before updating.</p>)}
