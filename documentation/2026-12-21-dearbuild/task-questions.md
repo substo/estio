@@ -158,7 +158,7 @@ The prompt receives counts only. No other question, private reply, task title, r
 
 The server checks the original comparison again before sending an answer to a pending question, authorizing a next step and releasing its prompt. It also checks completed results before automatic continuation. A new task can change the comparison even if the totals stay equal. A fresh plan can incorporate the change. Review the revised plan before edits resume. These checks cannot stop a prompt already delivered to T3.
 
-The dashboard requests the recorded counts through release reads v3 with `x-dearbuild-related-work: v1`. Older clients retain their original JSON shape. The existing evidence and version fields hold the comparison. No migration or new permission is necessary. Drain work before rolling back to an older reader. An older reader cannot verify the new comparison version.
+The original dashboard requested the recorded counts through release reads v3 with `x-dearbuild-related-work: v1`. Older clients retain their original JSON shape. The existing evidence and version fields hold the comparison. No migration or new permission is necessary. Drain work before rolling back to an older reader. An older reader cannot verify the new comparison version.
 
 ### Verification
 
@@ -170,4 +170,31 @@ All 68 tests across 20 files passed at `9a89e29e7` with zero skips. Strict TypeS
 
 ```zsh
 python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B scripts/test-dearbuild-combined.py 'app/(main)/dearbuild/'{owner-linked-work,owner-product-work,owner-chat-plan,owner-chat-journey,owner-chat-tasks,owner-chat,owner-task-relay,owner-task-autonomous,owner-task-recovery,owner-task-duplicate,owner-task-filing,owner-task-expiry}.browser.test.ts lib/build/{library-check.db,agent-briefing.db,owner-chat.db}.test.ts scripts/build/{chat-inquiry,chat-task-bridge,chat-delegation,chat-active,chat-result}.test.ts
+```
+
+## When a plan changes before approval · 22 December 2026
+
+**Update plan** keeps the original request in the same conversation. It checks current guidance and work again. The owner must approve the new plan and models before edits start. This also applies after an automatic plan stops. An update never restores automatic push. Use **Request changes** to add instructions. If the planner needs clarification, answer that question first.
+
+Home and Chats check for an earlier Product revision. An owner can still inspect the conversation. After a rename, choose **Refresh Product**. Open the current feature to select it for your draft. Refresh alone cannot attach the new revision. DearBuild does not transfer the old approval. **Decline outdated plan** closes a plan that no longer applies. In automatic mode, the server must confirm a change in the plan context. A pause alone cannot establish this. This preserves the conversation and any earlier commits. A decline cannot stop a later step that another device already started.
+
+The latest read can identify a changed Build work record, a guidance comparison or different counts of related Ask AI tasks. The counts show the stages at planning time and at the latest check. A replacement can keep every count the same. In that case the server blocks approval and shows a general warning. These comparisons cannot prove that a particular decision changed. A new journal entry or new test evidence can also change the comparison.
+
+The dashboard uses release read v3 with `x-dearbuild-related-work: v2`. Version 1 still receives the original stage counts. Earlier clients receive neither extension. The current comparison is a read of the latest step. It changes no stored workflow, original evidence or task permission.
+
+**Check task status** repeats a read after a lost response. It never repeats the approval. If another device approved first, the owner sees the current step. If a decline reply is lost, the dashboard checks the same turn and commit before it reports success.
+
+### Recovery checks
+
+The [two-device test](../../app/%28main%29/dearbuild/owner-approval-recovery.browser.test.ts) changes a Product revision after a plan appears. It checks the original draft and the status of the earlier plan. A second task receives an approval from the phone first. The desktop misses the first status reply. Its next check recovers the phone's step without another write.
+
+The [linked work test](../../app/%28main%29/dearbuild/owner-linked-work.browser.test.ts) closes one related plan while a different plan is on screen. Chrome shows the planning count fall from one to zero. Updating the plan keeps the original conversation. The relay receives no edit until the owner approves again.
+
+The original phone test reproduced a missing explanation. The server refused approval, but the owner could not see which counts changed. The new comparison and same-chat update passed at `bbca0383f`. At `70cdb7958`, 76 checks in 22 files passed with zero skips. They included an automatic plan that only became eligible for decline after another task changed. The [desktop and phone test](../../app/%28main%29/dearbuild/owner-approval-recovery.browser.test.ts) also dropped a decline receipt after commit. One read recovered it.
+
+The final navigation run at `c3097e2b9` passed 39 checks in four files with zero skips. The sets overlap. Strict TypeScript passed for 262 changed files and their imports, excluding instrumentation.ts. Both runs used isolated PostgreSQL, offline Chrome, simulated sign-in and simulated T3. The existing Prisma SetNull warning remains. No release, live task, database migration or relay update was part of these changes.
+
+```zsh
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B scripts/test-dearbuild-combined.py 'app/(main)/dearbuild/'{owner-approval-recovery,owner-linked-work,owner-dashboard,owner-product-work,owner-chat-plan,owner-chat-journey,owner-chat-tasks,owner-chat,owner-task-relay,owner-task-autonomous,owner-task-recovery,owner-task-duplicate,owner-task-filing,owner-task-expiry}.browser.test.ts lib/build/{library-check.db,agent-briefing.db,owner-chat.db}.test.ts scripts/build/{chat-inquiry,chat-task-bridge,chat-delegation,chat-active,chat-result}.test.ts
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B scripts/test-dearbuild-combined.py 'app/(main)/dearbuild/'{owner-approval-recovery,owner-product-work,owner-dashboard,owner-lookup}.browser.test.ts
 ```

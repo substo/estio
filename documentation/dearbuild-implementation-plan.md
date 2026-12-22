@@ -6,6 +6,8 @@ DearBuild helps a team explain a decision once. A later agent can find the goal,
 
 ## Candidate checkpoint · 22 December 2026
 
+[Plan changes before approval](2026-12-21-dearbuild/task-questions.md#when-a-plan-changes-before-approval--22-december-2026) show the verified difference in Home and Chats. Update a plan in the original conversation or decline an outdated plan. A changed Product revision requires a new request. The owner can check an uncertain approval without submitting it again.
+
 In Product, [open tasks under Next](2026-12-21-dearbuild/change-history.md#open-tasks-on-product--22-december-2026) show the original conversation for a selected feature and edition. Build jobs have separate evidence. Only an explicit selection links an Ask AI task. The [Ask AI briefing](2026-12-21-dearbuild/task-questions.md#related-work-in-ask-ai--22-december-2026) includes related task counts and rechecks the comparison before edits.
 
 The [Ask AI workflow](2026-12-21-dearbuild/task-questions.md) presents ordinary T3 questions one at a time in chat and during tasks. Unsent answers stay in memory while the owner changes views in the same tab. The owner can reuse the latest answer in a separate review plan. The task retains its own checkout and thread through implementation and verification. The fourth additive migration stores pending Ask-only input. The [Mac upgrade check](2026-12-21-dearbuild/relay-rollout.md) requires this migration.
