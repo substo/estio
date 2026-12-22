@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { FormButton } from "@/components/form";
 import type { ChatSnapshot, ContextChange } from "@/lib/build/owner-chat-api";
 import { taskLaunchTitle, failedReleaseHead, unconfirmedReleaseHead, releaseCheck, taskBranch, missingChildEvidence, requiresSubagents, advance, conversationLimit, turnsNeeded, labels, nextCommand, revisionRequest, requiredRoutes, routeLabel, type Command, type Preferences, type Route, type Workflow } from "@/lib/build/chat-task";
@@ -56,7 +56,7 @@ function ChangeNotice({change,w}: {change?:ContextChange; w:Workflow}) {
   </div>;
 }
 
-export function TaskReport({ w, change, outdated }: { w: Workflow; change?:ContextChange; outdated?:boolean }) {
+export function TaskReport({ w, change, outdated, comparison }: { comparison?: ReactNode; w: Workflow; change?:ContextChange; outdated?:boolean }) {
   const result = w.result;
   return <div className="space-y-2 text-sm">
     <p className="font-semibold">{labels[w.stage]} · {routeLabel(w.route)}{w.automatic && " · Automatic"}</p>
@@ -76,6 +76,7 @@ export function TaskReport({ w, change, outdated }: { w: Workflow; change?:Conte
         : w.stage === "plan" && w.guidance?.label && <p className="text-form-muted">
           {w.guidance.match === "advisory" ? "Suggested feature" : "Selected feature"} · {w.guidance.label} · {w.guidance.count} approved
         </p>}
+      {comparison}
       {w.stage==="plan" && w.guidance?.difference && <p role="alert">The Library check differs from approved guidance. Review the evidence before approving edits. Automatic push is off.</p>}
       {w.paused && !w.declined && !outdated && <p role="status">{w.interrupt==="finished" && "The run finished before the stop was confirmed. "}Paused. Request a revised plan to continue.</p>}
       <p>{result.what}</p>

@@ -563,6 +563,17 @@ test("Plan approval, same-thread execution, verification, release gate and autom
   await button("Continue in Chats").click();
   await button("Refresh task").click();
   await page.getByText(/Product guidance or its supporting evidence changed/).waitFor();
+  await button("Compare approved rules").press("Enter");
+  const comparison=page.getByRole("region",{name:"Plan rule comparison"});
+  await comparison.getByText("New decision · Shared",{exact:true}).waitFor();
+  await comparison.getByText("Keep the two accounts separate.",{exact:true}).waitFor();
+  assert.equal(await comparison.getByText("Keep one workspace for each business.",{exact:true}).count(),0);
+  await comparison.getByRole("button",{name:"Source feedback · revision 1"}).click();
+  await comparison.getByText("Cited revision",{exact:true}).waitFor();
+  await comparison.getByRole("button",{name:"Close history"}).click();
+  await button("Close comparison").click();
+  assert.equal(await button("Approve plan and models").count(),0);
+  assert.equal(await relay(poll),null);
   await button("Request changes").click();
   await page.getByLabel("What should change?").fill("Use the latest decision.");
   await button("Revise plan").click();

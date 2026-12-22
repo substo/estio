@@ -8,6 +8,8 @@ import { LibrarySample } from "./library-sample";
 import { matchesLibraryRule } from "@/lib/build/library-check-api";
 import { askLaunchTitle, chatRequest, researchExcerpt, taskWording, type TaskDefaults } from "@/lib/build/owner-chat-api";
 import { advance, conversationLimit, defaults, delayedTaskLabel, labels, routeLabel, routes, taskLaunchTitle, taskText, type Command, type Preferences } from "@/lib/build/chat-task";
+import { PlanRuleCheck } from "./owner-plan-rules";
+import { planRules } from "./plan-rule-comparison";
 import { OwnerInquiry, useInquiryDraft } from "./owner-chat-inquiry";
 import { RecentChanges } from "./owner-change-history";
 import { ModelGrid, TaskAction, TaskReport, TaskSettings } from "./owner-chat-tasks";
@@ -314,6 +316,15 @@ export function OwnerChat({ ruleRecorded, planning, cancelPlanning, recheckPlann
       </div>}
       {existingNotice(planningDraft,"estio",source)}
     </div>;
+  }
+
+  function comparePlan(chat?: ChatSummary) {
+    if (!chat || !visible || !products || !refreshProducts || staleDetail || refreshingProduct === "loading" ||
+        refreshingProduct === "failed" || session.busy) return null;
+    const current = session.threads[chat.id];
+    if (!current || current.productOutdated) return null;
+    const baseline = planRules(chat,current.turns,products);
+    return baseline && <PlanRuleCheck key={current.turns.at(-1)?.id} baseline={baseline} refresh={refreshProducts} />;
   }
 
   function suggestedProduct(chat?: ChatSummary, turn?: ChatTurn) {
@@ -629,7 +640,7 @@ export function OwnerChat({ ruleRecorded, planning, cancelPlanning, recheckPlann
     {homeLatest && homeThread && <div className="space-y-2 border-t border-form-line pt-4">
       <h3 className="font-semibold">Latest question</h3>
       <div role="log" aria-label="Latest question and reply" className={homeLatest.workflow?.stage === "plan" ? "min-w-0" : "max-h-80 space-y-3 overflow-auto p-0.5"}>
-        <Turn turn={homeLatest} conversation={homeThread} outdated={homeOutdated}
+        <Turn turn={homeLatest} conversation={homeThread} outdated={homeOutdated} comparison={!homeOutdated && comparePlan(homeSummary)}
           progress={homeSummary?.task?.label} products={products} refresh={refreshProducts} />
       </div>
       {homeLatest.status==="sending" && homeInquiry &&
@@ -780,6 +791,7 @@ export function OwnerChat({ ruleRecorded, planning, cancelPlanning, recheckPlann
           }}>Jump to latest step</FormButton>}
         <div role="log" aria-label="Questions and answers" className="space-y-5">
           {thread.turns.map(turn => <Turn key={turn.id} turn={turn} conversation={thread.id} outdated={outdated || turn !== latest}
+            comparison={turn === latest && !outdated && comparePlan(summary)}
             stepRef={turn === latest && latest.workflow ? latestStep : undefined}
             progress={turn === latest ? summary.task?.label : undefined} products={products} refresh={refreshProducts} />)}
         </div>
@@ -986,7 +998,8 @@ function GuidanceSources({source,products,refresh}:SourceProps & {source:NonNull
   </details>;
 }
 
-function Turn({ turn, conversation, progress, products, refresh, stepRef, outdated }: {
+function Turn({ turn, conversation, progress, products, refresh, stepRef, outdated, comparison }: {
+  comparison?: ReactNode;
   outdated?:boolean;
   turn: ChatTurn; conversation: string; progress?: string; stepRef?: React.RefObject<HTMLElement | null>;
 } & SourceProps) {
@@ -1027,7 +1040,7 @@ function Turn({ turn, conversation, progress, products, refresh, stepRef, outdat
             check <strong>{title}</strong> in T3 Code before starting more work.
           </p>}
         </div>
-          : turn.workflow ? <TaskReport w={turn.workflow} change={turn.change} outdated={outdated} /> : <p className="whitespace-pre-wrap text-sm leading-relaxed text-form-body">{turn.answer}</p>}
+          : turn.workflow ? <TaskReport comparison={comparison} w={turn.workflow} change={turn.change} outdated={outdated} /> : <p className="whitespace-pre-wrap text-sm leading-relaxed text-form-body">{turn.answer}</p>}
       </div>
     </div>
   </article>;

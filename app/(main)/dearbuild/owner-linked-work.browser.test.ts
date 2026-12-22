@@ -103,6 +103,9 @@ test("A fresh prompt sees only related task stages and a changed peer holds auto
 
   // The new plan sees the replacement. Its own previous turn is excluded.
   const button = (name:string) => page.getByRole("button",{name,exact:true});
+  await button("Compare approved rules").press("Enter");
+  await page.getByText("The approved rules match the plan. Other evidence or work may have changed.").waitFor();
+  await button("Close comparison").press("Enter");
   await button("Decline outdated plan").waitFor();
   await button("Request changes").click();
   await page.getByLabel("What should change?").fill("Recheck the other import task first.");
