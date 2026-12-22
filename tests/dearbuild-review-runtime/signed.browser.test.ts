@@ -10,7 +10,7 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import type { Page } from "playwright";
 import { digest, wireHeader } from "../../lib/auth/review-wire";
-import { attestOriginal } from "../../scripts/build/review-wire";
+import { reviewIntake } from "../../scripts/build/review-wire";
 import { setup } from "./database.fixture";
 import { startReported } from "./reported.fixture";
 import { connectBrowser } from "./tunnel.fixture";
@@ -23,7 +23,7 @@ type Runtime = Awaited<ReturnType<typeof setup>>;
 
 async function startBrowser(t: TestContext, runtime: Runtime, slot: Slot) {
   const { fixture } = runtime;
-  const { publication, generation, privateKey, close } = await startReported(t, runtime, slot);
+  const { publication, privateKey, close } = await startReported(t, runtime, slot);
   const { cwd, env } = fixture;
   execFileSync(
     "/opt/homebrew/opt/openssl/bin/openssl",
@@ -46,6 +46,24 @@ async function startBrowser(t: TestContext, runtime: Runtime, slot: Slot) {
     ],
     { cwd, env, stdio: "ignore" },
   );
+  // Sample the real gate through the separate Review database login.
+  // The fixture supplies the synthetic lease and Caddy slot check only.
+  const [sample] = await runtime.db.$queryRaw<{ value:string }[]>`SELECT review_admission.sample(false)::text AS value`;
+  const line = execFileSync("/usr/bin/python3", ["-B", "-c", `
+from pathlib import Path
+import os, runpy, sys
+operator = runpy.run_path("scripts/deploy-review-admission.py")
+def query(role, statement):
+    assert role == 'estio_review_app' and statement == 'SELECT review_admission.sample(false)'
+    return sys.stdin.read()
+reader, writer = os.pipe()
+operator['send_route'](writer, Path(sys.argv[1]), sys.argv[2], lambda:None, query)
+with os.fdopen(reader) as pipe:
+    sys.stdout.write(pipe.read())
+`, join(cwd, ".."), publication.revision], {input:sample.value, encoding:"utf8"});
+  assert.throws(() => reviewIntake(line,slot === 3001 ? 3002 : 3001,privateKey));
+  const intake = reviewIntake(line,slot,privateKey);
+  t.after(() => intake.close());
   const ca = readFileSync(join(cwd, "test.pem"));
   const events: string[] = [];
   const fingerprints: string[] = [];
@@ -68,10 +86,11 @@ async function startBrowser(t: TestContext, runtime: Runtime, slot: Slot) {
   };
   const server = createServer({ key: readFileSync(join(cwd, "test.key")), cert: ca }, async (req, res) => {
     try {
-      const chunks: Buffer[] = [];
-      for await (const chunk of req) chunks.push(chunk);
-      const bytes = Buffer.concat(chunks);
       const target = req.method + " " + req.url;
+      const signed = targets.has(target) ? await intake.receive(req) : null;
+      const chunks: Buffer[] = [];
+      if (!signed) for await (const chunk of req) chunks.push(chunk);
+      const bytes = signed?.bytes ?? Buffer.concat(chunks);
       const headers = {
         ...req.headers,
         connection: "close",
@@ -82,12 +101,11 @@ async function startBrowser(t: TestContext, runtime: Runtime, slot: Slot) {
       };
       const action = String(req.headers["x-dearbuild-review-action"] ?? req.url?.split("?")[0]);
       if (req.headers.host !== "estio.co" || req.headers[wireHeader]) throw Error("Unexpected route");
-      const signed = targets.has(target);
       if (action === "note") fingerprints.push(digest(bytes));
       if (target === "GET /dearbuild") events.push("visit " + req.headers["sec-fetch-site"]);
       if (signed)
         Object.assign(headers, {
-          [wireHeader]: attestOriginal(req, bytes, { generation, routed: publication }, privateKey),
+          [wireHeader]: signed.token,
         });
       if (action === "note" && onNote) {
         const hold = onNote;
@@ -99,7 +117,7 @@ async function startBrowser(t: TestContext, runtime: Runtime, slot: Slot) {
         }
       }
       const upstream = request(
-        { host: "127.0.0.1", port: slot, method: req.method, path: req.url, headers, agent: false },
+        { host: "127.0.0.1", port: signed?.port ?? slot, method: req.method, path: req.url, headers, agent: false },
         (response) => {
           if (signed || action === "/api/studio/tenant-context") events.push(action + " " + response.statusCode);
           if (loseReceipt && action === "note" && response.statusCode === 200) {

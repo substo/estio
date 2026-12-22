@@ -3,19 +3,72 @@
 import { randomBytes, sign, type KeyObject } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import { TLSSocket } from "node:tls";
-import { digest, wireFields, wireMessage, wireRecord, type Wire } from "../../lib/auth/review-wire";
+import { digest, wireFields, wireMessage, wireRecord } from "../../lib/auth/review-wire";
 
-export function attestOriginal(req:IncomingMessage, bytes:Buffer, route:Pick<Wire,"generation"|"routed">, key:KeyObject) {
+const observation = wireRecord.pick({generation:true, routed:true});
+const unsupported = () => Error("Unsupported ingress");
+
+// One private control message from the release operator. It never comes
+// from the request. Reject duplicate JSON names and trailing messages.
+function destination(line: string, port: number) {
+  try {
+    if (line.length>1024) throw unsupported();
+    const {generation, routed} = observation.parse(JSON.parse(line));
+    const {at,buildId,fingerprint,revision,slot} = routed;
+    if (JSON.stringify({generation,routed:{at,buildId,fingerprint,revision,slot}})+"\n" !== line ||
+        (slot==="blue" ? 3001 : 3002)!==port) throw unsupported();
+    return {generation,routed};
+  } catch { throw unsupported(); }
+}
+
+function inspect(req:IncomingMessage) {
   const socket=req.socket;
   if (!(socket instanceof TLSSocket) || !socket.encrypted || socket.localPort!==443 ||
-      !("servername" in socket) || socket.servername!=="estio.co" || !req.complete || req.aborted ||
-      req.httpVersion!=="1.1" || key.type!=="private" || key.asymmetricKeyType!=="ed25519" ||
-      req.rawHeaders.some((field,i)=>i%2===0 && /^(?:forwarded|x-forwarded-|via$|cf-|cdn-loop$)/i.test(field)) ||
-      (req.headers["content-length"]??"0")!==String(bytes.length) || bytes.length>65536 ||
-      (req.method==="GET" && bytes.length!==0)) throw Error("Unsupported ingress");
-  const record=wireRecord.parse({target:req.method+" https://estio.co"+req.url,
-    generation:route.generation,routed:route.routed,issued:Date.now(),nonce:randomBytes(16).toString("hex"),
-    fields:wireFields(req.rawHeaders),content:digest(bytes)});
-  const data=Buffer.from(JSON.stringify(record)).toString("base64url");
-  return data+"."+sign(null,wireMessage(data),key).toString("base64url");
+      !("servername" in socket) || socket.servername!=="estio.co" || req.aborted ||
+      req.httpVersion!=="1.1" || req.rawHeaders.some((field,i)=>i%2===0 &&
+        /^(?:forwarded|x-forwarded-|via$|cf-|cdn-loop$|trailer$|expect$|upgrade$)/i.test(field)))
+    throw unsupported();
+  const target=wireRecord.shape.target.parse(req.method+" https://estio.co"+req.url);
+  const length=req.headers["content-length"];
+  if (req.method==="GET" ? length!==undefined :
+      !length || !/^[1-9][0-9]{0,4}$/.test(length) || Number(length)>65536 ||
+      (req.url==="/studio/library" && (length!=="75" || req.headers["content-type"]!=="text/plain")))
+    throw unsupported();
+  return {target, fields:wireFields(req.rawHeaders), size:Number(length??0)};
+}
+
+// Install per independently checked upstream, before middleware or body
+// parsing. Retire the instance before a route change. The origin still
+// verifies generation and admission on every call, including old in-flight
+// requests. The operator never supplies the original path, headers or body.
+export function reviewIntake(line:string, port:3001|3002, key:KeyObject) {
+  const route=destination(line,port);
+  if (key.type!=="private" || key.asymmetricKeyType!=="ed25519") throw unsupported();
+  let active=true;
+  return {
+    close() { active=false; },
+    async receive(req:IncomingMessage) {
+      if (!active || req.readableDidRead || req.readableEnded || req.readableFlowing!==null || req.destroyed)
+        throw unsupported();
+      const {target,fields,size}=inspect(req);
+      const bytes=Buffer.alloc(size);
+      let offset=0;
+      const timer=setTimeout(()=>req.destroy(), 10000);
+      timer.unref();
+      try {
+        for await (const chunk of req) {
+          if (!Buffer.isBuffer(chunk) || chunk.length>size-offset) throw unsupported();
+          offset+=chunk.copy(bytes,offset);
+        }
+      } finally { clearTimeout(timer); }
+      const last=inspect(req);
+      if (!active || !req.complete || offset!==size || last.target!==target ||
+          last.fields!==fields || last.size!==size || req.rawTrailers.length) throw unsupported();
+      const record=wireRecord.parse({...route,target,fields,issued:Date.now(),
+        nonce:randomBytes(16).toString("hex"),content:digest(bytes)});
+      const data=Buffer.from(JSON.stringify(record)).toString("base64url");
+      const token=data+"."+sign(null,wireMessage(data),key).toString("base64url");
+      return {port,bytes,token};
+    }
+  };
 }

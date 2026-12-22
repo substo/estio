@@ -34,7 +34,7 @@ with tempfile.TemporaryDirectory(prefix="dearbuild-suite.", dir="/tmp") as direc
     archive = subprocess.check_output(["git", "archive", tree, "--", suite, "tests/dearbuild-association/clerk.fixture.ts",
                                        "lib", "prisma", "middleware.ts", "app", "components", "tailwind.config.ts",
                                        "tests/dearbuild-ingress/delivery", "tests/dearbuild-picker/review-page-bundle.ts",
-                                       "tsconfig.json", "package.json", "Caddyfile", "scripts/deploy-server-guard.py", "scripts/build/review-wire.ts"])
+                                       "tsconfig.json", "package.json", "Caddyfile", "scripts/deploy-server-guard.py", "scripts/deploy-review-admission.py", "scripts/build/review-wire.ts"])
     subprocess.run(["tar", "-xf", "-", "-C", root], input=archive, check=True)
     os.chdir(root)
     if signed_browser:
