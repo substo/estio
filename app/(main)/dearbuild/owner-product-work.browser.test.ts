@@ -244,7 +244,7 @@ test("open one product’s earlier tasks and release evidence without mixing mem
   await page.getByRole("button", {name:/^Save original video/}).first().press("Enter");
   const pending = page.getByRole("region", {name:"Open Ask AI tasks"});
   await pending.getByText("Awaiting publication", {exact:true}).waitFor();
-  assert.equal(await pending.getByText("Started on revision 2").count(), 3);
+  assert.equal(await pending.getByText("Linked at revision 2").count(), 3);
   assert.doesNotMatch(await pending.innerText(), /Save video task (52|50|49|48)/);
   sql("-c", 'UPDATE "BuildProjectMember" SET "revokedAt"=now()');
   await page.getByRole("button", {name:"Refresh overview"}).press("Enter");

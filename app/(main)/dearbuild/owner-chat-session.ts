@@ -27,7 +27,8 @@ export function isOngoing(turn?: ChatTurn) {
 }
 
 function sameQuestion(first: Send, second: Send) {
-  return first.fromFiling === second.fromFiling && JSON.stringify(first.fromChat) === JSON.stringify(second.fromChat) &&
+  return JSON.stringify(first.chooseProduct) === JSON.stringify(second.chooseProduct) &&
+    first.fromFiling === second.fromFiling && JSON.stringify(first.fromChat) === JSON.stringify(second.fromChat) &&
     (!first.previous || first.threadId === second.threadId) && JSON.stringify(first.task) === JSON.stringify(second.task) &&
     first.previous === second.previous && first.question === second.question && first.app === second.app &&
     first.model === second.model && first.product?.id === second.product?.id && first.product?.revision === second.product?.revision;
@@ -422,6 +423,10 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
           unsaved.current = null;
           return setNotice("This task already changed. Showing the latest step. No additional step was sent.");
         }
+        if (conflict && input.chooseProduct) {
+          unsaved.current = null;
+          return setNotice("No new plan started. Refresh Product and check for an existing task with the same request.");
+        }
         if (conflict && (data.thread?.productOutdated || last?.workflow?.guidanceChanged)) {
           unsaved.current = null;
           return setNotice("This step did not start. Check what changed below.");
@@ -477,8 +482,13 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
         const data = await request({ action: "read", threadId }, signal);
         const summary = data.threads.find(item => item.id === threadId);
         const first = data.thread?.turns[0];
-        if (!summary || summary.app !== input.app || summary.productId !== (input.product?.id ?? null) ||
-            summary.productRevision !== input.product?.revision || !first || first.id !== existing.firstTurn ||
+        // An unlinked request may have been clarified on a second device.
+        // Require the original turn and a later explicit selection in this task.
+        const clarified = !input.product && summary?.productId && summary.productRevision &&
+          first?.workflow?.guidance?.match !== "explicit" && data.thread?.turns.slice(1).some(turn =>
+            turn.workflow?.stage === "plan" && turn.workflow.revising && turn.workflow.guidance?.match === "explicit");
+        if (!summary || summary.app !== input.app || !clarified && (summary.productId !== (input.product?.id ?? null) ||
+            summary.productRevision !== input.product?.revision) || !first || first.id !== existing.firstTurn ||
             first.workflow?.stage !== "plan" || first.workflow.options.mode !== existing.mode ||
             taskWording(first.question) !== taskWording(input.question)) throw new ChatStatus(409);
         apply(data, threadId);

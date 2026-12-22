@@ -388,7 +388,7 @@ export function OwnerChat({ ruleRecorded, planning, cancelPlanning, recheckPlann
     </FormButton>;
   }
 
-  function proceed(command: Command, id = selection?.id, correction?: string) {
+  function proceed(command: Command, id = selection?.id, correction?: string, choice?: LookupProduct) {
     const conversation = id && session.threads[id];
     const latest = conversation ? conversation.turns.at(-1) : undefined;
     const summary = session.snapshot?.threads.find(t => t.id === id);
@@ -396,7 +396,7 @@ export function OwnerChat({ ruleRecorded, planning, cancelPlanning, recheckPlann
     const w = advance(command, latest.workflow, false, latest.canReplan);
     if (!choices.includes(w.route)) return;
     void session.send({ action: "send", threadId: summary.id, turnId: crypto.randomUUID(), previous: latest.id,
-      app: summary.app, model: routes[w.route][0], task: command, question: correction ?? taskText(w), product: null }, () => {});
+      app: summary.app, model: routes[w.route][0], task: command, ...(choice ? {chooseProduct:choice} : {}), question: correction ?? taskText(w), product: null }, () => {});
   }
 
   function reply() {
@@ -653,8 +653,8 @@ export function OwnerChat({ ruleRecorded, planning, cancelPlanning, recheckPlann
       <PauseTask key={"pause-" + homeLatest.id} turn={homeLatest} disabled={staleDetail || !!session.busy} pause={action => void session.pause(homeThread, homeLatest.id, action)} />
       {homeLatest.workflow && (!homeOutdated || session.threads[homeThread]?.publication || homeLatest.workflow.stage === "ship") &&
         (homeLatest.canReplan || session.threads[homeThread]?.publication || homeLatest.status === "answered" || (homeLatest.status === "uncertain" && homeLatest.workflow.stage === "ship")) &&
-        <TaskAction directOnly={directOnly} releaseNotice={session.releaseNotice} thread={session.threads[homeThread]!} stopped={homeLatest.canReplan} key={homeLatest.id} w={homeLatest.workflow} choices={choices} disabled={staleDetail || !canSend}
-          decline={head => void session.decline(homeThread, homeLatest.id, head)} submit={(command, note) => proceed(command, homeThread, note)} />}
+        <TaskAction products={products} chooseIn={homeSummary?.productId === null ? homeSummary.app : undefined} directOnly={directOnly} releaseNotice={session.releaseNotice} thread={session.threads[homeThread]!} stopped={homeLatest.canReplan} key={homeLatest.id} w={homeLatest.workflow} choices={choices} disabled={staleDetail || !canSend}
+          decline={head => void session.decline(homeThread, homeLatest.id, head)} submit={(command, note, choice) => proceed(command, homeThread, note, choice)} />}
       {declineHeld(homeThread,homeLatest,homeOutdated)}
       {homeLatest.workflow && ((homeLatest.status === "uncertain" && homeLatest.workflow.interrupt!=="stopped") ||
         (homeLatest.workflow.stage === "push" && homeLatest.workflow.result?.ok) ||
@@ -806,8 +806,8 @@ export function OwnerChat({ ruleRecorded, planning, cancelPlanning, recheckPlann
         {!outdated && planFromAnswer(summary, latest)}
         {latest?.workflow ? <>
           <PauseTask key={"pause-" + latest.id} turn={latest} disabled={staleDetail || !!session.busy} pause={action => void session.pause(selection.id, latest.id, action)} />
-          {(!outdated || thread.publication || latest.workflow.stage === "ship") && (thread.publication || latest.status === "answered" || latest.canReplan || (latest.status === "uncertain" && latest.workflow.stage === "ship")) && <TaskAction directOnly={directOnly} releaseNotice={session.releaseNotice} thread={thread} stopped={latest.canReplan} key={latest.id} w={latest.workflow} choices={choices} disabled={staleDetail || !canSend}
-            decline={head => void session.decline(selection.id, latest.id, head)} submit={(command, note) => proceed(command, selection.id, note)} />}
+          {(!outdated || thread.publication || latest.workflow.stage === "ship") && (thread.publication || latest.status === "answered" || latest.canReplan || (latest.status === "uncertain" && latest.workflow.stage === "ship")) && <TaskAction products={products} chooseIn={summary.productId === null ? summary.app : undefined} directOnly={directOnly} releaseNotice={session.releaseNotice} thread={thread} stopped={latest.canReplan} key={latest.id} w={latest.workflow} choices={choices} disabled={staleDetail || !canSend}
+            decline={head => void session.decline(selection.id, latest.id, head)} submit={(command, note, choice) => proceed(command, selection.id, note, choice)} />}
           {declineHeld(selection.id,latest,outdated)}
           {latest.workflow.interrupt!=="stopped" && <FormButton size="sm" disabled={!!session.busy} onClick={() => void session.read(selection.id)}>Refresh task</FormButton>}
         </> : !outdated && !latest?.askInput && <Composer label="Reply" placeholder="Continue this conversation" value={replyDraft}
@@ -825,7 +825,7 @@ export function OwnerChat({ ruleRecorded, planning, cancelPlanning, recheckPlann
   return <>{conversation}<section hidden={!!conversation} aria-label="Chats" className={`${panel} space-y-3`}>
     <h2 ref={conversation ? undefined : headingRef} tabIndex={-1} className={heading}>{linked ? linked.product.name + " · " + editionName[linked.app] : "Chats"}</h2>
     {linked && <div className="space-y-2">
-      <p className="text-sm text-form-muted">Only chats and tasks started with this product selected. Earlier revisions are included.</p>
+      <p className="text-sm text-form-muted">Only chats and tasks explicitly linked to this product. Earlier revisions are included.</p>
       <div className="flex flex-wrap gap-2">
         <FormButton size="sm" icon={<ArrowLeft aria-hidden="true" />} onClick={returnProduct}>Back to Product</FormButton>
         <FormButton size="sm" onClick={allChats}>All chats</FormButton>

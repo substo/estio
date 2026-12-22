@@ -185,7 +185,7 @@ export function ProductTasks({ access, product, app, open }: {
           disabled={access.busy} onClick={() => open(row)}>
           <span className="min-w-0 grow basis-36 [overflow-wrap:anywhere]">{row.title}
             {row.productRevision !== product.revision && <span className="block text-xs text-form-muted">
-              Started on revision {row.productRevision}
+              Linked at revision {row.productRevision}
             </span>}
           </span>
           <span className={row.task?.state === "attention" ? "font-semibold text-form-accent" : "text-form-muted"}>

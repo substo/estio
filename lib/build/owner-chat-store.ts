@@ -12,7 +12,7 @@ import { currentAgentWork, readAgentBriefing } from "./agent-briefing";
 import { currentLibraryCheck, checkedBriefing } from "./library-check";
 import { confirmedProductSubject } from "./product-identity-store";
 import { reviewScopes } from "./owner-scope-review";
-import { scopeMessage, scopeReviewHeader, inclusionHeader, activityHeader, relatedCounts, relatedWorkHeader, existingTask, taskWording, researchExcerpt, taskDefaults, chatGuidance, chatModel, chatSnapshot, type ChatRequest, type ExistingTask, type ContextChange } from "./owner-chat-api";
+import { needsProduct, selectionMessage, scopeMessage, scopeReviewHeader, inclusionHeader, activityHeader, relatedCounts, relatedWorkHeader, existingTask, taskWording, researchExcerpt, taskDefaults, chatGuidance, chatModel, chatSnapshot, type ChatRequest, type ExistingTask, type ContextChange } from "./owner-chat-api";
 import { chatPrompt, chatAssignment, type PreflightRequest, type RelayRequest } from "./owner-chat-protocol";
 import { mayInterrupt, separatePublicationHead, delayedTaskLabel, failedReleaseHead, unconfirmedReleaseHead, releaseCheck, missingChildEvidence, needsChild, requiresSubagents, advance, conversationLimit, revisionRequest, turnsNeeded, canAutomate, requiredRoutes, validatePlan, nextCommand, reportText, routes, taskText, workflow, type Workflow, type Route } from "./chat-task";
 import { taskPrompt, changes, publishedLookup, readPublicationStatus } from "./chat-task-server";
@@ -73,13 +73,15 @@ type Turn = Identity & {
   status: string; created: Date; updated: Date; answer: string | null; claim: string | null;
   t3Thread: string | null; t3Run: string | null;
 };
-async function productCurrent(tx: Tx, t: Pick<Turn, "projectId" | "productId" | "revision" | "app">) {
+async function productCurrent(tx: Tx, t: Pick<Turn, "projectId" | "productId" | "revision" | "app">, choice?: Send["chooseProduct"]) {
   if (!t.productId) return true;
   const [row] = await tx.$queryRaw<{ id: string; revision: number; spec: unknown }[]>`
     SELECT id, revision, spec FROM "BuildNode" WHERE "projectId" = ${t.projectId}
       AND id = ${t.productId} AND revision = ${t.revision} FOR SHARE`;
   if (!row) return false;
   const p = confirmedProductSubject(t.projectId, row);
+  if (choice && (p.name !== choice.name || p.kind !== choice.kind || p.primaryArea !== choice.primaryArea ||
+      p.app !== choice.app || choice.id !== row.id || choice.revision !== row.revision)) return false;
   return p.app === t.app || p.app === "both";
 }
 // List items describe the last turn. Only a fresh read can authorize an action.
@@ -211,6 +213,14 @@ function transition(input: Send, previous: Turn | undefined, choices: Route[], a
     return null;
   }
   requireCurrent((!previous || previous.workflow) && (input.task.stage !== "plan" || !input.task.reviseFrom || !input.product));
+  if (input.chooseProduct) {
+    requireCurrent(!automatic && !input.product && previous?.status === "answered" && !previous.productId &&
+      needsProduct(previous.workflow) && input.task.stage === "plan" && input.task.reviseFrom &&
+      !input.task.scopeReview && !input.task.options.push && input.task.options.mode === "review");
+    requireCurrent(previous.workflow?.result?.question
+      ? input.question.startsWith(selectionMessage + "\n") && input.question.slice(selectionMessage.length).trim()
+      : input.question === selectionMessage);
+  }
   const stopped = previous?.status === "blocked";
   if (stopped) requireCurrent(!automatic && !previous.t3Thread && !previous.t3Run &&
     input.task.stage === "plan" && input.task.reviseFrom);
@@ -415,14 +425,27 @@ function promptText(task: Workflow | null, threadId: string, app: Turn["app"], e
 // IDs. Serialize the latter before looking up the first turn. READ COMMITTED
 // gives the waiting transaction a fresh statement snapshot after the lock.
 async function lockNewTask(tx: Tx, o: Identity, input: Send) {
-  const wording = taskWording(input.question);
-  const source = input.fromChat ? researchKey(input.fromChat) : null;
+  // A plan clarified in place competes with new tasks for the same original
+  // request and research. Acquire this lock before locking the latest turn.
+  let wording = taskWording(input.question);
+  let source = input.fromChat ? researchKey(input.fromChat) : null;
+  const product = input.chooseProduct ?? input.product;
+  if (input.chooseProduct) {
+    const [original] = await tx.$queryRaw<Pick<Turn,"question"|"evidence">[]>`
+      SELECT question, evidence FROM "BuildChatTurn"
+      WHERE ${scope(o)} AND "threadId"=${input.threadId}::uuid AND ordinal=1
+        AND app=${input.app} AND "accountVersion"=${o.accountVersion}
+        AND "productId" IS NULL AND workflow->>'stage'='plan'`;
+    requireCurrent(original);
+    wording = taskWording(original.question);
+    source = researchStamp.exec(original.evidence)?.[0] ?? null;
+  }
   const key = createHash("sha256").update(JSON.stringify([
     "owner-task-v1", o.projectId, o.userId, o.ownerVersion, input.app,
-    input.product?.id, input.product?.revision, source, wording,
+    product?.id, product?.revision, source, wording,
   ])).digest().readBigInt64BE();
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(${key}::bigint)`;
-  return { wording, source };
+  return { wording, source, product: product ? {id:product.id, revision:product.revision} : null };
 }
 
 async function findOpenTask(tx: Tx, o: Identity, input: Send, match: Awaited<ReturnType<typeof lockNewTask>>) {
@@ -431,10 +454,12 @@ async function findOpenTask(tx: Tx, o: Identity, input: Send, match: Awaited<Ret
       CASE WHEN latest.status='answered' AND latest.workflow @> '{"stage":"ship","result":{"ok":true}}'
         THEN latest.workflow->>'head' END AS requested
     FROM (
-      SELECT id,"threadId",workflow FROM "BuildChatTurn"
+      SELECT id,"threadId",workflow FROM "BuildChatTurn" origin
       WHERE ${scope(o)} AND ordinal=1 AND app=${input.app} AND workflow->>'stage'='plan'
-        AND "productId" IS NOT DISTINCT FROM ${input.product?.id ?? null}::text
-        AND revision IS NOT DISTINCT FROM ${input.product?.revision ?? null}::int
+        AND ${match.product ? Prisma.sql`EXISTS (
+          SELECT 1 FROM "BuildChatTurn" linked WHERE ${scope(o)} AND linked."threadId"=origin."threadId"
+            AND linked."productId"=${match.product.id} AND linked.revision=${match.product.revision}
+        )` : Prisma.sql`"productId" IS NULL`}
         AND btrim(replace(question,chr(13)||chr(10),chr(10)), ' '||chr(9)||chr(13)||chr(10))=${match.wording}
         AND ${match.source ? Prisma.sql`starts_with(evidence, ${match.source})` : Prisma.sql`NOT starts_with(evidence, 'dearbuild-research-v1 ')`}
     ) initial
@@ -455,12 +480,17 @@ async function findOpenTask(tx: Tx, o: Identity, input: Send, match: Awaited<Ret
   const published = !pending && matches.length ? await publishedLookup() : undefined;
   const row = pending ?? matches.find(row => !published?.(row.requested!));
   if (row) return existingTask.parse({ error:"existing-task", attempt:input.turnId,
-    threadId:row.threadId, firstTurn:row.firstTurn, mode:row.mode, app:input.app, product:input.product });
+    threadId:row.threadId, firstTurn:row.firstTurn, mode:row.mode, app:input.app, product:match.product });
 }
 
 async function enqueue(tx: Tx, o: Identity, config: Policy, input: Send, evidence: string, choices: Route[], automatic = false, guidance?: Workflow["guidance"], subagents = false) {
   const confirmation = input.task?.stage === "plan" && input.task.scopeReview;
-  const match = input.previous === null && input.task?.stage === "plan" ? await lockNewTask(tx, o, input) : undefined;
+  const match = (input.previous === null || input.chooseProduct) && input.task?.stage === "plan" ? await lockNewTask(tx, o, input) : undefined;
+  // Two devices can choose different products, or one can reply by text.
+  // Read the latest turn in a fresh statement after the winning insert.
+  if (input.previous && input.task?.stage === "plan") await tx.$queryRaw`
+    SELECT id FROM "BuildChatTurn" WHERE ${scope(o)} AND "threadId"=${input.threadId}::uuid
+      AND ordinal=1 FOR UPDATE`;
   const [last] = await tx.$queryRaw<Turn[]>`SELECT * FROM "BuildChatTurn"
     WHERE ${scope(o)} AND "threadId" = ${input.threadId}::uuid ORDER BY ordinal DESC LIMIT 1 FOR UPDATE`;
   if (last?.id === input.turnId) {
@@ -468,6 +498,10 @@ async function enqueue(tx: Tx, o: Identity, config: Policy, input: Send, evidenc
       WHERE ${scope(o)} AND "threadId"=${input.threadId}::uuid AND ordinal=${last.ordinal - 1}`;
     requireCurrent((parent?.id ?? null) === input.previous);
     const intent = transition(input, parent, choices, automatic);
+    if (input.chooseProduct) {
+      requireCurrent(parent?.accountVersion === o.accountVersion && last.productId === input.chooseProduct.id &&
+        last.revision === input.chooseProduct.revision && await productCurrent(tx,last,input.chooseProduct));
+    } else if (parent) requireCurrent(parent.productId === last.productId && parent.revision === last.revision);
     if (confirmation) requireCurrent(parent && reviewScopes(o.projectId,parent,parent)?.version===confirmation &&
       last.workflow?.guidance?.review===false);
     requireCurrent((researchStamp.exec(last.evidence)?.[0] ?? "") === (input.fromChat ? researchKey(input.fromChat) : ""));
@@ -523,7 +557,20 @@ async function enqueue(tx: Tx, o: Identity, config: Policy, input: Send, evidenc
       task.options = {...task.options, mode:"review", push:false};
     }
   }
-  if (task?.guidance && !await currentContext(tx, o, input.threadId, input.app, last?.productId ?? input.product?.id ?? null,
+  const choice = input.chooseProduct;
+  if (choice) {
+    requireCurrent(last?.accountVersion === o.accountVersion && task?.revising && guidance?.match === "explicit" &&
+      guidance.label === choice.name && match);
+    // Never attach earlier edits, another edition or a former account to a record.
+    const [invalid] = await tx.$queryRaw<unknown[]>`
+      SELECT 1 FROM "BuildChatTurn" WHERE ${scope(o)} AND "threadId"=${input.threadId}::uuid
+        AND (workflow->>'stage' IS DISTINCT FROM 'plan' OR "productId" IS NOT NULL OR app<>${input.app}
+          OR "accountVersion"<>${o.accountVersion} OR policy<>${config.policy}) LIMIT 1`;
+    requireCurrent(!invalid);
+  }
+  const productId = last?.productId ?? choice?.id ?? input.product?.id ?? null;
+  const revision = last?.revision ?? choice?.revision ?? input.product?.revision ?? null;
+  if (task?.guidance && !await currentContext(tx, o, input.threadId, input.app, productId,
     evidence, task.guidance.version, task.stage === "plan" ? "prepare" : "check")) {
     // A concurrent job can start after the previous result was recorded.
     // Preserve that receipt. The next read will require a new review.
@@ -533,9 +580,7 @@ async function enqueue(tx: Tx, o: Identity, config: Policy, input: Send, evidenc
   if (last) requireCurrent((last.status === "answered" || last.status === "blocked" && task?.revising) && last.ordinal < conversationLimit && (task || last.model === input.model) &&
     last.app === input.app && last.policy === config.policy &&
     (!input.product || (last.productId === input.product.id && last.revision === input.product.revision)));
-  const productId = last?.productId ?? input.product?.id ?? null;
-  const revision = last?.revision ?? input.product?.revision ?? null;
-  requireCurrent(await productCurrent(tx, { projectId: o.projectId, productId, revision, app: input.app }));
+  requireCurrent(await productCurrent(tx, { projectId: o.projectId, productId, revision, app: input.app }, choice));
   if (input.fromChat) {
     requireCurrent(!last && !input.previous && input.threadId !== input.fromChat.threadId && !automatic && task?.stage === "plan" && task.options.mode === "review" && !task.options.push);
     const key = researchKey(input.fromChat);
@@ -545,7 +590,10 @@ async function enqueue(tx: Tx, o: Identity, config: Policy, input: Send, evidenc
   } else evidence = evidence.replace(researchStamp,"");
   if (match) {
     const duplicate = await findOpenTask(tx, o, input, match);
-    if (duplicate) return duplicate;
+    if (duplicate) {
+      requireCurrent(!choice);
+      return duplicate;
+    }
   }
   await tx.$executeRaw`
     INSERT INTO "BuildChatTurn" (id, "projectId","userId","ownerVersion","accountVersion","threadId",ordinal,
@@ -593,7 +641,8 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
   const confirming = input.action==="send" && input.task?.stage==="plan" && input.task.scopeReview;
   if (confirming) requireCurrent(scopesEnabled && input.previous && input.task?.stage==="plan" && input.task.reviseFrom);
   else if (input.action==="send" && input.task?.stage==="plan" && input.task.reviseFrom)
-    requireCurrent(!input.question.startsWith(scopeMessage));
+    requireCurrent(!input.question.startsWith(scopeMessage) &&
+      (input.chooseProduct || !input.question.startsWith(selectionMessage)));
   const showWork = detail === "v1" || detail === "v2";
   const releaseRead=follow ? "v2" : version;
   const project = projectIdOf(adminProject(actor, "read"));
@@ -607,7 +656,8 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
       WHERE t.id=${input.previous}::uuid AND t."threadId"=${input.threadId}::uuid AND t."userId"=${actor.internalUserId}
         AND t."projectId"=${project} AND m.role='OWNER' AND m."revokedAt" IS NULL`;
     requireCurrent(!input.previous || prior);
-    const selected = prior ? prior.productId && prior.revision ? { id: prior.productId, revision: prior.revision } : null : input.product;
+    if (input.chooseProduct) requireCurrent(follow && config.tasks && prior && !prior.productId && needsProduct(prior.workflow));
+    const selected = input.chooseProduct ?? (prior ? prior.productId && prior.revision ? { id: prior.productId, revision: prior.revision } : null : input.product);
     if (input.task && input.task.stage !== "plan") {
       // A button label such as "Verify" is never a new search question.
       evidence = prior?.evidence ?? "";
@@ -634,7 +684,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
       const question = clarification ? input.question : anchor?.question ?? input.question;
       const read = await readAgentBriefing({
         app: input.app, question: selected && question.length > 512 ? "Selected feature" : question,
-        ...(selected ? { selection: { ...selected, app: input.app } } : {})
+        ...(selected ? { selection: { id:selected.id, revision:selected.revision, app: input.app } } : {})
       }, actor);
       if (read.status === "denied") throw new BuildForbidden();
       if (selected) requireCurrent("subject" in read && read.subject.id === selected.id &&
@@ -807,7 +857,8 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
     const threads = await tx.$queryRaw<{ id: string; title: string; app: Turn["app"]; model: string; productRevision?: number | null; productId: string | null; updated: Date; currentTask: Turn["workflow"]; askWaiting:"answer"|"native"|"submitted"|null; delivery: string }[]>`
       SELECT "threadId" AS id, left(question,90) AS title, app,model,"productId",
         ${linked || releaseRead === "v2" ? Prisma.sql`revision AS "productRevision",` : Prisma.empty} last AS updated, "currentTask", "askWaiting", delivery FROM (
-        SELECT "threadId",question,app,model,"productId",revision,ordinal,max(updated) OVER (PARTITION BY "threadId") AS last,
+        SELECT "threadId",question,app,model,first_value("productId") OVER latest AS "productId",
+          first_value(revision) OVER latest AS revision,ordinal,max(updated) OVER (PARTITION BY "threadId") AS last,
           first_value(CASE WHEN workflow IS NULL AND status='sending' AND "askInput" IS NOT NULL
               AND updated > clock_timestamp()-interval '45 seconds' THEN
             CASE WHEN "askInput"->'inquiry' IS NULL THEN 'native'
@@ -820,9 +871,9 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
             WHEN status='sending' AND updated <= clock_timestamp()-interval '45 seconds' THEN 'delayed'
             ELSE status END) OVER latest AS delivery
         FROM "BuildChatTurn" WHERE ${scope(o)}
-          ${productFilter}
         WINDOW latest AS (PARTITION BY "threadId" ORDER BY ordinal DESC)
       ) visible WHERE ordinal=1
+        ${productFilter}
         ${browse?.app ? Prisma.sql`AND app=${browse.app}` : Prisma.empty}
         ${before ? Prisma.sql`AND (last < ${new Date(before.updated)} OR
           (last = ${new Date(before.updated)} AND "threadId" > ${before.id}::uuid))` : Prisma.empty}

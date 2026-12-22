@@ -3,7 +3,9 @@
 import { useState, type ReactNode } from "react";
 import { OwnerScopeReview } from "./owner-scope-review";
 import { FormButton } from "@/components/form";
-import type { ChatSnapshot, ContextChange } from "@/lib/build/owner-chat-api";
+import { TaskProduct } from "./owner-task-product";
+import type { LookupProduct, LookupEdition } from "./owner-lookup-read";
+import { needsProduct, type ChatSnapshot, type ContextChange } from "@/lib/build/owner-chat-api";
 import { taskLaunchTitle, failedReleaseHead, unconfirmedReleaseHead, releaseCheck, taskBranch, missingChildEvidence, requiresSubagents, advance, conversationLimit, turnsNeeded, labels, nextCommand, revisionRequest, requiredRoutes, routeLabel, type Command, type Preferences, type Route, type Workflow } from "@/lib/build/chat-task";
 
 const names = { plan: "Planning", easy: "Simple changes", standard: "Standard changes", hard: "Complex changes", verify: "Verification" };
@@ -70,10 +72,10 @@ export function TaskReport({ w, change, outdated, comparison }: { comparison?: R
       {missingChildEvidence(w) && <p role="alert">T3 could not confirm a fresh subagent with the planned model. Further steps stopped. Request a revised plan.</p>}
       {w.delegation==="confirmed" && <p className="text-form-muted">{w.stage==="verify"?"Fresh reviewer":"Subagent"} · T3 confirmed the model</p>}
       {w.declined && <strong>{w.revising ? "Revised plan declined. Earlier work stays in this chat." : "Plan declined. No changes started."}</strong>}
-      {!w.declined && (result.question ? <div className="rounded-xl bg-form-soft p-3"><strong>AI needs your answer</strong>
+      {!w.declined && (result.question ? <div className="rounded-xl bg-form-soft p-3"><strong>{outdated ? "Earlier question" : "AI needs your answer"}</strong>
         <p>{result.question}</p></div> : !result.ok && <strong>Stopped for review</strong>)}
       {!w.declined && (w.guidanceChanged ? !outdated && <ChangeNotice w={w} change={change} />
-        : w.guidance?.review ? <p role="alert">{w.guidance.match==="explicit"
+        : w.guidance?.review ? !outdated && <p role="alert">{w.guidance.match==="explicit"
           ? "This task is on hold. Check the approved rules and their sources before replanning."
           : "Check product guidance before continuing. Clarify the feature in a revised plan."}</p>
         : w.stage === "plan" && w.guidance?.label && <p className="text-form-muted">
@@ -112,11 +114,12 @@ export function TaskReport({ w, change, outdated, comparison }: { comparison?: R
 }
 
 type Thread = NonNullable<ChatSnapshot["thread"]>;
-export function TaskAction({ w, choices, disabled, submit, decline, thread, stopped, releaseNotice, directOnly }: {
+export function TaskAction({ chooseIn, products, w, choices, disabled, submit, decline, thread, stopped, releaseNotice, directOnly }: {
   directOnly?:boolean;
   releaseNotice?:string;
   thread: Thread; stopped?: boolean;
-  w: Workflow; choices: Route[]; disabled: boolean; submit: (command: Command, correction?: string) => void; decline: (head: string) => void;
+  chooseIn?: LookupEdition; products?: LookupProduct[];
+  w: Workflow; choices: Route[]; disabled: boolean; submit: (command: Command, correction?: string, choice?: LookupProduct) => void; decline: (head: string) => void;
 }) {
   const [editing, edit] = useState(false);
   const [note, setNote] = useState("");
@@ -170,6 +173,10 @@ export function TaskAction({ w, choices, disabled, submit, decline, thread, stop
   const latest=thread.turns.at(-1);
   if (!editing) return <div className="space-y-2">
     {action}
+    {chooseIn && products?.length && latest?.status === "answered" && needsProduct(w) &&
+      thread.turns.every(t=>t.workflow?.stage==="plan") ?
+      <TaskProduct products={products} app={chooseIn} disabled={disabled || !available} question={w.result?.question}
+        answer={note} editAnswer={setNote} submit={(choice,message)=>submit(request,message,choice)} /> : null}
     {latest?.scopeReview && <OwnerScopeReview key={latest.scopeReview.version} turn={latest} request={request}
       disabled={disabled || !available} submit={submit} />}
     {w.stage === "plan" && w.guidanceChanged && (!w.guidance?.review || w.guidance.match==="explicit") && w.result?.ok && !w.result.question && <>

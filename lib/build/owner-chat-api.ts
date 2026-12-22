@@ -1,4 +1,6 @@
 import { inquiryRef, inquiryAnswers, inquiryView } from "./chat-inquiry";
+import { lookupProduct } from "./owner-lookup-api";
+import type { Workflow } from "./chat-task";
 import { z } from "zod";
 import { libraryCheck, matchesLibraryRule } from "./library-check-api";
 import { separatePublicationHead, failedReleaseHead, unconfirmedReleaseHead, preferences, taskCommand, route, workflow, revision } from "./chat-task";
@@ -51,6 +53,12 @@ const changeRequest = z.object({
   action:z.literal("changes"), app:edition.nullable(), index:historyIndex, version:settingsVersion.nullable(),
 }).strict();
 export type ChangeRequest = z.infer<typeof changeRequest>;
+export const selectionMessage = "Use the selected product for my original request. Prepare a new plan for review.";
+export function needsProduct(w: Workflow | null | undefined) {
+  return w?.stage === "plan" && !!w.result && w.guidance?.match === "none" &&
+    (w.guidance.review || !!w.result.question);
+}
+
 export const chatRequest = z.discriminatedUnion("action", [
   browse, changeRequest,
   z.object({ action: z.literal("list"), preferences:z.literal(true).optional() }).strict(),
@@ -64,12 +72,17 @@ export const chatRequest = z.discriminatedUnion("action", [
   z.object({ action: z.literal("decline"), threadId: uuid, turnId: uuid, head: revision }).strict(),
   z.object({
     action: z.literal("send"), task: taskCommand.optional(), threadId: uuid, turnId: uuid, previous: uuid.nullable(),
-    question, app: edition, product: chatProduct.nullable(), model: chatModel, fromChat:fromChat.optional(), fromFiling:uuid.optional(),
+    chooseProduct: lookupProduct.optional(), question, app: edition, product: chatProduct.nullable(), model: chatModel, fromChat:fromChat.optional(), fromFiling:uuid.optional(),
   }).strict(),
 ]).refine(input => !(input.action === "changes" || input.action === "browse") || !input.product ||
   (!!input.app && (input.action !== "browse" || input.kind !== "active")))
 .refine(input => input.action !== "browse" || input.kind !== "product-tasks" || !!input.product)
 .refine(input=>input.action !== "changes" || (input.index === 0) === (input.version === null))
+.refine(input => input.action !== "send" || !input.chooseProduct ||
+  (input.previous && !input.product && !input.fromChat && !input.fromFiling &&
+   input.task?.stage === "plan" && input.task.reviseFrom && !input.task.scopeReview &&
+   input.task.options.mode === "review" && !input.task.options.push &&
+   (input.chooseProduct.app === "both" || input.chooseProduct.app === input.app)))
 .refine(input => input.action !== "send" || !input.fromFiling ||
   (!input.fromChat && input.app === "estio" && input.product && input.previous === null &&
    input.task?.stage === "plan" && !input.task.reviseFrom && input.task.planner === true &&
