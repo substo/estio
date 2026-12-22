@@ -68,6 +68,22 @@ Apply the [additive migration](../../prisma/migrations/20261221140000_dearbuild_
 
 The combined [question tests](task-questions.md) and library-check.db.test.ts passed 31 checks with zero skips. The phone saved settings through a lost browser response. A fresh desktop context loaded them. Concurrent saves admitted one revision. Access loss blocked further writes. Re-enrollment had no prior settings. The test rejected invalid models, limits and persistent push or deployment choices. Focused TypeScript passed for 87 files plus imports with a temporary generated client. These tests overlap the previous run.
 
+### Start a task after another device changes the defaults
+
+The local candidate checks the version of the account defaults on each new **Autonomous** request. If another device saved changes, the server refuses the old request before queueing it. Home keeps the draft and clears the push choice. Select **Load saved defaults** to apply the new mode, model preferences, step limit and reviewer setting. Check the draft before starting. You can also switch to **Review plan** with the current tab preferences. The owner must approve the resulting plan before edits.
+
+The version describes the last account defaults seen by the tab. It grants no permissions and allows deliberate local choices. Saving defaults and starting an autonomous task take the same membership lock, including the first save. An accepted request keeps its original options, even after a later save. Checking an existing receipt creates no task. Changing the defaults cannot stop an active task. Use its pause or stop controls.
+
+The new browser sends `defaultsVersion` only with a new autonomous plan. Older handlers reject this field. After a web switch, reload older tabs before starting autonomous work. The updated handler accepts an unversioned autonomous start only when no account settings exist. Review plans, questions, existing approvals and the Mac protocol remain compatible. The existing task preferences migration is required.
+
+The [two-device regression](../../app/%28main%29/dearbuild/owner-task-settings.browser.test.ts) reproduced an HTTP 200 on the stale phone request before the change. It now receives 409 and confirms an empty queue. A concurrent first save blocks the older start until the transaction ends. An exact accepted receipt remains available after another save. The phone loads the new review mode and verifier, keeps the question and requires a separate choice to push.
+
+The local candidate with the separate Latest release shortcut passed 77 checks in 22 files with zero skips. Strict TypeScript passed for 118 changed inputs and imports. Chrome used the real handlers, disposable PostgreSQL, simulated sign-in and a simulated relay. No live task ran.
+
+```sh
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 10 python3 -B scripts/test-dearbuild-combined.py 'app/(main)/dearbuild/'{owner-task-settings,owner-chat,owner-chat-tasks,owner-chat-plan,owner-task-relay,owner-task-autonomous,owner-task-duplicate,owner-task-close,owner-task-lost-reply,owner-task-recovery,owner-task-access,owner-task-availability,owner-task-filing,owner-task-recheck,owner-chat-journey,owner-task-model-setup,owner-dashboard}.browser.test.ts lib/build/{owner-chat.db,chat-task-checks,library-check.db}.test.ts scripts/build/{chat-task-bridge,chat-preflight}.test.ts
+```
+
 ## Authority and recovery
 
 - When delivery stops before the Mac receives the prompt, an owner can request a new plan against the last real answer. The stopped turn stays in the journal. An uncertain delivery after release cannot use this action. The service reserves room for the planned steps, verification, push and release within 50 turns.

@@ -6,6 +6,8 @@ DearBuild helps a team explain a decision once. A later agent can find the goal,
 
 ## Candidate checkpoint · 23 December 2026
 
+[Autonomous starts](2026-12-21-dearbuild/implementation-progress.md#start-a-task-after-another-device-changes-the-defaults) check the saved settings version before queueing work. If the defaults changed, the phone keeps the draft and clears push. The owner can load the new defaults or switch to **Review plan**. Accepted tasks keep their approvals.
+
 [Close request](2026-12-21-dearbuild/task-questions.md#close-a-planning-request) removes an unsent first request or unsuccessful planning conversation from **Needs you** and active work. Chats keeps the original request and any reply. Uncertain delivery stays visible.
 
 [Verify again](2026-12-23-dearbuild/plan-checks.md#repeat-verification-without-an-edit) repeats the approved checks in the original conversation. It preserves the commit, model and independent review setting. The owner sees earlier failures before push and deployment. Work shows the latest completed check for the same edit.

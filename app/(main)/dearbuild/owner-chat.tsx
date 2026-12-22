@@ -130,6 +130,7 @@ export function OwnerChat({ attentionHost, ruleRecorded, planning, cancelPlannin
   const settings:TaskDefaults={mode:defaultMode,models:savedModels,independent,maxSteps,chatModel:chosenModel || null};
   const matches=profile?.settings && JSON.stringify(profile.settings)===JSON.stringify(settings);
   const stale=!!profile && loadedVersion!==profile.version && !matches;
+  const staleStart=mode==="auto" && stale;
   const supported=Object.values(savedModels).every(r=>choices.includes(r)) &&
     (!chosenModel || !!session.snapshot?.models.includes(chosenModel));
   const loadDefaults=useCommittedCallback((account:NonNullable<typeof profile>)=>{
@@ -158,6 +159,7 @@ export function OwnerChat({ attentionHost, ruleRecorded, planning, cancelPlannin
   // Never restore autonomous mode or push from an unscoped browser key.
   useEffect(()=>{
     if (!profile || profile.version===loadedVersion) return;
+    setPush(false);
     if (loadedVersion===undefined || !profile.settings) loadDefaults(profile);
     else if (matches) setLoadedVersion(profile.version);
   },[profile,loadedVersion,loadDefaults,matches]);
@@ -236,8 +238,9 @@ export function OwnerChat({ attentionHost, ruleRecorded, planning, cancelPlannin
   }
 
   function start() {
-    if (!canSend || (task && reviewerIssue) || !edition || !currentModel || !canSubmit(draft) || (context && !isInEdition(context, edition))) return;
+    if (!canSend || staleStart || (task && reviewerIssue) || !edition || !currentModel || !canSubmit(draft) || (context && !isInEdition(context, edition))) return;
     const input = chatRequest.safeParse({
+      ...(mode==="auto" && loadedVersion ? {defaultsVersion:loadedVersion} : {}),
       ...(mode === "ask" ? {} : { task: { stage: "plan", planner: true, options: { execution: "adaptive", models: savedModels, mode, ...(maxSteps < 6 ? {maxSteps} : {}), ...(independent ? {independent:true} : {}), push: mode === "auto" && push } } }),
       action: "send", threadId: crypto.randomUUID(), turnId: crypto.randomUUID(), previous: null, question: draft,
       app: edition, product: context ? { id: context.id, revision: context.revision } : null, model: currentModel,
@@ -474,6 +477,7 @@ export function OwnerChat({ attentionHost, ruleRecorded, planning, cancelPlannin
     : occupied ? "The Mac is working on another step. You can keep writing here."
     : !task && !models.length && choices.length ? "Ask only is unavailable. Choose Review plan or Autonomous."
     : !models.length && !choices.length ? "No pilot models are available. See Settings."
+    : staleStart ? "Load saved defaults or switch to Review plan before starting."
     : task && reviewerIssue ? reviewerIssue
     : task && !plannerAvailable && choices.length ? "Choose an available planning model in Settings."
     : task && !plannerAvailable ? "Planning is unavailable. Check your connection and planning model in Settings."
@@ -660,7 +664,7 @@ export function OwnerChat({ attentionHost, ruleRecorded, planning, cancelPlannin
       </button>}
     </div>
     {planning ? filingPlan(planning) : <Composer label="Question" actionName={mode === "auto" ? "Start autonomous task" : task ? "Create plan" : undefined} placeholder={task ? "What would you like to change?" : "What would you like to understand or plan?"} value={draft} setValue={setDraft}
-      ready={canSend && (task ? plannerAvailable && !reviewerIssue : models.length > 0) && (!context || !edition || isInEdition(context, edition))}
+      ready={canSend && !staleStart && (task ? plannerAvailable && !reviewerIssue : models.length > 0) && (!context || !edition || isInEdition(context, edition))}
       busy={session.busy?.action === "send" && !session.busy.threadId} submit={start} hint={guidance}>
       {app ? <span className="shrink-0 rounded-md bg-form-soft px-2.5 py-1.5 text-sm font-medium">{editionName[app]}</span>
         : <label className="fm-label">
@@ -687,7 +691,9 @@ export function OwnerChat({ attentionHost, ruleRecorded, planning, cancelPlannin
       {task && newTaskAccess && <p className="text-sm text-form-muted">
         Mac at last check · {accessLabel[newTaskAccess]}
       </p>}
-      {task && <TaskSettings directOnly={directOnly} auto={mode === "auto"} push={push} setPush={setPush} />}
+      {staleStart && profile ?
+        <FormButton type="button" size="sm" onClick={()=>loadDefaults(profile)}>Load saved defaults</FormButton> :
+        task && <TaskSettings directOnly={directOnly} auto={mode === "auto"} push={push} setPush={setPush} />}
       {!task && models.length > 0 && <select required aria-label="Ask AI model" className="fm-field max-w-full !w-auto"
         value={currentModel} onChange={event => chooseModel(event.target.value)}>
         <option value="">Choose model</option>

@@ -27,7 +27,8 @@ export function isOngoing(turn?: ChatTurn) {
 }
 
 function sameQuestion(first: Send, second: Send) {
-  return JSON.stringify(first.chooseProduct) === JSON.stringify(second.chooseProduct) &&
+  return first.defaultsVersion === second.defaultsVersion &&
+    JSON.stringify(first.chooseProduct) === JSON.stringify(second.chooseProduct) &&
     first.fromFiling === second.fromFiling && JSON.stringify(first.fromChat) === JSON.stringify(second.fromChat) &&
     (!first.previous || first.threadId === second.threadId) && JSON.stringify(first.task) === JSON.stringify(second.task) &&
     first.previous === second.previous && first.question === second.question && first.app === second.app &&
@@ -412,9 +413,16 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
         // The pilot returns 409 when a new thread is absent. Check the list
         // before clearing the pending receipt or permitting another explicit send.
         if (!(error instanceof ChatStatus) || error.status !== 409 || input.previous) throw error;
-        data = await request({ action: "list" }, signal);
+        const autonomous=input.task?.stage==="plan" && input.task.options.mode==="auto";
+        data = await request(autonomous ? {action:"list",preferences:true} : {action:"list"}, signal);
         apply(data);
         if (data.threads.some(thread => thread.id === input.threadId)) throw error;
+        if (autonomous && data.preferences && data.preferences.version !== input.defaultsVersion) {
+          setRecovery(undefined);
+          unsaved.current=null;
+          setNotice("Saved defaults changed. Check the task mode and models before starting. Your draft is still here.");
+          return;
+        }
       }
       setRecovery(undefined);
       watchAnswer(input.threadId, data.thread);

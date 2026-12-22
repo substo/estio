@@ -643,6 +643,12 @@ async function enqueue(tx: Tx, o: Identity, config: Policy, input: Send, evidenc
     return;
   }
   requireCurrent(input.previous === (last?.id ?? null));
+  if (!last && input.task?.stage === "plan" && input.task.options.mode === "auto") {
+    // Exact receipt recovery above and later steps keep their original approval.
+    // A client without a settings revision can start only before the first save.
+    const saved = await readTaskDefaults(tx, o, true);
+    requireCurrent(input.defaultsVersion ? input.defaultsVersion===saved.version : !saved.record);
+  }
   // Retire an expired reservation under the same row lock as the relay.
   // Never recover a released or uncertain turn, even if its heartbeat expired.
   if (last?.status === "queued" && input.task?.stage === "plan" && input.task.reviseFrom) {
@@ -733,17 +739,30 @@ async function enqueue(tx: Tx, o: Identity, config: Policy, input: Send, evidenc
       ${productId},${revision},${input.question},${evidence},${task ? JSON.stringify(task) : null}::jsonb)`;
 }
 
+function defaultsVersion(o:Identity, revision:string|null) {
+  return createHash("sha256")
+    .update(JSON.stringify([o.projectId,o.userId,o.ownerVersion,revision])).digest("hex");
+}
+
+async function readTaskDefaults(tx:Tx, o:Identity, lock:boolean) {
+  // Serialize the first save too. There may be no preference row to lock yet.
+  if (lock) {
+    const key=createHash("sha256").update(JSON.stringify(["task-defaults-v1",o.projectId,o.userId,o.ownerVersion]))
+      .digest().readBigInt64BE();
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${key}::bigint)`;
+  }
+  const [record]=await tx.$queryRaw<{revision:string;settings:unknown}[]>`
+    SELECT revision, settings FROM "BuildChatPreference" WHERE ${scope(o)}`;
+  return {record,version:defaultsVersion(o,record?.revision ?? null)};
+}
+
 // Bind first save and all updates to the exact membership and revision seen.
 // No membership ID, grant or credential appears in the browser response.
 async function ownerDefaults(tx: Tx, o: Identity, config: Policy, input: ChatRequest, choices: Route[], models: string[]) {
   const write=input.action==="save-preferences";
   if (!write && (input.action!=="list" || !input.preferences || !config.tasks)) return;
   requireCurrent(config.tasks);
-  const version=(revision:string|null)=>createHash("sha256")
-    .update(JSON.stringify([o.projectId,o.userId,o.ownerVersion,revision])).digest("hex");
-  const [record]=await tx.$queryRaw<{revision:string;settings:unknown}[]>`
-    SELECT revision, settings FROM "BuildChatPreference" WHERE ${scope(o)}`;
-  const current=version(record?.revision ?? null);
+  const {record,version:current}=await readTaskDefaults(tx,o,write);
   if (!write) return {version:current,settings:record ? taskDefaults.parse(record.settings) : null};
   const {settings}=input;
   requireCurrent(current===input.version && Object.values(settings.models).every(route=>choices.includes(route)) &&
@@ -756,7 +775,7 @@ async function ownerDefaults(tx: Tx, o: Identity, config: Policy, input: ChatReq
     : await tx.$executeRaw`INSERT INTO "BuildChatPreference" ("projectId","userId","ownerVersion",revision,settings)
         VALUES (${o.projectId},${o.userId},${o.ownerVersion}::uuid,${revision}::uuid,${body}::jsonb) ON CONFLICT DO NOTHING`;
   requireCurrent(count===1);
-  return {version:version(revision),settings};
+  return {version:defaultsVersion(o,revision),settings};
 }
 
 export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: () => Promise<void>, config: Policy, version?: "v1" | "v2" | "v3", request?:Request) {

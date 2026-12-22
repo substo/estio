@@ -85,12 +85,15 @@ export const chatRequest = z.discriminatedUnion("action", [
   z.object({ action: z.literal("close-request"), threadId: uuid, turnId: uuid, head: revision.nullable() }).strict(),
   z.object({
     action: z.literal("send"), task: taskCommand.optional(), threadId: uuid, turnId: uuid, previous: uuid.nullable(),
+    defaultsVersion: settingsVersion.optional(),
     chooseProduct: lookupProduct.optional(), question, app: edition, product: chatProduct.nullable(), model: chatModel, fromChat:fromChat.optional(), fromFiling:uuid.optional(),
   }).strict(),
 ]).refine(input => !(input.action === "changes" || input.action === "browse") || !input.product ||
   (!!input.app && (input.action !== "browse" || input.kind !== "active")))
 .refine(input => input.action !== "browse" || input.kind !== "product-tasks" || !!input.product)
 .refine(input=>input.action !== "changes" || (input.index === 0) === (input.version === null))
+.refine(input => input.action !== "send" || !input.defaultsVersion ||
+  (!input.previous && input.task?.stage === "plan" && input.task.options.mode === "auto"))
 .refine(input => input.action !== "send" || !input.chooseProduct ||
   (input.previous && !input.product && !input.fromChat && !input.fromFiling &&
    input.task?.stage === "plan" && input.task.reviseFrom && !input.task.scopeReview &&
