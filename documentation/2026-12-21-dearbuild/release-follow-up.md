@@ -27,6 +27,22 @@ The [owner test](../../app/%28main%29/dearbuild/owner-chat-tasks.browser.test.ts
 python3 -B scripts/local-heavy-work.py run typecheck nice -n 10 python3 -B scripts/test-dearbuild-combined.py 'app/(main)/dearbuild/'{owner-chat-tasks,owner-task-recovery,owner-task-relay,owner-task-autonomous,owner-task-availability,owner-task-failed-handoff,owner-task-access,owner-task-lost-reply,owner-task-publication,owner-task-queued-publication,owner-task-model-setup,owner-task-late-result,owner-task-stop-verify}.browser.test.ts lib/build/{owner-chat.db,release-evidence}.test.ts scripts/build/chat-task-bridge.test.ts
 ```
 
+## Check an unconfirmed push
+
+Open **Home → Needs you**. Select **Push unconfirmed · Check release history**. The chat shows the last verified commit. Choose **Refresh task** to check the release records. Do not repeat the push.
+
+The Mac can lose the push result before this task requests deployment. Another release can still include the verified commit. DearBuild shows the first observed publication and whether the current release includes the commit. A later rollback can exclude it. These observations cannot confirm the GitHub branch or authorize deployment. A missing publication alone cannot prove a failed push.
+
+The read requires the exact edit and verification sequence. The push must match that sequence, including the base, commit, steps and model plan. A missing or mismatched record withholds the publication. Earlier dashboards keep their existing response. This read starts no work and creates no receipt.
+
+The [phone test](../../app/%28main%29/dearbuild/owner-task-branch-outage.browser.test.ts) reproduced a missing publication on the earlier handler. It now checks the same commit in Work data and the task, refreshes after rollback and reopens the result from Home at 390 px. The handler rejects both push and deployment requests before publication and after rollback. The original four task records stay unchanged.
+
+The candidate passed 70 checks across 22 files with zero skips. Strict TypeScript passed for nine changed files and their imports. The test used offline Chrome, disposable PostgreSQL, real private handlers and simulated authentication, T3, GitHub and release records. The existing Prisma SetNull warning remains.
+
+```sh
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 10 python3 -B scripts/test-dearbuild-combined.py 'app/(main)/dearbuild/'{owner-change-history,owner-chat-tasks,owner-chat-pages,owner-dashboard,owner-task-recovery,owner-task-relay,owner-task-autonomous,owner-task-branch-check,owner-task-branch-mismatch,owner-task-branch-outage,owner-task-failed-handoff,owner-task-access,owner-task-lost-reply,owner-task-publication,owner-task-queued-publication,owner-task-model-setup,owner-task-late-result,owner-task-stop-verify}.browser.test.ts lib/build/{owner-chat.db,release-evidence,release-ancestry}.test.ts scripts/build/chat-task-bridge.test.ts
+```
+
 ## If the Mac loses the reply
 
 Open the task in **Chats**. **Release request unconfirmed** means that the relay could not confirm what happened to that request. Leave the task open or choose **Refresh task**. Do not send it again. The release card can still identify the first observed publication of the approved commit and show whether the current release includes it. A different operator could have published that same commit.

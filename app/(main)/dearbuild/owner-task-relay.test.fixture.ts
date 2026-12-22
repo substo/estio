@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import type { TestContext } from "node:test";
-import { taskBranch, type Report } from "@/lib/build/chat-task";
+import { taskBranch, taskText, type Report } from "@/lib/build/chat-task";
 import { chatSnapshot } from "@/lib/build/owner-chat-api";
 import { interruptPoll } from "../../../scripts/build/chat-interruption.test.fixture";
 import { privateRecord } from "../../../scripts/build/chat-receipt";
@@ -529,6 +529,23 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "late-
     assert.equal((await db.buildChatTurn.findFirstOrThrow({where:{ordinal:4}})).status,"sending");
     assert.deepEqual(origin.reads(),[]);
   }
+  const published={revision:"7".repeat(40),buildId:"published",fingerprint:"a".repeat(64),slot:"blue",
+    at:"2026-12-21T11:00:00+00:00"} as const;
+  const previous={...published,revision:baseline,buildId:"earlier",slot:"green",at:"2026-12-21T10:00:00+00:00"} as const;
+  const parents=git("-C",tree,"rev-list","--parents","--topo-order",changed);
+  const archive=JSON.stringify({head:published.revision,buildId:published.buildId,fingerprint:published.fingerprint,
+    parents:published.revision+" "+baseline+" "+changed+"\n"+parents});
+  const publish = async () => {
+    await web.publish(published,previous);
+    writeFileSync(web.artifact("dearbuild-parents.json"),archive);
+  };
+  const rollback = async () => {
+    await web.publish({...previous,at:"2026-12-21T12:00:00+00:00"},published);
+    await web.archivePreviousGraph(archive);
+    writeFileSync(web.artifact("dearbuild-parents.json"),JSON.stringify({
+      head:baseline,buildId:previous.buildId,fingerprint:previous.fingerprint,
+      parents:git("-C",root,"rev-list","--parents","--topo-order",baseline)}));
+  };
   if (checkBranch) {
     const status = async () => (await db.buildChatTurn.findFirstOrThrow({where:{ordinal:4}})).status;
     origin.unavailable();
@@ -555,6 +572,66 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "late-
     assert.equal(await button("Push task branch").count(),0);
     assert.deepEqual(origin.reads(),Array(failures+1).fill("refs/heads/"+branch));
     assert.equal(sent.length,4);
+    if (scenario==="branch-outage") {
+      const saved = await db.buildChatTurn.findMany({orderBy:{ordinal:"asc"}});
+      const read = async (enabled=true) => chatSnapshot.parse(await (await post(
+        {action:"read", threadId:id},"v3",undefined,"v1",undefined,undefined,enabled)).json());
+      const initial=await read();
+      assert.equal(initial.thread?.publication,undefined);
+      assert.equal(initial.threads[0].task?.label,"Push unconfirmed · Check release history");
+      const push=initial.thread!.turns.at(-1)!;
+      const rejectAnotherSend=async () => {
+        for (const stage of ["push","ship"] as const) {
+          const response=await post({action:"send", threadId:id, turnId:randomUUID(), previous:push.id,
+            app:initial.threads[0].app,model:initial.threads[0].model,product:null,
+            task:{stage,head:changed},question:taskText({...push.workflow!,stage})},"v3");
+          assert.equal(response.status,409);
+        }
+      };
+      await rejectAnotherSend();
+      await publish();
+      const current=await read();
+      assert.equal(current.thread?.publication?.head,changed);
+      assert.equal(current.thread?.publication?.included,"yes");
+      assert.equal(current.thread?.turns.at(-1)?.status,"uncertain");
+      assert.equal(current.changes?.find(row=>row.revision===changed)?.state,"published");
+      assert.equal((await read(false)).thread?.publication,undefined);
+      const detail=current.thread!;
+      const valid = (turns:typeof detail.turns) => chatSnapshot.safeParse({...current,thread:{...detail,turns}}).success;
+      assert.equal(valid(detail.turns.filter(t=>t.workflow?.stage!=="verify")),false);
+      assert.equal(valid(detail.turns.map(t=>t.workflow?.stage==="push" ?
+        {...t,workflow:{...t.workflow,head:baseline}} : t)),false);
+      assert.equal(valid(detail.turns.map(t=>t.workflow?.stage==="push" ?
+        {...t,workflow:{...t.workflow,base:changed}} : t)),false);
+      assert.equal(chatSnapshot.safeParse({...current,thread:{...detail,
+        publication:{...detail.publication,head:baseline}}}).success,false);
+      const panel=page.getByRole("region",{name:"Release status"});
+      await panel.getByText("Push unconfirmed",{exact:true}).waitFor({timeout:5000});
+      await panel.getByText("No matching publication is visible yet.").waitFor();
+      await button("Refresh task").press("Enter");
+      await panel.getByText("Published in 777777777777").waitFor({timeout:5000});
+      await panel.getByText("This commit is in the current release history.").waitFor();
+      await rollback();
+      await button("Refresh task").click();
+      await panel.getByText("Commit excluded in "+baseline.slice(0,12)).waitFor({timeout:5000});
+      await panel.getByText("Push unconfirmed",{exact:true}).waitFor();
+      const reopened=await session(390);
+      const inbox=reopened.page.getByRole("region",{name:"Needs you",exact:true});
+      await inbox.getByRole("button",{name:/Push unconfirmed.*platform overview/i}).press("Enter",{timeout:5000});
+      const reopenedPanel=reopened.page.getByRole("region",{name:"Release status"});
+      await reopenedPanel.getByText("This commit is outside the current release history.").waitFor({timeout:5000});
+      await reopenedPanel.getByText(/This does not confirm the push/).waitFor();
+      assert.equal(await reopened.page.getByRole("button",{name:/Push task branch|Request deployment/}).count(),0);
+      await reopened.page.close();
+      await rejectAnotherSend();
+      assert.equal(await button("Push task branch").count(),0);
+      assert.equal(await button("Request deployment").count(),0);
+      assert.equal(await status(),"uncertain");
+      assert.deepEqual(await db.buildChatTurn.findMany({orderBy:{ordinal:"asc"}}),saved);
+      assert.equal(await poll(),false);
+      assert.equal(sent.length,4);
+      assert.equal(origin.reads().length,3);
+    }
     return;
   }
   assert.equal(await poll(),true);
@@ -567,23 +644,6 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "late-
   await release.waitFor();
   assert.ok(await release.isDisabled());
   assert.equal(sent.length,stages.length-1);
-  const published={revision:"7".repeat(40),buildId:"published",fingerprint:"a".repeat(64),slot:"blue",
-    at:"2026-12-21T11:00:00+00:00"} as const;
-  const previous={...published,revision:baseline,buildId:"earlier",slot:"green",at:"2026-12-21T10:00:00+00:00"} as const;
-  const parents=git("-C",tree,"rev-list","--parents","--topo-order",changed);
-  const archive=JSON.stringify({head:published.revision,buildId:published.buildId,fingerprint:published.fingerprint,
-    parents:published.revision+" "+baseline+" "+changed+"\n"+parents});
-  const publish = async () => {
-    await web.publish(published,previous);
-    writeFileSync(web.artifact("dearbuild-parents.json"),archive);
-  };
-  const rollback = async () => {
-    await web.publish({...previous,at:"2026-12-21T12:00:00+00:00"},published);
-    await web.archivePreviousGraph(archive);
-    writeFileSync(web.artifact("dearbuild-parents.json"),JSON.stringify({
-      head:baseline,buildId:previous.buildId,fingerprint:previous.fingerprint,
-      parents:git("-C",root,"rev-list","--parents","--topo-order",baseline)}));
-  };
   if (scenario === "external") {
     // An independent release can finish while this page still offers to ship.
     await publish();

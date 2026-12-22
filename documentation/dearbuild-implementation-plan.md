@@ -8,7 +8,7 @@ DearBuild helps a team explain a decision once. A later agent can find the goal,
 
 The [branch push review](2026-12-21-dearbuild/release-follow-up.md#review-a-branch-push--local-candidate) shows edits and verification before the owner sends a commit to GitHub. The local candidate rechecks the same task history before handing a manual or automatic push to the Mac.
 
-The [branch check after a push](2026-12-21-dearbuild/relay-restart.md#branch-check-after-a-push) can recover a temporary GitHub outage. The local relay candidate reads the same branch again without repeating the push.
+The [branch check after a push](2026-12-21-dearbuild/relay-restart.md#branch-check-after-a-push) can recover a temporary GitHub outage. The local relay candidate reads the same branch again without repeating the push. If the result stays uncertain, [check the verified commit in Chats](2026-12-21-dearbuild/release-follow-up.md#check-an-unconfirmed-push) for independent publication and rollback evidence.
 
 The local [Work history](2026-12-21-dearbuild/change-history.md#exclusions-and-returns--22-december-2026) now dates reviewed edits outside Ask AI by their latest verified exclusion or restoration. The owner can compare both releases and see the original checks.
 

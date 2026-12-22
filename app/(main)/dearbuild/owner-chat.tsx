@@ -719,8 +719,7 @@ export function OwnerChat({ attentionHost, ruleRecorded, planning, cancelPlannin
       {homeOutdated ? changedProduct : planFromAnswer(homeSummary, homeLatest)}
       {homeOutdated && reviewUpdatedProduct(homeSummary,replacement)}
       <PauseTask key={"pause-" + homeLatest.id} turn={homeLatest} disabled={staleDetail || !!session.busy} pause={action => void session.pause(homeThread, homeLatest.id, action)} />
-      {homeLatest.workflow && (!homeOutdated || session.threads[homeThread]?.publication || homeLatest.workflow.stage === "ship") &&
-        (homeLatest.canReplan || session.threads[homeThread]?.publication || homeLatest.status === "answered" || (homeLatest.status === "uncertain" && homeLatest.workflow.stage === "ship")) &&
+      {homeLatest.workflow && showTaskAction(homeLatest,homeOutdated,!!session.threads[homeThread]?.publication) &&
         <TaskAction products={products} chooseIn={homeSummary?.productId === null ? homeSummary.app : undefined} directOnly={directOnly} releaseNotice={session.releaseNotice} thread={session.threads[homeThread]!} stopped={homeLatest.canReplan} key={homeLatest.id} w={homeLatest.workflow} choices={choices} disabled={staleDetail || !canSend}
           decline={head => void session.decline(homeThread, homeLatest.id, head)} submit={(command, note, choice) => proceed(command, homeThread, note, choice)} />}
       {declineHeld(homeThread,homeLatest,homeOutdated)}
@@ -886,7 +885,7 @@ export function OwnerChat({ attentionHost, ruleRecorded, planning, cancelPlannin
         {!outdated && planFromAnswer(summary, latest)}
         {latest?.workflow ? <>
           <PauseTask key={"pause-" + latest.id} turn={latest} disabled={staleDetail || !!session.busy} pause={action => void session.pause(selection.id, latest.id, action)} />
-          {(!outdated || thread.publication || latest.workflow.stage === "ship") && (thread.publication || latest.status === "answered" || latest.canReplan || (latest.status === "uncertain" && latest.workflow.stage === "ship")) && <TaskAction products={products} chooseIn={summary.productId === null ? summary.app : undefined} directOnly={directOnly} releaseNotice={session.releaseNotice} thread={thread} stopped={latest.canReplan} key={latest.id} w={latest.workflow} choices={choices} disabled={staleDetail || !canSend}
+          {showTaskAction(latest,!!outdated,!!thread.publication) && <TaskAction products={products} chooseIn={summary.productId === null ? summary.app : undefined} directOnly={directOnly} releaseNotice={session.releaseNotice} thread={thread} stopped={latest.canReplan} key={latest.id} w={latest.workflow} choices={choices} disabled={staleDetail || !canSend}
             decline={head => void session.decline(selection.id, latest.id, head)} submit={(command, note, choice) => proceed(command, selection.id, note, choice)} />}
           {earlier && reviewUpdatedProduct(summary,record)}
           {declineHeld(selection.id,latest,outdated)}
@@ -999,6 +998,12 @@ function Composer({ actionName, label, placeholder, value, setValue, ready, busy
       {invalid ? "Use up to 8000 characters of valid text." : hint}
     </p>
   </form>;
+}
+
+function showTaskAction(turn: ChatTurn, outdated: boolean, published: boolean) {
+  const stage = turn.workflow?.stage;
+  if (published || (turn.status === "uncertain" && (stage === "ship" || stage === "push"))) return true;
+  return (!outdated || stage === "ship") && (turn.canReplan || turn.status === "answered");
 }
 
 function shouldCheckAnswer(turn: ChatTurn | undefined, watching: boolean) {
@@ -1140,7 +1145,7 @@ function Turn({ turn, conversation, progress, products, refresh, stepRef, outdat
             The task may still be running. Do not send it again. This chat checks for updates when the Mac reconnects.
           </p>}
           {turn.workflow?.paused && (!turn.workflow.interrupt || turn.workflow.interrupt==="available") && <p role="status">This step can finish. Further steps are paused.</p>}
-          {turn.workflow?.interrupt!=="stopped" && turn.workflow?.stage !== "ship" && turn.status === "uncertain" && <p>
+          {turn.workflow?.interrupt!=="stopped" && turn.workflow?.stage !== "ship" && turn.workflow?.stage !== "push" && turn.status === "uncertain" && <p>
             {turn.workflow ? "Refresh the task" : "Check for an answer"} here first. If the result is still missing,
             check <strong>{title}</strong> in T3 Code before starting more work.
           </p>}

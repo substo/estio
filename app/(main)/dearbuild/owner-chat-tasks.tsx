@@ -6,7 +6,7 @@ import { FormButton } from "@/components/form";
 import { TaskProduct } from "./owner-task-product";
 import type { LookupProduct, LookupEdition } from "./owner-lookup-read";
 import { needsProduct, type ChatSnapshot, type ContextChange } from "@/lib/build/owner-chat-api";
-import { taskLaunchTitle, failedReleaseHead, unconfirmedReleaseHead, pushCheck, releaseCheck, taskBranch, missingChildEvidence, requiresSubagents, advance, conversationLimit, turnsNeeded, labels, nextCommand, revisionRequest, requiredRoutes, routeLabel, type Command, type Preferences, type Route, type Workflow } from "@/lib/build/chat-task";
+import { taskLaunchTitle, failedReleaseHead, unconfirmedPushHead, unconfirmedReleaseHead, pushCheck, releaseCheck, taskBranch, missingChildEvidence, requiresSubagents, advance, conversationLimit, turnsNeeded, labels, nextCommand, revisionRequest, requiredRoutes, routeLabel, type Command, type Preferences, type Route, type Workflow } from "@/lib/build/chat-task";
 
 const names = { plan: "Planning", easy: "Simple changes", standard: "Standard changes", hard: "Complex changes", verify: "Verification" };
 function Model({ title, choices, value, select }: { title: string; choices: Route[]; value: Route; select: (v: Route) => void }) {
@@ -139,19 +139,28 @@ export function TaskAction({ chooseIn, products, w, choices, disabled, submit, d
   const limit = <p role="status">This chat has too few turns left to finish that plan. Start a new task from Home.</p>;
   const action = stopped ? null : next && !hasRoom(next) ? limit : <NextAction {...{w, choices, disabled, submit, decline, thread, directOnly}} />;
   const unconfirmed = thread.turns.at(-1)?.status === "uncertain";
+  const missingPush = unconfirmed && w.stage === "push";
   const failed = w.stage === "ship" && w.result?.ok === false;
-  if ((unconfirmed && !unconfirmedReleaseHead(thread.turns)) || (failed && !failedReleaseHead(thread.turns)))
+  if (missingPush && !unconfirmedPushHead(thread.turns))
+    return <p role="status">Push unconfirmed. The task history cannot identify a verified commit. Do not repeat the push.</p>;
+  if ((unconfirmed && !missingPush && !unconfirmedReleaseHead(thread.turns)) || (failed && !failedReleaseHead(thread.turns)))
     return <p role="status">The approval history is incomplete. Check the original task before requesting another release.</p>;
   const separate = thread.publication && (w.stage === "push" || thread.turns.at(-1)?.status === "blocked");
-  if (separate || failed || (w.stage === "ship" && (w.result?.ok || unconfirmed))) {
+  if (missingPush || separate || failed || (w.stage === "ship" && (w.result?.ok || unconfirmed))) {
     const record = thread.publication;
     return <section aria-live="polite" aria-label="Release status" className="space-y-1 rounded-xl bg-form-soft p-3 text-sm [overflow-wrap:anywhere]">
-      {separate && <p>This commit was published outside this task. Check the change before planning any further work.</p>}
+      {missingPush && <>
+        <h4 className="font-semibold">Push unconfirmed</h4>
+        <p>Do not repeat the push. This task did not request deployment.</p>
+        <p>{record ? "A separate release included" : "Verified commit"} <code>{w.head?.slice(0,12)}</code>.
+          {record && " This does not confirm the push."}</p>
+      </>}
+      {separate && !missingPush && <p>This commit was published outside this task. Check the change before planning any further work.</p>}
       {failed && <>
         <h4 className="font-semibold">Release handoff failed</h4>
         <p>T3 reported a failure. DearBuild will not repeat the request.</p>
       </>}
-      {unconfirmed && <>
+      {unconfirmed && !missingPush && <>
         <h4 className="font-semibold">Release request unconfirmed</h4>
         <p>Do not send the request again. Publication of <code>{w.head?.slice(0,12)}</code> does not confirm delivery of this request.</p>
         {!record && <details>

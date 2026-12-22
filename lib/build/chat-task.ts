@@ -228,6 +228,24 @@ function checkedSequence(turns: readonly Receipt[], stage: "push" | "ship") {
 export function pushCheck(turns: readonly Receipt[]) {
   return checkedSequence(turns, "push");
 }
+
+// The display can link a verified edit to a release. Authorizing a release
+// still requires a successful push receipt through releaseCheck.
+export function unconfirmedPushHead(turns: readonly Receipt[]) {
+  const latest = turns.at(-1);
+  const push = latest?.workflow;
+  const verified = turns.at(-2)?.workflow;
+  if (latest?.status !== "uncertain" || push?.stage !== "push" || !push.head ||
+      push.result || push.cancelled || push.declined || !verified ||
+      push.base !== verified.base || push.route !== verified.route || push.index !== verified.index ||
+      push.guidance?.version !== verified.guidance?.version ||
+      JSON.stringify(push.options) !== JSON.stringify(verified.options) ||
+      JSON.stringify(push.modelPlan) !== JSON.stringify(verified.modelPlan) ||
+      JSON.stringify(push.steps) !== JSON.stringify(verified.steps) ||
+      (push.automatic && !canAutomate(verified,{stage:"push",head:push.head}))) return;
+  if (pushCheck(turns.slice(0,-1))?.head === push.head) return push.head;
+}
+
 export function releaseCheck(turns: readonly Receipt[]) {
   return checkedSequence(turns, "ship");
 }

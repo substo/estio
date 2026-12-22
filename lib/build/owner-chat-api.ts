@@ -3,7 +3,7 @@ import { lookupProduct } from "./owner-lookup-api";
 import type { Workflow } from "./chat-task";
 import { z } from "zod";
 import { libraryCheck, matchesLibraryRule } from "./library-check-api";
-import { separatePublicationHead, failedReleaseHead, unconfirmedReleaseHead, preferences, taskCommand, route, workflow, revision } from "./chat-task";
+import { separatePublicationHead, failedReleaseHead, unconfirmedPushHead, unconfirmedReleaseHead, preferences, taskCommand, route, workflow, revision } from "./chat-task";
 import { id, productName } from "./contract";
 import { briefingLimits, chatBriefingQuery } from "./briefing-query";
 
@@ -112,6 +112,7 @@ export const scopeMessage = "For this task I reviewed the shared and edition rul
   "Neither takes precedence. If they conflict, stop and explain why. Revise the plan only and wait for my approval.";
 export const relatedWorkHeader = "x-dearbuild-related-work";
 export const inclusionHeader = "x-dearbuild-release-inclusion";
+export const pushPublicationHeader = "x-dearbuild-push-publication";
 export const reviewedEditHeader = "x-dearbuild-reviewed-edit";
 export const releaseGapsHeader = "x-dearbuild-release-gaps";
 // Only report the boundary reached. Do not send file, process or server diagnostics.
@@ -246,7 +247,8 @@ export const chatSnapshot = z.object({
     const latest = value.turns.at(-1);
     if (latest?.status === "answered" && latest.workflow?.stage === "ship" && latest.workflow.result?.ok === false)
       return failedReleaseHead(value.turns) === value.publication.head;
-    if (latest?.status === "uncertain") return unconfirmedReleaseHead(value.turns) === value.publication.head;
+    if (latest?.status === "uncertain")
+      return (unconfirmedReleaseHead(value.turns) ?? unconfirmedPushHead(value.turns)) === value.publication.head;
     if (latest?.workflow?.stage === "push" || latest?.status === "blocked")
       return separatePublicationHead(value.turns) === value.publication.head;
     return latest?.status === "answered" && latest.workflow?.stage === "ship" &&

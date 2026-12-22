@@ -13,9 +13,9 @@ import { currentAgentWork, readAgentBriefing } from "./agent-briefing";
 import { currentLibraryCheck, checkedBriefing } from "./library-check";
 import { confirmedProductSubject } from "./product-identity-store";
 import { reviewScopes } from "./owner-scope-review";
-import { type TaskAccess, fullRequestHeader, taskAccessHeader, needsProduct, revisionMessage, updateProductMessage, selectionMessage, scopeMessage, scopeReviewHeader, linkedCommits, linkedCommitsHeader, releaseGapsHeader, inclusionHeader, reviewedEditHeader, activityHeader, relatedCounts, relatedWorkHeader, existingTask, taskWording, researchExcerpt, taskDefaults, chatGuidance, chatModel, chatSnapshot, type ChatRequest, type ExistingTask, type ContextChange } from "./owner-chat-api";
+import { type TaskAccess, fullRequestHeader, taskAccessHeader, needsProduct, revisionMessage, updateProductMessage, selectionMessage, scopeMessage, scopeReviewHeader, linkedCommits, linkedCommitsHeader, releaseGapsHeader, pushPublicationHeader, inclusionHeader, reviewedEditHeader, activityHeader, relatedCounts, relatedWorkHeader, existingTask, taskWording, researchExcerpt, taskDefaults, chatGuidance, chatModel, chatSnapshot, type ChatRequest, type ExistingTask, type ContextChange } from "./owner-chat-api";
 import { chatPrompt, chatAssignment, type PreflightRequest, type RelayRequest } from "./owner-chat-protocol";
-import { mayInterrupt, separatePublicationHead, delayedTaskLabel, failedReleaseHead, unconfirmedReleaseHead, pushCheck, releaseCheck, missingChildEvidence, needsChild, requiresSubagents, advance, conversationLimit, revisionRequest, turnsNeeded, canAutomate, requiredRoutes, validatePlan, nextCommand, reportText, routes, taskText, workflow, type Workflow, type Route } from "./chat-task";
+import { mayInterrupt, separatePublicationHead, delayedTaskLabel, failedReleaseHead, unconfirmedPushHead, unconfirmedReleaseHead, pushCheck, releaseCheck, missingChildEvidence, needsChild, requiresSubagents, advance, conversationLimit, revisionRequest, turnsNeeded, canAutomate, requiredRoutes, validatePlan, nextCommand, reportText, routes, taskText, workflow, type Workflow, type Route } from "./chat-task";
 import { taskPrompt, changes, publishedLookup, readPublicationStatus } from "./chat-task-server";
 
 type Tx = Prisma.TransactionClient;
@@ -103,6 +103,7 @@ function taskStatus(value: Turn["workflow"], status: string, wasPublished?: (com
   if (status === "blocked") return attention(requiresSubagents(w) ? "Stopped before delivery · Check subagents" : "Stopped before delivery");
   if (status === "uncertain" && w.stage === "ship")
     return attention(w.head && wasPublished?.(w.head) ? "Commit published · Request unconfirmed" : "Release request unconfirmed");
+  if (status === "uncertain" && w.stage === "push") return attention("Push unconfirmed · Check release history");
   if (status === "uncertain") return attention("Delivery uncertain · Check before retrying");
   if (status === "delayed") return {state:"running", label:delayedTaskLabel};
   if (status === "queued") return {state:"running", label:"Waiting for the Mac"};
@@ -696,6 +697,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
   const activity = capability === "v1" || activityCheck;
   const showGaps = follow && request?.headers.get(releaseGapsHeader) === "v1";
   const inclusion = follow && request?.headers.get(inclusionHeader) === "v1";
+  const pushPublication = inclusion && request?.headers.get(pushPublicationHeader) === "v1";
   const reviewed = inclusion && request?.headers.get(reviewedEditHeader) === "v1";
   const detail = follow && config.tasks && request?.headers.get(relatedWorkHeader);
   const scopesEnabled = follow && config.tasks && request?.headers.get(scopeReviewHeader)==="v1" &&
@@ -1011,6 +1013,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
     const recent = config.tasks && !pendingRead && !activeOnly && !linked ? await changes(await changeRows(tx, o, releaseRead === "v2"), {
       inclusion, reviewed, head: latest?.stage === "ship" && newest?.status === "answered" && latest.result?.ok ? latest.head :
         input.action === "read" && releaseRead ? unconfirmedReleaseHead(turns) ??
+          (pushPublication ? unconfirmedPushHead(turns) : undefined) ??
           (follow ? failedReleaseHead(turns) : undefined) ??
           (releaseRead === "v2" ? separatePublicationHead(turns) : undefined) : undefined,
     }) : undefined;
