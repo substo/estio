@@ -1,0 +1,128 @@
+"use client";
+
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { FormButton } from "@/components/form";
+import { featureCommentPageFor, type FeatureCommentPage } from "@/lib/build/feature-comments-api";
+import { ownerOverview, type OwnerOverview } from "@/lib/build/product-overview-api";
+import { reviewNoteDetail, type ReviewNoteDetail } from "@/lib/build/review-history-api";
+import { associationReviewFor, type LibraryAssociationReview } from "@/lib/build/review-note-association-api";
+import { BuildRequestError } from "./access-boundary";
+import type { ProductMemorySession } from "./product-memory";
+import { OverviewGuidance } from "./product-overview";
+import type { FilingSession } from "./use-comment-filing";
+
+type Reference = FeatureCommentPage["items"][number];
+type Result = { overview: OwnerOverview; page: FeatureCommentPage; original?: NonNullable<ReviewNoteDetail> };
+type Read = { version: number; state: "loading" | "changed" | "failed" } |
+  { version: number; state: "ready"; result: Result };
+const date = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "medium" });
+export type ContextSession = Pick<ProductMemorySession, "request" | "canRequest" | "filedComments">;
+
+export function FiledFeatureContext({ review, session, filing, missing }: {
+  review: LibraryAssociationReview; session: ContextSession; filing: FilingSession; missing: () => void;
+}) {
+  const { eventId, current } = review;
+  const feature = review.choices.candidates.find(f => f.id === current?.target?.id && f.revision === current.target.revision);
+  const observations = session.filedComments;
+  const version = useSyncExternalStore(observations.subscribe, observations.version, observations.version);
+  const [read, setRead] = useState<Read>();
+  const operation = useRef<symbol | null>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const opened = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (trigger.current === document.activeElement) opened.current?.focus();
+  }, [read]);
+  useLayoutEffect(() => () => { operation.current = null; }, []);
+  if (!current?.target || !feature) return null;
+  const target = { id: feature.id, revision: feature.revision, app: "estio" } as const;
+  const changed = current.revision < observations.minimum(eventId) || read?.state === "changed" ||
+    (!!read && read.version !== version);
+  const result = !changed && read?.state === "ready" ? read.result : undefined;
+  const related = result?.page.items.filter(item => item.eventId !== eventId && item.disposition === "request");
+
+  function close() {
+    operation.current = null;
+    setRead(undefined);
+    trigger.current?.focus();
+  }
+
+  // Fetch private prose only for an explicitly selected request. Recheck
+  // its membership after reading it, then recheck the original filing last.
+  async function check(selected?: Reference) {
+    if (changed || !current || !feature || !session.canRequest() || !filing.available() || observations.pending()) return;
+    const token = Symbol();
+    operation.current = token;
+    const active = () => operation.current === token && session.canRequest() && filing.available() &&
+      observations.version() === version && !observations.pending();
+    const stale = () => setRead({ version, state: "changed" });
+    setRead({ version, state: "loading" });
+    trigger.current?.focus();
+    try {
+      const overview = ownerOverview.parse(await session.request({ action: "overview", target }));
+      if (!active()) return;
+      const { subject } = overview;
+      if (subject.id !== target.id || subject.revision !== target.revision || subject.app !== target.app ||
+          subject.kind !== "feature" || subject.scope !== feature.app || subject.name !== feature.name) return stale();
+
+      let original: Result["original"];
+      if (selected) {
+        const note = reviewNoteDetail.parse(await session.request({ action: "read-review-note", eventId: selected.eventId }));
+        if (!active()) return;
+        if (!note || note.eventId !== selected.eventId || note.recordedAt !== selected.recordedAt) return stale();
+        original = note;
+      }
+      const page = featureCommentPageFor(target, null).parse(await session.request({ action: "feature-comments", target, after: null }));
+      if (!active()) return;
+      for (const item of page.items) {
+        if (item.classificationRevision < observations.minimum(item.eventId)) return stale();
+        observations.remember(item.eventId, item.classificationRevision);
+      }
+      if (selected && !featureCommentPageFor(target, null, selected).safeParse(page).success) return stale();
+      const row = page.items.find(item => item.eventId === eventId);
+      if (row ? row.classificationRevision !== current.revision || row.featureRevision !== target.revision ||
+          row.disposition !== current.disposition : !page.next && !page.incomplete) return stale();
+
+      const value = await filing.send({ action: "review", eventId });
+      if (!active()) return;
+      const latest = associationReviewFor(eventId, observations.minimum(eventId)).parse(value);
+      if (!latest) return missing();
+      if (latest.current?.revision !== current.revision || latest.current.target?.id !== target.id ||
+          latest.current.target.revision !== target.revision || !latest.choices.candidates.some(f =>
+            f.id === feature.id && f.revision === feature.revision && f.name === feature.name && f.app === feature.app) ||
+          page.items.some(item => item.classificationRevision < observations.minimum(item.eventId))) return stale();
+      setRead({ version, state: "ready", result: { overview, page, original } });
+    } catch (error) {
+      if (!active()) return;
+      if (error instanceof BuildRequestError && error.status === 409) return stale();
+      setRead({ version, state: "failed" });
+    }
+  }
+
+  return <section aria-label="Feature guidance and requests" className="space-y-2">
+    <FormButton ref={trigger} size="sm" aria-expanded={!!read} onClick={read ? close : () => void check()}
+      disabled={!read && changed}>{read ? "Hide guidance and requests" : "Check guidance and requests"}</FormButton>
+    {changed ? <p role="alert">The filing or feature changed. Refresh filing to check again.</p> : <>
+      {read?.state === "failed" && <p role="alert">Couldn’t check guidance and requests.</p>}
+      {read?.state === "loading" && <p role="status">Checking the feature and filings…</p>}
+      {read && read.state !== "loading" && <FormButton size="sm" onClick={() => void check()}>Check again</FormButton>}
+      {result && related && <>
+        <p className="fm-meta">At last check · {feature.name} · Estio</p>
+        <OverviewGuidance overview={result.overview} heading="h4" />
+        <h4 className="font-medium">Other requests for this feature</h4>
+        {!related.length && <p>No other requests found on this page.</p>}
+        {result.page.incomplete && <p>Some filings could not be verified.</p>}
+        {result.page.next && <p>More filings exist. Open Filed comments in Product to see older pages.</p>}
+        {related.map((item, index) => <div key={item.eventId} className="space-y-1">
+          <FormButton size="sm" onClick={() => void check(item)}>Read request {index + 1}</FormButton>
+          <p className="fm-meta"><time dateTime={item.recordedAt}>{date.format(new Date(item.recordedAt))}</time>
+            {item.relation === "historical" && " · Earlier feature revision"}</p>
+          {result.original?.eventId === item.eventId && <div ref={opened} tabIndex={-1} role="group"
+            aria-label={"Request " + (index + 1)} className="space-y-1 whitespace-pre-wrap rounded-lg bg-form-soft p-2">
+            <p>{result.original.comment}</p>
+            {result.original.goal && <p>Goal · {result.original.goal}</p>}
+          </div>}
+        </div>)}
+      </>}
+    </>}
+  </section>;
+}

@@ -4,6 +4,7 @@ import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { FormButton } from "@/components/form";
 import { libraryReviewProseLimit } from "@/lib/build/review-note";
 import { associationCommandFor, type LibraryAssociationReview } from "@/lib/build/review-note-association-api";
+import { FiledFeatureContext, type ContextSession } from "./filed-feature-context";
 import { useCommentFiling, type FilingIntent, type FilingItem, type FilingProps } from "./use-comment-filing";
 
 type Review = LibraryAssociationReview;
@@ -102,7 +103,8 @@ function Choices({ review, editor }: { review: Review; editor: Editor }) {
   </div>;
 }
 
-function FilingPanel({ editor }: { editor: Editor }) {
+type FilingContext = Pick<FilingProps, "filing" | "missing"> & { session?: ContextSession };
+function FilingPanel({ editor, session, filing, missing }: { editor: Editor } & FilingContext) {
   const { busy, review, record, history, notice, problem } = editor;
   const pending = record.pending;
   const firstNew = useRef<HTMLLIElement>(null);
@@ -134,6 +136,8 @@ function FilingPanel({ editor }: { editor: Editor }) {
     {review && <>
       <h4 className="font-medium">Current filing</h4>
       {review.current ? <Change item={review.current} review={review} /> : <p>Unfiled · No changes yet</p>}
+      {session && !busy && !pending && !history && <FiledFeatureContext
+        review={review} session={session} filing={filing} missing={missing} />}
       {review.current && <FormButton ref={editor.historyButton} size="sm" aria-expanded={!!history}
         aria-disabled={!!busy} onClick={busy ? undefined : history ? editor.hideHistory : editor.loadHistory}>
         {history ? "Hide history" : "View correction history"}
@@ -153,7 +157,7 @@ function FilingPanel({ editor }: { editor: Editor }) {
   </section>;
 }
 
-export function CommentFiling({ children, delivery, onReview, ...props }: FilingProps & {
+export function CommentFiling({ children, delivery, onReview, session, ...props }: FilingProps & FilingContext & {
   children: ReactNode;
   delivery: ReactNode;
   onReview: () => void;
@@ -174,6 +178,6 @@ export function CommentFiling({ children, delivery, onReview, ...props }: Filing
         : <FormButton ref={editor.trigger} size="sm" onClick={() => { onReview(); editor.refresh(); }}>Review filing</FormButton>}
       {delivery}
     </div>
-    {open && <FilingPanel editor={editor} />}
+    {open && <FilingPanel editor={editor} filing={props.filing} missing={props.missing} session={session} />}
   </div>;
 }

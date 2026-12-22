@@ -263,7 +263,7 @@ function HistoryDelivery(props: Pick<Parameters<typeof useCommentDelivery>[0],"e
   const delivery = useCommentDelivery({...props,comparisonPending:false,conflict:()=>{}});
   const status = props.allowDelivery ? <CommentDelivery delivery={delivery} /> : null;
   if (!props.allowFiling) return status;
-  return <CommentFiling eventId={props.eventId} filing={props.filing} missing={props.missing}
+  return <CommentFiling session={props.visible ? props.session : undefined} eventId={props.eventId} filing={props.filing} missing={props.missing}
     canRequest={props.session.canRequest} onReview={delivery.invalidate} delivery={status}>
     <p className="fm-meta">Choose or correct the Library feature. Filing keeps the original comment private.</p>
   </CommentFiling>;

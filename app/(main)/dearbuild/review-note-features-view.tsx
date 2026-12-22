@@ -126,7 +126,7 @@ export function ReviewNoteFeaturesView({ eventId, session, disable, filing, miss
     <div hidden={inspecting}>
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="min-w-0 space-y-3">{children}</div>
-        <CommentFiling eventId={eventId} filing={filing} canRequest={session.canRequest} missing={missing}
+        <CommentFiling session={visible && !inspecting ? session : undefined} eventId={eventId} filing={filing} canRequest={session.canRequest} missing={missing}
           onReview={delivery.invalidate} delivery={<CommentDelivery delivery={delivery}
             comparison={comparison?.status === "ready" ? comparison.result : undefined} />}>
           <section aria-labelledby={heading} className="space-y-3">
