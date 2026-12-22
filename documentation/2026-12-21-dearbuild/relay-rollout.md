@@ -20,6 +20,18 @@ The running relay looks for the T3 interrupt tool with thread, run and request i
 
 The check assumes the pilot configuration supports chat and all reasoning levels for each configured task model. A partial catalog can work for individual tasks while this operator check fails. The check does not send an AI request or prove a provider can execute a model.
 
+## Start the T3 timer when the owner is ready
+
+The [Mac setup window](../../scripts/dearbuild-relay-setup.py) is an optional local front end for a reviewed relay installer. It cannot grant permissions. Use it only for an authorized switch. Keep one setup window open. Do not start a second installer from Finder.
+
+1. Complete the upgrade checks above. Use the private installer at `~/.config/estio/dearbuild-chat/Enable-DearBuild-REVISION.command`. The installer must work with Python 3.11 in isolated mode on standard input. It must check the pinned files, exact release, T3 grant and idle queue before switching. It must verify the new heartbeat after restart.
+2. Obtain the short commit ID and installer SHA-256 from the reviewed handoff. Run `python3 -IB scripts/dearbuild-relay-setup.py REVISION INSTALLER_SHA256` on the Mac. The setup window checks the owner, mode and digest. A changed installer cancels setup.
+3. Select **Open T3** when ready. **Later**, Escape and the one-hour timeout close the window. None starts T3 authorization. If a valid grant exists, the installer can use it after checking the project. Otherwise the three-minute T3 window starts only after the owner starts setup and the installer passes preflight.
+4. Choose **Full access** for **DearBuild tasks (Full access)** in T3. Keep the callback address private. The setup window displays only known results. Check the service manually if the result is unclear. Never infer success from a closed browser tab.
+5. Open **DearBuild → Settings → Check connection**. Verify **New tasks · Full access**. Existing tasks keep their original permissions. Ask only stays supervised.
+
+Run `python3 -IB scripts/test-dearbuild-relay-setup.py` for the offline dialog and installer checks. They use a temporary installer and send no prompts.
+
 ## Rollback
 
 Drain both sides before a rollback. Include unanswered Ask-only forms and queued plans with research references. Older releases cannot resolve these references. A previous launcher cannot recover new active task records. Reconcile uncertain work before changing the service. Preserve the private records and migration history. Restore a matching web release and launcher. Wait for a fresh heartbeat. A previous web release ignores a protocol 2 heartbeat because the task policy digest changed.
