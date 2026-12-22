@@ -203,23 +203,33 @@ export function taskBranch(conversation: string) { return "t3/dearbuild-" + conv
 // Use the last uninterrupted implementation sequence. A revision or another
 // attempt must never borrow a previous verification or push receipt.
 type Receipt = { status: string; workflow?: Workflow | null };
-export function releaseCheck(turns: readonly Receipt[]) {
-  const pushed = turns.at(-1)?.workflow;
-  const verified = turns.at(-2)?.workflow;
-  if (!pushed?.head || !pushed.base || pushed.stage !== "push" || !pushed.steps.length ||
-      verified?.stage !== "verify" || turns.length < pushed.steps.length + 2 ||
-      nextCommand(pushed)?.stage !== "ship" || nextCommand(verified)?.stage !== "push") return;
-  const tail = turns.slice(-pushed.steps.length - 2);
+function checkedSequence(turns: readonly Receipt[], stage: "push" | "ship") {
+  const last = turns.at(-1)?.workflow;
+  const afterEdits = stage === "ship" ? 2 : 1;
+  const verified = turns.at(-afterEdits)?.workflow;
+  if (!last?.head || !last.base || !last.steps.length || verified?.stage !== "verify" ||
+      last.stage !== (stage === "ship" ? "push" : "verify") || turns.length < last.steps.length + afterEdits ||
+      nextCommand(last)?.stage !== stage || nextCommand(verified)?.stage !== "push") return;
+  const tail = turns.slice(-last.steps.length - afterEdits);
   if (tail.some(({ status, workflow: w }) => status !== "answered" || !w?.result?.ok ||
-      w.base !== pushed.base || w.guidance?.version !== pushed.guidance?.version ||
-      w.steps.length !== pushed.steps.length || w.steps.some((step,i) =>
-        step.title !== pushed.steps[i].title || step.difficulty !== pushed.steps[i].difficulty))) return;
-  const edits = tail.slice(0, -2).map(t => t.workflow!);
-  if (verified.head !== pushed.head || edits.at(-1)?.head !== pushed.head ||
+      w.base !== last.base || w.guidance?.version !== last.guidance?.version ||
+      JSON.stringify(w.modelPlan) !== JSON.stringify(last.modelPlan) ||
+      w.steps.length !== last.steps.length || w.steps.some((step,i) =>
+        step.title !== last.steps[i].title || step.difficulty !== last.steps[i].difficulty))) return;
+  const edits = tail.slice(0, -afterEdits).map(t => t.workflow!);
+  if (verified.head !== last.head || edits.at(-1)?.head !== last.head ||
+      (last.modelPlan && (last.modelPlan.steps.length !== edits.length || verified.route !== last.modelPlan.verify.route)) ||
       edits.some((w,i) => w.stage !== "implement" || w.index !== i || !w.head ||
+        (last.modelPlan && w.route !== last.modelPlan.steps[i].route) ||
         nextCommand(w)?.stage !== (i === edits.length - 1 ? "verify" : "implement"))) return;
-  return { head: pushed.head, base: pushed.base, edits: edits.map(w => w.result!),
+  return { head: last.head, base: last.base, edits: edits.map(w => w.result!),
     route: verified.route, fresh: verified.delegation === "confirmed", checks: verified.result!.checks };
+}
+export function pushCheck(turns: readonly Receipt[]) {
+  return checkedSequence(turns, "push");
+}
+export function releaseCheck(turns: readonly Receipt[]) {
+  return checkedSequence(turns, "ship");
 }
 
 // A release keeper can publish a pushed branch independently. Use the same

@@ -91,6 +91,13 @@ test("Plan approval, same-thread execution, verification, release gate and autom
     assert.deepEqual(ticket.prior, prior ? {thread, run: prior} : null);
     const { id, claim } = ticket;
     const delivery = { id, claim, thread };
+    if (stage === "push" && thread === "fixture-thread") {
+      // The local verification was valid when the owner approved the push.
+      // A changed implementation receipt must still withhold the prompt.
+      sql("-c", `UPDATE "BuildChatTurn" SET "t3Thread"='unrelated' WHERE id='${second.id}'`);
+      await relay({ ...delivery, action:"release" },409);
+      sql("-c", `UPDATE "BuildChatTurn" SET "t3Thread"='${thread}' WHERE id='${second.id}'`);
+    }
     const { prompt } = await relay({ ...delivery, action: "release" });
     assert.match(prompt, /Only this phase grants authority/);
     if (thread === "memory-fixture") {
@@ -292,6 +299,10 @@ test("Plan approval, same-thread execution, verification, release gate and autom
       if (ticket.workflow.index===1) assert.match(prompt,/one implementation subagent.*gpt-6.2-sol and medium/);
       else assert.match(prompt,/without a subagent/);
     }
+    if (thread==="auto-mismatch" && stage==="verify") {
+      sql("-c", `UPDATE "BuildChatTurn" SET workflow=jsonb_set(workflow,'{head}','"${a}"')
+        WHERE "threadId"='${ticket.conversation}' AND workflow->>'stage'='implement'`);
+    }
     const receipt = { ...delivery, action: "finish", run: randomUUID(), answer: reportText(result), completion: { head, result, ...(needsChild(ticket.workflow) && thread!=="unconfirmed-child" ? {delegation:"confirmed"} : {}) } };
     prior = receipt.run;
     await relay(receipt);
@@ -427,7 +438,23 @@ test("Plan approval, same-thread execution, verification, release gate and autom
   assert.equal(review.workflow.automatic,true);
   assert.equal(await relay(poll),null);
   await page.clock.runFor(3500);
-  await button("Push task branch").click();
+  const pushRequest = {...stale,previous:review.id,question:"Push branch · "+b.slice(0,9),task:{stage:"push",head:b}};
+  const pushReview = page.getByRole("region",{name:"Push review"});
+  await pushReview.getByText("Phone and desktop passed. Physical device check skipped.").waitFor();
+  assert.equal(await pushReview.getByText("Completed implement").count(),2);
+  assert.match(await pushReview.innerText(),/Verification · Sol 6.2 · high/);
+  assert.match(await pushReview.innerText(),/Deployment needs separate approval/);
+  assert.equal(await button("Request deployment").count(),0);
+  await pushReview.locator("summary").press("Enter");
+  await pushReview.getByText("t3/dearbuild-"+first.conversation,{exact:true}).waitFor();
+  await pushReview.getByText(b,{exact:true}).waitFor();
+  await pushReview.getByText(a,{exact:true}).waitFor();
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  sql("-c", `UPDATE "BuildChatTurn" SET "t3Thread"='unrelated' WHERE id='${second.id}'`);
+  assert.equal((await post(pushRequest)).status,409,"Never push work with an unrelated implementation receipt");
+  sql("-c", `UPDATE "BuildChatTurn" SET "t3Thread"='${thread}' WHERE id='${second.id}'`);
+  assert.equal(await relay(poll),null);
+  await button("Push task branch").press("Enter");
   await page.getByText("Waiting for the Mac…").waitFor();
   const push = await complete("push",b);
   await page.clock.runFor(3500);
@@ -554,6 +581,25 @@ test("Plan approval, same-thread execution, verification, release gate and autom
   assert.equal(await combo("Task mode").inputValue(),"auto");
   const autoPush = page.getByRole("checkbox", { name: /Push the task branch/ });
   assert.equal(await autoPush.isChecked(), false);
+  // Keep the new receipt if the earlier commit changes during verification.
+  await autoPush.check();
+  await question.fill("Check automatic push with a changed receipt");
+  await button("Start autonomous task").click();
+  await page.getByText("Waiting for the Mac…").waitFor();
+  thread = "auto-mismatch";
+  prior = "";
+  const mismatch = await complete("plan",a);
+  await complete("implement",b);
+  await complete("verify",b);
+  assert.equal(await relay(poll),null);
+  const savedCheck=chatSnapshot.parse(await (await post({action:"read",threadId:mismatch.conversation})).json()).thread!.turns;
+  assert.deepEqual(savedCheck.map(t=>[t.status,t.workflow?.stage]),[
+    ["answered","plan"],["answered","implement"],["answered","verify"]]);
+  await page.clock.runFor(3500);
+  await page.getByText(/Implementation and verification records do not match/).waitFor();
+  assert.equal(await button("Push task branch").count(),0);
+  await button("Home").click();
+  await combo("Task mode").selectOption("auto");
   await autoPush.check();
   await page.getByRole("textbox", {name:"Question",exact:true}).fill("Make a verified change");
   await button("Start autonomous task").click();

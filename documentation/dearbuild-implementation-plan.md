@@ -6,6 +6,8 @@ DearBuild helps a team explain a decision once. A later agent can find the goal,
 
 ## Candidate checkpoint · 22 December 2026
 
+The [branch push review](2026-12-21-dearbuild/release-follow-up.md#review-a-branch-push--local-candidate) shows edits and verification before the owner sends a commit to GitHub. The local candidate rechecks the same task history before handing a manual or automatic push to the Mac.
+
 The local [Work history](2026-12-21-dearbuild/change-history.md#exclusions-and-returns--22-december-2026) now dates reviewed edits outside Ask AI by their latest verified exclusion or restoration. The owner can compare both releases and see the original checks.
 
 The [independent project preview](2026-12-21-dearbuild/project-service.md#review-the-first-page-map) recognizes both Next.js routers. Owners can distinguish an empty commit from an unsupported layout. The same check applies before a map update. Existing projects keep their saved maps.

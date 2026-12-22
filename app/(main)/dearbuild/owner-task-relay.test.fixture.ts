@@ -491,6 +491,11 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "late-
     assert.equal(allTurns[4].workflow?.base,baseline);
     assert.equal(allTurns[4].workflow?.head,allTurns[2].workflow?.head);
     assert.notEqual(allTurns[4].workflow?.head,allTurns[5].workflow?.head);
+    const summary=page.getByRole("region",{name:"Push review"});
+    await summary.getByText("Earlier edits in this task (1)").press("Enter");
+    await summary.getByText(allTurns[2].workflow!.head!.slice(0,12),{exact:true}).waitFor();
+    assert.ok((await summary.innerText()).includes(allTurns[5].workflow!.head!.slice(0,12)));
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
   }
   const turns = recovery ? allTurns.slice(4) : allTurns;
   assert.deepEqual(turns.map(turn=>[turn.status,turn.workflow?.stage]),

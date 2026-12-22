@@ -15,7 +15,7 @@ import { confirmedProductSubject } from "./product-identity-store";
 import { reviewScopes } from "./owner-scope-review";
 import { type TaskAccess, fullRequestHeader, taskAccessHeader, needsProduct, revisionMessage, updateProductMessage, selectionMessage, scopeMessage, scopeReviewHeader, linkedCommits, linkedCommitsHeader, releaseGapsHeader, inclusionHeader, reviewedEditHeader, activityHeader, relatedCounts, relatedWorkHeader, existingTask, taskWording, researchExcerpt, taskDefaults, chatGuidance, chatModel, chatSnapshot, type ChatRequest, type ExistingTask, type ContextChange } from "./owner-chat-api";
 import { chatPrompt, chatAssignment, type PreflightRequest, type RelayRequest } from "./owner-chat-protocol";
-import { mayInterrupt, separatePublicationHead, delayedTaskLabel, failedReleaseHead, unconfirmedReleaseHead, releaseCheck, missingChildEvidence, needsChild, requiresSubagents, advance, conversationLimit, revisionRequest, turnsNeeded, canAutomate, requiredRoutes, validatePlan, nextCommand, reportText, routes, taskText, workflow, type Workflow, type Route } from "./chat-task";
+import { mayInterrupt, separatePublicationHead, delayedTaskLabel, failedReleaseHead, unconfirmedReleaseHead, pushCheck, releaseCheck, missingChildEvidence, needsChild, requiresSubagents, advance, conversationLimit, revisionRequest, turnsNeeded, canAutomate, requiredRoutes, validatePlan, nextCommand, reportText, routes, taskText, workflow, type Workflow, type Route } from "./chat-task";
 import { taskPrompt, changes, publishedLookup, readPublicationStatus } from "./chat-task-server";
 
 type Tx = Prisma.TransactionClient;
@@ -409,24 +409,27 @@ async function currentContext(tx: Tx, o: Identity, threadId: string, app: Turn["
 // Read-only chat has no workflow column. Keep the freshness stamp outside
 // the prompt and strip it before release. Earlier answers remain readable.
 const chatStamp = /^dearbuild-read-v1 ([0-9a-f]{64})\n/;
-async function requireReleaseHistory(tx: Tx, owner: Identity, threadId: string, last: number,
-  policy: string, app: Turn["app"], head: string | undefined, remote?: string) {
+// Recheck the uninterrupted edit sequence both when queuing a handoff and
+// before releasing the prompt. A missing receipt must not undo verification.
+async function matchesHandoff(tx: Tx, owner: Identity, threadId: string, last: number,
+  policy: string, app: Turn["app"], task: Workflow, remote?: string) {
+  const count = task.steps.length + (task.stage === "ship" ? 2 : 1);
+  if (!task.head || !task.base || !task.steps.length || count > 8) return false;
   const rows = await tx.$queryRaw<Pick<Turn,"ordinal"|"t3Thread"|"t3Run"|"status"|"workflow">[]>`
     SELECT ordinal,"t3Thread","t3Run",status,workflow FROM "BuildChatTurn"
     WHERE ${scope(owner)} AND "threadId"=${threadId}::uuid AND "accountVersion"=${owner.accountVersion}
       AND app=${app} AND policy=${policy} AND ordinal<=${last}
-    ORDER BY ordinal DESC LIMIT 8 FOR SHARE`;
-  const count = (rows[0]?.workflow?.steps.length ?? 0) + 2;
-  const tail = rows.slice(0, count);
+    ORDER BY ordinal DESC LIMIT ${count} FOR SHARE`;
   const thread = remote ?? rows[0]?.t3Thread;
-  requireCurrent(head && thread && count <= 8 && tail.length === count &&
-    tail.every((row,i) => row.ordinal === last-i && row.t3Thread === thread && row.t3Run) &&
-    new Set(tail.map(row => row.t3Run)).size === count);
-  const proof = releaseCheck(tail.reverse().map(row => ({ status: row.status, workflow: workflow.parse(row.workflow) })));
-  requireCurrent(proof && proof.head === head);
+  if (!thread || rows.length !== count ||
+      rows.some((row,i) => row.ordinal !== last-i || row.t3Thread !== thread || !row.t3Run) ||
+      new Set(rows.map(row => row.t3Run)).size !== count) return false;
+  const receipts = rows.reverse().map(row => ({status:row.status,workflow:workflow.safeParse(row.workflow).data}));
+  const proof = task.stage === "ship" ? releaseCheck(receipts) : pushCheck(receipts);
+  if (!proof || proof.head !== task.head || proof.base !== task.base) return false;
   // Both enqueue and prompt release pass here. A keeper may have published
   // the exact head since the owner opened the page or since the last poll.
-  requireCurrent(!(await publishedLookup())(head));
+  return task.stage === "push" || !(await publishedLookup())(task.head);
 }
 
 type Send = Extract<ChatRequest, { action: "send" }>;
@@ -584,8 +587,11 @@ async function enqueue(tx: Tx, o: Identity, config: Policy, input: Send, evidenc
   }
   const task = transition(input, last, choices, automatic);
   if (task) requireCurrent(subagents || !requiresSubagents(task));
-  if (task?.stage === "ship")
-    await requireReleaseHistory(tx, o, input.threadId, last.ordinal, config.policy, input.app, task.head);
+  if (task?.stage === "push" || task?.stage === "ship") {
+    const matches = await matchesHandoff(tx, o, input.threadId, last.ordinal, config.policy, input.app, task);
+    if (automatic && !matches) return;
+    requireCurrent(matches);
+  }
   if (task) requireCurrent((last?.ordinal ?? 0) + turnsNeeded(task) <= conversationLimit);
   if (task?.stage === "plan") {
     requireCurrent(guidance);
@@ -1273,8 +1279,8 @@ export async function relayChat(input: RelayRequest, config: Policy, access?: Ta
         requireCurrent(turn.workflow?.stage==="plan" && !turn.workflow.options.independent);
         turn.workflow.directOnly=true;
       }
-      if (turn.workflow?.stage === "ship")
-        await requireReleaseHistory(tx, turn, turn.threadId, turn.ordinal-1, turn.policy, turn.app, turn.workflow.head, input.thread);
+      if (turn.workflow?.stage === "push" || turn.workflow?.stage === "ship")
+        requireCurrent(await matchesHandoff(tx, turn, turn.threadId, turn.ordinal-1, turn.policy, turn.app, turn.workflow, input.thread));
       const guidance = turn.workflow?.guidance;
       const expected = turn.workflow ? guidance?.version : chatStamp.exec(turn.evidence)?.[1];
       if (expected) {

@@ -11,6 +11,22 @@ Keep the task, **Home** or **Work** open to follow the request. DearBuild checks
 - An observed publication shows the release revision and time. **Refresh task** checks for later changes, including rollback. Historical publication and inclusion in the current Git history describe different facts. Neither establishes that the feature works.
 - Work uses the latest successful action time for pending changes. Before the fix a change implemented at 11:00 and handed off at 13:00 showed 11:00 as the request time. The receipt for a matching publication takes precedence.
 
+## Review a branch push · local candidate
+
+Open the task in **Chats** or return to its latest step on Home. At **Ready to push**, check the latest plan's edits, verification model and reported checks. Look for any skipped checks. Expand **Branch and commit** to compare the destination branch, full commit and starting revision. **Earlier edits in this task** lists previous work after a correction. The current plan can change its effect.
+
+Choose **Push task branch** only to send that commit to GitHub. Deployment needs its own approval. Choose **Request changes** to revise the plan instead. An autonomous task with push permission can continue after verification without a second click.
+
+The server checks the implementation and verification records before queueing a push. It repeats that check before giving the Mac the prompt. The records must come from consecutive completed steps in the same T3 thread with distinct runs. The edit sequence, selected models, guidance version, base and verified commit must agree. Release requests also require a matching push record.
+
+If earlier work no longer matches, the server withholds the push. An automatic handoff keeps the completed verification. A reported pass alone cannot authorize new work. These checks do not replace the Mac's checkout and remote branch checks.
+
+The [owner test](../../app/%28main%29/dearbuild/owner-chat-tasks.browser.test.ts) reproduced a 200 response when a stored edit referred to a different T3 thread. The corrected handler returned 409 at both checks. A changed commit during automatic verification left the completed result and no push. The [phone recovery journey](../../app/%28main%29/dearbuild/owner-task-relay.test.fixture.ts) checked both the original edit and the correction. All 44 tests passed with zero skips. Strict TypeScript passed on five changed files and imports. The run used offline Chrome, disposable PostgreSQL, simulated T3 and local Git references. No remote branch or release changed.
+
+```sh
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 10 python3 -B scripts/test-dearbuild-combined.py 'app/(main)/dearbuild/'{owner-chat-tasks,owner-task-recovery,owner-task-relay,owner-task-autonomous,owner-task-availability,owner-task-failed-handoff,owner-task-access,owner-task-lost-reply,owner-task-publication,owner-task-queued-publication,owner-task-model-setup,owner-task-late-result,owner-task-stop-verify}.browser.test.ts lib/build/{owner-chat.db,release-evidence}.test.ts scripts/build/chat-task-bridge.test.ts
+```
+
 ## If the Mac loses the reply
 
 Open the task in **Chats**. **Release request unconfirmed** means that the relay could not confirm what happened to that request. Leave the task open or choose **Refresh task**. Do not send it again. The release card can still identify the first observed publication of the approved commit and show whether the current release includes it. A different operator could have published that same commit.

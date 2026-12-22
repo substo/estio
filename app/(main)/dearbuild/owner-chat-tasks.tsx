@@ -6,7 +6,7 @@ import { FormButton } from "@/components/form";
 import { TaskProduct } from "./owner-task-product";
 import type { LookupProduct, LookupEdition } from "./owner-lookup-read";
 import { needsProduct, type ChatSnapshot, type ContextChange } from "@/lib/build/owner-chat-api";
-import { taskLaunchTitle, failedReleaseHead, unconfirmedReleaseHead, releaseCheck, taskBranch, missingChildEvidence, requiresSubagents, advance, conversationLimit, turnsNeeded, labels, nextCommand, revisionRequest, requiredRoutes, routeLabel, type Command, type Preferences, type Route, type Workflow } from "@/lib/build/chat-task";
+import { taskLaunchTitle, failedReleaseHead, unconfirmedReleaseHead, pushCheck, releaseCheck, taskBranch, missingChildEvidence, requiresSubagents, advance, conversationLimit, turnsNeeded, labels, nextCommand, revisionRequest, requiredRoutes, routeLabel, type Command, type Preferences, type Route, type Workflow } from "@/lib/build/chat-task";
 
 const names = { plan: "Planning", easy: "Simple changes", standard: "Standard changes", hard: "Complex changes", verify: "Verification" };
 function Model({ title, choices, value, select }: { title: string; choices: Route[]; value: Route; select: (v: Route) => void }) {
@@ -240,13 +240,32 @@ export function TaskAction({ chooseIn, products, w, choices, disabled, submit, d
   </form>;
 }
 
-function ReleaseSummary({ thread, proof }: { thread: Thread; proof: NonNullable<ReturnType<typeof releaseCheck>> }) {
-  return <section aria-label="Release review" className="min-w-0 space-y-2 [overflow-wrap:anywhere]">
-    <h4 className="font-semibold">Ready to request deployment</h4>
+function HandoffSummary({ thread, proof, deploying }: {
+  thread: Thread; proof: NonNullable<ReturnType<typeof releaseCheck>>; deploying:boolean;
+}) {
+  const earlier = thread.turns.slice(0,-proof.edits.length-(deploying ? 2 : 1)).flatMap(({status,workflow:w}) =>
+    status==="answered" && w?.stage==="implement" && w.result?.ok && w.head && w.base===proof.base
+      ? [{head:w.head,what:w.result.what}] : []);
+  return <section aria-label={deploying ? "Release review" : "Push review"} className="min-w-0 space-y-2 [overflow-wrap:anywhere]">
+    <h4 className="font-semibold">{deploying ? "Ready to request deployment" : "Ready to push"}</h4>
     <ul className="list-disc space-y-1 pl-4">{proof.edits.map((edit,i) => <li key={i}>{edit.what}</li>)}</ul>
+    {!!earlier.length && <details>
+      <summary className="cursor-pointer">Earlier edits in this task ({earlier.length})</summary>
+      <p>Later edits may have changed these results.</p>
+      <ul className="list-disc space-y-1 pl-4">{earlier.map((edit,i) =>
+        <li key={i}>{edit.what} · <code>{edit.head.slice(0,12)}</code></li>)}</ul>
+    </details>}
     <p><strong>{proof.fresh ? "Fresh reviewer" : "Verification"} · {routeLabel(proof.route)}</strong></p>
     <p className="whitespace-pre-wrap">{proof.checks}</p>
-    <details>
+    {!deploying ? <>
+      <p>Push <code>{proof.head.slice(0,12)}</code> to the task branch on GitHub. Deployment needs separate approval.</p>
+      <details>
+        <summary className="cursor-pointer">Branch and commit</summary>
+        <p>Branch <code>{taskBranch(thread.id)}</code></p>
+        <p>Commit <code>{proof.head}</code></p>
+        <p>Base <code>{proof.base}</code></p>
+      </details>
+    </> : <details>
       <summary className="cursor-pointer">Release steps and risk</summary>
       <div className="space-y-2 pt-2">
         <p>Task branch <code>{taskBranch(thread.id)}</code> from <code>{proof.base}</code>.</p>
@@ -255,7 +274,7 @@ function ReleaseSummary({ thread, proof }: { thread: Thread; proof: NonNullable<
         <p>The script backs up production, builds, uploads and applies pending migrations. Migrations can lock tables. It switches Caddy traffic and checks or restarts PM2 services.</p>
         <p>A request can stop before publication. Check Recent changes for the serving release. A failed deployment requires a new approval.</p>
       </div>
-    </details>
+    </details>}
   </section>;
 }
 
@@ -271,7 +290,9 @@ function NextAction({ w, choices, disabled, submit, decline, thread, directOnly 
     ? <p role="status">Release requested. Check Recent changes for publication evidence.</p> : null;
   const model = picked ?? ("route" in next ? next.route : w.route);
   const deploying = next.stage === "ship";
-  const proof = deploying ? releaseCheck(thread.turns) : undefined;
+  const proof = deploying ? releaseCheck(thread.turns) : next.stage === "push" ? pushCheck(thread.turns) : undefined;
+  if (next.stage === "push" && (!proof || proof.head !== next.head))
+    return <p role="status">Implementation and verification records do not match. Push is unavailable.</p>;
   if (deploying && (!proof || proof.head !== next.head))
     return <p role="status">This chat lacks matching implementation, verification or push results. Deployment is unavailable.</p>;
   const approvePlan = next.stage === "implement" && !!next.approve;
@@ -286,7 +307,7 @@ function NextAction({ w, choices, disabled, submit, decline, thread, directOnly 
     {approvePlan && <p>Approve all listed steps, local commits and verification. Push and deployment each need separate approval.</p>}
     {!approvePlan && next.stage === "implement" && <p>Run tests and commit the approved step locally.</p>}
     {next.stage === "verify" && <p>Review the complete change with {routeLabel(model)} in this conversation.</p>}
-    {proof && <ReleaseSummary thread={thread} proof={proof} />}
+    {proof && <HandoffSummary thread={thread} proof={proof} deploying={deploying} />}
     {deploying && <label className="flex items-start gap-2"><input type="checkbox" checked={approved}
       onChange={e => approve(e.target.checked)} />
       <span className="min-w-0 [overflow-wrap:anywhere]">I approve one guarded production release request for <code>{next.head}</code>.</span>
