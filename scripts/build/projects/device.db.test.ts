@@ -26,6 +26,7 @@ test("scoped device processes negotiate, retry and stop without database or admi
   const all=["read-context","read-guidance","register-work","receive-event","report-evidence"] as const;
   const ids:string[]=[];
   const features:string[]=[];
+  const receipts:string[]=[];
   for(const harness of ["t3","external"] as const) {
     const path=root+"/"+harness;
     mkdirSync(path,{mode:0o700});
@@ -80,6 +81,19 @@ test("scoped device processes negotiate, retry and stop without database or admi
     const guide=(version:number,feature=id)=>({name:"dearbuild_read_guidance",arguments:{event:randomUUID(),feature,version}});
     const original=guide(1);
     const result=await client.callTool(original);
+    const basis={feature:id,version:1,number:1,receipt:original.arguments.event};
+    receipts.push(basis.receipt);
+    const linked=(changes:Partial<typeof basis>={})=>({...work,arguments:{...work.arguments,event:randomUUID(),basis:{...basis,...changes}}});
+    const accepted=linked();
+    const registered=await client.callTool(accepted);
+    assert.equal(content(registered).event,accepted.arguments.event);
+    for(const invalid of [{number:2},{receipt:read.arguments.event},{receipt:randomUUID()},...(harness==="external"?[{receipt:receipts[0]}]:[])])
+      assert.equal((await client.callTool(linked(invalid))).isError,true);
+    save({...profile,capabilities:["register-work"]});
+    const restricted=await start();
+    assert.equal((await restricted.callTool(linked())).isError,true);
+    await restricted.close();
+    save(profile);
     assert.deepEqual(content(result).guidance,{feature:id,version:1,number:1,status:"current",
       decision:{rule:decision.rule,reason:decision.reason,source:decision.source}});
     if(harness==="external") assert.equal((await client.callTool(guide(1,features[0]))).isError,true);
@@ -101,16 +115,21 @@ test("scoped device processes negotiate, retry and stop without database or admi
     assert.equal((await limited.callTool(work)).isError,true);
     assert.equal((await limited.callTool(original)).isError,true);
     await administer(db,project,harness,{...feature,name:"Import",previous:{id,version:1}});
+    assert.deepEqual(await restarted.callTool(accepted),registered);
+    assert.equal((await restarted.callTool(linked())).isError,true);
     await assert.rejects(administer(db,project,harness,{...decision,previous:1}));
     assert.equal((await restarted.callTool(original)).isError,true);
     const changed=guide(2);
     assert.deepEqual(content(await restarted.callTool(changed)).guidance,
       {feature:id,version:2,number:1,status:"needs-review",decision:null});
+    assert.equal((await restarted.callTool(linked({version:2,receipt:changed.arguments.event}))).isError,true);
     await administer(db,project,harness,{...decision,previous:1,version:2,rule:"Updated"});
+    assert.equal((await restarted.callTool(linked({version:2,number:2,receipt:changed.arguments.event}))).isError,true);
     assert.equal((await restarted.callTool(changed)).isError,true);
     const fresh=guide(2);
     assert.match(JSON.stringify((await restarted.callTool(fresh)).structuredContent),/Updated/);
     await administer(db,project,harness,{...decision,previous:2,version:2,rule:null});
+    assert.equal((await restarted.callTool(linked({version:2,number:2,receipt:fresh.arguments.event}))).isError,true);
     assert.equal((await restarted.callTool(fresh)).isError,true);
     assert.deepEqual(content(await restarted.callTool(guide(2))).guidance,
       {feature:id,version:2,number:3,status:"withdrawn",decision:null});
@@ -132,5 +151,5 @@ test("scoped device processes negotiate, retry and stop without database or admi
     chmodSync(path+"/device.pem",0o644);
     denied();
   }
-  assert.equal(sql("-Atc","SELECT count(*) FROM build_connection.entry WHERE operation='register-work'").toString().trim(),"2");
+  assert.equal(sql("-Atc","SELECT count(*) FROM build_connection.entry WHERE operation='register-work'").toString().trim(),"4");
 });

@@ -151,14 +151,19 @@ export async function administer(db:PrismaClient, project:string, actor:string, 
 
 type Device = {public_key:string;capabilities:string[]};
 type Event = {digest:string;operation:string;payload:unknown;observed:Date};
+type Message = z.infer<typeof envelope>["message"];
+function eventDigest(m:Message,event:string,body:Message["body"]) {
+  return createHash("sha256").update(JSON.stringify([
+    m.version,m.project,m.repository,m.device,m.harness,m.generation,event,body,
+  ])).digest("hex");
+}
+const projectionDigest=(context:unknown)=>createHash("sha256").update(JSON.stringify(context)).digest("hex");
 export async function exchange(db:PrismaClient, value:unknown) {
   const {message:m,signature} = envelope.parse(value);
   const bytes = signingBytes(m);
   // A retry can carry a fresh timestamp and grant. Authenticate the full
   // request, then compare the event independently of the transport lease.
-  const digest = createHash("sha256").update(JSON.stringify([
-    m.version,m.project,m.repository,m.device,m.harness,m.generation,m.event,m.body,
-  ])).digest("hex");
+  const digest = eventDigest(m,m.event,m.body);
   return db.$transaction(async tx => {
     const p = await lock(tx,m.project);
     requireAccess(!p.paused && p.generation===m.generation && p.repository===m.repository);
@@ -180,6 +185,8 @@ export async function exchange(db:PrismaClient, value:unknown) {
       const grant = z.object({generation:uuid,capabilities}).parse(prior?.payload);
       requireAccess(prior.operation==="negotiate" && grant.generation===p.generation &&
         Date.now()-prior.observed.getTime()<900_000 && grant.capabilities.includes(b.operation));
+      if(b.operation==="register-work" && b.basis)
+        requireAccess(d.capabilities.includes("read-guidance") && grant.capabilities.includes("read-guidance"));
     }
     const existing = await get(m.event);
     // A read receipt is valid for one projection. Do not let an old event
@@ -187,12 +194,23 @@ export async function exchange(db:PrismaClient, value:unknown) {
     const context = b.operation==="read-context"
       ? {brief:p.brief,revision:p.revision,proposedPages:p.pages,features:await features(tx,m.project)}
       : b.operation==="read-guidance" ? {guidance:await currentGuidance(tx,m.project,b.feature,b.version)} : undefined;
-    const contextDigest=context && createHash("sha256").update(JSON.stringify(context)).digest("hex");
+    const contextDigest=context && projectionDigest(context);
     if (existing) {
       requireAccess(existing.digest===digest);
       if (context) requireAccess(z.object({contextDigest:z.string()}).parse(existing.payload).contextDigest===contextDigest);
       if (b.operation==="negotiate") requireAccess(existing.payload && Date.now()-existing.observed.getTime()<900_000);
     } else {
+      // Check the original read under the same lock as owner corrections.
+      // Recovering an exact receipt above does not register fresh work.
+      if(b.operation==="register-work" && b.basis) {
+        const {feature,version,number,receipt}=b.basis;
+        const read=await get(receipt);
+        requireAccess(read?.operation==="read-guidance" && Date.now()-read.observed.getTime()<900_000 &&
+          read.digest===eventDigest(m,receipt,{operation:"read-guidance",feature,version}));
+        const current=await currentGuidance(tx,m.project,feature,version);
+        requireAccess(current.status==="current" && current.number===number &&
+          z.object({contextDigest:z.string()}).parse(read.payload).contextDigest===projectionDigest({guidance:current}));
+      }
       if ("work" in b) {
         const work = await get(b.work);
         requireAccess(work?.operation==="register-work" && work.payload);

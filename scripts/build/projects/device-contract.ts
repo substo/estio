@@ -15,7 +15,9 @@ export const body = z.discriminatedUnion("operation",[
   z.object({operation:z.literal("negotiate"), capabilities}).strict(),
   z.object({operation:z.literal("read-context")}).strict(),
   z.object({operation:z.literal("read-guidance"),feature:uuid,version:z.number().int().positive()}).strict(),
-  z.object({operation:z.literal("register-work"), thread:text, outcome:text}).strict(),
+  z.object({operation:z.literal("register-work"), thread:text, outcome:text,
+    basis:z.object({feature:uuid,version:z.number().int().positive(),number:z.number().int().positive(),receipt:uuid}).strict().optional()
+  }).strict(),
   z.object({operation:z.literal("receive-event"), work:uuid, feedback:text}).strict(),
   z.object({operation:z.literal("report-evidence"), work:uuid, commit:revision, check:text, passed:z.boolean()}).strict(),
 ]);
