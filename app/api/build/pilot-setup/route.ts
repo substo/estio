@@ -1,12 +1,15 @@
+import { z } from "zod";
+import { ruleRequest } from "@/lib/build/pilot/rule-api";
 import { readOwnerRequest } from "@/lib/build/owner-request";
 import { setupRequest, setupPreview } from "@/lib/build/pilot/setup-api";
-import { pilotSetupEnabled } from "@/lib/build/pilot/setup-gate";
+import { pilotSetupEnabled, productRulesEnabled } from "@/lib/build/pilot/setup-gate";
 import { runPilotSetup } from "@/lib/build/pilot/setup-store";
 import { BuildForbidden, withOwnerLookup } from "@/lib/build/project-access";
 import { BuildConflict } from "@/lib/build/store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+const allowed = z.discriminatedUnion("action",[...setupRequest.options,...ruleRequest.options]);
 const headers = { "Cache-Control": "private, no-store" };
 const failure = (status: number, error: string) => Response.json({ error }, { status, headers });
 
@@ -15,8 +18,13 @@ export async function POST(request: Request) {
   try {
     return await withOwnerLookup(request, "POST", async (actor, check) => {
       let input;
-      try { input = await readOwnerRequest(request, setupRequest); }
+      try { input = await readOwnerRequest(request, allowed); }
       catch { return failure(400, "Invalid pilot setup request"); }
+      if ("draft" in input) {
+        if (!productRulesEnabled()) return failure(404, "Product rules unavailable");
+        const { runProductRule } = await import("@/lib/build/product-memory-store");
+        return Response.json(await runProductRule(input, actor, check), { headers });
+      }
       return Response.json(setupPreview.parse(await runPilotSetup(input, actor, check)), { headers });
     });
   } catch (error) {

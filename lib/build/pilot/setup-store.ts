@@ -10,16 +10,17 @@ import { pilotCatalog, pilotNodeSpec } from "./setup-catalog";
 import { pilotSetupEnabled } from "./setup-gate";
 import type { SetupPreview, SetupRequest } from "./setup-api";
 
-async function checkSetupOwner(tx: Prisma.TransactionClient, actor: BuildAdmin, projectId: string, lock: boolean) {
+export async function checkSetupOwner(tx: Prisma.TransactionClient, actor: BuildAdmin, projectId: string, lock: boolean) {
   if (!pilotSetupEnabled()) throw new BuildForbidden();
-  const owners = await tx.$queryRaw<{ userId: string; eligible: boolean }[]>`
-    SELECT m."userId", COALESCE(u."authRealm" = 'estio' AND u."platformRole" = 'PLATFORM_ADMIN'
+  const owners = await tx.$queryRaw<{ userId: string; eligible: boolean; membership:string; account:string }[]>`
+    SELECT m."userId", m."reviewVersion"::text AS membership, u.xmin::text AS account, COALESCE(u."authRealm" = 'estio' AND u."platformRole" = 'PLATFORM_ADMIN'
       AND u."clerkId" = ${actor.clerkUserId}, false) AS eligible
     FROM public."BuildProjectMember" m JOIN public."User" u ON u.id = m."userId"
     WHERE m."projectId" = ${projectId} AND m."role" = 'OWNER' AND m."revokedAt" IS NULL
     ${lock ? Prisma.sql`FOR SHARE OF m, u` : Prisma.empty}`;
   if (owners.length !== 1 || owners[0].userId !== actor.internalUserId || !owners[0].eligible)
     throw new BuildForbidden();
+  return owners[0];
 }
 
 async function setupState(tx: Prisma.TransactionClient, actor: BuildAdmin, projectId: string, lock: boolean): Promise<SetupPreview["status"]> {

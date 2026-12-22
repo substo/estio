@@ -380,3 +380,81 @@ export async function appendPilotSetupDecision(tx: Prisma.TransactionClient, act
     action: "accept", recordId: id, eventId: id + "-accept", reason, expectedRevision: 1, draftEventId, activeRevision: null,
   }), actor.internalUserId, "write");
 }
+
+// A separate, opt-in action for the enrolled owner. It accepts a new
+// first-party submission only. It cannot adopt a pending or linked proposal.
+export async function runProductRule(value: import("./pilot/rule-api").RuleRequest, actor: BuildAdmin, check: () => Promise<void>) {
+  const { productRulesEnabled } = await import("./pilot/setup-gate");
+  const { checkSetupOwner } = await import("./pilot/setup-store");
+  const { ruleRequest, ruleResult, recordFor } = await import("./pilot/rule-api");
+  const { lockBuildLedger } = await import("./store");
+  if (!productRulesEnabled()) throw new BuildForbidden();
+  const projectId = projectIdOf(adminProject(actor,"read"));
+  const input = ruleRequest.parse(value);
+  const { draft } = input;
+  const { target: selected, requestId, kind, replaces, text, reason } = draft;
+  const recordId = recordFor(draft);
+  const original = "direct-original-" + requestId;
+  const proposal = "direct-draft-" + requestId;
+  const acceptance = "direct-accept-" + requestId;
+  const actorId = actor.internalUserId;
+  const hash = (data:unknown) => createHash("sha256").update(JSON.stringify(data)).digest("hex");
+  try {
+    return await db.$transaction(async tx => {
+      await lockBuildLedger(tx);
+      const project = await tx.$queryRaw<unknown[]>`SELECT 1 FROM "BuildProject" WHERE id=${projectId} FOR UPDATE`;
+      requireCondition(project.length === 1, conflict);
+      await check();
+      const owner = await checkSetupOwner(tx,actor,projectId,true);
+      const scope = await lockScope(tx,actor,selected);
+      requireCondition(scope.subjects[0].name === draft.name, conflict);
+      const state = await journal(tx,scope);
+      const prior = state.current.find(r => r.recordId === recordId);
+      const receipt = state.events.find(e => e.change.eventId === acceptance);
+      if (!receipt) {
+        requireCondition(input.action !== "check-rule", conflict);
+        if (replaces) {
+          requireCondition(prior && prior.revision === replaces.revision && prior.kind === kind &&
+            state.heads.get(recordId) === prior.revision && prior.event.actorId === actorId &&
+            prior.event.change.eventId.startsWith("direct-accept-") && prior.text === replaces.text &&
+            prior.event.change.reason === replaces.reason && (text !== replaces.text || reason !== replaces.reason), conflict);
+        } else requireCondition(!state.heads.has(recordId), conflict);
+        requireCondition(!state.current.some(r => r.recordId !== recordId && r.kind === kind && r.text.trim() === text.trim()), conflict);
+        // Include shared guidance when reviewing an edition-specific change.
+        const shared = scope.subjects[0].app === "both"
+          ? await journal(tx,{...scope,app:"both"}) : undefined;
+        const version = hash(["direct-review-v1",projectId,owner,draft,state.events,shared?.events]);
+        if (input.action === "review-rule") {
+          await check();
+          if (!productRulesEnabled()) throw new BuildForbidden();
+          return ruleResult.parse({status:"review",version,draft});
+        }
+        requireCondition(input.version === version, conflict);
+      }
+      requireCondition(input.action !== "review-rule", conflict);
+      // A receipt check never inserts. Validate all three original events,
+      // including the reviewed content and owner, even after a later correction.
+      const mode = receipt ? "receipt" : "new";
+      const { version } = input;
+      const submissionId = hash(["direct-feedback-v1",owner,version,draft]);
+      const expectedRevision = replaces?.revision ?? 0;
+      await saveEvent(tx,scope,command.parse({action:"feedback",recordId:original,eventId:original,
+        submissionId,text,reason,expectedRevision:0}),actorId,mode);
+      await saveEvent(tx,scope,command.parse({
+        ...(replaces ? {action:"edit"} : {action:"draft",kind}),recordId,eventId:proposal,
+        feedbackRecordId:original,feedbackRevision:1,text,reason,expectedRevision,
+      }),actorId,mode);
+      const result = await saveEvent(tx,scope,command.parse({
+        action:replaces ? "supersede" : "accept",recordId,eventId:acceptance,
+        draftEventId:proposal,expectedRevision:expectedRevision+1,activeRevision:replaces?.revision ?? null,reason,
+      }),actorId,mode);
+      await check();
+      if (!productRulesEnabled()) throw new BuildForbidden();
+      return ruleResult.parse({status:"recorded",version,draft,recordId,revision:result.revision,at:result.at,
+        current:!receipt || prior?.revision === result.revision});
+    },{isolationLevel:"ReadCommitted",timeout:8000});
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code==="P2002") throw new BuildConflict(conflict);
+    return failure(error);
+  }
+}
