@@ -6,6 +6,7 @@ import { compileFunction } from "node:vm";
 import ts from "typescript";
 import * as realms from "../auth/auth-realm";
 import * as hosts from "../auth/host-brand";
+import * as hostRouting from "../auth/host-routing-policy";
 import { id, sameOrigin } from "./contract";
 import { inventoryRepository } from "./inventory-evidence";
 import * as design from "./design-system";
@@ -15,13 +16,18 @@ import { ZodError } from "zod";
 function fixture() {
   const identity = { host: "estio.co", userId: "user", actor: null as object | null, role: "PLATFORM_ADMIN", realm: "estio" };
   const calls: string[] = [];
+  const workspace: {libraryLinks?:boolean;pilotSetup?:boolean;productRules?:boolean} = {};
   const secret = randomBytes(32).toString("hex"), reporting = randomBytes(32).toString("hex");
   const env: Record<string, string | undefined> = {
     BUILD_WORKER_HTTP_SECRET: secret, BUILD_WORKER_ID: "mac", BUILD_EXTERNAL_SECRET: reporting,
   };
   const deps: Record<string, unknown> = {
     "server-only": {}, react: { cache: (fn: unknown) => fn },
-    "react/jsx-runtime": { jsx: (type: unknown) => type },
+    "react/jsx-runtime": { jsx: (type: unknown, props:unknown) => {
+      if (type==="workspace") Object.assign(workspace,props);
+      return type;
+    } },
+    "../auth/host-routing-policy": hostRouting,
     "next/headers": { headers: async () => new Headers({ host: identity.host }) },
     "next/navigation": { notFound: () => { throw new Error("not found"); } },
     "@clerk/nextjs/server": { auth: async () => identity },
@@ -77,17 +83,41 @@ function fixture() {
   const boundary = load("lib/build/project-access.ts");
   deps["@/lib/build/project-access"] = deps["./project-access"] = boundary;
   deps["../project-access"] = boundary;
+  deps["../owner-filing-access"] = load("lib/build/owner-filing-access.ts");
   deps["@/lib/build/pilot/setup-gate"] = load("lib/build/pilot/setup-gate.ts");
   deps["@/lib/build/design-system-store"] = load("lib/build/design-system-store.ts");
   const http = load("lib/build/http.ts");
   deps["@/lib/build/http"] = http;
-  return { identity, calls, env, secret, reporting, external: load("app/api/build/external/route.ts"), worker: load("app/api/build/worker/route.ts"), api: load("app/api/build/route.ts"),
+  return { identity, calls, env, workspace, secret, reporting, external: load("app/api/build/external/route.ts"), worker: load("app/api/build/worker/route.ts"), api: load("app/api/build/route.ts"),
     pages: ["", "/design"].map(suffix => ({
       suffix, page: load(`app/(main)/dearbuild${suffix}/page.tsx`).default,
       legacy: load(`app/(main)/admin/platform/build${suffix}/route.ts`).GET,
     })),
   };
 }
+
+test("the Workspace offers Library links only with lookup, setup and complete filing access", async () => {
+  const {pages,env,workspace}=fixture();
+  const open=()=>pages[0].page({searchParams:Promise.resolve({})});
+  await open();
+  assert.equal(workspace.libraryLinks,false);
+  const required={
+    DEARBUILD_OWNER_LOOKUP_ONLY:"1",DEARBUILD_OWNER_PILOT_SETUP_ENABLED:"1",DEARBUILD_OWNER_LIBRARY_LINKS_ENABLED:"1",
+    DEARBUILD_OWNER_HISTORY_ENABLED:"1",DEARBUILD_REVIEW_ENVIRONMENT:"production",DEARBUILD_OWNER_FILING_ENABLED:"1",
+    DEARBUILD_ASSOCIATION_REVIEW_KEY:randomBytes(32).toString("hex"),
+  };
+  Object.assign(env,required);
+  await open();
+  assert.equal(workspace.libraryLinks,true);
+  assert.equal(workspace.pilotSetup,true);
+  assert.equal(workspace.productRules,false);
+  for(const [key,value] of Object.entries(required)) {
+    delete env[key];
+    await open();
+    assert.equal(workspace.libraryLinks,false,key);
+    env[key]=value;
+  }
+});
 
 test("direct requests fail before workspace data, design, redirects, reads or writes", async () => {
   const { identity, calls, pages, api } = fixture();
