@@ -188,6 +188,15 @@ export function TaskAction({ chooseIn, products, w, choices, disabled, submit, d
         answer={note} editAnswer={setNote} submit={(choice,message)=>submit(request,message,choice)} /> : null}
     {latest?.scopeReview && <OwnerScopeReview key={latest.scopeReview.version} turn={latest} request={request}
       disabled={disabled || !available} submit={submit} />}
+    {latest?.status === "answered" && w.stage === "plan" && w.result?.ok === false &&
+      !w.result.question && !w.guidance?.review && !w.guidanceChanged && !w.paused && <>
+      <p>Keep this request and check the new plan before edits. Automatic push stays off.</p>
+      <FormButton variant="primary" size="sm" disabled={disabled || !available} onClick={() =>
+        submit(request,"Plan my original request again. Include the steps, model choices and verification. Wait for my approval.")}>
+        Request a new plan
+      </FormButton>
+      {!available && <p role="status">The original planning model is unavailable.</p>}
+    </>}
     {w.stage === "plan" && w.guidanceChanged && (!w.guidance?.review || w.guidance.match==="explicit") && w.result?.ok && !w.result.question && <>
       <p>Keep the original request and check current guidance and work. No edits start until you approve the new plan.</p>
       <FormButton variant="primary" size="sm" disabled={disabled || !available} onClick={() =>

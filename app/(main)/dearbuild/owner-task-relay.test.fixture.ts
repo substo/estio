@@ -9,14 +9,15 @@ import { runChatPoll } from "../../../scripts/build/owner-chat-bridge";
 import { offlineTaskRef, taskRepo } from "../../../scripts/build/chat-task-repo.test.fixture";
 import { taskWorkspace } from "./owner-task.test.fixture";
 
-export async function phoneRelease(t: TestContext, bin: string, scenario: "review" | "failed-handoff" | "lost-reply" | "auto" | "recovery" | "external" | "queued-publication" | "interrupt" | "late-stop" | "swapped-stop" | "stop-edit" | "stop-verify") {
+export async function phoneRelease(t: TestContext, bin: string, scenario: "review" | "failed-handoff" | "lost-reply" | "auto" | "recovery" | "unusable-plan" | "external" | "queued-publication" | "interrupt" | "late-stop" | "swapped-stop" | "stop-edit" | "stop-verify") {
   const failed = scenario === "failed-handoff";
   const recovery = scenario === "recovery";
   const lostReply = scenario === "lost-reply";
   const stopAt=scenario==="stop-edit" ? 2 : scenario==="stop-verify" ? 3 : 1;
   const stopMode = stopAt>1 || ["interrupt","late-stop","swapped-stop"].includes(scenario);
   const stopped = scenario==="interrupt" || stopAt>1;
-  const automatic = scenario === "auto" || stopMode;
+  const unusable = scenario === "unusable-plan";
+  const automatic = scenario === "auto" || stopMode || unusable;
   let beats=0;
   const stops:string[][]=[];
   const { session, post, relay, secret, db, web, sql } = await taskWorkspace(t, bin);
@@ -62,6 +63,10 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
   const stages = recovery
     ? ["plan", "plan", "implement", "verify", "plan", "implement", "verify", "push", "ship"]
     : ["plan","implement","verify","push","ship"];
+  if (unusable) {
+    results.unshift(results[0]);
+    stages.unshift("plan");
+  }
   let origin: ReturnType<typeof offlineTaskRef>;
   let selection = {instanceId:"codex",model:models[0],options:{reasoningEffort:"medium"}};
   let branch = "", launches = 0;
@@ -101,7 +106,8 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
         return {thread,recentRuns:run?[{runId:run,status:"completed",model:sent[count-1].model,
           executedModel:lostReply && count===1 ? null : sent[count-1].model,providerInstanceId:"codex"}]:[],
           items:run?[{type:"assistant_message",runId:run,sourceThreadId:threadId,visibility:"local",
-            status:"completed",text:JSON.stringify(results[count-1]),textTruncated:false,position:count*2}]:[]};
+            status:"completed",text:unusable && count===1 ? "private-unusable-reply" : JSON.stringify(results[count-1]),
+            textTruncated:false,position:count*2}]:[]};
       case "t3_thread_send":
         assert.equal(args.threadId,threadId);
         assert.ok(count<results.length);
@@ -158,7 +164,7 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
           if (beats<=3) return {timedOut:true,runId:run,status:"running"};
           return {timedOut:false,runId:run,status:stopped ? "interrupted" : "completed"};
         }
-        if (automatic && count<=3) {
+        if (automatic && !unusable && count<=3) {
           // Simulate two long stages in the browser clock. The verification
           // update arrives over 90 minutes after the original request.
           await page.clock.runFor(3500);
@@ -208,6 +214,32 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
   assert.ok(sent[0].message.includes(question));
   assert.match(sent[0].message,/<table at line 1/);
   assert.equal(git("-C",tree,"rev-parse","HEAD"),baseline);
+  if (unusable) {
+    assert.equal(await poll(),false);
+    await page.clock.runFor(3500);
+    await page.getByText("DearBuild could not verify the plan.",{exact:true}).waitFor({timeout:5000});
+    assert.equal(await button("Approve plan and models").count(),0);
+    await button("Request a new plan").press("Enter");
+    await page.getByText("Waiting for the Mac…").waitFor({timeout:5000});
+    assert.equal(await poll(),true);
+    assert.equal(await poll(),false);
+    await page.clock.runFor(3500);
+    await button("Approve plan and models").waitFor({timeout:5000});
+    assert.equal(sent.length,2);
+    assert.equal(launches,1);
+    assert.match(sent[1].message,/Plan my original request again/);
+    assert.doesNotMatch(sent[1].message,/private-unusable-reply/);
+    const records=await db.buildChatTurn.findMany({orderBy:{ordinal:"asc"}});
+    assert.equal(records.length,2);
+    assert.deepEqual(records.map(row=>row.t3Thread),[threadId,threadId]);
+    assert.doesNotMatch(JSON.stringify(records),/private-unusable-reply/);
+    assert.doesNotMatch(await page.locator("body").innerText(),/private-unusable-reply|private-thread/);
+    const fresh = records[1].workflow as {options:{mode:string;push:boolean}};
+    assert.equal(fresh.options.mode,"review");
+    assert.equal(fresh.options.push,false);
+    assert.equal(git("-C",tree,"rev-parse","HEAD"),baseline);
+    return;
+  }
   if (stopMode) {
     if (stopAt>1) {
       if (stopAt===3) assert.equal(await poll(),true);

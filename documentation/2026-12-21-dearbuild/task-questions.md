@@ -306,3 +306,13 @@ python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B scrip
 Live T3 support for the required parent metadata and a pending question on a writable child remains unverified. No live task ran.
 
 Strict TypeScript passed for 291 changed files and imports with a private Prisma client. The root instrumentation entry was excluded. Git whitespace checks passed. The existing Prisma SetNull warning remains.
+
+## Recover an unusable plan · 22 December 2026
+
+A completed planning turn could return prose or invalid step and model details. The relay then treated the result as uncertain. The owner could not ask for a replacement in DearBuild.
+
+The local candidate records a refusal only after the relay verifies the finished run, thread, model, clean checkout and unchanged revision. It discards the rejected reply. Changed revisions and malformed results outside planning still stop the relay for investigation.
+
+Choose **Request a new plan** to continue the original request in the same chat. The replacement requires review, even after an autonomous request. Automatic push stays off. A retry never approves a plan.
+
+The isolated Chrome journey started with an invalid autonomous reply. It checked one T3 launch, two turns in the same thread, no raw reply in storage or on screen, an unchanged commit and an explicit approval button. All 42 focused tests passed without skips. Strict TypeScript passed for five files and their imports. The run used simulated T3 and disposable PostgreSQL. This change needs a dashboard release and a matching Mac relay update.

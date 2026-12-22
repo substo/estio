@@ -143,8 +143,32 @@ test("Changed effort, runtime or invalid evidence stops the task",async () => {
   assert.equal(nextCommand({...direct,...refusal}),undefined);
   assert.throws(()=>taskResult(direct,"","",a,"b".repeat(40),JSON.stringify(response)));
   assert.throws(()=>taskResult(planned(), "", "", a, "b".repeat(40),JSON.stringify(response)));
-  assert.throws(()=>taskResult(planned(), "", "", a, a, "Starting..."));
   assert.throws(()=>taskResult({...planned(),stage:"implement"},"","",a,a,JSON.stringify(response)));
+});
+
+test("an unusable planning reply permits only a new owner-reviewed plan on the same clean head", () => {
+  const head = "a".repeat(40);
+  const w = planned();
+  for (const text of [
+    "Starting... private-output",
+    JSON.stringify({...response, what:"private-output", modelPlan:undefined}),
+    JSON.stringify({...response, what:"private-output", modelPlan:{...response.modelPlan, steps:[]}}),
+    JSON.stringify({...response, what:"private-output", steps:response.steps.slice(1)}),
+  ]) {
+    const outcome = taskResult(w, "", "", head, head, text);
+    assert.equal(outcome.result.ok, false);
+    assert.equal(outcome.head, head);
+    assert.equal(validatePlan(w, outcome.result), true);
+    assert.doesNotMatch(JSON.stringify(outcome), /private-output/);
+    const stopped = {...w, ...outcome};
+    assert.equal(nextCommand(stopped), undefined);
+    const next = advance(revisionRequest(stopped)!, stopped);
+    assert.equal(next.options.mode, "review");
+    assert.equal(next.options.push, false);
+    assert.throws(() => taskResult(w, "", "", head, "b".repeat(40), text));
+    for (const stage of ["implement", "verify", "push", "ship"] as const)
+      assert.throws(() => taskResult({...w,stage}, "", "", head, head, text));
+  }
 });
 
 test("T3 task keeps one isolated checkout and conversation when the planner, writer and reviewer change", async t => {

@@ -94,18 +94,24 @@ export function verifyRemote(checkout: string, branch: string, head: string) {
 }
 
 export function taskResult(w: Workflow, checkout: string, branch: string, before: string, after: string, text: string) {
-  const result = report.parse(JSON.parse(text.trim().replace(/^```(?:json)?\s*|\s*```$/g, "")));
-  if (w.stage==="plan" && w.directOnly && result.modelPlan?.steps.some(step => step.delegate)) {
-    // Preserve the same thread for replanning without ever storing an invalid
-    // approval or blocking the receipt queue on a permanently rejected plan.
-    check(after===before);
+  let value: unknown;
+  try { value = JSON.parse(text.trim().replace(/^```(?:json)?\s*|\s*```$/g, "")); }
+  catch { check(w.stage === "plan"); }
+  const parsed = report.safeParse(value);
+  // The caller has already checked the completed run, binding, clean tree
+  // and model. Only an unchanged planning turn can become a local refusal.
+  // Never send rejected output to the server or infer success from prose.
+  if (!parsed.success || !validatePlan(w, parsed.data)) {
+    check(w.stage === "plan" && after === before);
+    const unavailable = w.directOnly && parsed.data?.modelPlan?.steps.some(step => step.delegate);
     return {head:revision.parse(after),result:report.parse({ok:false,steps:[],
-      what:"The Mac rejected this plan before implementation.",
-      why:"The plan required a subagent that T3 could not confirm.",
-      how:"Request a revised plan for direct work or reconnect T3.",
+      what:"DearBuild could not verify the plan.",
+      why: unavailable ? "The plan required a subagent that T3 could not confirm." :
+        "The reply did not contain a valid set of steps and model choices.",
+      how:"Request a new plan in this chat. Review it before any edits start.",
       checks:"The task commit did not change."})};
   }
-  check(validatePlan(w, result));
+  const result = parsed.data;
   const head = revision.parse(after);
   if (w.stage === "implement" && result.ok) {
     check(head !== before);
