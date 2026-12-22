@@ -95,6 +95,7 @@ The pilot uses `DEARBUILD_OWNER_LOOKUP_ONLY=1`. Its standard Build commands stay
 | DEARBUILD_OWNER_PIN_CORRECTIONS_ENABLED | [Reattach or restore a pin](../2026-12-22-dearbuild/pin-correction.md) | Requires filing. It preserves the original selection. |
 | DEARBUILD_OWNER_GUIDANCE_ENABLED | Share a separately written proposal and review it | Requires filing and the [guidance service](guidance-runtime.md). Approving a proposal requires a second explicit action. |
 | DEARBUILD_OWNER_ROUTING_READ_ENABLED | Check delivery and preview advice | Requires the history switch and the same original author. No send or permission to act. |
+| DEARBUILD_OWNER_LIBRARY_LINKS_ENABLED | [Review existing Library features](../2026-12-22-dearbuild/library-feature-work.md) against the current page | Requires pilot setup and filing access. No automatic import, assignment or sharing. |
 | DEARBUILD_OWNER_ROUTING_AUDIT_ENABLED | Record owner feedback on routing | Requires filing and routing reads. No delivery permission. |
 | DEARBUILD_OWNER_ROUTING_WRITE_ENABLED | Request [conditional delivery](conditional-routing.md) | Requires filing, routing reads and a separately enrolled receiver. Keep closed without independent destination evidence. |
 | DEARBUILD_OWNER_COMPARISON_ENABLED | Compare two authorized Product observations | Requires the existing server-selected pair and verification key. No behavioral claim. |

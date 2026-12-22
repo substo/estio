@@ -103,6 +103,10 @@ The routing request carries the event ID. The chat request carries an opaque sin
 
 **Verification.** The [390 px Chrome journey](../../app/%28main%29/dearbuild/owner-task-filing.browser.test.ts) uses the real private handlers and disposable PostgreSQL. It checks a changed policy, paused project, missing authority, incomplete coverage, a new discussion, replay, two concurrent requests with different wording, the daily cap and lost response recovery. It also checks that an expired permission keeps the draft and requires a separate submission after renewal. Authentication, enrollment evidence and the Mac relay are simulated. No live discussion or model is involved.
 
+### Check open work from a filing
+
+Use [Check work and releases](../2026-12-22-dearbuild/library-feature-work.md) under **Review filing**. The first page shows the current owner's linked feature tasks. A planning check also accounts for other owners without exposing their tasks. A task waiting for publication blocks another plan for that feature. A release must include its commit before this check clears. The delivery record stays separate.
+
 ## Watch a busy discussion
 
 After choosing a purpose, select **Watch for availability** if the selected discussion is busy. DearBuild checks the discussion every 15 seconds for up to three minutes. A check must finish before the next timer starts. Select **Stop checking** to stop. Hiding the tab or leaving the view stops the timer. Closing the page leaves no background delivery task.
