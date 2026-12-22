@@ -211,6 +211,13 @@ test("isolated onboarding, independent devices, signed receipts and revocation",
   assert.deepEqual(opened.detail.history,before);
   await assert.rejects(recovered({action:"open",project:second}));
 
+  const ledger=await administer(reopened,first,"alice",{action:"export"});
+  assert.ok(Array.isArray(ledger.records));
+  const registrations=ledger.records.filter(row=>row.operation==="register-work");
+  assert.equal(registrations.length,1);
+  assert.equal(registrations[0].event,sharedWork);
+  assert.equal(registrations[0].payload,null);
+
   // Resume only the checked project. A replacement gets new grants, never
   // the old device's receipt, even with its project, event and exact body.
   const restored=await connectProjects("connector",dir,55439);
@@ -230,6 +237,7 @@ test("isolated onboarding, independent devices, signed receipts and revocation",
   await assert.rejects(submit({operation:"negotiate",capabilities:["read-context"]},null,randomUUID(),true),/Connection unavailable/);
   const fresh=(await submit({operation:"negotiate",capabilities},null)).event;
   const guide=await submit({operation:"read-guidance",feature:featureId,version:3},fresh);
+  assert.ok("guidance" in guide);
   assert.deepEqual(guide.guidance,{feature:featureId,version:3,number:2,status:"current",
     decision:{rule:"Keep one source and all notes",reason:"Protect notes",source:"Project interview 2"}});
   const work={operation:"register-work",thread:"same-thread",outcome:"Check Library"};
