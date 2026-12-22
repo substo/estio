@@ -23,6 +23,9 @@ export const planningOffer = z.object({
   product: z.object({ id: featureId, revision: z.number().int().positive().max(2147483647) }).strict(),
 }).strict();
 export type PlanningOffer = z.infer<typeof planningOffer>;
+export const filingPlan = planningOffer.pick({classificationRevision:true,product:true}).extend({
+  kind:z.literal("filing-plan"),threadId:z.string().uuid(),turnId:z.string().uuid(),
+});
 
 export const routingClarification = z.union([
   planningOffer,
@@ -54,6 +57,7 @@ export function describeClarification({ advice }: {advice:RoutingClarification["
 // A missing marker cannot turn an ordinary filing request into a confirmation.
 export const routingHeader = "x-dearbuild-routing";
 export const routingCommand = z.discriminatedUnion("operation", [
+  z.object({operation:z.literal("find-plan"), input:routingPreviewRequest}).strict(),
   z.object({operation:z.literal("compare"), input:routingPreviewRequest}).strict(),
   z.object({operation:z.literal("choose"), input:routingPreviewRequest, answer:clarificationAnswer}).strict(),
   z.object({operation:z.literal("defer"), input:routingPreviewRequest, answer:z.object({reservation:z.string().uuid()}).strict()}).strict(),
@@ -63,5 +67,6 @@ export const routingCommand = z.discriminatedUnion("operation", [
 ]);
 export type RoutingCommand = z.infer<typeof routingCommand>;
 export const routingResponse = z.union([
+  filingPlan,
   routingClarification, routingOffer, z.enum(["changed","busy","queued","held","uncertain","confirmed","rejected","cancelled"]),
 ]).nullable();

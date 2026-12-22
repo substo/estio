@@ -58,7 +58,7 @@ function lookupQuery(text: string): ProductLinkQuery | undefined {
 }
 
 export function OwnerLookupView({ initial, libraryLinks, pilotSetup, productRules, review, guidance }: { initial: OwnerLookup; libraryLinks?: boolean; productRules?: boolean; pilotSetup?: boolean; review?: ReactNode; guidance?: GuidanceCapability }) {
-  const { filedComments, productMemory, readWorkspace, readProductLink, invalidateWorkspace, isDenied } = useBuildRequests();
+  const { filedComments, productMemory, readWorkspace, readProductLink, invalidateWorkspace, isDenied, routing } = useBuildRequests();
   const routeComment = useRouteComment();
   const { capability, connect } = usePilotPins({ productMemory, isDenied });
   const [catalog, setCatalog] = useState(initial);
@@ -367,6 +367,8 @@ export function OwnerLookupView({ initial, libraryLinks, pilotSetup, productRule
             <SavedComments historyOnly visible={mapVisible}
               work={catalog.commentFiling && chatAccess?.snapshot.routes ? {
                 access: chatAccess, products,
+                findPlan: catalog.conditionalRouting && catalog.commentRouting
+                  ? input => routing({operation:"find-plan",input}) : undefined,
                 open: (product, initial) => {
                   setLinked({ product, app: "estio", initial });
                   navigate("chats");

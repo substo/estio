@@ -31,6 +31,7 @@ restore_dearbuild() (
     for table in original issuance claim; do require_data guidance_evidence "$table"; done
     require_data publication_history observation
     if applied 20261222110000_dearbuild_pin_correction; then require_data public BuildReviewPinCorrection; fi
+    if applied 20261223010000_dearbuild_review_plan_link; then require_data public BuildReviewPlanLink; fi
     if applied 20261222100000_dearbuild_routing_audit; then require_data public BuildRoutingAudit; fi
     # The optional discussion archive belongs to a separately enrolled host.
     # Recover its signatures only. Do not recover sender grants or the host.

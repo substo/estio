@@ -39,11 +39,11 @@ test("An unmatched request can start one separately worded Review plan", {skip:!
     archive:{receiptKey:()=>publicKey,lookup:async()=>null},
   };
   const input={action:"preview-review-note-routing",eventId:event.eventId,classificationRevision:1};
-  async function compare(){
+  async function compare(operation = "compare", classificationRevision = 1){
     const response=await POST(request({url:associationUrl,headers:{"sec-fetch-site":"same-origin",
       "x-forwarded-host":"estio.co","x-forwarded-proto":"https","x-forwarded-port":"443",
       "x-studio-tenant":null,cookie:"__session=fixture",[routingHeader]:"v1"},
-      body:JSON.stringify({operation:"compare",input})}));
+      body:JSON.stringify({operation,input:{...input,classificationRevision}})}));
     assert.equal(response.status,200);
     return response.json();
   }
@@ -91,13 +91,29 @@ test("An unmatched request can start one separately worded Review plan", {skip:!
   await db.buildTalk.create({data:talk});
   assert.equal((await post(pending,"v2")).status,409);
   await db.buildTalk.delete({where:{id:talk.id}});
+  // An unavailable link store must roll back the plan and leave no relay work.
+  const interrupted=await draft();
+  run('ALTER TABLE "BuildReviewPlanLink" ADD CONSTRAINT unavailable CHECK (false)');
+  try { assert.equal((await post(interrupted,"v3")).status,503); }
+  finally { run('ALTER TABLE "BuildReviewPlanLink" DROP CONSTRAINT unavailable'); }
+  assert.equal(await db.buildChatTurn.count({where:{id:interrupted.turnId}}),0);
+  assert.equal(await relay(poll),null);
   // Different wording and new browser IDs still compete for the same feature.
   const a=await draft(), b={...await draft(),question:"Summarize the import state."};
+  assert.equal(await compare("find-plan"),null);
   const attempts=await Promise.all([post(a,"v2"),post(b,"v2")]);
   assert.deepEqual(attempts.map(r=>r.status).sort(),[200,409]);
   const {threadId,turnId}=attempts[0].status===200?a:b;
+  assert.equal(await db.buildReviewPlanLink.count(),1);
+  assert.deepEqual(await compare("find-plan"),{kind:"filing-plan",threadId,turnId,product:a.product,classificationRevision:1});
+  process.env.DEARBUILD_CHAT_TASKS_ENABLED="0";
+  try { assert.equal(await compare("find-plan"),null); }
+  finally { process.env.DEARBUILD_CHAT_TASKS_ENABLED="1"; }
   assert.equal((await post({action:"cancel",threadId,turnId},"v2")).status,200);
   assert.equal(await relay(poll),null);
+  const replay=await draft();
+  assert.equal((await post({...replay,threadId,turnId,question:attempts[0].status===200?a.question:b.question},"v3")).status,409);
+  assert.equal(await db.buildReviewPlanLink.count(),1);
   limitPerDay=1;
   assert.notEqual((await compare()).advice,"plan");
   limitPerDay=10;
@@ -169,6 +185,9 @@ test("An unmatched request can start one separately worded Review plan", {skip:!
     FROM "BuildChatTurn" CROSS JOIN (VALUES (1,'plan'),(2,'implement'),(3,'verify'),(4,'push'),(5,'ship')) AS steps(n,stage)
     WHERE id='${turnId}'`);
   assert.notEqual((await compare()).advice,"plan","a handoff cannot prove publication");
+  const past=await db.buildChatTurn.findFirstOrThrow({where:{threadId:earlier,ordinal:1}});
+  await assert.rejects(db.buildReviewPlanLink.create({data:{turnId:past.id,projectId:event.projectId,
+    eventId:event.eventId,classificationRevision:1}}),/Invalid filing plan source/);
   assert.equal((await post(issuedBeforeHandoff,"v3")).status,409);
   const release=(n:number)=>({revision:String(n).repeat(40),buildId:"fixture-"+n,fingerprint:"f".repeat(64),
     slot:n%2 ? "blue" as const : "green" as const, at:"2026-12-21T1"+n+":00:00+00:00"});
@@ -289,6 +308,30 @@ test("An unmatched request can start one separately worded Review plan", {skip:!
   assert.equal(await db.buildJob.count(),0);
   assert.equal(await db.buildReviewNote.count(),1);
 
+  const linkCount=await db.buildReviewPlanLink.count();
+  const turnCount=await db.buildChatTurn.count();
+  const expected={kind:"filing-plan",threadId:turn.threadId,turnId:turn.id,classificationRevision:1,product:other.product};
+  assert.deepEqual(await compare("find-plan"),expected);
+  assert.equal(await compare("find-plan",2),null);
+  await assert.rejects(db.buildReviewPlanLink.delete({where:{turnId:turn.id}}));
+  // A new browser must find the submitted task after a lost reply. Do not
+  // guess from the other plans and published work for this same feature.
+  const reopen=(await session(390)).page;
+  reopen.setDefaultTimeout(7500);
+  const press=(name:string)=>reopen.getByRole("button",{name,exact:true}).press("Enter");
+  await press("Saved comments");
+  await reopen.getByRole("button",{name:/^Library page/}).press("Enter");
+  await press("Review filing");
+  await press("Check work and releases");
+  const findPlan="Find latest plan from this filing";
+  const readTask=reopen.waitForRequest(r=>r.url().endsWith("/api/build/owner-chat") && r.postDataJSON().action==="read");
+  await press(findPlan);
+  assert.equal((await readTask).postDataJSON().threadId,turn.threadId);
+  await reopen.getByRole("heading",{name:goal,exact:true}).waitFor();
+  assert.equal(await db.buildChatTurn.count(),turnCount);
+  assert.equal(await db.buildReviewPlanLink.count(),linkCount);
+  await reopen.close();
+
   // The dialog can close while access is being checked. A late denial still clears the private Workspace.
   const desktop=(await session(1440)).page;
   const click=(name:string)=>desktop.getByRole("button",{name,exact:true}).click();
@@ -320,6 +363,7 @@ test("An unmatched request can start one separately worded Review plan", {skip:!
   const task=work.getByRole("region",{name:"Open Ask AI tasks"}).getByText(goal,{exact:true});
   await task.waitFor();
   await fixture.fileUnder(1,fixture.search);
+  assert.equal(await compare("find-plan"),null);
   await task.click();
   await page.getByText(/The filing or feature changed/).waitFor();
   assert.equal(await work.count(),0);
@@ -329,6 +373,16 @@ test("An unmatched request can start one separately worded Review plan", {skip:!
   await activity.getByText(/No completed edits linked/).waitFor();
   await work.getByText(/No open Ask AI tasks linked/).waitFor();
   assert.doesNotMatch(await work.innerText(),/Show import progress|Explain what changes/);
+  await button(findPlan).click();
+  await work.getByText(/No plan link is available/).waitFor();
+  assert.equal(await db.buildReviewPlanLink.count(),linkCount);
   assert.equal(sent.length,1);
   assert.equal(await db.buildRoutingAttempt.count(),0);
+  run(`UPDATE "BuildProjectMember" SET "revokedAt"=now() WHERE "userId"='${entry.actor.internalUserId}'`);
+  const denied=await POST(request({url:associationUrl,headers:{"sec-fetch-site":"same-origin",
+    "x-forwarded-host":"estio.co","x-forwarded-proto":"https","x-forwarded-port":"443",
+    "x-studio-tenant":null,cookie:"__session=fixture",[routingHeader]:"v1"},
+    body:JSON.stringify({operation:"find-plan",input})}));
+  assert.equal(denied.status,403);
+  assert.ok(!(await denied.text()).includes(turn.threadId));
 });

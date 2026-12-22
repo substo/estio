@@ -26,6 +26,7 @@ export async function taskHarness(t: TestContext, {request, sql}:Pick<Awaited<Re
   sql("-f", "prisma/migrations/20261220130000_dearbuild_chat_tasks/migration.sql");
   sql("-f","prisma/migrations/20261221170000_dearbuild_chat_input/migration.sql");
   sql("-f","prisma/migrations/20261222120000_dearbuild_task_access/migration.sql");
+  sql("-f","prisma/migrations/20261223010000_dearbuild_review_plan_link/migration.sql");
   sql("-f","prisma/migrations/20261221140000_dearbuild_task_preferences/migration.sql");
   const model = "gpt-6.2-sol", secret = randomBytes(32).toString("hex");
   Object.assign(process.env, {

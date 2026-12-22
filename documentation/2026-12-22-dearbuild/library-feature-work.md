@@ -31,6 +31,22 @@ A pending release request keeps the feature busy for new Library planning. A dif
 
 The [work view](../../app/%28main%29/dearbuild/filed-feature-work.tsx) rechecks the filing after each page and before navigation. A correction can invalidate the results. Use **Refresh filing** to see the new selection. A late access denial closes the private workspace. Idle results remain snapshots. The owner can return to Product from linked chats. Drafts remain in memory in this tab while moving between these views.
 
+### Find the plan started from a filing
+
+Open **Saved comments**. Select the original request, then **Review filing → Check work and releases → Find latest plan from this filing**. The shortcut opens the most recent task submitted from this revision of the request. The list below still shows related work for the whole feature. **Check delivery** reports discussion delivery separately.
+
+The shortcut requires the existing owner, task, filing and routing capabilities. A missing link can mean the task predates this change. A correction starts a different filing revision, even if the owner later selects the original feature again. An old task remains in Chats under its own permissions.
+
+Only the separate **Create plan** action can establish a link. The server verifies the one-use offer and the current request. It inserts the link and the new first turn in one transaction. Failure rolls back both inserts. Replaying a turn cannot connect an existing task to a comment. The [migration](../../prisma/migrations/20261223010000_dearbuild_review_plan_link/migration.sql) adds an immutable relation and an index. It does not infer previous links from the feature, question or date.
+
+The private filing handler checks the latest revision, author, session and feature. The chat reader checks the ownership and account versions and the chat policy. A mismatch withholds the link. The browser checks the first turn and refreshes the filing before opening Chats. Neither the relay prompt nor the chat read needs the event ID. The owner writes the planning request separately. Opening the link cannot resume a stopped task or authorize a send.
+
+Apply the migration before using the new writer. Keep the table during an application rollback. Older writers cannot record links. After a restore, check owner access again. Recovered queued or sending turns stay uncertain.
+
+The [owner journey](../../app/%28main%29/dearbuild/owner-task-filing.browser.test.ts) verified the exact task from a fresh 390 px browser after a lost response. It covered a competing plan, an unavailable link table, a completed unrelated task, a filing correction and revoked membership. There was no additional send. The 18 focused files passed 97 checks with zero skips. Strict TypeScript passed for the eight changed TypeScript files and their imports.
+
+The [migration rehearsal](../../scripts/test-dearbuild-project-migration.cjs) passed on empty, populated, repeated and restored databases. The recovery test rejected a missing link table entry. A complete restore preserved the link and the Review options without restarting the task. Four backup tests passed. Prisma retained the existing SetNull warning. The checks used disposable PostgreSQL 17.10, offline Chrome and simulated sign-in and relay responses.
+
 ## Connect an existing pilot feature
 
 The catalog import confirms product identities. Filing also requires a current, confirmed relationship to the Studio Library page. A deployed file or a matching label alone cannot confirm that relationship.

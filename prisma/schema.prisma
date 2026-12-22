@@ -4533,6 +4533,7 @@ model BuildReviewNoteAssociation {
   edgeRevision       String?
   routingAttempts    BuildRoutingAttempt[]
   routingAudits      BuildRoutingAudit[]
+  sourcePlans        BuildReviewPlanLink[]
   guidanceConsents   BuildReviewGuidanceConsent[]
 
   @@id([projectId, eventId, revision])
@@ -4845,7 +4846,20 @@ model BuildChatPreference {
   @@id([projectId, userId, ownerVersion])
 }
 
+model BuildReviewPlanLink {
+  turnId                 String @id @db.Uuid
+  turn                   BuildChatTurn @relation(fields: [turnId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  projectId              String
+  eventId                String
+  classificationRevision Int
+  filing                 BuildReviewNoteAssociation @relation(fields: [projectId, eventId, classificationRevision], references: [projectId, eventId, revision], onDelete: Restrict, onUpdate: Restrict)
+  recordedAt             DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(3)
+
+  @@index([projectId, eventId, classificationRevision, recordedAt(sort: Desc), turnId(sort: Desc)], map: "BuildReviewPlanLink_source")
+}
+
 model BuildChatTurn {
+  sourceLink     BuildReviewPlanLink?
   taskAccess     String?
   askInput       Json?
   workflow       Json?

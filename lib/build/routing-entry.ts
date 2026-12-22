@@ -60,6 +60,7 @@ function buildRoutingEntry(enrollment: RoutingEnrollment, native?: Transactional
     async function apply(c:RoutingCommand) {
       if (c.operation==="recover") return recoverRoutingReceipt(request,c.eventId,enrollment.archive);
       const {input}=c;
+      if (c.operation==="find-plan") return plans ? plans.lookup(owner,input) : null;
       if (c.operation==="cancel-wait") return (await queue?.status(owner,input,c.id)) ?? "changed";
       if (c.operation==="compare") {
         const waiting=await queue?.status(owner,input);
@@ -105,7 +106,7 @@ function buildRoutingEntry(enrollment: RoutingEnrollment, native?: Transactional
     }
     const result=routingResponse.parse(await apply(command));
     await owner.run(null,false,async()=>null);
-    if ((command.operation==="compare" || command.operation==="choose") && result && typeof result==="object")
+    if ((command.operation==="compare" || command.operation==="choose") && result && typeof result==="object" && "advice" in result)
       observeRoutingPreview(entry,command.input,result.advice);
     return {result} as const;
   });

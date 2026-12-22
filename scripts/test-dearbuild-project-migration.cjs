@@ -187,7 +187,8 @@ async function clients(db, Old, Current, populated, PreConsent) {
     assert.equal(await current.buildChatRelay.count(), history ? 1 : 0);
     assert.equal(await current.buildChatTurn.count(), history ? 1 : 0);
     assert.equal(await current.buildRoutingDispatch.count(), 0);
-    for (const name of ["BuildChatPreference", "BuildChatRelay", "BuildChatTurn", "BuildRoutingDispatch", "BuildRoutingAudit", "BuildReviewPinCorrection"]) {
+    assert.equal(await current.buildReviewPlanLink.count(), 0);
+    for (const name of ["BuildChatPreference", "BuildChatRelay", "BuildChatTurn", "BuildRoutingDispatch", "BuildRoutingAudit", "BuildReviewPinCorrection", "BuildReviewPlanLink"]) {
       await assert.rejects(old.$queryRawUnsafe(`SELECT * FROM "${name}"`), /permission denied/);
     }
     const projectId = pilot;
@@ -585,6 +586,16 @@ function installOwnerWorkflow(db, all) {
     assert.equal(sql(db, "SELECT pg_get_functiondef('review_admission.sample_guidance()'::regprocedure)"), source);
   }
   apply(db, coexist);
+  const planLink = migration("20261223010000_dearbuild_review_plan_link");
+  const beforeLinks = snapshot(db, all, false);
+  if (db === "populated") {
+    rejected(db, fs.readFileSync(planLink, "utf8").replace(/^COMMIT;$/m,"SELECT 1/0; COMMIT;"), "division by zero");
+    assert.equal(sql(db, "SELECT to_regclass('\"BuildReviewPlanLink\"') IS NULL"), "t");
+  }
+  apply(db, planLink);
+  assert.deepEqual(snapshot(db, all, false), beforeLinks);
+  all.push("BuildReviewPlanLink");
+  assert.equal(sql(db,'SELECT count(*) FROM "BuildReviewPlanLink"'),"0");
   assert.equal(sql(db, reader), identity);
   assert.equal(sql(db, "SELECT xmin, * FROM review_admission.gate"), gate);
   checkGuidanceAdmission(db);
@@ -708,13 +719,26 @@ function recoveryDrill() {
   sql("archived", `
     CREATE ROLE estio_owner NOLOGIN;
     ${sampleOriginal};
-    ${sampleFiling};
+    INSERT INTO "BuildNode" (id,revision,spec,"updatedAt") VALUES
+      ('file-'||repeat('b',24),1,jsonb_build_object('kind','page','route','/studio/library','app','estio',
+        'sourceRevision',repeat('a',40)||':'||repeat('c',64)),now()),
+      ('import',1,'{"kind":"feature","app":"estio","coverage":"confirmed","naming":"owner",
+        "productIdentity":{"primaryArea":"Studio","confirmations":[{"actorId":"account"}]}}',now());
+    INSERT INTO "BuildEdge" (id,"fromId","toId",kind,evidence) VALUES
+      ('contains-import','file-'||repeat('b',24),'import','contains',
+        '{"coverage":"confirmed","source":"owner","revision":"fixture"}');
+    INSERT INTO "BuildReviewNoteAssociation" ("projectId","eventId",revision,"expectedRevision","changeId",
+      "authorId","editionKey",disposition,"evidenceDigest","inventoryHead","pageId","pageRevision","pageSourceRevision",
+      "featureId","featureRevision","edgeId","edgeSource","edgeRevision")
+      SELECT "projectId","eventId",1,0,gen_random_uuid()::text,"reviewerId","editionKey",'request',
+        'library-v1:'||repeat('1',64),repeat('a',40),'file-'||repeat('b',24),1,repeat('a',40)||':'||repeat('c',64),
+        'import',1,'contains-import','owner','fixture' FROM "BuildReviewNote";
     INSERT INTO "BuildReviewPinCorrection" ("projectId","eventId",revision,"changeId",target)
       SELECT "projectId","eventId",1,gen_random_uuid(),'studio.library.search' FROM "BuildReviewNote";
     INSERT INTO "BuildRoutingAudit" ("projectId","eventId",revision,"changeId","classificationRevision",
       comparison,sequence,"attemptFiling",delivery,"reportedAdvice","serverAdvice","previewedAt",assessment)
-      SELECT "projectId","eventId",1,gen_random_uuid(),revision,'removed',0,0,'no-evidence',
-        'removed','removed',now(),'blocked' FROM "BuildReviewNoteAssociation";
+      SELECT "projectId","eventId",1,gen_random_uuid(),revision,'matched',0,0,'no-evidence',
+        'plan','plan',now(),'right' FROM "BuildReviewNoteAssociation";
     CREATE TABLE public._prisma_migrations (migration_name text, finished_at timestamp DEFAULT now(), rolled_back_at timestamp);
     INSERT INTO public._prisma_migrations(migration_name) VALUES ${[...applied.get("populated")].map(name => "('" + name + "')").join(",")};
     UPDATE review_admission.gate SET generation=gen_random_uuid(), serving='{}';
@@ -730,7 +754,13 @@ function recoveryDrill() {
       'model','fixture','question','evidence',state,CASE WHEN state='sending' THEN gen_random_uuid() END
       FROM "BuildProjectMember" CROSS JOIN (VALUES ('queued'),('sending')) AS s(state);
     UPDATE "BuildChatTurn" SET "askInput"='{"waiting":true,"pendingReply":["temporary"]}' WHERE status='sending';
-    UPDATE "BuildChatTurn" SET workflow='{"waiting":true,"pendingReply":["temporary"],"stage":"plan"}' WHERE status='queued'`);
+    UPDATE "BuildChatTurn" SET "productId"='import',revision=1,
+      workflow='{"waiting":true,"pendingReply":["temporary"],"stage":"plan","options":{"mode":"review","push":false}}'
+      WHERE status='queued';
+    INSERT INTO "BuildReviewPlanLink" ("turnId","projectId","eventId","classificationRevision")
+      SELECT t.id,a."projectId",a."eventId",a.revision FROM "BuildChatTurn" t
+      JOIN "BuildReviewNoteAssociation" a ON a."projectId"=t."projectId" AND a."authorId"=t."userId"
+      WHERE t.status='queued'`);
   run("pg_dump", "-Fc", "-f", "database.dump", "archived");
   const toc = run("pg_restore", "--list", "database.dump") + "\n";
   const list = path.join(root, "database.toc");
@@ -748,6 +778,8 @@ function recoveryDrill() {
   expectFailure("Missing DearBuild archive data for public.BuildRoutingAudit");
   fs.writeFileSync(list, toc.replace(" TABLE DATA public BuildReviewPinCorrection ", " missing "));
   expectFailure("Missing DearBuild archive data for public.BuildReviewPinCorrection");
+  fs.writeFileSync(list, toc.replace(" TABLE DATA public BuildReviewPlanLink ", " missing "));
+  expectFailure("Missing DearBuild archive data for public.BuildReviewPlanLink");
   fs.writeFileSync(list, toc.replace(" TABLE DATA guidance_evidence claim ", " missing "));
   expectFailure("Missing DearBuild archive data");
   fs.writeFileSync(list, toc);
@@ -766,7 +798,7 @@ function recoveryDrill() {
   checkGuidanceAdmission("recovery", "review_admission.claim_ingress(text,text,bigint)");
   for (const from of ["publication_history.observation t", "guidance_evidence.issuance t", "guidance_evidence.claim t",
     '"BuildReviewPinCorrection" t', '"BuildRoutingAudit" t', '"BuildReviewNote" t', '"BuildReviewNoteAssociation" t',
-    '"BuildChatPreference" t', `"BuildChatTurn" t WHERE status='answered'`]) {
+    '"BuildReviewPlanLink" t', '"BuildChatPreference" t', `"BuildChatTurn" t WHERE status='answered'`]) {
     const read = `SELECT to_jsonb(t) FROM ${from}`;
     assert.ok(sql("archived", read));
     assert.equal(sql("recovery", read), sql("archived", read));
@@ -776,7 +808,9 @@ function recoveryDrill() {
   }
   assert.equal(sql("recovery", `SELECT count(*) FROM "BuildChatTurn" WHERE status='uncertain' AND claim IS NULL`), "2");
   assert.equal(sql("recovery", `SELECT count(*) FROM "BuildChatTurn" WHERE "askInput" IS NOT NULL OR workflow ? 'pendingReply'`),"0");
-  assert.equal(sql("recovery", `SELECT count(*) FROM "BuildChatTurn" WHERE workflow='{"stage":"plan"}'`),"1");
+  assert.equal(sql("recovery", `SELECT count(*) FROM "BuildChatTurn" t
+    JOIN "BuildReviewPlanLink" l ON t.id=l."turnId"
+    WHERE t.status='uncertain' AND t.workflow='{"stage":"plan","options":{"mode":"review","push":false}}'`),"1");
   expectFailure("already exists");
   console.log("Private restore retained history, closed grants and suppressed replay");
 }

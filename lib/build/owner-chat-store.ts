@@ -182,6 +182,25 @@ function displayedGuidance(evidence: string, app: Turn["app"], project: string, 
 function scope(o: Identity) {
   return Prisma.sql`"projectId" = ${o.projectId} AND "userId" = ${o.userId} AND "ownerVersion" = ${o.ownerVersion}::uuid`;
 }
+
+// A later filing must not inherit an older task, even on the same feature.
+// Check the newest link first. Never fall back to another owner's or an older plan.
+export async function linkedFilingPlan(tx: Tx, actor: BuildAdmin, project: string, eventId: string,
+  classificationRevision: number, product: {id: string; revision: number}) {
+  const config = chatPolicy();
+  if (!config?.tasks) return null;
+  const o = await owner(tx, project, actor.internalUserId, actor.clerkUserId);
+  if (!o) throw new BuildForbidden();
+  const [row] = await tx.$queryRaw<{threadId: string; turnId: string}[]>`
+    SELECT "threadId", id AS "turnId" FROM public."BuildChatTurn"
+    WHERE ${scope(o)} AND "accountVersion"=${o.accountVersion} AND policy=${config.policy}
+      AND id=(SELECT "turnId" FROM public."BuildReviewPlanLink"
+        WHERE "projectId"=${project} AND "eventId"=${eventId} AND "classificationRevision"=${classificationRevision}
+        ORDER BY "recordedAt" DESC, "turnId" DESC LIMIT 1)
+      AND app='estio' AND "productId"=${product.id} AND revision=${product.revision}
+      AND ordinal=1 AND workflow @> '{"stage":"plan","options":{"mode":"review","push":false}}'`;
+  return row ?? null;
+}
 // Read only the verifier immediately following this edit. Corrections can
 // produce multiple commits in one chat. Never borrow another commit's checks.
 // The unique (threadId, ordinal) index bounds this lookup to one row.
@@ -550,6 +569,8 @@ async function enqueue(tx: Tx, o: Identity, config: Policy, input: Send, evidenc
   const [last] = await tx.$queryRaw<Turn[]>`SELECT * FROM "BuildChatTurn"
     WHERE ${scope(o)} AND "threadId" = ${input.threadId}::uuid ORDER BY ordinal DESC LIMIT 1 FOR UPDATE`;
   if (last?.id === input.turnId) {
+    // A fresh filing offer cannot claim an existing turn through replay.
+    requireCurrent(!input.fromFiling);
     const [parent] = await tx.$queryRaw<Turn[]>`SELECT * FROM "BuildChatTurn"
       WHERE ${scope(o)} AND "threadId"=${input.threadId}::uuid AND ordinal=${last.ordinal - 1}`;
     requireCurrent((parent?.id ?? null) === input.previous);
@@ -772,13 +793,15 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
   }
   return db.$transaction(async tx => {
     let confirmPlan:(()=>boolean)|undefined;
+    let linkPlan:(()=>Promise<void>)|undefined;
     if (input.action==="send" && input.fromFiling) {
       requireCurrent(request && releaseRead==="v2" && config.tasks);
       const { routingEntry } = await import("./routing-entry");
       const handler=routingEntry();
       const current=await handler?.plans?.consume(tx,request,actor,input);
       requireCurrent(current);
-      confirmPlan=()=>routingEntry()===handler && current();
+      confirmPlan=()=>routingEntry()===handler && current.valid();
+      linkPlan=current.link;
     }
     const o = await owner(tx, project, actor.internalUserId, actor.clerkUserId);
     if (!o) throw new BuildForbidden();
@@ -822,6 +845,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
         requireCurrent(current?.tasks && current.policy === config.policy && releaseRead === "v2");
         throw new OpenTaskConflict(duplicate);
       }
+      await linkPlan?.();
     }
     if (input.action === "cancel") {
       // The relay claims with FOR UPDATE. Never report a running turn as cancelled.

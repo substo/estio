@@ -4,7 +4,7 @@ import { isDeepStrictEqual as same } from "node:util";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { publishedLookup } from "./chat-task-server";
-import { activePlanner } from "./owner-chat-store";
+import { activePlanner, linkedFilingPlan } from "./owner-chat-store";
 import type { ChatRequest } from "./owner-chat-api";
 import { ownerMode, type BuildAdmin } from "./project-access";
 import { lockedPlanningNote, type PinnedLibraryOwner, type SavedNote } from "./review-note-history";
@@ -99,6 +99,19 @@ type Held = Pick<Proof,"scope"|"grant"> & { authority:string; expires:number; in
 export function planningReview(readers:Readers) {
   const held = new Map<string,Held>();
   return {
+    async lookup(owner:PinnedLibraryOwner,input:RoutingPreviewRequest) {
+      if (ownerMode() !== "lookup") return null;
+      const {eventId, classificationRevision} = input;
+      return owner.run(eventId,false,async(tx,note,author,project)=>{
+        if (project!=="estio-pilot" || note.edition!=="estio" || note.eventId!==eventId) return null;
+        const selected=await currentRoutingSelection(tx,{projectId:project,eventId,editionKey:"estio"},author);
+        if (selected?.disposition!=="request" || selected.selection.revision!==classificationRevision) return null;
+        const {id,revision}=selected.selection.subject;
+        const product={id,revision};
+        const linked=await linkedFilingPlan(tx,owner.actor,project,eventId,classificationRevision,product);
+        return linked ? {kind:"filing-plan",classificationRevision,product,...linked} : null;
+      });
+    },
     async offer(owner:PinnedLibraryOwner,input:RoutingPreviewRequest) {
       if (ownerMode() !== "lookup") return;
       const result = await owner.run(input.eventId,false,(tx,note,author,project)=>
@@ -124,7 +137,17 @@ export function planningReview(readers:Readers) {
       if (!note) return;
       const next=await basis(tx,note,actor.internalUserId,saved.scope.projectId,saved.input,readers,"submit");
       if (!next || !same(next.scope,saved.scope) || !same(next.grant,saved.grant)) return;
-      return ()=>saved.expires>Date.now() && next.current();
+      return {
+        valid:()=>saved.expires>Date.now() && next.current(),
+        // Invoked only after a new insert, in the same transaction. The
+        // browser supplies neither the source identifiers nor a prior task.
+        async link() {
+          const {projectId,eventId,classificationRevision}=next.scope;
+          await tx.$executeRaw`INSERT INTO public."BuildReviewPlanLink"
+            ("turnId","projectId","eventId","classificationRevision")
+            VALUES (${input.turnId}::uuid,${projectId},${eventId},${classificationRevision})`;
+        },
+      };
     },
   };
 }
