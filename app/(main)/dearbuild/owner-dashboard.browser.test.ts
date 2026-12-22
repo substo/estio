@@ -204,6 +204,7 @@ for (const width of [390, 1440]) test(`Home groups confirmed records and keeps a
   await guide.press("Enter");
   await explanation.waitFor();
   await page.getByText(/Only T3 Code can accept command permissions/).waitFor();
+  await page.getByText(/Choose an edition and open Linked chats and changes/).waitFor();
   await page.getByText(/A release request alone does not confirm publication/).waitFor();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
   await guide.press("Space");

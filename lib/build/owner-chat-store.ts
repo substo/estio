@@ -557,9 +557,9 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
     const activeOnly = browse?.kind === "active";
     if (activeOnly) requireCurrent(config.tasks);
     const before = browse?.before;
-    const threads = await tx.$queryRaw<{ id: string; title: string; app: Turn["app"]; model: string; productRevision?: number; productId: string | null; updated: Date; currentTask: Turn["workflow"]; askWaiting:"answer"|"native"|"submitted"|null; delivery: string }[]>`
+    const threads = await tx.$queryRaw<{ id: string; title: string; app: Turn["app"]; model: string; productRevision?: number | null; productId: string | null; updated: Date; currentTask: Turn["workflow"]; askWaiting:"answer"|"native"|"submitted"|null; delivery: string }[]>`
       SELECT "threadId" AS id, left(question,90) AS title, app,model,"productId",
-        ${linked ? Prisma.sql`revision AS "productRevision",` : Prisma.empty} last AS updated, "currentTask", "askWaiting", delivery FROM (
+        ${linked || releaseRead === "v2" ? Prisma.sql`revision AS "productRevision",` : Prisma.empty} last AS updated, "currentTask", "askWaiting", delivery FROM (
         SELECT "threadId",question,app,model,"productId",revision,ordinal,max(updated) OVER (PARTITION BY "threadId") AS last,
           first_value(CASE WHEN workflow IS NULL AND status='sending' AND "askInput" IS NOT NULL
               AND updated > clock_timestamp()-interval '45 seconds' THEN
@@ -626,7 +626,8 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
       ...(legacy && releaseRead === "v2" ? { relayIssue: "upgrade" } : {}),
       page: browse ? {request:browse, more} : undefined,
       preferences, online: models.length > 0 || choices.length > 0, ...(active ? { busy: true } : {}), models, ...(config.tasks ? { routes: choices, changes: recent?.entries, releaseHistoryPartial: recent?.partial ? true : undefined } : {}),
-      threads: threads.map(({currentTask, askWaiting, delivery, ...t}) => ({ ...t,
+      threads: threads.map(({currentTask, askWaiting, delivery, productRevision, ...t}) => ({ ...t,
+        ...(productRevision && t.productId ? {productRevision} : {}),
         ...(releaseRead==="v2" && askWaiting ? {askWaiting} : {}), updated: t.updated.toISOString(),
         task: config.tasks ? taskStatus(t.id === selected ? latest ?? null : currentTask,delivery,recent?.wasPublished) : undefined })),
       thread: selected ? { id: selected, publication: recent?.publication, turns: turns.map(({evidence,app,askInput,...t}) => ({ ...t,

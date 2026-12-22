@@ -18,6 +18,7 @@ export function RecentChanges({
   busy,
   releaseNotice,
   product,
+  refreshProduct,
 }: {
   title: React.RefObject<HTMLHeadingElement | null>;
   snapshot: ChatSnapshot;
@@ -28,6 +29,7 @@ export function RecentChanges({
   busy: boolean;
   releaseNotice?: string;
   product?: ChangeRequest["product"];
+  refreshProduct?: () => void;
 }) {
   const focus = useRef(false);
   const [cursor, setCursor] = useState<Cursor>({ index: 0, version: null });
@@ -116,6 +118,9 @@ export function RecentChanges({
         <p role="status" className="mt-2 text-sm">
           Couldn’t verify this page. Refresh changes to return to the newest records.
         </p>
+      )}
+      {failed && refreshProduct && (
+        <FormButton size="sm" onClick={refreshProduct}>Refresh Product</FormButton>
       )}
       {!loading && !failed && !changes.length && (
         <p className="mt-2 text-sm text-form-muted">

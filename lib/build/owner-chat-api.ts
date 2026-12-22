@@ -92,7 +92,7 @@ const summary = z.object({
   id: uuid, title: z.string().min(1).max(200), app: edition, productId: id.nullable(),
   task: z.object({ label: prose(100), state: z.enum(["attention","running","done"]) }).strict().optional(),
   model: chatModel, updated: z.string().datetime(),
-}).strict();
+}).strict().refine(row => !row.productRevision || !!row.productId);
 const change = z.object({
   product: chatProduct.optional(),
   thread: uuid.nullable(), app: z.enum(["estio","substo","both","platform"]),

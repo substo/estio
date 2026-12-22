@@ -52,3 +52,15 @@ The rerun at `f88c82a6d` passed 81 checks with zero skips. This count overlaps t
 ```bash
 python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B scripts/test-dearbuild-combined.py 'app/(main)/dearbuild/'{owner-change-history,owner-chat,owner-dashboard,owner-chat-pages,owner-chat-tasks,owner-task-relay,owner-task-recovery,owner-task-lost-reply,owner-task-autonomous,owner-chat-journey}.browser.test.ts lib/build/{owner-chat.db,owner-panels-api,owner-panels.db,release-ancestry}.test.ts lib/build/release-evidence.test.ts scripts/build/{chat-inquiry,chat-delegation,chat-task-bridge,t3-mcp}.test.ts
 ```
+
+## Product history
+
+Choose the feature or process in Product. Select the edition for a shared record. Open **Linked chats and changes**. The first page contains up to 50 conversations started with that selection. Use **Older chats** to find earlier conversations. The list includes questions and tasks. A name match or an advisory answer cannot attach a conversation.
+
+**View linked changes** shows successful edits and their available checks. Open a row to see what changed, why, how and which checks ran. **Open task** shows the original thread. **Back to changes** returns to the expanded row on the same page. **Open in Product** selects the current record in the conversation’s edition. This can change the context for an unsent question. The text stays in the tab.
+
+The private chat handler verifies the active owner and the confirmed Product record on each filtered read. Both reads require one edition. They include earlier revisions of the same stable ID after a rename. They exclude unlinked releases, other features, other editions and work from a previous membership. The 512-action limit applies after this filter. Absence from the list cannot establish that the feature never changed.
+
+The browser checks the returned ID, revision and edition. Each linked chat and change carries its original Product revision. An earlier revision remains readable. Start new work against the current feature. If the record changes during paging, refresh Product and open its current record. The original task, approvals and releases remain unchanged. Clients without the v2 read header keep their previous unfiltered response shape.
+
+The [PostgreSQL and Chrome test](../../app/%28main%29/dearbuild/owner-product-work.browser.test.ts) uses 52 attributed Estio changes, one earlier question, another edition, two unrelated records and a previous membership. It checks three change pages, two chat pages and a rename. A simulated release supplies publication evidence. The test compares every stored chat turn before and after the reads. It sends no prompt to a model.

@@ -23,6 +23,7 @@ type OwnerChatProps = {
   onAvailable?: (ready:boolean) => void;
   linked?: { product: LookupProduct; app: Edition };
   returnProduct?: () => void;
+  openProduct?: (item: LookupProduct, app: Edition) => void;
   allChats?: () => void;
   products?: LookupProduct[];
   refreshProducts?: () => void;
@@ -68,7 +69,7 @@ function ModeOptions() {
   return <><option value="ask">Ask only</option><option value="review">Review plan</option><option value="auto">Autonomous</option></>;
 }
 
-export function OwnerChat({ visible = true, onAttention, onAvailable, linked, returnProduct, allChats, products, refreshProducts, contextRequest = 0, navigate, view, app, product, draft, setDraft }: OwnerChatProps) {
+export function OwnerChat({ visible = true, onAttention, onAvailable, linked, returnProduct, openProduct, allChats, products, refreshProducts, contextRequest = 0, navigate, view, app, product, draft, setDraft }: OwnerChatProps) {
   const [homeThread, setHomeThread] = useState<string>();
   const changeOpener = useRef<HTMLElement | null>(null);
   const changeHeading = useRef<HTMLHeadingElement>(null);
@@ -301,7 +302,9 @@ export function OwnerChat({ visible = true, onAttention, onAvailable, linked, re
   </>;
 
   const active = useChatPages(session.snapshot, session.request, "active", app, view === "work");
-  const history = useChatPages(session.snapshot, session.request, view === "chats" && visible ? "chats" : undefined,
+  // Returning from changes must revalidate the product before showing chats.
+  const browsingChanges = linked && showChanges === linked && !!(session.snapshot?.changes || session.snapshot?.routes);
+  const history = useChatPages(session.snapshot, session.request, view === "chats" && visible && !browsingChanges ? "chats" : undefined,
     linked?.app, true, linked?.product);
   const previousLink = useRef(linked);
   useEffect(() => { onAvailable?.(!!session.snapshot); }, [onAvailable, session.snapshot]);
@@ -351,9 +354,13 @@ export function OwnerChat({ visible = true, onAttention, onAvailable, linked, re
     {(view === "work" || pages.error) && pages.controls}
   </section>;
 
+  const refreshLink = linked && returnProduct && refreshProducts ? () => {
+    returnProduct();
+    refreshProducts();
+  } : undefined;
   const changes = session.snapshot && (session.snapshot.changes || (linked && session.snapshot.routes)) && <RecentChanges title={changeHeading}
     key={linked ? JSON.stringify([linked.app, linked.product.id, linked.product.revision]) : app ?? "all"}
-    product={linked?.product} app={linked?.app ?? app ?? null} releaseNotice={linked ? undefined : session.releaseNotice}
+    product={linked?.product} refreshProduct={refreshLink} app={linked?.app ?? app ?? null} releaseNotice={linked ? undefined : session.releaseNotice}
     snapshot={session.snapshot} read={session.request} refresh={()=>void session.refresh()} busy={!!session.busy}
     open={change => {
       const id = change.thread;
@@ -363,7 +370,7 @@ export function OwnerChat({ visible = true, onAttention, onAvailable, linked, re
       if (chat) {
         if (linked && (chat.productId !== linked.product.id || chat.app !== linked.app)) return;
         focusDetail.current = true;
-        setSelection({ ...chat, productRevision: change.product?.revision });
+        setSelection(chat);
         navigate?.("chats");
         void session.read(id);
       }
@@ -549,10 +556,13 @@ export function OwnerChat({ visible = true, onAttention, onAvailable, linked, re
     {notices}
   </section>;
 
-  const linkedChanges = linked && showChanges === linked && changes;
+  const linkedChanges = browsingChanges && changes;
   let conversation: ReactNode;
   if (selection && summary && session.availability !== "disabled") {
-    const earlier = linked && selection.productRevision && selection.productRevision !== linked.product.revision;
+    const originalRevision = summary.productRevision ?? selection.productRevision;
+    const record = products?.find(item => item.id === summary.productId && isInEdition(item, summary.app));
+    const earlier = !!originalRevision && record && originalRevision < record.revision;
+    const currentRecord = record && originalRevision && originalRevision <= record.revision ? record : undefined;
     const replyDraft = replies[summary.id] ?? "";
     const replyHint = isOngoing(latest) ? "Wait for the current answer before replying."
       : !online ? "Check the Mac connection in Settings."
@@ -567,12 +577,19 @@ export function OwnerChat({ visible = true, onAttention, onAvailable, linked, re
       <div>
         <h2 ref={headingRef} tabIndex={-1} className={`${heading} [overflow-wrap:anywhere]`}>{summary.title}</h2>
         <p className="mt-1 text-sm text-form-muted [overflow-wrap:anywhere]">
-          {editionName[summary.app]} · {latest?.workflow ? routeLabel(latest.workflow.route) : summary.model}{summary.productId && ` · ${product?.id === summary.productId ? product.name : "Product context"}`}
+          {editionName[summary.app]} · {latest?.workflow ? routeLabel(latest.workflow.route) : summary.model}{summary.productId && ` · ${currentRecord ? "Product revision " + originalRevision : "Product context"}`}
         </p>
       </div>
       {notices}
-      {linked && !!earlier &&
-        <p className="text-sm text-form-muted">This conversation used Product revision {selection.productRevision}. The current revision is {linked.product.revision}. Start new work from Product.</p>}
+      {earlier &&
+        <p className="text-sm text-form-muted">This conversation used Product revision {originalRevision}. The current revision is {record.revision}. Start new work from Product.</p>}
+      {thread && !readingSelection && !staleDetail && currentRecord && openProduct && <div className="flex flex-wrap items-center gap-2">
+        <FormButton size="sm" disabled={!!session.busy} onClick={() => openProduct(currentRecord, summary.app)}>
+          <span className="min-w-0 truncate">Open in Product · {currentRecord.name}</span>
+        </FormButton>
+        {draft.trim() && (context?.id !== currentRecord.id || edition !== summary.app) &&
+          <span className="text-xs text-form-muted">This selects the product and edition for your unsent question.</span>}
+      </div>}
       {readingSelection && !thread && <p role="status" className="text-sm text-form-muted">Loading conversation…</p>}
       {!thread && !readingSelection && <FormButton size="sm" disabled={!!session.busy}
         onClick={() => void session.read(selection.id)}>Check conversation</FormButton>}
@@ -627,7 +644,7 @@ export function OwnerChat({ visible = true, onAttention, onAvailable, linked, re
     {conversations.length > 0 ? <ul ref={chatList} role="list" className="divide-y divide-form-line">
       {conversations.map(chat => <li key={chat.id}>
         <ListRowButton className="w-full text-left" symbol={<MessageSquare aria-hidden="true" />} title={chat.title}
-          sub={`${editionName[chat.app]} · ${chat.askWaiting === "answer" ? "Answer in DearBuild" : chat.askWaiting === "native" ? "Check T3 for input" : chat.task?.label ?? chat.model}${chat.productRevision ? " · Product revision " + chat.productRevision : ""}`}
+          sub={`${editionName[chat.app]} · ${chat.askWaiting === "answer" ? "Answer in DearBuild" : chat.askWaiting === "native" ? "Check T3 for input" : chat.task?.label ?? chat.model}${linked && chat.productRevision ? " · Product revision " + chat.productRevision : ""}`}
           time={<time dateTime={chat.updated} className="hidden sm:inline">{dateFormat.format(new Date(chat.updated))}</time>}
           disabled={!!session.busy}
           onClick={() => {
@@ -641,6 +658,7 @@ export function OwnerChat({ visible = true, onAttention, onAvailable, linked, re
       : session.availability === "ready" ? <EmptyState title="No conversations yet">Ask a question on Home to start a conversation.</EmptyState>
       : <p role="status" className="text-sm text-form-muted">{status} {session.availability !== "checking" && "See Settings for connection details."}</p>}
     {pages.controls}
+    {pages.error && refreshLink && <FormButton size="sm" onClick={refreshLink}>Refresh Product</FormButton>}
     </>}
   </section></>;
 }

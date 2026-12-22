@@ -63,6 +63,11 @@ test("open one product’s earlier tasks and release evidence without mixing mem
     assert.equal((await post({ ...input, product: { ...product, name: "Save video" } })).status, 400);
   }
   assert.equal((await post({ ...browse, kind: "active" })).status, 400);
+  const detail = { action: "read", threadId };
+  const oldClient = chatSnapshot.parse(await (await post(detail)).json());
+  assert.equal(oldClient.threads.find(row => row.id === threadId)?.productRevision, undefined);
+  const currentClient = chatSnapshot.parse(await (await post(detail, "v2")).json());
+  assert.equal(currentClient.threads.find(row => row.id === threadId)?.productRevision, 1);
   const first = await read(browse);
   assert.equal(first.page?.more, true);
   assert.equal(first.threads.length, 50);
@@ -126,12 +131,14 @@ test("open one product’s earlier tasks and release evidence without mixing mem
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await published.locator("..").getByRole("button", {name:"Open task"}).press("Enter");
     await page.getByRole("heading", { name: "Save video task 52" }).waitFor();
+    await button("Open in Product · Save video").waitFor();
     await button("Back to changes").press("Enter");
     await button("Older changes").press("Enter");
     await history.getByText("Changes page 2").waitFor();
     const older = history.locator("summary").first();
     await older.press("Enter");
     await older.locator("..").getByRole("button", {name:"Open task"}).press("Enter");
+    await button("Open in Product · Save video").waitFor();
     await button("Back to changes").press("Enter");
     await history.getByText("Changes page 2").waitFor();
     await page.waitForFunction(() => document.activeElement?.tagName === "SUMMARY");
@@ -145,6 +152,31 @@ test("open one product’s earlier tasks and release evidence without mixing mem
     await edition.selectOption("estio");
     await chats.getByText("Save video task 52", { exact: true }).waitFor();
     assert.doesNotMatch(await chats.innerText(), /Save video task 5[3-6]/);
+    await button("Back to Product").press("Enter");
+    await button("Close product").press("Enter");
+    await button("Work").press("Enter");
+    await history.getByText("Changes page 1").waitFor();
+    await published.press("Enter");
+    await published.locator("..").getByRole("button", {name:"Open task"}).press("Enter");
+    await button("Open in Product · Save video").press("Enter");
+    const title = page.getByRole("heading", { name: "Save video", exact: true });
+    await title.waitFor();
+    assert.ok(await title.evaluate(node => node === document.activeElement));
+    assert.equal(await edition.inputValue(), "estio");
+    if (width === 1440) {
+      await button("Linked chats and changes").press("Enter");
+      await button("Older chats").waitFor();
+      sql("-c", `UPDATE "BuildNode" SET revision=3, spec=jsonb_set(spec,'{name}','"Save original video"') WHERE id='${id}'`);
+      await button("View linked changes").press("Enter");
+      await history.getByText(/Couldn’t verify this page/).waitFor();
+      assert.equal(await history.locator("summary").count(), 0);
+      await button("View linked chats").press("Enter");
+      await chats.getByText(/Couldn’t verify these chats/).waitFor();
+      assert.equal(await chats.locator("[data-chat-id]").count(), 0);
+      await button("Refresh Product").press("Enter");
+      await page.getByText(/Product refreshed/).waitFor();
+      await page.getByRole("button", {name:/^Save original video/}).first().waitFor();
+    }
     await button("Home").press("Enter");
     assert.equal(await draft.inputValue(), "Keep my unsent question");
   });

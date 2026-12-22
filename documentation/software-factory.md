@@ -6,6 +6,8 @@ The private pilot uses [Ask AI tasks](2026-12-20-dearbuild/ask-ai-tasks.md) for 
 
 In pilot Settings, open **How DearBuild works** for the difference between task approval, an external report and a Product rule. In Work, open [Recent changes](2026-12-21-dearbuild/change-history.md) to check publication and current inclusion. Older changes can lead back to the original task. A request to release still needs publication evidence.
 
+For one confirmed feature or process, choose its edition in Product. Open [Linked chats and changes](2026-12-21-dearbuild/change-history.md#product-history) to review earlier conversations and checks. The permanent Product ID links work across renames. Only an explicit selection links a chat. **Open in Product** returns to the current record in that edition.
+
 ## Agreed execution direction — 2026-11-07
 
 Owner correction: **all work goes through the same linked T3 conversation**, from questionnaire/research and planning through implementation, questions, requested changes, merge/conflict resolution and deployment. Dashboard actions are contextual instructions to that thread, not independent Git/deploy dispatchers. This applies to clean merges as well as conflicts. The thread must receive the approved action, execute with the existing context, and report evidence and the next state back to its task card. No duplicate execution/conflict thread by default. A necessary model handoff must preserve context and remain visible.

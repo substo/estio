@@ -263,6 +263,11 @@ export function OwnerLookupView({ initial, pilotSetup, review, guidance }: { ini
     <div className={view === "home" ? "grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(21rem,1fr)] lg:gap-6" : "contents"}>
       <div ref={composer} hidden={!chatVisible} className="min-w-0 empty:hidden">
         <OwnerChat visible={chatVisible} onAttention={setTaskAttention} onAvailable={setChatAvailable}
+          openProduct={mapReady ? (item, edition) => {
+            filter(edition);
+            chooseProduct(item);
+            requestContext(value => value + 1);
+          } : undefined}
           linked={linked} allChats={() => setLinked(undefined)} returnProduct={() => navigate("product")} products={products} refreshProducts={refresh} contextRequest={contextRequest} navigate={navigate} view={chatView} app={app} product={product} draft={draft} setDraft={value => {
           if (value === draft) return;
           clearPreviewHistory();
