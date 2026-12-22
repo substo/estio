@@ -13,8 +13,8 @@ import { currentLibraryCheck, checkedBriefing } from "./library-check";
 import { confirmedProductSubject } from "./product-identity-store";
 import { existingTask, taskWording, researchExcerpt, taskDefaults, chatGuidance, chatModel, chatSnapshot, type ChatRequest, type ExistingTask } from "./owner-chat-api";
 import { chatPrompt, chatAssignment, type PreflightRequest, type RelayRequest } from "./owner-chat-protocol";
-import { delayedTaskLabel, unconfirmedReleaseHead, releaseCheck, missingChildEvidence, needsChild, requiresSubagents, advance, conversationLimit, revisionRequest, turnsNeeded, canAutomate, requiredRoutes, validatePlan, nextCommand, reportText, routes, taskText, workflow, type Workflow, type Route } from "./chat-task";
-import { taskPrompt, changes } from "./chat-task-server";
+import { separatePublicationHead, delayedTaskLabel, unconfirmedReleaseHead, releaseCheck, missingChildEvidence, needsChild, requiresSubagents, advance, conversationLimit, revisionRequest, turnsNeeded, canAutomate, requiredRoutes, validatePlan, nextCommand, reportText, routes, taskText, workflow, type Workflow, type Route } from "./chat-task";
+import { taskPrompt, changes, publishedLookup } from "./chat-task-server";
 
 type Tx = Prisma.TransactionClient;
 export class ChatConflict extends Error { }
@@ -87,6 +87,9 @@ function taskStatus(value: Turn["workflow"], status: string, wasPublished?: (com
   const w = workflow.parse(value);
   const attention = (label: string) => ({state:"attention", label});
   if (w.cancelled) return {state:"done", label:"Cancelled before delivery"};
+  if (w.head && ((status === "answered" && w.stage === "push" && w.result?.ok) ||
+      (status === "blocked" && w.stage === "ship")) && wasPublished?.(w.head))
+    return attention("Review published change");
   if (status === "blocked") return attention(requiresSubagents(w) ? "Stopped before delivery · Check subagents" : "Stopped before delivery");
   if (status === "uncertain" && w.stage === "ship")
     return attention(w.head && wasPublished?.(w.head) ? "Commit published · Request unconfirmed" : "Release request unconfirmed");
@@ -261,6 +264,9 @@ async function requireReleaseHistory(tx: Tx, owner: Identity, threadId: string, 
     new Set(tail.map(row => row.t3Run)).size === count);
   const proof = releaseCheck(tail.reverse().map(row => ({ status: row.status, workflow: workflow.parse(row.workflow) })));
   requireCurrent(proof && proof.head === head);
+  // Both enqueue and prompt release pass here. A keeper may have published
+  // the exact head since the owner opened the page or since the last poll.
+  requireCurrent(!(await publishedLookup())(head));
 }
 
 type Send = Extract<ChatRequest, { action: "send" }>;
@@ -665,7 +671,11 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
     const pendingRead = input.action==="read" && (newest?.status==="queued" || newest?.status==="sending");
     const recent = config.tasks && !pendingRead && !activeOnly && !linked ? await changes(await changeRows(tx, o, releaseRead === "v2"),
       latest?.stage === "ship" && newest?.status === "answered" && latest.result?.ok ? latest.head :
-        input.action === "read" && releaseRead ? unconfirmedReleaseHead(turns) : undefined) : undefined;
+        input.action === "read" && releaseRead ? unconfirmedReleaseHead(turns) ??
+          (releaseRead === "v2" ? separatePublicationHead(turns) : undefined) : undefined) : undefined;
+    const wasPublished = recent?.wasPublished ?? (releaseRead === "v2" && (activeOnly || linked) &&
+      threads.some(t => t.currentTask?.stage === "push" || t.currentTask?.stage === "ship")
+      ? await publishedLookup() : undefined);
     // A Mac completion can commit between READ COMMITTED statements. Read
     // occupancy after the turn detail so a completed step cannot inherit its
     // own earlier busy flag. Other queued or active turns still take priority.
@@ -683,7 +693,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
       threads: threads.map(({currentTask, askWaiting, delivery, productRevision, ...t}) => ({ ...t,
         ...(productRevision && t.productId ? {productRevision} : {}),
         ...(releaseRead==="v2" && askWaiting ? {askWaiting} : {}), updated: t.updated.toISOString(),
-        task: config.tasks ? taskStatus(t.id === selected ? latest ?? null : currentTask,delivery,recent?.wasPublished) : undefined })),
+        task: config.tasks ? taskStatus(t.id === selected ? latest ?? null : currentTask,delivery,wasPublished) : undefined })),
       thread: selected ? { id: selected, publication: recent?.publication, turns: turns.map(({evidence,app,askInput,...t}) => ({ ...t,
         ...(releaseRead==="v2" && askInput ? {askInput} : {}),
         canReplan: canReplan && t.id === newest?.id ? true : undefined, workflow: t.workflow ? {...t.workflow, directOnly:undefined, modelReported:releaseRead==="v2" ? t.workflow.modelReported : undefined} : undefined, created: t.created.toISOString(),

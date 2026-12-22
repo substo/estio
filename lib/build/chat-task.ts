@@ -213,12 +213,24 @@ export function releaseCheck(turns: readonly Receipt[]) {
     route: verified.route, fresh: verified.delegation === "confirmed", checks: verified.result!.checks };
 }
 
+// A release keeper can publish a pushed branch independently. Use the same
+// verified edit sequence, without inventing a deployment request or receipt.
+export function separatePublicationHead(turns: readonly Receipt[]) {
+  const latest = turns.at(-1);
+  if (latest?.workflow?.stage === "push") return releaseCheck(turns)?.head;
+  if (latest?.status === "blocked") return deliveryHead(turns);
+}
+
 // Only display publication for the exact release the owner approved. The
 // existence of that commit in a release cannot acknowledge a lost T3 reply.
 export function unconfirmedReleaseHead(turns: readonly Receipt[]) {
+  if (turns.at(-1)?.status === "uncertain") return deliveryHead(turns);
+}
+
+function deliveryHead(turns: readonly Receipt[]) {
   const latest = turns.at(-1);
   const w = latest?.workflow;
-  if (latest?.status !== "uncertain" || w?.stage !== "ship" || !w.head || w.result || w.automatic ||
+  if (w?.stage !== "ship" || !w.head || w.result || w.automatic ||
       w.cancelled || w.declined) return;
   const proof = releaseCheck(turns.slice(0, -1));
   if (proof?.head === w.head && proof.base === w.base) return w.head;

@@ -104,6 +104,13 @@ export async function changes(rows: Row[], head?: string, history?: { app: Row["
     partial: trail.partial || !trail.parents.size || rows.length >= (history ? 512 : 96) };
 }
 
+// Read the release trail at the point of use. A result from the browser or
+// a previous transaction cannot authorize a second release of a known commit.
+export async function publishedLookup() {
+  const observed = publishedCommits(await readReleaseTrail());
+  return (commit: string) => observed.has(commit);
+}
+
 function publishedCommits(trail: ReleaseTrail) {
   const { releases, parents } = trail;
   // Visit each ancestor once, oldest release first. A rollback to a different

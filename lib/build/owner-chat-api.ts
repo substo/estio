@@ -1,7 +1,7 @@
 import { inquiryRef, inquiryAnswers, inquiryView } from "./chat-inquiry";
 import { z } from "zod";
 import { libraryCheck, matchesLibraryRule } from "./library-check-api";
-import { unconfirmedReleaseHead, preferences, taskCommand, route, workflow, revision } from "./chat-task";
+import { separatePublicationHead, unconfirmedReleaseHead, preferences, taskCommand, route, workflow, revision } from "./chat-task";
 import { id, productName } from "./contract";
 
 const uuid = z.string().uuid().regex(/^[a-f0-9-]+$/);
@@ -129,6 +129,8 @@ export const chatSnapshot = z.object({
     if (!value.publication) return true;
     const latest = value.turns.at(-1);
     if (latest?.status === "uncertain") return unconfirmedReleaseHead(value.turns) === value.publication.head;
+    if (latest?.workflow?.stage === "push" || latest?.status === "blocked")
+      return separatePublicationHead(value.turns) === value.publication.head;
     return latest?.status === "answered" && latest.workflow?.stage === "ship" &&
       latest.workflow.result?.ok && latest.workflow.head === value.publication.head;
   }).nullable(),

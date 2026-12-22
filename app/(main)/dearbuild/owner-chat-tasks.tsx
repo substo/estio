@@ -102,9 +102,11 @@ export function TaskAction({ w, choices, disabled, submit, decline, thread, stop
   const unconfirmed = thread.turns.at(-1)?.status === "uncertain";
   if (unconfirmed && !unconfirmedReleaseHead(thread.turns))
     return <p role="status">The approval history is incomplete. Check the original task before requesting another release.</p>;
-  if (w.stage === "ship" && (w.result?.ok || unconfirmed)) {
+  const separate = thread.publication && (w.stage === "push" || thread.turns.at(-1)?.status === "blocked");
+  if (separate || (w.stage === "ship" && (w.result?.ok || unconfirmed))) {
     const record = thread.publication;
     return <section aria-live="polite" aria-label="Release status" className="space-y-1 rounded-xl bg-form-soft p-3 text-sm [overflow-wrap:anywhere]">
+      {separate && <p>This commit was published outside this task. Check the change before planning any further work.</p>}
       {unconfirmed && <>
         <h4 className="font-semibold">Release request unconfirmed</h4>
         <p>Do not send the request again. Publication of <code>{w.head?.slice(0,12)}</code> does not confirm delivery of this request.</p>

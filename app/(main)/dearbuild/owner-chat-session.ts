@@ -333,6 +333,11 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
         saved(input.threadId, data.threads.find(item=>item.id===input.threadId));
         return;
       }
+      if (conflict && input.task?.stage === "ship" && data.thread?.publication?.head === input.task.head) {
+        unsaved.current = null;
+        setNotice("No new deployment request was sent. Check the release status below.");
+        return;
+      }
       unsaved.current = input;
       setNotice(conflict
         ? "The conversation or product changed. Review the current details before sending again."

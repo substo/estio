@@ -8,7 +8,7 @@ import { runChatPoll } from "../../../scripts/build/owner-chat-bridge";
 import { offlineTaskRef, taskRepo } from "../../../scripts/build/chat-task-repo.test.fixture";
 import { taskWorkspace } from "./owner-task.test.fixture";
 
-export async function phoneRelease(t: TestContext, bin: string, scenario: "review" | "lost-reply" | "auto" | "recovery") {
+export async function phoneRelease(t: TestContext, bin: string, scenario: "review" | "lost-reply" | "auto" | "recovery" | "external" | "queued-publication") {
   const recovery = scenario === "recovery";
   const lostReply = scenario === "lost-reply";
   const automatic = scenario === "auto";
@@ -277,10 +277,83 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
   await release.waitFor();
   assert.ok(await release.isDisabled());
   assert.equal(sent.length,stages.length-1);
+  const published={revision:"7".repeat(40),buildId:"published",fingerprint:"a".repeat(64),slot:"blue",
+    at:"2026-12-21T11:00:00+00:00"} as const;
+  const previous={...published,revision:baseline,buildId:"earlier",slot:"green",at:"2026-12-21T10:00:00+00:00"} as const;
+  const parents=git("-C",tree,"rev-list","--parents","--topo-order",changed);
+  const archive=JSON.stringify({head:published.revision,buildId:published.buildId,fingerprint:published.fingerprint,
+    parents:published.revision+" "+baseline+" "+changed+"\n"+parents});
+  const publish = async () => {
+    await web.publish(published,previous);
+    writeFileSync(web.artifact("dearbuild-parents.json"),archive);
+  };
+  const rollback = async () => {
+    await web.publish({...previous,at:"2026-12-21T12:00:00+00:00"},published);
+    await web.archivePreviousGraph(archive);
+    writeFileSync(web.artifact("dearbuild-parents.json"),JSON.stringify({
+      head:baseline,buildId:previous.buildId,fingerprint:previous.fingerprint,
+      parents:git("-C",root,"rev-list","--parents","--topo-order",baseline)}));
+  };
+  if (scenario === "external") {
+    // An independent release can finish while this page still offers to ship.
+    await publish();
+    await page.getByRole("checkbox",{name:/I approve one guarded/}).check();
+    const response=page.waitForResponse(r=>r.request().postDataJSON()?.task?.stage==="ship",{timeout:5000});
+    await release.click();
+    assert.equal((await response).status(),409);
+    const status=page.getByRole("region",{name:"Release status"});
+    await status.getByText("Published in 777777777777").waitFor();
+    await status.getByText("This commit is in the current release history.").waitFor();
+    await status.getByText(/published outside this task/i).waitFor();
+    assert.equal(await release.count(),0);
+    assert.equal(await poll(),false);
+    const current=chatSnapshot.parse(await (await post({action:"read", threadId:id},"v2")).json());
+    assert.equal(current.thread?.publication?.head,changed);
+    assert.equal(current.threads[0].task?.label,"Review published change");
+    assert.equal(chatSnapshot.safeParse({...current,thread:{...current.thread,
+      publication:{...current.thread!.publication,head:baseline}}}).success,false);
+    assert.equal(chatSnapshot.safeParse({...current,thread:{...current.thread,
+      turns:current.thread!.turns.filter(turn=>turn.workflow?.stage!=="verify")}}).success,false);
+    const legacy=chatSnapshot.parse(await (await post({action:"read",threadId:id},"v1")).json());
+    assert.equal(legacy.thread?.publication,undefined);
+    await rollback();
+    await button("Refresh task").click();
+    await status.getByText("This commit is outside the current release history.").waitFor();
+    assert.equal(await release.count(),0);
+    // Old clients cannot see the new field. Replaying their original
+    // approval must still fail after rollback.
+    assert.equal((await post((await response).request().postDataJSON(),"v1")).status,409);
+    assert.equal(await poll(),false);
+    assert.equal(await db.buildChatTurn.count(),4);
+    assert.equal(sent.length,4);
+    return;
+  }
   results.push({...base,what:"Requested release",checks:"Await publication.",steps:[]});
   await page.getByRole("checkbox",{name:/I approve one guarded/}).check();
   await release.click();
   await page.getByText("Waiting for the Mac…").waitFor();
+  if (scenario === "queued-publication") {
+    // The branch was unpublished when the owner approved it. The release
+    // acknowledgement is now visible before the Mac requests the prompt.
+    await publish();
+    await assert.rejects(runChatPoll(config,call,async input=>{
+      if (input.action!=="release") return relay(input);
+      await relay(input,409);
+      throw new Error("Publication already observed");
+    },secret),/Publication already observed/);
+    await page.clock.runFor(3500);
+    const status=page.getByRole("region",{name:"Release status"});
+    await status.getByText("Published in 777777777777").waitFor();
+    await status.getByText(/published outside this task/i).waitFor();
+    assert.equal(await release.count(),0);
+    const stopped=await db.buildChatTurn.findFirstOrThrow({where:{ordinal:5}});
+    assert.equal(stopped.status,"blocked");
+    assert.equal(stopped.t3Run,null);
+    assert.equal(stopped.t3Thread,null);
+    assert.equal(await poll(),false);
+    assert.equal(sent.length,4);
+    return;
+  }
   if (lostReply) await assert.rejects(poll(), /Lost deployment reply/);
   else assert.equal(await poll(),true);
   assert.equal(await poll(),false);
@@ -295,22 +368,11 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
     await status.getByText("Release request unconfirmed",{exact:true}).waitFor({timeout:3000});
   } else await status.getByText("Release requested",{exact:true}).waitFor();
   await status.getByText(/Checking for publication every minute/).waitFor();
-  const published={revision:"7".repeat(40),buildId:"published",fingerprint:"a".repeat(64),slot:"blue",
-    at:"2026-12-21T11:00:00+00:00"} as const;
-  const previous={...published,revision:baseline,buildId:"earlier",slot:"green",at:"2026-12-21T10:00:00+00:00"} as const;
-  await web.publish(published,previous);
-  const parents=git("-C",tree,"rev-list","--parents","--topo-order",changed);
-  const archive=JSON.stringify({head:published.revision,buildId:published.buildId,fingerprint:published.fingerprint,
-    parents:published.revision+" "+baseline+" "+changed+"\n"+parents});
-  writeFileSync(web.artifact("dearbuild-parents.json"),archive);
+  await publish();
   await page.clock.runFor(61_000);
   await status.getByText("Published in 777777777777").waitFor();
   await status.getByText("This commit is in the current release history.").waitFor();
-  await web.publish({...previous,at:"2026-12-21T12:00:00+00:00"},published);
-  await web.archivePreviousGraph(archive);
-  writeFileSync(web.artifact("dearbuild-parents.json"),JSON.stringify({
-    head:baseline,buildId:previous.buildId,fingerprint:previous.fingerprint,
-    parents:git("-C",root,"rev-list","--parents","--topo-order",baseline)}));
+  await rollback();
   await button("Refresh task").click();
   await status.getByText("This commit is outside the current release history.").waitFor();
   const legacy=chatSnapshot.parse(await (await post({action:"read", threadId:id})).json());
