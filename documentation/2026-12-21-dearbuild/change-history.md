@@ -84,3 +84,27 @@ At `217f70d82`, all 80 focused tests passed with zero skips. The scoped TypeScri
 ```zsh
 python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B scripts/test-dearbuild-combined.py 'app/(main)/dearbuild/'{owner-product-work,owner-chat-pages,owner-dashboard,owner-chat,owner-chat-tasks,owner-chat-journey,owner-chat-plan,owner-lookup,owner-lookup-journey,owner-task-relay,owner-task-publication,owner-task-queued-publication,owner-task-lost-reply,product-overview}.browser.test.ts lib/build/owner-chat.db.test.ts
 ```
+
+## Exclusions and returns · 22 December 2026
+
+Open **Work → Recent changes**. For one feature, open **Product → Linked chats and changes → View linked changes**. Use **Refresh changes** after a release. A task can move to the top again if a release excludes or restores its commit.
+
+Expand **Commit excluded** or **Commit restored** to see the two release revisions and the first known publication. The edit keeps its original description and check results. **Open task** opens the original conversation. **Refresh task** checks the release again. A failed or uncertain release request still needs attention even if a different release published the commit. The read cannot send a deployment request.
+
+### Evidence and limits
+
+The owner read needs both `x-dearbuild-release-read: v3` and `x-dearbuild-release-inclusion: v1` for the extra details. It uses the existing local release trail and the validated Git parent graphs. It checks the selected handoff independently of the visible history page. The response omits internal graph positions, file names, build identifiers and tokens.
+
+The server checks consecutive releases back from the current release. It reports the latest change in inclusion. Restoration requires an earlier known publication before the gap. A missing graph cannot establish absence. Incomplete history can hide a change. Repeated releases that round to the same millisecond keep their manifest order. The server cannot infer the reason for a release or prove that a feature works. For example, a Git revert can retain an earlier commit in the current history.
+
+The [phone and desktop test](../../app/%28main%29/dearbuild/owner-release-inclusion.browser.test.ts) follows two task edits through four publications. A rollback keeps one edit. The next publication restores both. The test reopens the original task, checks the unsent draft and switches editions. It compares all stored turns and verifies an empty relay queue. The [relay tests](../../app/%28main%29/dearbuild/owner-task-relay.test.fixture.ts) check the same exclusion after successful, independent, failed and uncertain release requests.
+
+### Verification
+
+At `0610931ae`, 98 checks across 23 files passed with no skips. Strict TypeScript passed for 263 changed files and imports with a private Prisma client. The check excluded the instrumentation entry. Tests used local Chrome and PostgreSQL. Sign-in, T3 and release records were simulated.
+
+An initial combined run timed out during the new browser journey. The journey passed alone and on both subsequent combined runs. The cause remains unknown. A separate failing assertion reproduced reversed ordering at equal display times. The final regression checks the order against the publication chain.
+
+```zsh
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B scripts/test-dearbuild-combined.py 'app/(main)/dearbuild/'{owner-change-history,owner-release-inclusion,owner-chat,owner-dashboard,owner-product-work,owner-chat-pages,owner-chat-tasks,owner-task-relay,owner-task-failed-handoff,owner-task-publication,owner-task-queued-publication,owner-task-lost-reply,owner-task-autonomous,owner-chat-journey}.browser.test.ts lib/build/{owner-chat.db,owner-panels-api,owner-panels.db,release-ancestry,release-evidence}.test.ts scripts/build/{chat-inquiry,chat-delegation,chat-task-bridge,t3-mcp}.test.ts
+```
