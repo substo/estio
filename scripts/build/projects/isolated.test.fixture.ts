@@ -2,10 +2,11 @@ import { PrismaClient } from "@prisma/client";
 import assert from "node:assert/strict";
 import type { TestContext } from "node:test";
 import { createHash, randomBytes } from "node:crypto";
+import { readFileSync,writeFileSync } from "node:fs";
 import { buildTestDatabase } from "../../../lib/build/test-postgres";
 import { connectProjects } from "./host";
 
-export async function independentDatabase(t:TestContext,bin:string) {
+export async function independentDatabase(t:TestContext,bin:string,upgrade?:{beforePageMap:string}) {
   const pilot=await buildTestDatabase(t,bin);
   const {pg,socket,dir}=pilot;
   assert.equal(pilot.sql("-Atc","SHOW listen_addresses").toString().trim(),"");
@@ -14,7 +15,16 @@ export async function independentDatabase(t:TestContext,bin:string) {
   pilot.sql("-c","CREATE ROLE dearbuild_console LOGIN NOINHERIT; CREATE ROLE dearbuild_connector LOGIN NOINHERIT");
   pg("createdb",...socket,"dearbuild_projects");
   const sql=(...args:string[])=>pg("psql","-X",...socket,"-d","dearbuild_projects","-v","ON_ERROR_STOP=1",...args);
-  sql("-f",bootstrap);
+  if(upgrade) {
+    const previous=dir+"/prior.sql";
+    writeFileSync(previous,readFileSync(bootstrap,"utf8").replace("\\ir page-map.sql","")
+      .replaceAll("\\ir ","\\i scripts/build/projects/"));
+    sql("-f",previous);
+    sql("-c",upgrade.beforePageMap);
+    await assert.rejects(connectProjects("console",dir,55439));
+    await assert.rejects(connectProjects("connector",dir,55439));
+    sql("-1","-f","scripts/build/projects/page-map.sql");
+  } else sql("-f",bootstrap);
   assert.throws(()=>sql("-f",bootstrap),/separate empty/);
   const db=await connectProjects("console",dir,55439);
   t.after(()=>db.$disconnect());
