@@ -34,6 +34,39 @@ The existing Cloudflare and Caddy route needs a trusted source for the original 
 
 The application consumes a signed envelope before Next processing. A process cache rejects immediate repeats. The [database claim](../../prisma/migrations/20261221150000_dearbuild_review_ingress/migration.sql) then reserves the random nonce once under the current gate generation. The database checks its own clock against the 15-second window. A fresh signed request can retry identical Note bytes. The retry must still pass all session and release checks.
 
+### Direct TLS and release observation · 22 December 2026
+
+**Keep public Review closed.** Cloudflare documents that [raw.http.request.uri](https://developers.cloudflare.com/ruleset-engine/rules-language/fields/reference/raw.http.request.uri/) may already contain normalization by its HTTP server. The [normalization examples](https://developers.cloudflare.com/rules/normalization/how-it-works/) include combining repeated slashes. The current public path cannot prove the original browser request with these fields. A new header on the existing proxy cannot authorize Review.
+
+The following contract is for a trusted first TLS listener with control of the original request. The public route, DNS, Caddy configuration and running services have no changes from this check. No command below opens admission.
+
+1. Complete the [operator checks](../2026-12-20-dearbuild/publication-rehearsal.md#operator-checklist-for-a-future-authorized-integration) for a separately authorized opening. Verify the actual destination through the intended uncached path. Reading the Caddy configuration cannot establish where traffic went.
+2. Run the [operator helper](../../scripts/deploy-review-admission.py) with arguments `route TOKEN LIVE_REVISION` under the independent release lease. The operator supervisor must supply a private anonymous pipe on file descriptor 3. Keep it separate from stdout, logs and network requests. No deployment script requests this action. The checks compare the current manifest, active link, build ID, source fingerprint and publication marker before and after the database read. A drain signal, lease loss or changed file stops the operation.
+3. The operator reads only `review_admission.sample(false)` through the Review login. It emits one line with the current publication and generation. Require successful exit and one complete line from the protected pipe. Never accept this line from a browser. Keep the signer separate from the deployment lease and database credentials.
+4. Initialize `reviewIntake(line, port, key)` with the independently selected destination port and the private signing key. At the direct TLS listener, call `receive(req)` before any body parser or rewrite. It accepts only the three supported requests. It limits reads to 65,536 bytes and ten seconds. It checks the original target and fields again after the read.
+5. Forward the returned bytes and single internal envelope to the checked port over the protected path. Never expose an envelope or log a request. Discard failed reads. Call `close()` before replacing a listener or route. It also stops signing any pending body. Retire the line and obtain a fresh observation for each opening.
+6. Treat a signed request as one input to the server. Admission can close after signing. The serving process checks the approved release, current generation, replay claim, owner, session and Location. The note transaction still needs the release lock.
+
+The observation describes one instant. It cannot certify continued visibility or continued admission. A host must still supply an approved first TLS listener and protected control channel. The existing public deployment has neither. Never install this adapter at an origin behind a normalizing proxy.
+
+### Direct intake verification
+
+The 14-file run at `dd1214b7c` passed 130 checks with zero skips. The deployment guard passed 11 tests. The [operator route tests](../../scripts/deploy-review-route.test.py) passed six. They used the real local lease implementation, a temporary slot tree, an isolated Caddyfile and simulated database replies. They covered lease loss, changed artifacts, replacement during the query and pipe-only output.
+
+The [Chrome journey](../../tests/dearbuild-review-runtime/signed.browser.test.ts) passed 11 checks with zero skips. It used the real admission sample from disposable PostgreSQL and the operator pipe. The test simulated deployment ownership and sign-in. It connected Chrome through a private loopback port. The test archive replaces only the direct signer’s port check with that temporary port. The production signer still requires 443. This browser test did not use the installed proxy, an actual production lease, a live database or real signing keys.
+
+The focused TypeScript check covered 253 changed files and imports with a temporary Prisma client. The instrumentation entry was excluded. The initial typed test double failed validation. The rerun used Node’s IncomingMessage and passed.
+
+```zsh
+python3 -B scripts/deploy-review-route.test.py
+PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/deploy-server-guard.test.py
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B tests/dearbuild-review-runtime/run.py --reported-browser
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B scripts/test-dearbuild-combined.py \
+  lib/build/{reported-runtime,review-authority,review-endpoint,review-launch,review-launch-http,review-reserved-note,review-host-gate,review-publication-admission,serving-review-evidence,owner-lookup}.db.test.ts \
+  tests/dearbuild-ingress/classification.test.ts scripts/build/review-wire.test.ts \
+  scripts/deploy-review-admission.db.test.ts scripts/caddyfile-contract.test.mjs
+```
+
 ### Database and rollback
 
 Use a direct database connection. Configure DEARBUILD_REVIEW_DB_PASSWORD for estio_review_app as a separate random 32-byte value encoded as lowercase hex. The [private pool](../../lib/build/review-database.ts) uses the application host and database. It substitutes the Review credentials only for Review operations. Keep the general web login separate. Restart drained processes when changing credentials. Never make the ordinary application account a member of the Review role.

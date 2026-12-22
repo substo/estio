@@ -74,3 +74,11 @@ The isolated application build at `d1cdf17cc1d4afcd62a706300b06fe8f6579b625` gen
 The build skips type validation. The separate strict check passed for 246 changed files and their imports, excluding root `instrumentation.ts`. The existing protobuf dynamic dependency and outdated browser data warnings remain. Node also warned about `module.register()` in the test runner.
 
 The test used temporary PostgreSQL, local Git and simulated T3. It did not issue a real interrupt, apply a production migration, deploy a build or change the running Mac relay.
+
+## Release tracking and direct intake · 22 December 2026
+
+The clean application sources at `dd1214b7c` built in a private archive. The build generated 103 of 103 static pages. The [compiled listener test](../../tests/dearbuild-built/relay.smoke.ts) passed with zero skips. It verified the private preflight, both relay capability profiles, anonymous denial and disabled Review. No chat turn, job or discussion appeared. The script removed the temporary application after the test.
+
+The test used temporary PostgreSQL and synthetic settings. The listener fixture applies the chat migrations only. The [ingress checks](reported-runtime.md#direct-intake-verification) exercise Review separately. No production service, DNS record, proxy, signing key, database grant or Mac installation changed.
+
+The Next build skips type validation. A separate TypeScript check passed for 253 changed sources and imports with an isolated Prisma client. It excluded the standalone instrumentation entry, which the build compiled. The earlier repository-wide diagnostics remain unresolved. Existing warnings include the dynamic protobuf import, old Browserslist data and Node test loader deprecation. The synthetic environment omitted live viewing-session and provider secrets. Never deploy this test artifact.

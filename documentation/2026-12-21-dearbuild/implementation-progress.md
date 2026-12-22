@@ -91,7 +91,7 @@ The full operator workspace can replace daily rotation with one evidence questio
 
 The service checks the local serving release, membership generation, confirmed links and recent source observation. The daily grant admits at most one job per UTC day. Each release, edition, feature, source digest and analysis version has one job key. A repeat check of unchanged content creates no new job. Research records include the dated source, digest and release. A changed source or revoked grant stops the lease at its next check. Earlier applications see this grant as disabled.
 
-The [reported selection components](../../app/%28main%29/_review/reported.tsx) now own the launcher and editor lifecycle for an authorized POST response. The [reported runtime](reported-runtime.md) supplies the host and render ID after a signed request. The current public proxy has no enrolled signer. Live Save stays closed.
+The [reported selection components](../../app/%28main%29/_review/reported.tsx) now own the launcher and editor lifecycle for an authorized POST response. The [reported runtime](reported-runtime.md) supplies the host and render ID after a signed request. The [direct TLS adapter](reported-runtime.md#direct-tls-and-release-observation--22-december-2026) reads and checks a complete browser submission against an operator observation. The current public proxy has no enrolled signer. Live Save stays closed.
 
 ## Independent projects
 
