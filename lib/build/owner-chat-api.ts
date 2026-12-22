@@ -54,6 +54,11 @@ const changeRequest = z.object({
 }).strict();
 export type ChangeRequest = z.infer<typeof changeRequest>;
 export const selectionMessage = "Use the selected product for my original request. Prepare a new plan for review.";
+export const revisionMessage = "Use the updated product for my original request.";
+export function updateProductMessage(previous:number,current:number) {
+  return revisionMessage + " Replace revision " + previous + " with revision " + current +
+    ". Recheck the current guidance and prepare a new plan for review. Do not edit.";
+}
 export function needsProduct(w: Workflow | null | undefined) {
   return w?.stage === "plan" && !!w.result && w.guidance?.match === "none" &&
     (w.guidance.review || !!w.result.question);

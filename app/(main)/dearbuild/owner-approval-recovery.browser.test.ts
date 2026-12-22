@@ -58,6 +58,12 @@ test("Home and Chats recover from a changed product, a second device and a dropp
   await button("Decline outdated plan").waitFor();
   await button("Home").click();
   assert.equal(await question.inputValue(),"Keep my pending question");
+  await button("Refresh Product").press("Enter");
+  await page.getByText("Review updated product",{exact:true}).press("Enter");
+  await page.getByText("Current · Save video · revision 2").waitFor();
+  assert.equal(await button("Replan with revision 2").isEnabled(),true);
+  assert.equal(await question.inputValue(),"Keep my pending question");
+  assert.equal(await relay(poll),null);
   let declined = 0;
   // Drop only the response after the real handler has committed.
   await page.route("**/api/build/owner-chat", async route => {

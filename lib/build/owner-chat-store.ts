@@ -12,7 +12,7 @@ import { currentAgentWork, readAgentBriefing } from "./agent-briefing";
 import { currentLibraryCheck, checkedBriefing } from "./library-check";
 import { confirmedProductSubject } from "./product-identity-store";
 import { reviewScopes } from "./owner-scope-review";
-import { needsProduct, selectionMessage, scopeMessage, scopeReviewHeader, linkedCommits, linkedCommitsHeader, inclusionHeader, activityHeader, relatedCounts, relatedWorkHeader, existingTask, taskWording, researchExcerpt, taskDefaults, chatGuidance, chatModel, chatSnapshot, type ChatRequest, type ExistingTask, type ContextChange } from "./owner-chat-api";
+import { needsProduct, revisionMessage, updateProductMessage, selectionMessage, scopeMessage, scopeReviewHeader, linkedCommits, linkedCommitsHeader, inclusionHeader, activityHeader, relatedCounts, relatedWorkHeader, existingTask, taskWording, researchExcerpt, taskDefaults, chatGuidance, chatModel, chatSnapshot, type ChatRequest, type ExistingTask, type ContextChange } from "./owner-chat-api";
 import { chatPrompt, chatAssignment, type PreflightRequest, type RelayRequest } from "./owner-chat-protocol";
 import { mayInterrupt, separatePublicationHead, delayedTaskLabel, failedReleaseHead, unconfirmedReleaseHead, releaseCheck, missingChildEvidence, needsChild, requiresSubagents, advance, conversationLimit, revisionRequest, turnsNeeded, canAutomate, requiredRoutes, validatePlan, nextCommand, reportText, routes, taskText, workflow, type Workflow, type Route } from "./chat-task";
 import { taskPrompt, changes, publishedLookup, readPublicationStatus } from "./chat-task-server";
@@ -214,6 +214,15 @@ export async function activePlanner(tx:Tx, project:string) {
   const {choices}=await available(tx,project,config);
   return choices.length > 0;
 }
+function productChoiceMessage(previous:Pick<Turn,"productId"|"revision"|"workflow">,choice:NonNullable<Send["chooseProduct"]>) {
+  if (!previous.productId) {
+    requireCurrent(needsProduct(previous.workflow));
+    return selectionMessage;
+  }
+  requireCurrent(previous.productId===choice.id && previous.revision && choice.revision>previous.revision &&
+    previous.workflow?.stage==="plan" && previous.workflow.guidance?.match==="explicit");
+  return updateProductMessage(previous.revision,choice.revision);
+}
 function transition(input: Send, previous: Turn | undefined, choices: Route[], automatic: boolean) {
   if (!input.task) {
     requireCurrent(!previous?.workflow);
@@ -221,12 +230,13 @@ function transition(input: Send, previous: Turn | undefined, choices: Route[], a
   }
   requireCurrent((!previous || previous.workflow) && (input.task.stage !== "plan" || !input.task.reviseFrom || !input.product));
   if (input.chooseProduct) {
-    requireCurrent(!automatic && !input.product && previous?.status === "answered" && !previous.productId &&
-      needsProduct(previous.workflow) && input.task.stage === "plan" && input.task.reviseFrom &&
+    requireCurrent(!automatic && !input.product && previous?.status === "answered" &&
+      input.task.stage === "plan" && input.task.reviseFrom &&
       !input.task.scopeReview && !input.task.options.push && input.task.options.mode === "review");
+    const message=productChoiceMessage(previous,input.chooseProduct);
     requireCurrent(previous.workflow?.result?.question
-      ? input.question.startsWith(selectionMessage + "\n") && input.question.slice(selectionMessage.length).trim()
-      : input.question === selectionMessage);
+      ? input.question.startsWith(message + "\n") && input.question.slice(message.length).trim()
+      : input.question === message);
   }
   const stopped = previous?.status === "blocked";
   if (stopped) requireCurrent(!automatic && !previous.t3Thread && !previous.t3Run &&
@@ -467,7 +477,7 @@ async function lockNewTask(tx: Tx, o: Identity, input: Send) {
       SELECT question, evidence FROM "BuildChatTurn"
       WHERE ${scope(o)} AND "threadId"=${input.threadId}::uuid AND ordinal=1
         AND app=${input.app} AND "accountVersion"=${o.accountVersion}
-        AND "productId" IS NULL AND workflow->>'stage'='plan'`;
+        AND ("productId" IS NULL OR "productId"=${input.chooseProduct.id}) AND workflow->>'stage'='plan'`;
     requireCurrent(original);
     wording = taskWording(original.question);
     source = researchStamp.exec(original.evidence)?.[0] ?? null;
@@ -596,12 +606,13 @@ async function enqueue(tx: Tx, o: Identity, config: Policy, input: Send, evidenc
     // Never attach earlier edits, another edition or a former account to a record.
     const [invalid] = await tx.$queryRaw<unknown[]>`
       SELECT 1 FROM "BuildChatTurn" WHERE ${scope(o)} AND "threadId"=${input.threadId}::uuid
-        AND (workflow->>'stage' IS DISTINCT FROM 'plan' OR "productId" IS NOT NULL OR app<>${input.app}
+        AND (workflow->>'stage' IS DISTINCT FROM 'plan' OR app<>${input.app}
+          OR ("productId" IS NOT NULL AND ("productId"<>${choice.id} OR revision IS NULL OR revision>=${choice.revision}))
           OR "accountVersion"<>${o.accountVersion} OR policy<>${config.policy}) LIMIT 1`;
     requireCurrent(!invalid);
   }
   const productId = last?.productId ?? choice?.id ?? input.product?.id ?? null;
-  const revision = last?.revision ?? choice?.revision ?? input.product?.revision ?? null;
+  const revision = choice?.revision ?? last?.revision ?? input.product?.revision ?? null;
   if (task?.guidance && !await currentContext(tx, o, input.threadId, input.app, productId,
     evidence, task.guidance.version, task.stage === "plan" ? "prepare" : "check")) {
     // A concurrent job can start after the previous result was recorded.
@@ -674,7 +685,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
   if (confirming) requireCurrent(scopesEnabled && input.previous && input.task?.stage==="plan" && input.task.reviseFrom);
   else if (input.action==="send" && input.task?.stage==="plan" && input.task.reviseFrom)
     requireCurrent(!input.question.startsWith(scopeMessage) &&
-      (input.chooseProduct || !input.question.startsWith(selectionMessage)));
+      (input.chooseProduct || (!input.question.startsWith(selectionMessage) && !input.question.startsWith(revisionMessage))));
   const showWork = detail === "v1" || detail === "v2";
   const showCommits = showWork && request?.headers.get(linkedCommitsHeader) === "v1";
   const releaseRead=follow ? "v2" : version;
@@ -689,7 +700,10 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
       WHERE t.id=${input.previous}::uuid AND t."threadId"=${input.threadId}::uuid AND t."userId"=${actor.internalUserId}
         AND t."projectId"=${project} AND m.role='OWNER' AND m."revokedAt" IS NULL`;
     requireCurrent(!input.previous || prior);
-    if (input.chooseProduct) requireCurrent(follow && config.tasks && prior && !prior.productId && needsProduct(prior.workflow));
+    if (input.chooseProduct) {
+      requireCurrent(follow && config.tasks && prior);
+      productChoiceMessage(prior,input.chooseProduct);
+    }
     const selected = input.chooseProduct ?? (prior ? prior.productId && prior.revision ? { id: prior.productId, revision: prior.revision } : null : input.product);
     if (input.task && input.task.stage !== "plan") {
       // A button label such as "Verify" is never a new search question.
@@ -843,7 +857,12 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
         WHERE ${scope(o)} AND "threadId"=${input.threadId}::uuid AND id=${input.turnId}::uuid FOR UPDATE`;
       const w = plan?.workflow;
       requireCurrent(config.tasks && plan?.policy === config.policy && plan.status === "answered" &&
-        w?.stage === "plan" && w.result && (w.guidance?.review || (w.modelPlan && w.result.ok)) && w.head === input.head);
+        w?.stage === "plan" && w.result && w.head === input.head);
+      // An obsolete clarification can never reach approval on its old revision.
+      // Let the owner close it without answering or launching another plan.
+      requireCurrent(w.guidance?.review || (w.modelPlan && w.result.ok) ||
+        (follow && !w.result.ok && plan.productId && plan.accountVersion===o.accountVersion &&
+          (w.declined || !await productCurrent(tx,plan))));
       // The server must have withheld edits or established that an
       // automatic plan is stale. A decline cannot cancel a later edit.
       if (w.options.mode !== "review" && !w.declined) {

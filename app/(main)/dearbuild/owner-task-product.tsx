@@ -2,9 +2,33 @@
 
 import {useId, useState} from "react";
 import {FormButton} from "@/components/form";
-import {selectionMessage} from "@/lib/build/owner-chat-api";
+import {selectionMessage,updateProductMessage} from "@/lib/build/owner-chat-api";
 import type {LookupProduct, LookupEdition} from "./owner-lookup-read";
 import {scopeName} from "./memory-citation";
+
+export function UpdatedTaskProduct({previous,product,app,disabled,question,submit}:{
+  previous:{name:string;revision:number}; product:LookupProduct; app:LookupEdition; disabled:boolean;
+  question?:string; submit:(message:string)=>void;
+}) {
+  const [answer,setAnswer]=useState("");
+  const message=updateProductMessage(previous.revision,product.revision);
+  const limit=7999-message.length;
+  return <details className="space-y-3 rounded-xl bg-form-soft p-3 text-sm [overflow-wrap:anywhere]">
+    <summary className="cursor-pointer font-semibold">Review updated product</summary>
+    <p>{scopeName[app]} · {product.primaryArea} · {product.kind}</p>
+    <p>Previous · {previous.name} · revision {previous.revision}</p>
+    <p>Current · {product.name} · revision {product.revision}</p>
+    <p>Keep the original request in this chat. AI will check the current rules. You must approve the new plan before edits.</p>
+    {question && <label className="fm-label block">{question}
+      <textarea className="fm-field mt-1 min-h-20 w-full" value={answer} maxLength={limit}
+        onChange={event=>setAnswer(event.target.value)} />
+    </label>}
+    <FormButton variant="primary" size="sm" disabled={disabled || !!question && (!answer.trim() || answer.length>limit)}
+      onClick={()=>submit(message+(question?"\n"+answer.trim():""))}>
+      Replan with revision {product.revision}
+    </FormButton>
+  </details>;
+}
 
 export function TaskProduct({products, app, disabled, question, answer, editAnswer, submit}:{
   products: LookupProduct[]; app: LookupEdition; disabled: boolean;

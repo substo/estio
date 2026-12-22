@@ -7,8 +7,9 @@ import type { PlanningOffer } from "@/lib/build/routing-clarification-api";
 import { LibrarySample } from "./library-sample";
 import { matchesLibraryRule } from "@/lib/build/library-check-api";
 import { askLaunchTitle, chatRequest, researchExcerpt, taskWording, type TaskDefaults } from "@/lib/build/owner-chat-api";
-import { advance, conversationLimit, defaults, delayedTaskLabel, labels, routeLabel, routes, taskLaunchTitle, taskText, type Command, type Preferences } from "@/lib/build/chat-task";
+import { advance, revisionRequest, conversationLimit, defaults, delayedTaskLabel, labels, routeLabel, routes, taskLaunchTitle, taskText, type Command, type Preferences } from "@/lib/build/chat-task";
 import { PlanRuleCheck } from "./owner-plan-rules";
+import { UpdatedTaskProduct } from "./owner-task-product";
 import { planRules } from "./plan-rule-comparison";
 import { OwnerInquiry, useInquiryDraft } from "./owner-chat-inquiry";
 import { RecentChanges } from "./owner-change-history";
@@ -193,7 +194,7 @@ export function OwnerChat({ ruleRecorded, planning, cancelPlanning, recheckPlann
     isInEdition(item,homeSummary.app) && item.revision > homeSummary.productRevision!) : undefined;
   const homeOutdated = !!(homeThread && session.threads[homeThread]?.productOutdated) || !!replacement;
   const changedProduct = <div role="alert" className="space-y-2 text-sm">
-    <p>The original Product revision is no longer current. Start new work from Product.</p>
+    <p>The original Product revision is no longer current.</p>
     {refreshingProduct === "failed" && <p>Couldn’t refresh Product. Try again.</p>}
     {view === "home" && homeSummary && replacement && openProduct ?
       <>
@@ -201,8 +202,8 @@ export function OwnerChat({ ruleRecorded, planning, cancelPlanning, recheckPlann
           <span className="min-w-0 truncate">Open in Product · {replacement.name}</span>
         </FormButton>
         {draft.trim() && <p>This selects the current product and edition for your unsent question.</p>}
-      </> :
-      refreshProducts && <FormButton size="sm" disabled={refreshingProduct==="loading" || !!session.busy} onClick={refreshProducts}>
+      </> : null}
+      {refreshProducts && <FormButton size="sm" disabled={refreshingProduct==="loading" || !!session.busy} onClick={refreshProducts}>
         {refreshingProduct==="loading" ? "Refreshing Product…" : "Refresh Product"}
       </FormButton>}
   </div>;
@@ -392,11 +393,27 @@ export function OwnerChat({ ruleRecorded, planning, cancelPlanning, recheckPlann
       }} />;
   }
 
+  function reviewUpdatedProduct(chat?:ChatSummary, current?:LookupProduct) {
+    if (!chat?.productRevision || !current || current.id!==chat.productId || current.revision<=chat.productRevision ||
+        !isInEdition(current,chat.app)) return;
+    const turns=session.threads[chat.id]?.turns;
+    const last=turns?.at(-1);
+    const w=last?.workflow;
+    if (!turns || last?.status!=="answered" || !w || w.guidance?.match!=="explicit" || !w.guidance.label ||
+        turns.some(t=>t.workflow?.stage!=="plan")) return;
+    const command=revisionRequest(w);
+    if (!command || command.stage!=="plan") return;
+    return <UpdatedTaskProduct key={JSON.stringify([last.id,current])} app={chat.app}
+      previous={{name:w.guidance.label,revision:chat.productRevision}} product={current} question={w.result?.question}
+      disabled={!canSend || staleDetail || refreshingProduct==="loading" || refreshingProduct==="failed" || !choices.includes(command.options.models.plan)}
+      submit={message=>proceed(command,chat.id,message,current)} />;
+  }
+
   function declineHeld(id:string, turn:ChatTurn, outdated?:boolean) {
     const w=turn.workflow;
     if (!session.snapshot?.routes || turn.status !== "answered" || w?.stage !== "plan" ||
         (!outdated && !w.guidanceChanged && !w.guidance?.review) || !w.head ||
-        !w.result || (!w.guidance?.review && (!w.result.ok || !w.modelPlan)) || w.declined) return null;
+        !w.result || (!w.guidance?.review && !(outdated && !w.result.ok) && (!w.result.ok || !w.modelPlan)) || w.declined) return null;
     const head=w.head;
     return <FormButton size="sm" disabled={staleDetail || !!session.busy || session.recovery}
       onClick={() => void session.decline(id,turn.id,head)}>
@@ -666,6 +683,7 @@ export function OwnerChat({ ruleRecorded, planning, cancelPlanning, recheckPlann
           disabled={staleDetail || !!session.busy} submit={answers=>void session.answer(homeThread,homeLatest.id,homeInquiry.ref,answers)} />}
       {!homeOutdated && suggestedProduct(homeSummary, homeLatest)}
       {homeOutdated ? changedProduct : planFromAnswer(homeSummary, homeLatest)}
+      {homeOutdated && reviewUpdatedProduct(homeSummary,replacement)}
       <PauseTask key={"pause-" + homeLatest.id} turn={homeLatest} disabled={staleDetail || !!session.busy} pause={action => void session.pause(homeThread, homeLatest.id, action)} />
       {homeLatest.workflow && (!homeOutdated || session.threads[homeThread]?.publication || homeLatest.workflow.stage === "ship") &&
         (homeLatest.canReplan || session.threads[homeThread]?.publication || homeLatest.status === "answered" || (homeLatest.status === "uncertain" && homeLatest.workflow.stage === "ship")) &&
@@ -787,8 +805,8 @@ export function OwnerChat({ ruleRecorded, planning, cancelPlanning, recheckPlann
       </div>
       {notices}
       {earlier &&
-        <p className="text-sm text-form-muted">This conversation used Product revision {originalRevision}. The current revision is {record.revision}. Start new work from Product.</p>}
-      {!earlier && outdated && changedProduct}
+        <p className="text-sm text-form-muted">This conversation used Product revision {originalRevision}. The current revision is {record.revision}.</p>}
+      {outdated && changedProduct}
       {thread && !readingSelection && !staleDetail && currentRecord && openProduct && <div className="flex flex-wrap items-center gap-2">
         <FormButton size="sm" disabled={!!session.busy} onClick={() => openProduct(currentRecord, summary.app)}>
           <span className="min-w-0 truncate">Open in Product · {currentRecord.name}</span>
@@ -825,6 +843,7 @@ export function OwnerChat({ ruleRecorded, planning, cancelPlanning, recheckPlann
           <PauseTask key={"pause-" + latest.id} turn={latest} disabled={staleDetail || !!session.busy} pause={action => void session.pause(selection.id, latest.id, action)} />
           {(!outdated || thread.publication || latest.workflow.stage === "ship") && (thread.publication || latest.status === "answered" || latest.canReplan || (latest.status === "uncertain" && latest.workflow.stage === "ship")) && <TaskAction products={products} chooseIn={summary.productId === null ? summary.app : undefined} directOnly={directOnly} releaseNotice={session.releaseNotice} thread={thread} stopped={latest.canReplan} key={latest.id} w={latest.workflow} choices={choices} disabled={staleDetail || !canSend}
             decline={head => void session.decline(selection.id, latest.id, head)} submit={(command, note, choice) => proceed(command, selection.id, note, choice)} />}
+          {earlier && reviewUpdatedProduct(summary,record)}
           {declineHeld(selection.id,latest,outdated)}
           {!outdated && planRuleEditor(summary,latest)}
           {latest.workflow.interrupt!=="stopped" && <FormButton size="sm" disabled={!!session.busy} onClick={() => void session.read(selection.id)}>Refresh task</FormButton>}
