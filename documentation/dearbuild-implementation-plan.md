@@ -6,6 +6,8 @@ DearBuild helps a team explain a decision once. A later agent can find the goal,
 
 ## Candidate checkpoint · 22 December 2026
 
+[Answer a subagent in DearBuild](2026-12-21-dearbuild/task-questions.md#questions-from-an-approved-subagent) during an approved implementation or independent check. The relay must identify one current child and its original supervisor. An unsupported request stays in T3. Native command permissions still require T3 Code.
+
 [Follow a filed Library comment](2026-12-22-dearbuild/library-feature-work.md) into the feature’s open tasks, current guidance and release history. Settings can offer a separate owner review of the page links for three existing pilot features. This switch stays off. A request to publish a change holds new Library planning until release history includes the requested commit.
 
 [Owner decisions and goals](2026-12-22-dearbuild/product-rules.md) can start in Product or an answered chat linked to the exact product revision. The owner reviews the wording before approval. Corrections preserve earlier versions. A general question can suggest the current product. Selecting it leaves the original conversation unlinked. [Preview the AI briefing](2026-12-22-dearbuild/product-rules.md#preview-the-ai-briefing) before approval. The new write permission stays off. [Playbook](2026-12-22-dearbuild/product-rules.md#check-the-source-in-playbook) rechecks the approved revision before showing its reason and source feedback.

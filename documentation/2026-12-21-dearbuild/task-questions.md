@@ -253,3 +253,36 @@ At `e922c8242`, the selection regression run passed 88 tests. At `fa1050ee2`, th
 python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B scripts/test-dearbuild-combined.py 'app/(main)/dearbuild/'{owner-product-selection,owner-scope-review,owner-chat-pages,owner-plan-rules,owner-product-rules,owner-approval-recovery,owner-linked-work,owner-dashboard,owner-product-work,owner-chat-plan,owner-chat-journey,owner-chat-tasks,owner-chat,owner-task-relay,owner-task-autonomous,owner-task-recovery,owner-task-duplicate,owner-task-filing,owner-task-expiry}.browser.test.ts lib/build/{library-check.db,agent-briefing.db,owner-chat.db}.test.ts scripts/build/{chat-inquiry,chat-task-bridge,chat-delegation,chat-active,chat-result}.test.ts 'app/(main)/dearbuild/plan-rule-comparison.test.ts'
 python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B scripts/test-dearbuild-combined.py 'app/(main)/dearbuild/'{owner-plan-rules,owner-product-selection,owner-task-duplicate,owner-product-rules,owner-scope-review,owner-chat-plan,owner-approval-recovery,owner-linked-work,owner-product-work}.browser.test.ts
 ```
+
+## Questions from an approved subagent
+
+In **Home** or **Chats**, open **Answer in DearBuild**. The first line identifies a question from the implementation subagent or the independent reviewer. Send only the product clarification. The answer cannot grant a command permission, approve a plan or request a release.
+
+The [relay](../../scripts/build/owner-chat-bridge.ts) can observe a question while T3 still reports the main run as running. It needs all of the following evidence.
+
+- The approved step requires one implementation subagent or an independent reviewer. The main conversation is still on the same run in the task checkout.
+- The [parent observation](../../scripts/build/chat-delegation.ts) shows one explicitly awaited child and no competing owner request. A complete inventory contains exactly one new direct child since the Mac sent this step.
+- The child belongs to the same project, model, branch and checkout. It runs under supervision. Its first run is waiting. The start times match the active parent run.
+- All pending requests on that child are ordinary questions. The relay withholds the form when a permission, unsupported field, secret request or read-only child is present.
+
+The [response check](../../scripts/build/chat-inquiry.ts) repeats the parent, inventory, child and form checks before responding. It checks the original assignment and question reference. The reference covers both runs and the question. No private T3 identifiers or option values are needed by the browser. The answer must reach the send check within 45 seconds of requesting the receipt and before the original run deadline. The relay records the attempt before sending. Losing the response does not trigger a repeat. The main task still needs separate completion evidence.
+
+If there is no supported form, **Copy thread title** copies the DearBuild conversation title only. Search for that title in T3 Code. A native permission stays in T3 Code. The Mac cannot approve a permission on the owner's behalf. A host that omits the awaited child or current run evidence cannot offer the child question. A wait alone does not establish that a permission is pending.
+
+The change uses the current heartbeat format and the existing pending-question operation. Install the updated relay only after the [web and Mac checks](relay-rollout.md). Keep the original credentials and supervised runtime. No extra scopes or migrations are required for these questions.
+
+### Local verification
+
+At `96c468ac3`, 68 checks passed in 19 files. The 390 px test used the real handlers, disposable PostgreSQL and a simulated T3 client. It delivered one clarification to the implementation subagent. It verified that the browser received no internal identifiers. A separate unsupported request exposed only the conversation title for copying. The test intercepted clipboard writes. The relay test resumed an earlier parent run, collected the child question during a timeout and continued through verification.
+
+At `3b91107e3`, 35 overlapping checks passed, including a new test for pending answers after a relay upgrade. It compares question references with the earlier relay for both Ask only and tasks. A different property order in a restarted relay must not create another reference. Neither run skipped any tests.
+
+```zsh
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B scripts/test-dearbuild-combined.py \
+  'app/(main)/dearbuild/'{owner-chat-tasks,owner-chat-journey}.browser.test.ts lib/build/owner-chat.db.test.ts \
+  scripts/build/{chat-inquiry,chat-task-bridge,chat-delegation,chat-active,chat-preflight,t3-mcp}.test.ts
+```
+
+Live T3 support for the required parent metadata and a pending question on a writable child remains unverified. No live task ran.
+
+Strict TypeScript passed for 291 changed files and imports with a private Prisma client. The root instrumentation entry was excluded. Git whitespace checks passed. The existing Prisma SetNull warning remains.
