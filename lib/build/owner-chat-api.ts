@@ -100,7 +100,14 @@ export const scopeMessage = "For this task I reviewed the shared and edition rul
   "Neither takes precedence. If they conflict, stop and explain why. Revise the plan only and wait for my approval.";
 export const relatedWorkHeader = "x-dearbuild-related-work";
 export const inclusionHeader = "x-dearbuild-release-inclusion";
+export const linkedCommitsHeader = "x-dearbuild-linked-commits";
 const count = z.number().int().min(0).max(2147483647);
+export const linkedCommits = z.object({
+  included: count, excluded: count, unknown: count,
+}).strict().refine(c => {
+  const total = c.included + c.excluded + c.unknown;
+  return total > 0 && total <= 2147483647;
+});
 export const relatedCounts = z.object({
   plan: count, implement: count, verify: count, push: count, ship: count, review: count,
   earlierRevision: count,
@@ -114,12 +121,14 @@ export type ChatRequest = z.infer<typeof chatRequest>;
 const contextChange = z.discriminatedUnion("kind", [
   z.object({kind:z.literal("build")}).strict(),
   z.object({kind:z.literal("guidance")}).strict(),
+  z.object({kind:z.literal("commits"), before:linkedCommits.nullable(), now:linkedCommits.nullable()}).strict(),
   z.object({kind:z.literal("tasks"), before:relatedCounts.nullable(), now:relatedCounts.nullable()}).strict(),
-]).refine(change => change.kind !== "tasks" || JSON.stringify(change.before) !== JSON.stringify(change.now));
+]).refine(change => !("before" in change) || JSON.stringify(change.before) !== JSON.stringify(change.now));
 export type ContextChange = z.infer<typeof contextChange>;
 const cited = z.object({recordId:id, revision:z.number().int().positive()}).strict();
 export const chatGuidance = z.object({
   related: relatedCounts.optional(),
+  commits: linkedCommits.optional(),
   check:libraryCheck.optional(),
   name:productName, id, revision:z.number().int().positive(), match:z.enum(["explicit","advisory"]),
   app:edition,
@@ -127,7 +136,7 @@ export const chatGuidance = z.object({
     app:z.enum(["estio","substo","both"]), kind:z.enum(["decision","goal"]), text:prose(8192),
     decision:cited, feedback:cited,
   }).strict()).max(16)
-}).strict().refine(value => (!!value.rules.length || !!value.related) &&
+}).strict().refine(value => (!!value.rules.length || !!value.related || !!value.commits) &&
   value.rules.every(rule => rule.app === value.app || rule.app === "both") &&
   (!value.check || (value.id==="pilot-20261220-studio-source-import" && value.check.edition===value.app &&
     value.rules.filter(rule => matchesLibraryRule(value.check!,rule)).length===1)));

@@ -997,6 +997,11 @@ function GuidanceSources({source,products,refresh}:SourceProps & {source:NonNull
       {work.earlierRevision > 0 && <p>From earlier revisions · {work.earlierRevision}</p>}
       <p className="text-form-muted">AI received counts by stage. Open Product to check current work.</p>
     </div>}
+    {source.commits && <div className="my-2 space-y-1 rounded-lg bg-form-soft p-3">
+      <p className="font-medium">Earlier commits · {editionName[source.app]}</p>
+      <p>In release {source.commits.included} · Previously published and now outside {source.commits.excluded} · Unknown {source.commits.unknown}</p>
+      <p className="text-form-muted">These counts cover other linked tasks. A release can include a commit even if the feature changed later.</p>
+    </div>}
     {source.rules.map((rule,i) => <div key={i} className="my-2 rounded-lg bg-form-soft p-3">
       <p>{rule.text}</p>
       {source.check && matchesLibraryRule(source.check,rule) && <LibrarySample check={source.check} />}

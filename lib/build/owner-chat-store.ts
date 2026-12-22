@@ -12,7 +12,7 @@ import { currentAgentWork, readAgentBriefing } from "./agent-briefing";
 import { currentLibraryCheck, checkedBriefing } from "./library-check";
 import { confirmedProductSubject } from "./product-identity-store";
 import { reviewScopes } from "./owner-scope-review";
-import { needsProduct, selectionMessage, scopeMessage, scopeReviewHeader, inclusionHeader, activityHeader, relatedCounts, relatedWorkHeader, existingTask, taskWording, researchExcerpt, taskDefaults, chatGuidance, chatModel, chatSnapshot, type ChatRequest, type ExistingTask, type ContextChange } from "./owner-chat-api";
+import { needsProduct, selectionMessage, scopeMessage, scopeReviewHeader, linkedCommits, linkedCommitsHeader, inclusionHeader, activityHeader, relatedCounts, relatedWorkHeader, existingTask, taskWording, researchExcerpt, taskDefaults, chatGuidance, chatModel, chatSnapshot, type ChatRequest, type ExistingTask, type ContextChange } from "./owner-chat-api";
 import { chatPrompt, chatAssignment, type PreflightRequest, type RelayRequest } from "./owner-chat-protocol";
 import { mayInterrupt, separatePublicationHead, delayedTaskLabel, failedReleaseHead, unconfirmedReleaseHead, releaseCheck, missingChildEvidence, needsChild, requiresSubagents, advance, conversationLimit, revisionRequest, turnsNeeded, canAutomate, requiredRoutes, validatePlan, nextCommand, reportText, routes, taskText, workflow, type Workflow, type Route } from "./chat-task";
 import { taskPrompt, changes, publishedLookup, readPublicationStatus } from "./chat-task-server";
@@ -136,11 +136,17 @@ function taskStatus(value: Turn["workflow"], status: string, wasPublished?: (com
 // Only disclose approved rules that actually reached the agent. Do not send the
 // raw prompt, work identifiers, unapproved records or the project key.
 const workPrefix = "Other Ask AI tasks linked to this product and edition by last stage: ";
+const commitPrefix = "Distinct implementation commits from other tasks for this product and edition: ";
+function savedCommits(evidence: string) {
+  const line = evidence.replace(researchStamp,"").replace(chatStamp,"").split("\n",2)
+    .find(text => text.startsWith(commitPrefix));
+  return line ? linkedCommits.parse(JSON.parse(line.slice(commitPrefix.length))) : null;
+}
 function savedCounts(evidence: string) {
   const line = evidence.replace(researchStamp,"").replace(chatStamp,"").split("\n",1)[0];
   return line.startsWith(workPrefix) ? relatedCounts.parse(JSON.parse(line.slice(workPrefix.length))) : null;
 }
-function displayedGuidance(evidence: string, app: Turn["app"], project: string, showWork: boolean) {
+function displayedGuidance(evidence: string, app: Turn["app"], project: string, showWork: boolean, showCommits: boolean) {
   const block = /\n<dearbuild-evidence>\n([^\n]+)\n<\/dearbuild-evidence>$/.exec(evidence);
   if (!block) return;
   try {
@@ -157,7 +163,8 @@ function displayedGuidance(evidence: string, app: Turn["app"], project: string, 
       }
     }
     const related = showWork ? savedCounts(evidence) ?? undefined : undefined;
-    return chatGuidance.parse({related,check:release?.status==="sampled" ? release : undefined,name:subject.name,id:subject.id,revision:subject.revision,app,match,rules});
+    const commits = showCommits ? savedCommits(evidence) ?? undefined : undefined;
+    return chatGuidance.parse({related,commits,check:release?.status==="sampled" ? release : undefined,name:subject.name,id:subject.id,revision:subject.revision,app,match,rules});
   } catch { return; }
 }
 
@@ -273,12 +280,14 @@ async function relatedWork(tx: Tx, o: Identity, threadId: string,
   const rows = await tx.$queryRaw<{
     stamp: string; total: number; earlier: number; stage: string; requested: string | null;
   }[]>`
-    WITH latest AS (
-      SELECT DISTINCT ON ("threadId") id, revision, ordinal, workflow, status, created
+    WITH linked AS (
+      SELECT "threadId", id, revision, ordinal, workflow, status, created
       FROM "BuildChatTurn"
       WHERE ${scope(o)} AND "accountVersion"=${o.accountVersion} AND app=${subject.app}
         AND "productId"=${subject.id} AND revision BETWEEN 1 AND ${subject.revision}
         AND "threadId"<>${threadId}::uuid
+    ), latest AS (
+      SELECT DISTINCT ON ("threadId") id, revision, ordinal, workflow, status, created FROM linked
       ORDER BY "threadId", ordinal DESC
     ), outstanding AS (
       SELECT id, revision, status,
@@ -295,10 +304,26 @@ async function relatedWork(tx: Tx, o: Identity, threadId: string,
       (count(*) FILTER (WHERE revision < ${subject.revision}))::int AS earlier,
       encode(sha256(convert_to(string_agg(id::text || ':' || revision::text || ':' || status, ',' ORDER BY id),
         'UTF8')), 'hex') AS stamp
-    FROM outstanding GROUP BY stage, requested ORDER BY stage, requested`;
-  const published = rows.some(row => row.requested) ? await publishedLookup() : undefined;
-  const open = rows.filter(row => !row.requested || !published?.(row.requested));
-  if (!open.length) return { version, note: "", counts:null };
+    FROM outstanding GROUP BY stage, requested
+    UNION ALL
+    SELECT DISTINCT 'commit', workflow->>'head', 0, 0, ''
+    FROM linked WHERE status='answered' AND workflow @> '{"stage":"implement","result":{"ok":true}}'
+      AND workflow->>'head' ~ '^[0-9a-f]{40}$'
+    ORDER BY stage, requested`;
+  // The latest turn can be a verification or handoff. Inspect the successful
+  // edits independently, against the same release trail as pending handoffs.
+  const publication = rows.some(row => row.requested) ? await readPublicationStatus() : undefined;
+  const open = rows.filter(row => row.stage !== "commit" && (!row.requested || !publication?.wasPublished(row.requested)));
+  const totals = {included:0, excluded:0, unknown:0};
+  const heads = [];
+  for (const {stage,requested} of rows) {
+    if (stage !== "commit" || !requested || !publication) continue;
+    const inclusion = publication.wasPublished(requested) ? publication.included(requested) : "unknown";
+    totals[inclusion === "yes" ? "included" : inclusion === "no" ? "excluded" : "unknown"]++;
+    heads.push([requested,inclusion]);
+  }
+  const commits = heads.length ? linkedCommits.parse(totals) : null;
+  if (!open.length && !commits) return { version, note: "", counts:null, commits };
   const counts = { plan:0, implement:0, verify:0, push:0, ship:0, review:0, earlierRevision:0 };
   for (const {stage, total, earlier} of open) {
     counts.earlierRevision += earlier;
@@ -306,13 +331,19 @@ async function relatedWork(tx: Tx, o: Identity, threadId: string,
       counts[stage] += total;
     else counts.review += total;
   }
-  // Equal totals do not establish that the same tasks are still open.
+  // Bind the actual heads and inclusion, never the release ID. A deployment
+  // that changes none of them must not invalidate an approved plan.
+  const workVersion = open.length
+    ? createHash("sha256").update(JSON.stringify(["related-work-v1", version, open])).digest("hex") : version;
   return {
-    version: createHash("sha256").update(JSON.stringify(["related-work-v1", version, open])).digest("hex"),
-    counts,
-    note: workPrefix + JSON.stringify(relatedCounts.parse(counts)) +
-      "\nThese counts exclude this conversation. Earlier revisions are a subset. Consider overlap before proposing edits. " +
-      "They do not prove a duplicate, a release or permission to resume other work.\n",
+    version: commits ? createHash("sha256").update(JSON.stringify(["linked-commits-v1",workVersion,heads])).digest("hex") : workVersion,
+    counts: open.length ? counts : null, commits,
+    note: (open.length ? workPrefix + JSON.stringify(relatedCounts.parse(counts)) + "\n" : "") +
+      (commits ? commitPrefix + JSON.stringify(commits) +
+        "\nIncluded means present in the current release ancestry. Excluded means published earlier and now outside that ancestry. " +
+        "Unknown means insufficient proof. Check the code before repeating a fix. Ancestry cannot prove behavior.\n" : "") +
+      (open.length ? "Task counts exclude this conversation. Earlier revisions are a subset. Consider overlap before proposing edits. " +
+        "They do not prove a duplicate, a release or permission to resume other work.\n" : ""),
   };
 }
 
@@ -346,10 +377,11 @@ async function currentContext(tx: Tx, o: Identity, threadId: string, app: Turn["
   if (report && version !== work.version) {
     // A changed identity or status can leave every count unchanged. Do
     // not attribute that to a guidance edit or expose the other task.
-    let before;
-    try { before = savedCounts(evidence); } catch { return false; }
+    let before, prior;
+    try { before = savedCounts(evidence); prior = savedCommits(evidence); } catch { return false; }
     if (!isDeepStrictEqual(before,work.counts)) report({kind:"tasks",before,now:work.counts});
-    else if (!before) report({kind:"guidance"});
+    else if (!isDeepStrictEqual(prior,work.commits)) report({kind:"commits",before:prior,now:work.commits});
+    else if (!before && !prior) report({kind:"guidance"});
   }
   return phase === "capture" ? work : version === work.version;
 }
@@ -644,6 +676,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
     requireCurrent(!input.question.startsWith(scopeMessage) &&
       (input.chooseProduct || !input.question.startsWith(selectionMessage)));
   const showWork = detail === "v1" || detail === "v2";
+  const showCommits = showWork && request?.headers.get(linkedCommitsHeader) === "v1";
   const releaseRead=follow ? "v2" : version;
   const project = projectIdOf(adminProject(actor, "read"));
   let evidence = "";
@@ -908,7 +941,9 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
     let change: ContextChange | undefined;
     if (newest && latest?.guidance && latest.result && latest.stage !== "ship" && item) {
       if (productOutdated || !await currentContext(tx, o, item.id, item.app, item.productId, newest.evidence, latest.guidance.version,
-        "check", detail === "v2" && newest.status === "answered" ? reason => { change = reason; } : undefined))
+        "check", detail === "v2" && newest.status === "answered" ? reason => {
+          if (reason.kind !== "commits" || showCommits) change = reason;
+        } : undefined))
         latest.guidanceChanged = true;
     }
     const offer = scopesEnabled && newest && item?.productId && !productOutdated &&
@@ -968,7 +1003,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
         ...(releaseRead==="v2" && askInput ? {askInput} : {}),
         canReplan: canReplan && t.id === newest?.id ? true : undefined, workflow: t.workflow ? {...t.workflow, interrupt: releaseRead==="v2" ? t.workflow.interrupt : undefined, directOnly:undefined, modelReported:releaseRead==="v2" ? t.workflow.modelReported : undefined} : undefined, created: t.created.toISOString(),
         guidance:t.status === "answered" && (!t.workflow || t.workflow.stage === "plan") ?
-          displayedGuidance(evidence,app,project,showWork) : undefined })) } : null
+          displayedGuidance(evidence,app,project,showWork,showCommits) : undefined })) } : null
     });
   }, { timeout: 8000 }).catch(error => {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.meta?.code === "23505") throw new ChatConflict();

@@ -44,6 +44,7 @@ const stages = {
 function ChangeNotice({change,w}: {change?:ContextChange; w:Workflow}) {
   return <div role="alert" className="space-y-1 rounded-xl bg-form-soft p-3">
     <strong>{change?.kind === "tasks" ? "Related Ask AI tasks changed."
+      : change?.kind === "commits" ? "Release evidence changed for earlier commits."
       : change?.kind === "build" ? "Linked Build work changed."
       : change?.kind === "guidance" ? "Product guidance or its supporting evidence changed."
       : "Product guidance or related work changed."}</strong>
@@ -52,6 +53,14 @@ function ChangeNotice({change,w}: {change?:ContextChange; w:Workflow}) {
       {(Object.keys(stages) as (keyof typeof stages)[]).map(key => {
         const from = change.before?.[key] ?? 0, to = change.now?.[key] ?? 0;
         return from === to ? null : <p key={key}>{stages[key]} · {from} → {to}</p>;
+      })}
+    </>}
+    {change?.kind === "commits" && <>
+      <p className="text-form-muted">When planned → Last check</p>
+      {(["included","excluded","unknown"] as const).map(key => {
+        const from = change.before?.[key] ?? 0, to = change.now?.[key] ?? 0;
+        const label = {included:"In release", excluded:"Previously published and now outside", unknown:"Unknown"}[key];
+        return from === to ? null : <p key={key}>{label} · {from} → {to}</p>;
       })}
     </>}
     {w.stage==="push" ? <p>Deployment is on hold. Check the current work before starting a new task.</p>
