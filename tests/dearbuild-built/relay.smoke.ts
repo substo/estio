@@ -33,6 +33,7 @@ test("Built Estio accepts the planner heartbeat and keeps the owner workspace pr
       NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY:"pk_test_" + Buffer.from("clerk.dearbuild.invalid$").toString("base64"),
       CLERK_SECRET_KEY:"sk_test_synthetic_no_access",
       DEARBUILD_OWNER_LOOKUP_ONLY:"1", DEARBUILD_OWNER_CHAT_ENABLED:"1", DEARBUILD_CHAT_TASKS_ENABLED:"1",
+      DEARBUILD_OWNER_PILOT_SETUP_ENABLED:"1", DEARBUILD_OWNER_PRODUCT_RULES_ENABLED:"1",
       DEARBUILD_CHAT_MODELS:"gpt-6.2-sol", DEARBUILD_CHAT_TASK_MODELS:"gpt-6.2-sol,gpt-6.3-astra",
       DEARBUILD_CHAT_RELAY_SECRET:secret,
     }
@@ -92,6 +93,20 @@ test("Built Estio accepts the planner heartbeat and keeps the owner workspace pr
   assert.equal(panel.status, 403, "anonymous owner Home");
   assert.match(panel.cache ?? "", /no-store/);
   assert.deepEqual(JSON.parse(panel.data), {error:"Forbidden"});
+  // Enable the optional editor in this isolated listener only. An anonymous
+  // request must stop before parsing any draft or returning project evidence.
+  const book = await visit("/api/build/owner-panels?view=playbook",site,undefined,
+    {...access,accept:"*/*","x-dearbuild-playbook-sources":"v1"});
+  assert.equal(book.status,403,"anonymous Playbook sources");
+  assert.match(book.cache ?? "",/no-store/);
+  assert.deepEqual(JSON.parse(book.data),{error:"Forbidden"});
+  for (const action of ["review-rule","approve-rule","check-rule"]) {
+    const rule = await visit("/api/build/pilot-setup",site,{action},access);
+    assert.equal(rule.status,403,"anonymous " + action);
+    assert.match(rule.cache ?? "",/no-store/);
+    assert.deepEqual(JSON.parse(rule.data),{error:"Forbidden"});
+  }
+  assert.equal(await db.buildMemoryEvent.count(),0);
   const page = await visit("/dearbuild",site);
   assert.ok([302,303,307,404].includes(page.status), "anonymous dashboard status " + page.status);
   assert.doesNotMatch(page.data,/Approve plan and models|Recent chats/);
