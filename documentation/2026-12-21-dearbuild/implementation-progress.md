@@ -282,12 +282,30 @@ All 20 stop and relay checks passed. The focused suites had no skips. The scoped
 
 ## Current combined verification
 
+On 22 December, `f2c859adf` passed **2,086 tests across 261 files** in 22 minutes and 42 seconds. Zero tests failed, skipped or were cancelled. All six cases from the previous failed run passed together. This run used offline Chrome, disposable PostgreSQL, five isolated Prisma clients and simulated external services. It included the [Ask AI checks for earlier commits](change-history.md#earlier-commits-in-ask-ai--22-december-2026).
+
+A separate run of 46 tests in 17 files passed before the full suite. Those tests overlap the full run. Strict TypeScript passed for 292 changed files plus imports with a private Prisma client. The root instrumentation entry was excluded. The [repository-wide typecheck](full-application.md#separate-typescript-results) has separate unresolved diagnostics.
+
+An additional release contract expected schema sync immediately after the immutable input check. The new deployment script also checks that Review admission stays closed. At `8a6c9d85d` the contract now requires both checks before schema sync and traffic switching. The combined runner includes the contract in future runs. These two test files were the only changes after the full run. All 14 JavaScript release checks and 37 Python guard checks passed separately. The three release contract tests also passed in the isolated combined runner. The deployment script passed Bash syntax validation. The [full build](full-application.md#ask-ai-release-evidence--22-december-2026) generated 103 pages and passed the private listener check.
+
+```zsh
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B scripts/test-dearbuild-combined.py
+node --test --test-concurrency=1 scripts/{combined-release.contract,deploy-build-fingerprint,deploy-candidate}.test.cjs
+for file in scripts/deploy-{lease-client,review-route,server-guard,wait-quiet}.test.py; do
+  PYTHONDONTWRITEBYTECODE=1 python3 -B "$file" || break
+done
+```
+
+All six [owner outcomes](../dearbuild-implementation-plan.md#acceptance-still-required) still require live checks. No external prompt, release or change to a running Mac service was part of this verification.
+
+### Earlier run and targeted repairs
+
 The 22 December candidate at `610d65ebd` ran **2,081 tests across 260 files** in 22 minutes and 40 seconds. Of these, 2,075 passed and six failed. No tests were skipped or cancelled. The run used offline Chrome, five isolated Prisma clients, disposable PostgreSQL and simulated external services.
 
 - Two Library journeys timed out waiting for a popup after closing Saved comments. The dialog returns keyboard focus asynchronously. The [test fixture](../../tests/dearbuild-ingress/delivery/capture-reopen.browser.fixture.ts) now checks that focus returns before pressing Enter on Open Review. It keeps the original timeout and performs one launch.
 - Four access tests stopped while loading the setup gate. The fixture omitted the filing access dependency. The [updated tests](../../lib/build/access.test.ts) load the actual gate. An additional case removes each required setting in turn and checks that the Workspace withholds Library linking.
 
-All eight tests in the four affected files passed at `3b553ba6f`. A second run in a fresh archive passed all eight again. Both reruns were targeted. No runtime files changed after the full run. Strict TypeScript passed for 291 changed files and imports with a private Prisma client. The root instrumentation entry was excluded. All 37 local Python tests for deployment guards, lease checks, quiet periods and Review routing passed. No live release was attempted.
+All eight tests in the four affected files passed at `3b553ba6f`. A second run in a fresh archive passed all eight again. Both reruns were targeted. Those targeted repairs changed only tests. Strict TypeScript passed for 291 changed files and imports with a private Prisma client. The root instrumentation entry was excluded. All 37 local Python tests for deployment guards, lease checks, quiet periods and Review routing passed. No live release was attempted.
 
 ```zsh
 python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B scripts/test-dearbuild-combined.py \

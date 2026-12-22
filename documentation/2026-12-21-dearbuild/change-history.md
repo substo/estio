@@ -108,3 +108,17 @@ An initial combined run timed out during the new browser journey. The journey pa
 ```zsh
 python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B scripts/test-dearbuild-combined.py 'app/(main)/dearbuild/'{owner-change-history,owner-release-inclusion,owner-chat,owner-dashboard,owner-product-work,owner-chat-pages,owner-chat-tasks,owner-task-relay,owner-task-failed-handoff,owner-task-publication,owner-task-queued-publication,owner-task-lost-reply,owner-task-autonomous,owner-chat-journey}.browser.test.ts lib/build/{owner-chat.db,owner-panels-api,owner-panels.db,release-ancestry,release-evidence}.test.ts scripts/build/{chat-inquiry,chat-delegation,chat-task-bridge,t3-mcp}.test.ts
 ```
+
+## Earlier commits in Ask AI · 22 December 2026
+
+Open **Guidance used** in a question or plan. **Earlier commits** shows what Ask AI knew when the Mac collected the request. Each distinct commit counts once. The count covers successful implementation steps in other linked tasks for this product and edition. The owner, membership version and account version must match. A match can be an explicit selection or an advisory suggestion. The suggestion does not link the current task.
+
+- **In release** means the release evidence includes this commit in the current revision or its ancestors.
+- **Previously published and now outside** requires proof of earlier publication and a current graph that excludes the commit.
+- **Unknown** includes work with no publication evidence. Missing history cannot prove that a change was never released.
+
+The server checks earlier revisions of the same feature. It excludes later revisions and this conversation. The new prompt receives only counts for the other tasks. It receives no commit hashes, task names, identifiers or report text from those tasks. A subsequent change can undo a fix without removing its commit from the graph. Use a separate behavior check to confirm the outcome.
+
+The server checks the commit set and inclusion again before it continues a plan. An unrelated release that preserves both leaves approval intact. A rollback during planning holds automatic edits. Compare the earlier and latest counts in the chat. Update the plan before proceeding. A later restore cannot restart a task held at completion. Existing clients can still read older plans. A client must request related work and send `x-dearbuild-linked-commits: v1` to receive the new fields.
+
+The [offline journey](../../app/%28main%29/dearbuild/owner-linked-commits.browser.test.ts) uses a private release graph, disposable PostgreSQL, Chrome at phone width and simulated sign-in and T3. It tests missing evidence, duplicate commits, access and edition isolation, failed edits, an unrelated release, rollback and restoration.

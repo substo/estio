@@ -100,3 +100,9 @@ The [briefing tests](../2026-12-22-dearbuild/product-rules.md#verify-the-briefin
 The complete application at `40a3fa46e` generated all 103 static pages. The compiled listener accepted the planner heartbeat and kept the owner workspace private. One smoke test passed with no skips. The rehearsal used a private database and simulated authentication and T3. It did not use a production credential or submit a task.
 
 The existing protobuf dynamic dependency warning remains. Next.js skipped type validation as configured. The [separate checks](../2026-12-22-dearbuild/library-feature-work.md#local-acceptance--22-december-2026) covered 290 changed TypeScript sources and imports, excluding the root instrumentation entry. This build does not resolve the earlier repository-wide diagnostics. The temporary build archive was removed.
+
+## Ask AI release evidence · 22 December 2026
+
+At `8a6c9d85d`, `python3 -B scripts/test-dearbuild-built.py` built the application from an isolated archive. All 103 static pages generated. The compiled listener passed the private planner check with no skips. It accepted a valid heartbeat, checked the build ID and refused unauthorized requests. The private database contained zero chat turns, Build jobs and Talk discussions after the test.
+
+The test used simulated login and provider responses. It did not contact the live Mac relay or publish the build. Next.js retained the protobuf dynamic import warning and skipped type validation as configured. See the [separate scope and test results](implementation-progress.md#current-combined-verification). The temporary build was removed after the check.

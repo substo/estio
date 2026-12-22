@@ -6,6 +6,8 @@ DearBuild helps a team explain a decision once. A later agent can find the goal,
 
 ## Candidate checkpoint · 22 December 2026
 
+[Earlier commits in Ask AI](2026-12-21-dearbuild/change-history.md#earlier-commits-in-ask-ai--22-december-2026) shows the release evidence available to a new question or plan. The owner can see which counts changed after a rollback. A change to an unrelated feature leaves this check intact.
+
 [Answer a subagent in DearBuild](2026-12-21-dearbuild/task-questions.md#questions-from-an-approved-subagent) during an approved implementation or independent check. The relay must identify one current child and its original supervisor. An unsupported request stays in T3. Native command permissions still require T3 Code.
 
 [Follow a filed Library comment](2026-12-22-dearbuild/library-feature-work.md) into the feature’s open tasks, current guidance and release history. Settings can offer a separate owner review of the page links for three existing pilot features. This switch stays off. A request to publish a change holds new Library planning until release history includes the requested commit.
@@ -30,7 +32,7 @@ The [independent project console](2026-12-21-dearbuild/project-service.md) now s
 
 The [relay restart test](2026-12-21-dearbuild/relay-restart.md) stops the Mac process after T3 acknowledges an edit. The replacement continues the same run without another send. The [phone approval rehearsal](2026-12-21-dearbuild/release-follow-up.md) follows the Platform example in one simulated thread. Review mode separates push and release approvals. Autonomous mode allows an optional push. Both require explicit release approval. A failed check requires a fresh plan approval before a correction. The dashboard can check publication after a lost reply without sending the request again. The [owner history](2026-12-21-dearbuild/change-history.md) distinguishes publication from current inclusion after rollback. Native permissions remain in T3 Code. The [full build and HTTP rehearsal](2026-12-21-dearbuild/full-application.md) tested the private dashboard boundary and task-only relay with the deployed listener arguments.
 
-The complete [candidate check](2026-12-21-dearbuild/implementation-progress.md#current-combined-verification) passed all 2,048 checks in 247 files on `8fd6b9bc7`. It included [reopening a task on a second device](2026-12-21-dearbuild/task-questions.md#reopen-on-another-device--22-december-2026), restored routing feedback protections, the owner comparison and [first-prompt evidence](2026-12-21-dearbuild/first-question-evidence.md). External sign-in, model and release operations were simulations.
+The complete [candidate check](2026-12-21-dearbuild/implementation-progress.md#current-combined-verification) passed all 2,086 checks in 261 files on `f2c859adf`. It included [reopening a task on a second device](2026-12-21-dearbuild/task-questions.md#reopen-on-another-device--22-december-2026), restored routing feedback protections, the owner comparison and [first-prompt evidence](2026-12-21-dearbuild/first-question-evidence.md). External sign-in, model and release operations were simulations.
 
 The [Library pin correction](2026-12-22-dearbuild/pin-correction.md) lets the original owner reattach a saved observation or restore its original placement. Locate checks the latest revision before transfer. The new pilot switch stays off.
 
