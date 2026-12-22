@@ -11,7 +11,13 @@ export const template = `<!doctype html><meta name="viewport" content="width=dev
 export function artifact(cwd: string) {
   const read = (file: string) => readFileSync(join(cwd, file));
   const assets = read("assets.json");
+  const library = [
+    ".next/server/app/(main)/studio/(tenant)/library/page.js",
+    ".next/server/app/studio/library/page.js",
+    ".next/server/app/studio/library/route.js",
+  ].filter(file => existsSync(join(cwd, file)));
+  if (library.length !== 1) throw new Error("Expected one compiled Library entry");
   const fingerprint = createHash("sha256").update(read(".next/server/app/api/build/review/route.js"))
-    .update(read(".next/server/app/studio/library/" + (existsSync(join(cwd,".next/server/app/studio/library/page.js")) ? "page.js" : "route.js"))).update(template).update(assets).digest("hex");
+    .update(read(library[0])).update(template).update(assets).digest("hex");
   return { fingerprint, buildId: read(".next/BUILD_ID").toString().trim() };
 }

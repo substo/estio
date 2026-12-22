@@ -211,12 +211,23 @@ operator["watch_route"](3, Path(sys.argv[1]), sys.argv[2], lambda:None, query)
   };
 }
 
+async function checkLibrary(tab: Page) {
+  // Review makes the underlying application inert while the picker is open.
+  const sources = tab.locator('main[data-library-view="sources"]');
+  await sources.locator("h1").filter({ hasText: /^Research library$/ }).waitFor();
+  assert.deepEqual(await sources.locator("h3 a").allTextContents(), ["Selected Location reference"]);
+  assert.doesNotMatch(await tab.content(), /Other Location reference|Substo reference|Archived reference|Deleted reference|Channel fixture/);
+  assert.equal(await tab.locator('[data-dearbuild-placement="studio.library.add-source"]').count(), 1);
+  assert.equal(await tab.locator('[data-dearbuild-placement="studio.library.add-source-empty"]').count(), 0);
+}
+
 async function begin(page: Page) {
   await page.goto(home);
   await page.getByRole("button", { name: "Review Library", disabled: false }).waitFor();
   const [tab] = await Promise.all([page.waitForEvent("popup"), button(page, "Review Library").press("Enter")]);
   await tab.waitForURL("https://estio.co/studio/library");
   await tab.waitForLoadState();
+  await checkLibrary(tab);
   assert.equal(await tab.locator("[data-render]").count(), 1);
   await button(tab, "Add source in the Library header").press("Enter");
   await tab.getByText("Reviewer-reported", { exact: true }).waitFor();
@@ -229,6 +240,23 @@ async function begin(page: Page) {
 test("signed browser Review through stock Next", async (t) => {
   const runtime = await setup(t, "reported");
   const { db, sql } = runtime;
+  const records = readFileSync("prisma/migrations/20261028100000_studio_schema/migration.sql", "utf8")
+    .match(/CREATE TABLE studio\.studio_records \([\s\S]*?\n\);/)?.[0];
+  const deleted = readFileSync("prisma/migrations/20261207183742_studio_bin/migration.sql", "utf8")
+    .match(/ALTER TABLE studio\.studio_records ADD COLUMN deleted_at timestamptz;/)?.[0];
+  assert.ok(records && deleted);
+  sql("-c", `${records}
+    ${deleted}
+    GRANT SELECT ON studio.studio_records TO serving;
+    INSERT INTO studio.studio_records(location_id, kind, title, payload, deleted_at) VALUES
+      ('private-location','reference','Selected Location reference','{}',NULL),
+      ('other-location','reference','Other Location reference','{}',NULL),
+      ('foreign','reference','Substo reference','{}',NULL),
+      ('private-location','reference','Archived reference','{"archived":true}',NULL),
+      ('private-location','reference','Deleted reference','{}',now()),
+      ('private-location','channel','Channel fixture','{}',NULL)`);
+  const snapshot = () => sql("-Atc", "SELECT row_to_json(r) FROM studio.studio_records r ORDER BY id").toString();
+  const initial = snapshot();
   for (const migration of ["20261220120000_dearbuild_owner_chat", "20261220130000_dearbuild_chat_tasks",
     "20261221140000_dearbuild_task_preferences", "20261221170000_dearbuild_chat_input","20261222120000_dearbuild_task_access"]) {
     sql("-c", "SET ROLE fixture_owner", "-f", "prisma/migrations/" + migration + "/migration.sql");
@@ -253,6 +281,18 @@ test("signed browser Review through stock Next", async (t) => {
       );
       const opener = await context.newPage();
       const before = await db.buildReviewNote.count();
+      await t.test("ordinary Library visits never receive Review controls", async () => {
+        const ordinary = await context.newPage();
+        await ordinary.goto("https://estio.co/studio/library");
+        await checkLibrary(ordinary);
+        assert.equal(await ordinary.locator("[data-render], [data-review-marker]").count(), 0);
+        await ordinary.goto("https://estio.co/studio/library?page=1");
+        await ordinary.getByText("No sources in this view", { exact: true }).waitFor();
+        assert.equal(await ordinary.locator('[data-dearbuild-placement="studio.library.add-source-empty"]').count(), 1);
+        assert.equal(await ordinary.locator("[data-render], [data-review-marker]").count(), 0);
+        await ordinary.close();
+        assert.equal(await db.buildReviewNote.count(), before);
+      });
       const tab = await begin(opener);
       const barrier = holdNote();
       try {
@@ -324,6 +364,7 @@ test("signed browser Review through stock Next", async (t) => {
         await dialog.getByRole("button", { name: "Locate in Library", disabled: false }).waitFor();
         const [located] = await Promise.all([opener.waitForEvent("popup"),button(opener, "Locate in Library").press("Enter")]);
         await located.getByText("Saved Library control marked.").waitFor();
+        await checkLibrary(located);
         assert.equal(await located.locator('[data-dearbuild-placement="studio.library.add-source"] [data-review-marker]').count(),1);
         assert.equal(await located.locator("textarea").count(),0);
         const document = await located.content();
@@ -445,6 +486,7 @@ test("signed browser Review through stock Next", async (t) => {
       );
       assert.equal(events.filter(e => e === "ingress rejected").length, 1);
       assert.ok(!events.some((e) => e.startsWith("Page error")));
+      assert.equal(snapshot(), initial);
     });
 });
 

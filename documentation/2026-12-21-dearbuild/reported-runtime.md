@@ -198,7 +198,17 @@ NODE_ENV=test DEARBUILD_TEST_PG_BIN=/opt/homebrew/opt/postgresql@17/bin node --i
 
 ## Chrome through the signed listener
 
-The [browser test](../../tests/dearbuild-review-runtime/signed.browser.test.ts) connects Chrome to a private HTTPS listener. The listener signs complete requests before forwarding them to a production-mode Next server. The test uses the DearBuild page, owner dashboard, LibraryBrowse, editor, Location handler, Review handler and Product memory handler. It uses simulated Clerk identities and a small Studio page with an empty source list. Each slot uses a separate browser profile and a temporary signing key.
+The [browser test](../../tests/dearbuild-review-runtime/signed.browser.test.ts) connects Chrome to a private HTTPS listener. The listener signs complete requests before forwarding them to a production-mode Next server. The test uses the DearBuild page, owner dashboard, Studio Library page, editor, Location handler, Review handler and Product memory handler. Each slot uses a separate browser profile and a temporary signing key.
+
+### Review a populated Library
+
+The earlier test supplied an empty list directly to LibraryBrowse. The current test builds the [Studio route](../../app/%28main%29/studio/%28tenant%29/library/page.tsx) unchanged. It uses simulated Clerk identities, a [minimal tenant layout](../../tests/dearbuild-review-runtime/signed.layout.tsx) and disposable PostgreSQL. The fixture checks that exactly one compiled Library entry contributes to the release fingerprint.
+
+Chrome showed one imported source during Save and Locate. Another Location, Substo, archived and deleted references, and a channel stayed out of the document. Ordinary visits showed the populated list and an empty second page without a private render identifier or marker. Save after tab closure, exact retry, access withdrawal and Locate passed. The six Studio rows remained unchanged.
+
+Run the `--reported-browser` command above. All 19 checks passed with zero skips on source tree `3e70f7bb05a4b5b674b4ada32fac6b91797d9de9`. The two slots used 390 and 1360 pixel widths. Focused TypeScript passed. Prisma warned about SetNull, webpack reported a dynamic dependency in protobufjs and Node warned about module.register(). This check excludes the full account shell, live authentication and the public edge. Keep live saves off.
+
+### Earlier browser findings
 
 This test found two failures that separate server and browser tests missed.
 

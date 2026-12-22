@@ -6,6 +6,8 @@ DearBuild helps a team explain a decision once. A later agent can find the goal,
 
 ## Candidate checkpoint · 22 December 2026
 
+[Review a populated Studio Library](2026-12-21-dearbuild/reported-runtime.md#review-a-populated-library) now exercises the actual Library page and its Location query on both local web slots. Private Save and Locate passed. Ordinary visits received no Review entry. Public Review stays off.
+
 [Include the goal and related work](2026-12-21-dearbuild/project-service.md#include-the-goal-and-related-work) with a question about an approved decision. Independent project owners can preview the exact evidence. The console checks the approved checkout and excludes private feedback. Reported checks do not prove deployment.
 
 [Check earlier Codex questions](2026-12-21-dearbuild/project-service.md#check-a-question-after-a-restart) from the original feature after a console restart. The independent project owner can distinguish approval, acceptance and completion while Codex is offline. The console keeps no copy of the question or answer in the ledger.
