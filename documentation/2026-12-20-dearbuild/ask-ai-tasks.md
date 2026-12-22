@@ -101,6 +101,6 @@ Live task checkout creation, agent delegation, push and release handoff require 
 
 ## Automatic planning checks
 
-The updated relay reuses the repository, branch and clean checkout checks it already performs for each new plan. For Platform, Library, DearBuild and Companion topics it looks for known markers in a fixed list of tracked files at the checked commit. The prompt receives file names, marker names and line numbers. No file contents, owner-supplied paths or shell commands enter the scan. The relay preserves the original prompt when there is insufficient space.
+The updated relay reuses the repository, branch and clean checkout checks it already performs for each new plan. The relay supplies newline counts for project guidance and known heading positions. For Platform, Library, Studio navigation, DearBuild, Work release history, T3 and Companion topics it finds known markers in a fixed list of tracked files at the checked commit. The prompt receives file names, counts, marker names and line numbers. It excludes symbolic links, binary files containing NUL, invalid UTF-8 and files larger than 256,000 bytes. No file contents, owner-supplied paths or shell commands enter the scan. The relay preserves the original prompt when there is insufficient space.
 
 These markers guide research. They cannot establish runtime behavior. The relay checks the checkout again before dispatch. Plan approval, other phases and T3 permissions remain unchanged. Other tool requests can still require approval on the Mac.
