@@ -8,7 +8,7 @@ The [implementation plan](dearbuild-implementation-plan.md#candidate-checkpoint-
 
 The owner can reopen a task on a phone, revise a plan, approve its models and check the result. [Pending chats](2026-12-21-dearbuild/task-questions.md#reopen-on-another-device--22-december-2026) shows ordinary T3 questions in Work. Native permissions still need T3 Code. A plan approval cannot authorize deployment.
 
-The candidate adds five migrations after that release. They cover preferences, review ingress, delivery receipts, chat input and routing feedback. Use the [release checks](2026-12-21-dearbuild/implementation-progress.md#release-conditions-for-this-candidate) and [relay upgrade sequence](2026-12-21-dearbuild/relay-rollout.md). Keep Library capture, sharing, delivery and project onboarding closed until their separate acceptance checks pass.
+The candidate adds six migrations after that release. They cover preferences, review ingress, delivery receipts, chat input, routing feedback and [pin correction history](2026-12-22-dearbuild/pin-correction.md). Use the [release checks](2026-12-21-dearbuild/implementation-progress.md#release-conditions-for-this-candidate) and [relay upgrade sequence](2026-12-21-dearbuild/relay-rollout.md). Keep Library capture, sharing, delivery and project onboarding closed until their separate acceptance checks pass.
 
 ## Studio Trends Phase 4 (18 December 2026, task branch)
 

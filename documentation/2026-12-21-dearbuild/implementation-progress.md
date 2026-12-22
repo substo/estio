@@ -10,7 +10,7 @@ The [relay restart rehearsal](relay-restart.md) interrupts a real relay process 
 
 An [unmatched Library request](conditional-routing.md#plan-an-unmatched-request) can now open a separate Review plan. The owner writes a new request. An expired offer can be checked again without losing that draft. This requires an enrolled planning policy. The live pilot has no such enrollment.
 
-[Routing feedback](../2026-12-22-dearbuild/routing-feedback.md) keeps owner reports and corrections separate from delivery receipts. Its independent switch stays off. The candidate now has five additive migrations after the last pilot release.
+[Routing feedback](../2026-12-22-dearbuild/routing-feedback.md) keeps owner reports and corrections separate from delivery receipts. Its independent switch stays off. The [pin correction pilot](../2026-12-22-dearbuild/pin-correction.md) preserves the original and keeps a separate placement history. The candidate now has six additive migrations after the last pilot release.
 
 The [busy discussion queue](conditional-routing.md#queue-one-reference-when-free) stores an explicit instruction for one discussion for up to ten minutes. The owner can check or cancel it after closing the tab. The queue requires a compatible PostgreSQL receiver and an independent active-session check. The standard T3 connection has no such queue.
 
@@ -238,7 +238,7 @@ The [independent project service](project-service.md) uses a separate database, 
 
 ### Release sequence
 
-1. Integrate the reviewed candidate through the canonical release workflow. Verify the five additive migrations for account defaults, Review ingress, routing dispatch, [chat input](../../prisma/migrations/20261221170000_dearbuild_chat_input/migration.sql) and [routing feedback](../../prisma/migrations/20261222100000_dearbuild_routing_audit/migration.sql). Check the release guard. Keep new optional features off. Preserve accepted history on rollback.
+1. Integrate the reviewed candidate through the canonical release workflow. Verify the six additive migrations for account defaults, Review ingress, routing dispatch, [chat input](../../prisma/migrations/20261221170000_dearbuild_chat_input/migration.sql), [routing feedback](../../prisma/migrations/20261222100000_dearbuild_routing_audit/migration.sql) and [pin correction](../../prisma/migrations/20261222110000_dearbuild_pin_correction/migration.sql). Check the release guard. Keep new optional features off. Preserve accepted history on rollback.
 2. Run the [read-only preflight](relay-rollout.md) after the web switch. Upgrade the idle relay. Check the real model catalog. Run a separately authorized phone task through clarification, plan revision, approval and verification. Verify the selected model and the child result. Keep native permissions and release approval separate.
 3. Before opening Library capture, verify the original request evidence at the public edge, database privileges, signing keys and deployment admission. Test a retry and confirm one original. Open filing, sharing and approval separately.
 4. Connect delivery only after the actual destination can accept a conditional request and return a durable receipt. Verify the first real project and external harness in their own environment. Confirm revocation and restore before broader access.

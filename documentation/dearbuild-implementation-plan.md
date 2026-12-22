@@ -18,6 +18,8 @@ The [relay restart test](2026-12-21-dearbuild/relay-restart.md) stops the Mac pr
 
 The complete [candidate check](2026-12-21-dearbuild/implementation-progress.md#current-combined-verification) passed all 2,048 checks in 247 files on `8fd6b9bc7`. It included [reopening a task on a second device](2026-12-21-dearbuild/task-questions.md#reopen-on-another-device--22-december-2026), restored routing feedback protections, the owner comparison and [first-prompt evidence](2026-12-21-dearbuild/first-question-evidence.md). External sign-in, model and release operations were simulations.
 
+The [Library pin correction](2026-12-22-dearbuild/pin-correction.md) lets the original owner reattach a saved observation or restore its original placement. Locate checks the latest revision before transfer. The new pilot switch stays off.
+
 The [Library owner workflow](2026-12-21-dearbuild/reported-runtime.md#older-originals-and-related-requests--22-december-2026) covers earlier unfiled pins and a check of accepted guidance beside a filed original. Related requests require a current feature assignment. Delivery remains a separate action.
 
 The [linked Product history](2026-12-21-dearbuild/change-history.md#product-history) connects a selected feature to its Ask AI conversations, checks and changes. The owner can follow earlier revisions after a rename. A conversation can reopen the current feature in its original edition. These reads cannot approve a plan or start an edit.
