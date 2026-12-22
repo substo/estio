@@ -129,11 +129,23 @@ Expand **Commit excluded** or **Commit restored** to see the two release revisio
 
 The owner read needs both `x-dearbuild-release-read: v3` and `x-dearbuild-release-inclusion: v1` for the extra details. It uses the existing local release trail and the validated Git parent graphs. It checks the selected handoff independently of the visible history page. The response omits internal graph positions, file names, build identifiers and tokens.
 
+The local candidate also requests `x-dearbuild-reviewed-edit: v1`. With all three headers, Work shows the latest exclusion or restoration for an edit described in the [reviewed source catalog](../../lib/build/owner-release-notes.ts). Open the row to compare both revisions with the first known release. The timestamp in the closed row follows the change in inclusion. The original checks stay with the edit. A later build that keeps the edit cannot claim another restoration.
+
+Earlier dashboards still receive the original external rows. A reviewed row has no conversation, Product attribution or task verification. The server still prefers a matching Ask AI task. The two relay recovery descriptions require their own publication evidence. A web release alone cannot establish what runs on the Mac.
+
 The server checks consecutive releases back from the current release. It reports the latest change in inclusion. Restoration requires an earlier known publication before the gap. A missing graph cannot establish absence. Incomplete history can hide a change. Repeated releases that round to the same millisecond keep their manifest order. The server cannot infer the reason for a release or prove that a feature works. For example, a Git revert can retain an earlier commit in the current history.
 
 The [phone and desktop test](../../app/%28main%29/dearbuild/owner-release-inclusion.browser.test.ts) follows two task edits through four publications. A rollback keeps one edit. The next publication restores both. The test reopens the original task, checks the unsent draft and switches editions. It compares all stored turns and verifies an empty relay queue. The [relay tests](../../app/%28main%29/dearbuild/owner-task-relay.test.fixture.ts) check the same exclusion after successful, independent, failed and uncertain release requests.
 
 ### Verification
+
+The [reviewed edit journey](../../app/%28main%29/dearbuild/owner-reviewed-release.browser.test.ts) verified the original checks after exclusion and restoration at 390 and 1440 CSS pixels. The previous response format stayed available. Neither edition acquired a new task. The [release reader test](../../lib/build/release-evidence.test.ts) reproduced missing exclusion details before the fix. It also checked missing graphs, reversed times, repeat builds and the two separate relay changes. The test dates for these changes follow the earlier release records.
+
+The local run passed all 41 tests in ten files without skips. Strict TypeScript passed for nine changed files and imports. All five Prisma clients passed validation and generation with the existing SetNull warning. The test used offline Chrome, disposable PostgreSQL and simulated authentication and publication. It did not contact T3 or publish a release.
+
+```sh
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 10 python3 -B scripts/test-dearbuild-combined.py 'app/(main)/dearbuild/'{owner-change-history,owner-chat,owner-chat-tasks,owner-reviewed-release,owner-release-inclusion,owner-release-window,owner-task-publication,owner-task-queued-publication}.browser.test.ts lib/build/{owner-chat.db,release-evidence}.test.ts
+```
 
 At `0610931ae`, 98 checks across 23 files passed with no skips. Strict TypeScript passed for 263 changed files and imports with a private Prisma client. The check excluded the instrumentation entry. Tests used local Chrome and PostgreSQL. Sign-in, T3 and release records were simulated.
 

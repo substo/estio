@@ -481,6 +481,66 @@ test("Work describes reviewed source edits only when the committed trail establi
   ]) assert.ok(!api.projectChanges([],uncertain).some(row=>row.what===title));
 });
 
+test("Work describes each relay prerequisite only after its own verified release", () => {
+  const api=taskFeed();
+  const model="e54f18b4d31d9d716a35bf622213a56db503bb8d";
+  const recovery="1a401489e3c9017d39761d6d8751f1307a7ec6b0";
+  const parents=new Map([[blue.revision,[]],[model,[blue.revision]],[green.revision,[model]]]);
+  const initial={...green,at:"2026-12-23T12:00:00+00:00"};
+  const first=api.projectChanges([],{releases:[initial,blue],parents,partial:false},true);
+  assert.equal(first[0].revision,model);
+  assert.ok(!first.some(c=>c.revision===recovery));
+  const next={...blue,revision:"e".repeat(40),at:"2026-12-23T13:00:00+00:00"};
+  parents.set(recovery,[green.revision]);
+  parents.set(next.revision,[recovery]);
+  const both=api.projectChanges([],{releases:[next,initial,blue],parents,partial:false},true);
+  assert.deepEqual(Array.from(both.slice(0,2),c=>c.revision),[recovery,model]);
+  for (const edit of both.slice(0,2)) {
+    assert.equal(edit.app,"estio");
+    assert.equal(edit.thread,null);
+    assert.match(edit.checks,/requires a matching Mac relay/);
+  }
+});
+
+test("Work dates a reviewed edit by its latest proven exclusion or restoration", () => {
+  const api=taskFeed();
+  const edit="541b77910f1cb2c9e885fa9332d065fc2d192cec";
+  const graph=new Map([[blue.revision,[]],[edit,[blue.revision]],[green.revision,[edit]]]);
+  const rollback={...blue,at:"2026-12-20T13:00:00+00:00"};
+  const restored={...green,at:"2026-12-21T13:00:00+00:00"};
+  const former={releases:[rollback,green,blue],parents:new Map([[blue.revision,[]]]),historical:graph,partial:false};
+  const read=(trail:ReleaseTrail) => chatSnapshot.parse({online:false,models:[],threads:[],thread:null,
+    changes:api.projectChanges([],trail,true)}).changes!;
+  const excluded=read(former).find(c=>c.revision===edit)!;
+  assert.deepEqual(excluded.inclusion,{kind:"excluded",previous:green.revision,revision:blue.revision,at:new Date(rollback.at).toISOString()});
+  assert.equal(excluded.at,new Date(green.at).toISOString());
+  assert.equal(excluded.thread,null);
+  const valid=(change:unknown)=>chatSnapshot.safeParse({online:false,models:[],threads:[],thread:null,changes:[change]}).success;
+  for(const patch of [{reviewedEdit:undefined},{thread:randomUUID()},{serving:true},{app:"platform"},
+    {state:"requested"},{product:{id:"other",revision:1}},{publishedIn:undefined},
+    {verification:{outcome:"passed",checks:"Not from an Ask AI task"}}])
+    assert.equal(valid({...excluded,...patch}),false);
+  const back=read({releases:[restored,...former.releases],parents:graph,partial:false});
+  const row=back.find(c=>c.revision===edit)!;
+  assert.deepEqual(row.inclusion,{kind:"restored",previous:blue.revision,revision:green.revision,at:new Date(restored.at).toISOString()});
+  assert.equal(row.checks,excluded.checks);
+  assert.equal(row.at,excluded.at);
+  assert.equal(row.serving,true);
+  assert.equal(back.filter(c=>c.revision===edit).length,1);
+  // A later release on the same line cannot take credit for the restoration.
+  const later={...restored,revision:"c".repeat(40),at:"2026-12-22T13:00:00+00:00"};
+  const retained=read({releases:[later,restored,...former.releases],
+    parents:new Map([...graph,[later.revision,[restored.revision]]]),partial:false});
+  assert.equal(retained[0].revision,later.revision);
+  assert.deepEqual(retained[1],row);
+  const gap={...rollback,revision:"e".repeat(40)};
+  for(const releases of [[restored,gap,...former.releases],[restored,green,blue],
+    [restored,{...rollback,at:"2026-12-22T13:00:00+00:00"},green,blue]]) {
+    const unchanged=read({releases,parents:graph,partial:true}).find(c=>c.revision===edit);
+    assert.ok(unchanged && !unchanged.inclusion);
+  }
+});
+
 test("task publication survives two newer releases and distinguishes merged tasks from the serving release", async () => {
   const api=taskFeed();
   const task = require("./chat-task");

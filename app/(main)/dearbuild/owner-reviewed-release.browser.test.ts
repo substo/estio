@@ -16,7 +16,8 @@ test("Work shows reviewed external edits on publication, separates editions and 
     const release = { revision: "b".repeat(40), buildId: "next-build", fingerprint: "2".repeat(64),
       slot: "green" as const, at: "2026-12-22T14:00:00+00:00" };
     const history = async (app: string | null, product?: {id:string;revision:number}) => {
-      const response = await post({ action:"changes", app, product, index:0, version:null });
+      // Earlier dashboards negotiate task inclusion without reviewed edits.
+      const response = await post({ action:"changes", app, product, index:0, version:null },"v3",undefined,"v1");
       assert.equal(response.status, 200);
       const raw = await response.text();
       assert.doesNotMatch(raw, /previous-build|next-build|fingerprint|token/);
@@ -57,19 +58,34 @@ test("Work shows reviewed external edits on publication, separates editions and 
       await region.getByText(current.checks, {exact:true}).waitFor();
       assert.equal(await button("Open task").count(), 0);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-      views.push({button, row});
+      views.push({button, row, region, page});
     }
 
     await web.publishAfter({...earlier, at:"2026-12-22T15:00:00+00:00"}, earlier.revision);
-    for (const {button, row} of views) {
+    for (const {button, row, region} of views) {
       await button("Refresh changes").press("Enter");
       await row.filter({hasText:"Outside current release"}).waitFor();
+      assert.match(await row.innerText(), /Commit excluded/);
       assert.equal(await row.count(), 1);
+      await row.press("Enter");
+      await region.getByText(`Release ${release.revision.slice(0,12)} → ${earlier.revision.slice(0,12)}`,{exact:true}).waitFor();
+      await region.getByText(current.checks,{exact:true}).waitFor();
     }
     await web.publishAfter({...release, at:"2026-12-22T16:00:00+00:00"}, graph);
     const restored = await history(null);
     assert.match(restored[0].what, /Published again/);
     assert.deepEqual(restored.filter(row => row.what === title), [current]);
+    for (const {button, row, region, page} of views) {
+      await button("Refresh changes").press("Enter");
+      await row.filter({hasText:"Commit restored"}).waitFor();
+      assert.match(await row.innerText(), /In current release/);
+      await row.press("Enter");
+      await region.getByText(`Release ${earlier.revision.slice(0,12)} → ${release.revision.slice(0,12)}`,{exact:true}).waitFor();
+      await region.getByText("First seen in "+release.revision.slice(0,12)).waitFor();
+      await region.getByText(current.checks,{exact:true}).waitFor();
+      assert.equal(await button("Open task").count(),0);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    }
     assert.equal(await db.buildChatTurn.count(), 0);
     assert.equal(await relay(poll), null);
   });

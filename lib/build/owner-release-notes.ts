@@ -17,6 +17,22 @@ type Note = {
 // only. The server independently verifies when the commit reached a build.
 export const reviewedEdits: readonly Omit<Note, "buildId">[] = [
   {
+    revision: "1a401489e3c9017d39761d6d8751f1307a7ec6b0",
+    app: "estio",
+    what: "Recover a completed result after Mac sleep",
+    why: "A long disconnect could leave a finished verification without a result in DearBuild.",
+    how: "The updated relay checks the original claim before returning the saved result. A late verification stops before push.",
+    checks: "The offline phone test recovered verification without another model call or push. This requires a matching Mac relay.",
+  },
+  {
+    revision: "e54f18b4d31d9d716a35bf622213a56db503bb8d",
+    app: "estio",
+    what: "Keep an unsent change in the original chat",
+    why: "A missing model confirmation could leave the owner unsure whether editing had started.",
+    how: "DearBuild holds the request until the Mac confirms the model. The owner can review a new plan in the same chat.",
+    checks: "The offline phone test verified that the held prompt stayed on the server. This requires a matching Mac relay.",
+  },
+  {
     revision: "d587d8fc516225c64a51ec16193bef2fac57d6c0",
     app: "estio",
     what: "Explain how far back Work checked for changes",

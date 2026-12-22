@@ -13,7 +13,7 @@ import { currentAgentWork, readAgentBriefing } from "./agent-briefing";
 import { currentLibraryCheck, checkedBriefing } from "./library-check";
 import { confirmedProductSubject } from "./product-identity-store";
 import { reviewScopes } from "./owner-scope-review";
-import { type TaskAccess, fullRequestHeader, taskAccessHeader, needsProduct, revisionMessage, updateProductMessage, selectionMessage, scopeMessage, scopeReviewHeader, linkedCommits, linkedCommitsHeader, releaseGapsHeader, inclusionHeader, activityHeader, relatedCounts, relatedWorkHeader, existingTask, taskWording, researchExcerpt, taskDefaults, chatGuidance, chatModel, chatSnapshot, type ChatRequest, type ExistingTask, type ContextChange } from "./owner-chat-api";
+import { type TaskAccess, fullRequestHeader, taskAccessHeader, needsProduct, revisionMessage, updateProductMessage, selectionMessage, scopeMessage, scopeReviewHeader, linkedCommits, linkedCommitsHeader, releaseGapsHeader, inclusionHeader, reviewedEditHeader, activityHeader, relatedCounts, relatedWorkHeader, existingTask, taskWording, researchExcerpt, taskDefaults, chatGuidance, chatModel, chatSnapshot, type ChatRequest, type ExistingTask, type ContextChange } from "./owner-chat-api";
 import { chatPrompt, chatAssignment, type PreflightRequest, type RelayRequest } from "./owner-chat-protocol";
 import { mayInterrupt, separatePublicationHead, delayedTaskLabel, failedReleaseHead, unconfirmedReleaseHead, releaseCheck, missingChildEvidence, needsChild, requiresSubagents, advance, conversationLimit, revisionRequest, turnsNeeded, canAutomate, requiredRoutes, validatePlan, nextCommand, reportText, routes, taskText, workflow, type Workflow, type Route } from "./chat-task";
 import { taskPrompt, changes, publishedLookup, readPublicationStatus } from "./chat-task-server";
@@ -690,6 +690,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
   const activity = capability === "v1" || activityCheck;
   const showGaps = follow && request?.headers.get(releaseGapsHeader) === "v1";
   const inclusion = follow && request?.headers.get(inclusionHeader) === "v1";
+  const reviewed = inclusion && request?.headers.get(reviewedEditHeader) === "v1";
   const detail = follow && config.tasks && request?.headers.get(relatedWorkHeader);
   const scopesEnabled = follow && config.tasks && request?.headers.get(scopeReviewHeader)==="v1" &&
     process.env.DEARBUILD_OWNER_SCOPE_REVIEW_ENABLED==="1";
@@ -786,7 +787,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
       requireCurrent(config.tasks);
       // Filter the owner and edition before imposing a query bound. Read only
       // successful steps. Never load a prompt, evidence field or T3 identity.
-      const history = await changes(await changeRows(tx, o, releaseRead === "v2", input), {history:input,inclusion});
+      const history = await changes(await changeRows(tx, o, releaseRead === "v2", input), {history:input,inclusion,reviewed});
       // A release, rollback, access change or new result invalidates the old
       // offsets. The digest never substitutes for the owner and session checks.
       const version = createHash("sha256").update(JSON.stringify([
@@ -1002,7 +1003,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
     const pendingRead = (input.action==="read" && (newest?.status==="queued" || newest?.status==="sending")) ||
       (activityCheck && threads.some(pending));
     const recent = config.tasks && !pendingRead && !activeOnly && !linked ? await changes(await changeRows(tx, o, releaseRead === "v2"), {
-      inclusion, head: latest?.stage === "ship" && newest?.status === "answered" && latest.result?.ok ? latest.head :
+      inclusion, reviewed, head: latest?.stage === "ship" && newest?.status === "answered" && latest.result?.ok ? latest.head :
         input.action === "read" && releaseRead ? unconfirmedReleaseHead(turns) ??
           (follow ? failedReleaseHead(turns) : undefined) ??
           (releaseRead === "v2" ? separatePublicationHead(turns) : undefined) : undefined,

@@ -112,6 +112,7 @@ export const scopeMessage = "For this task I reviewed the shared and edition rul
   "Neither takes precedence. If they conflict, stop and explain why. Revise the plan only and wait for my approval.";
 export const relatedWorkHeader = "x-dearbuild-related-work";
 export const inclusionHeader = "x-dearbuild-release-inclusion";
+export const reviewedEditHeader = "x-dearbuild-reviewed-edit";
 export const releaseGapsHeader = "x-dearbuild-release-gaps";
 // Only report the boundary reached. Do not send file, process or server diagnostics.
 const releaseGaps = z.object({
@@ -204,6 +205,7 @@ function validInclusion(move:InclusionChange, head:string, at:string, current:bo
 }
 const change = z.object({
   inclusion:inclusion.optional(),
+  reviewedEdit:z.literal(true).optional(),
   product: chatProduct.optional(),
   thread: uuid.nullable(), app: z.enum(["estio","substo","both","platform"]),
   serving: z.boolean().optional(), publishedIn: revision.optional(), at: z.string().datetime(), revision,
@@ -211,8 +213,11 @@ const change = z.object({
   verification: z.object({outcome:z.enum(["passed","failed","unconfirmed"]), checks:prose(500)}).strict().optional(),
   state: z.enum(["committed", "pushed", "requested", "published"]),
 }).strict().refine(c => !c.verification || (!!c.thread && (c.app==="estio" || c.app==="substo")))
-  .refine(c => !c.inclusion || (!!c.thread && !!c.publishedIn && c.state === "published" &&
-    (c.app === "estio" || c.app === "substo") && validInclusion(c.inclusion,c.revision,c.at,c.serving)));
+  .refine(c => !c.reviewedEdit || (c.thread === null && !c.product && c.app !== "platform" &&
+    !!c.publishedIn && c.state === "published"))
+  .refine(c => !c.inclusion || (!!c.publishedIn && c.state === "published" &&
+    (c.reviewedEdit || (!!c.thread && (c.app === "estio" || c.app === "substo"))) &&
+    validInclusion(c.inclusion,c.revision,c.at,c.serving)));
 export const chatSnapshot = z.object({
   newTaskAccess: taskAccess.optional(),
   history: z.object({product:chatProduct.optional(), app:edition.nullable(), index:historyIndex, version:settingsVersion, more:z.boolean()}).strict().optional(),

@@ -157,7 +157,7 @@ export function RecentChanges({
                 {c.verification?.outcome === "failed" && " · Verification failed"}
                 {c.verification?.outcome === "unconfirmed" && " · Verification unconfirmed"}
                 {c.serving === true && " · In current release"}
-                {c.serving === false && (c.thread || (c.publishedIn && c.publishedIn !== c.revision)) && " · Outside current release"}
+                {c.serving === false && (c.thread || c.reviewedEdit || (c.publishedIn && c.publishedIn !== c.revision)) && " · Outside current release"}
               </span>
             </summary>
             {c.inclusion && <div className="my-2 space-y-1 rounded-xl bg-form-soft p-3">
@@ -179,7 +179,7 @@ export function RecentChanges({
               <dd>{c.why}</dd>
               <dt>How</dt>
               <dd>{c.how}</dd>
-              <dt>{c.thread || (c.publishedIn && c.publishedIn !== c.revision) ? "Edit checks" : "Checks"}</dt>
+              <dt>{c.thread || c.reviewedEdit || (c.publishedIn && c.publishedIn !== c.revision) ? "Edit checks" : "Checks"}</dt>
               <dd>{c.checks}</dd>
               {c.verification && <>
                 <dt>Verification</dt>

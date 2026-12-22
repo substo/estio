@@ -84,15 +84,17 @@ function verificationFor(edit: Workflow, value: unknown) {
   return { outcome, checks:v.result.checks };
 }
 
-export async function changes(rows: Row[], {head, history, inclusion=false}: {
-  head?: string; history?: { app: Row["app"] | null; product?: Row["product"] }; inclusion?: boolean;
+export async function changes(rows: Row[], {head, history, inclusion=false, reviewed=false}: {
+  head?: string; history?: { app: Row["app"] | null; product?: Row["product"] }; inclusion?: boolean; reviewed?:boolean;
 } = {}) {
   const trail = await readReleaseTrail();
   const observed = publishedCommits(trail);
   const scope = publicationStatus(trail,observed);
   const product = history?.product;
   const scoped = product ? rows.filter(row => row.product?.id === product.id && row.product.revision <= product.revision) : rows;
-  const {timeline,movements} = changeTimeline(scoped,trail,observed,history?.app ?? null,inclusion,head);
+  const {timeline,movements} = changeTimeline(scoped,trail,observed,{
+    app:history?.app ?? null, inclusion, selectedHead:head, reviewed:inclusion && reviewed && !product,
+  });
   // Inspect the selected task independently of the 24-entry display limit.
   const published = head && observed.get(head);
   const publication = head && published ? {
@@ -150,10 +152,10 @@ function publicationTime(at:string) {
 }
 
 export function projectChanges(rows: Row[], trail: ReleaseTrail, inclusion=false) {
-  return changeTimeline(rows,trail,publishedCommits(trail),null,inclusion).timeline.slice(0,24);
+  return changeTimeline(rows,trail,publishedCommits(trail),{app:null,inclusion,reviewed:inclusion}).timeline.slice(0,24);
 }
 
-// Compute inclusion of at most 512 task commits in one pass over the validated
+// Compute inclusion of task and reviewed commits in one pass over the validated
 // graphs. releaseParents inserts ancestors before children. Historical graphs
 // can share ancestors with the current one, never the other way round.
 function latestInclusion(trail: ReleaseTrail, observed: ReturnType<typeof publishedCommits>, heads: Set<string>) {
@@ -196,8 +198,8 @@ function latestInclusion(trail: ReleaseTrail, observed: ReturnType<typeof publis
   return changes;
 }
 
-function changeTimeline(rows: Row[], trail: ReleaseTrail, observed: ReturnType<typeof publishedCommits>, app: Row["app"] | null,
-  inclusion:boolean, selectedHead?:string) {
+function changeTimeline(rows: Row[], trail: ReleaseTrail, observed: ReturnType<typeof publishedCommits>,
+  {app,inclusion,selectedHead,reviewed}: {app:Row["app"] | null; inclusion:boolean; selectedHead?:string; reviewed:boolean}) {
   const { releases, parents } = trail;
   // The edit supplies the description. Display the time of the successful
   // action that supplied the status, even when timestamps tie.
@@ -207,6 +209,8 @@ function changeTimeline(rows: Row[], trail: ReleaseTrail, observed: ReturnType<t
   const heads = new Set<string>();
   if (inclusion) {
     if (selectedHead && observed.has(selectedHead)) heads.add(selectedHead);
+    if (reviewed) for (const edit of reviewedEdits)
+      if (observed.has(edit.revision)) heads.add(edit.revision);
     for (const {w} of ordered)
       if (w.stage === "implement" && w.head && w.result?.ok && observed.has(w.head)) heads.add(w.head);
   }
@@ -262,9 +266,12 @@ function changeTimeline(rows: Row[], trail: ReleaseTrail, observed: ReturnType<t
         (!parents.has(previous.revision) && !trail.historical?.has(previous.revision))) return [];
     // Keep an independently verified build note when both are available.
     if (!releaseDescription(release)) described.add(release);
+    const movement = reviewed ? movements?.get(edit.revision) : undefined;
     return [atRelease({ ...edit, thread:null, state:"published", at:new Date(release.at).toISOString(),
+      ...(reviewed ? {reviewedEdit:true as const} : {}),
+      ...(movement ? {inclusion:movement.change} : {}),
       publishedIn:release.revision, serving:edit.revision===releases[0].revision || parents.has(edit.revision)
-        ? true : parents.size ? false : undefined },position)];
+        ? true : parents.size ? false : undefined },movement?.position ?? position)];
   });
   const others = releases.flatMap((release,i) => {
     if (described.has(release)) return [];

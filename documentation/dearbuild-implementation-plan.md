@@ -6,6 +6,8 @@ DearBuild helps a team explain a decision once. A later agent can find the goal,
 
 ## Candidate checkpoint · 22 December 2026
 
+The local [Work history](2026-12-21-dearbuild/change-history.md#exclusions-and-returns--22-december-2026) now dates reviewed edits outside Ask AI by their latest verified exclusion or restoration. The owner can compare both releases and see the original checks.
+
 The [independent project preview](2026-12-21-dearbuild/project-service.md#review-the-first-page-map) recognizes both Next.js routers. Owners can distinguish an empty commit from an unsupported layout. The same check applies before a map update. Existing projects keep their saved maps.
 
 The [Studio import journeys](2026-12-21-dearbuild/library-check.md#browser-imports-and-lost-replies) now use **Add source** and the import POST handler for both editions. The comparison checks the original notes after a fresh import and after a lost reply. The Estio result reaches **Home → Needs you**. Production measurements still require independent release and signer checks.
