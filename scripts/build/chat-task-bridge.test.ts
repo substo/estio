@@ -171,10 +171,11 @@ test("an unusable planning reply permits only a new owner-reviewed plan on the s
   }
 });
 
-test("T3 task keeps one isolated checkout and conversation when the planner, writer and reviewer change", async t => {
+for (const runtimeMode of ["approval-required","full-access"] as const)
+test("One isolated task across models, delegated work and restart in " + runtimeMode, async t => {
   const {root,checkout,tree,directory,git,commit}=taskRepo(t);
   const conversation = randomUUID(), branch=taskBranch(conversation), threadId="test-thread", projectId="test-project";
-  const config={root,checkout,directory,projectId,tasks:true,models:["gpt-6.2-sol","gpt-6.3-astra"]};
+  const config={root,checkout,directory,projectId,fullAccess:runtimeMode==="full-access",tasks:true,models:["gpt-6.2-sol","gpt-6.3-astra"]};
   let run:string|null=null, opens=0, count=0, released=0, mismatch=false, preparing=2;
   let previousModel="", current=planned();
   let selected={instanceId:"codex",model:"gpt-6.2-sol",options:{reasoningEffort:"medium"}};
@@ -185,7 +186,7 @@ test("T3 task keeps one isolated checkout and conversation when the planner, wri
   let pending=["private-second","private-request"];
   const offered=new Set<string>();
   async function call(tool:string,args:Record<string,unknown>) {
-    const thread={threadId,projectId,providerInstanceId:"codex",model:selected.model,runtimeMode:"approval-required",
+    const thread={threadId,projectId,providerInstanceId:"codex",model:selected.model,runtimeMode,
       interactionMode:"default",parentThreadId:null,settled:false,snoozed:false,latestRunId:run,
       status:run?"completed":"idle",itemCount:count*2,runCount:count,archived:false,activeRunId:null,
       pendingRequestCount:0,worktreePath:tree,branch:mismatch?"wrong":branch};
@@ -204,7 +205,7 @@ test("T3 task keeps one isolated checkout and conversation when the planner, wri
       case "t3_thread_launch":
         opens++;
         assert.deepEqual(args.workspaceStrategy,{type:"worktree",baseRef:"origin/release/studio-go-live",branch,startFromOrigin:true});
-        assert.equal(args.runtimeMode,"approval-required");
+        assert.equal(args.runtimeMode,runtimeMode);
         assert.equal(args.interactionMode,"default");
         git("-C",root,"worktree","add","-b",branch,tree);
         return {threadId,projectId,runId:null};
@@ -344,7 +345,7 @@ test("T3 task keeps one isolated checkout and conversation when the planner, wri
     if (tool==="t3_thread_wait" && permissions.length) return {timedOut:true,status:"running",runId:run};
     if (tool==="t3_thread_read" && run && permissions.length) {
       assert.deepEqual(args,{threadId,view:"messages",limit:1,runLimit:1,maxCharsPerItem:1});
-      return {thread:{threadId,projectId,providerInstanceId:"codex",model:selected.model,runtimeMode:"approval-required",
+      return {thread:{threadId,projectId,providerInstanceId:"codex",model:selected.model,runtimeMode,
         interactionMode:"default",parentThreadId:null,settled:false,snoozed:false,latestRunId:run,activeRunId:run,
         status:"running",runCount:count,archived:false,pendingRequestCount:permissions[0],worktreePath:tree,branch},
         recentRuns:[{runId:run,status:"running",model:selected.model,providerInstanceId:"codex",completedAt:null}],
@@ -365,6 +366,13 @@ test("T3 task keeps one isolated checkout and conversation when the planner, wri
   assert.deepEqual(notices,[true,false]);
   assert.equal(replies,1);
   assert.doesNotMatch(readFileSync(file,"utf8"),/private-|compact|approved|test-thread/);
+  if (config.fullAccess) {
+    await assert.rejects(runChatPoll({...config,fullAccess:false},call,relay,key),/Full access/);
+    assert.ok(existsSync(file));
+  } else {
+    // Switching the connection does not elevate an outstanding reservation.
+    config.fullAccess=true;
+  }
   const resumed:string[]=[];
   waiting=true;
   const observed=await runChatPoll(config,async(tool,args)=>{
@@ -391,6 +399,24 @@ test("T3 task keeps one isolated checkout and conversation when the planner, wri
   assert.equal(current.stage,"implement");
   assert.equal(current.modelPlan!.steps[1].delegate,true);
   task={workflow:current,id:randomUUID(),claim:randomUUID(),conversation,model:routes[current.route][0],prior:{thread:threadId,run:run!}};
+  const receiptPath=directory+"/"+conversation+".json";
+  const receipt=JSON.parse(readFileSync(receiptPath,"utf8"));
+  assert.equal(receipt.runtimeMode,runtimeMode);
+  if(runtimeMode==="approval-required") {
+    // An older version of the relay did not save the mode at all.
+    delete receipt.runtimeMode;
+    writeFileSync(receiptPath,JSON.stringify(receipt));
+  } else {
+    await assert.rejects(runChatPoll({...config,fullAccess:false},call,relay,key),/Full access/);
+  }
+  await assert.rejects(runChatPoll(config,async(tool,args)=>{
+    const data=await call(tool,args);
+    if(tool==="t3_thread_list" && "threads" in data && data.threads)
+      return {...data,threads:data.threads.map(row=>({...row,runtimeMode:runtimeMode==="full-access"?"approval-required":"full-access"}))};
+    return data;
+  },relay,key));
+  assert.equal(count,1);
+  assert.equal(released,1);
   let queried=false;
   await assert.rejects(runChatPoll(config, async(tool,args)=>{
     const data=await call(tool,args);

@@ -79,10 +79,10 @@ The earlier web version cannot read new workflow fields. Preserve recorded plans
 5. For the first authorized trial, use **Review plan** on a new small task. Check the T3 checkout, branch, project and saved plan.
    Confirm that the checkout stays clean until approval. Check the proposed verification model. Check the actual run, receipt and branch before a push.
 
-The T3 configuration API preserves interaction and permission modes. New tasks use default interaction and approval-required permissions.
+The T3 configuration API preserves interaction and permission modes. New tasks use default interaction. The Mac selects Supervised unless the owner has [enabled Full access](ask-ai-t3-mcp.md#full-access-for-new-tasks).
 The plan instruction forbids writes. The relay checks a clean checkout and unchanged revision after planning.
 This detects an unexpected persistent edit after the turn. It cannot provide a read-only sandbox or undo side effects.
-Existing plan-mode chats never acquire implementation authority. Do not grant unattended full access to the relay.
+Existing task threads keep the permission mode recorded at creation. Ask-only conversations always use Supervised and plan interaction. The task workflow preserves the selected plan, push and release gates in either mode.
 A single Mac processes one turn at a time. Long tasks can outlast the availability indicator. Check T3 for permission requests.
 A task turn can last up to 90 minutes. An uncertain reply requires reconciliation before further work.
 Check the recorded run and branch in T3. Never resubmit the same work to recover a missing receipt.

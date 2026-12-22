@@ -13,7 +13,10 @@ import { privateDirectory, readPrivateJson, writePrivateJson } from "../../lib/b
 
 const host = "127.0.0.1";
 const scopes = ["orchestration:read", "orchestration:operate"];
-const scope = scopes.join(" ");
+// T3 advertises the two base scopes. The local consent screen adds both
+// extra scopes only when the owner selects Full access.
+const fullScopes = [...scopes, "settings:write", "source-control:write"];
+const fullCredential = "t3-mcp-full-access.json";
 const tools = new Set([
   "t3_project_list",
   "t3_thread_list",
@@ -26,7 +29,6 @@ const tools = new Set([
   "orchestrator_capabilities",
 ]);
 const credentialName = "t3-mcp-oauth.json";
-const reconnect = "Run Ask AI with --connect to grant local T3 Code access.";
 const httpTimeout = 10_000;
 const waitTimeout = 55_000;
 const consentTimeout = 180_000;
@@ -53,7 +55,7 @@ function supported(value: unknown, ...expected: string[]) {
   return Array.isArray(value) && expected.every(item => value.includes(item));
 }
 
-function exactScopes(value: unknown) {
+function exactScopes(value: unknown, scopes: string[]) {
   return typeof value === "string" && value.split(" ").length === scopes.length && supported(value.split(" "), ...scopes);
 }
 
@@ -189,10 +191,13 @@ async function loopbackGrant(state: string, expectedIssuer: string, requireIssue
   }
 }
 
-export async function connectT3(directory: string): Promise<void> {
+export async function connectT3(directory: string, fullProject?: string): Promise<void> {
   if (process.platform !== "darwin" || !process.argv.includes("--connect"))
     throw new T3ConsentError("Connect to T3 Code with an explicit --connect on the Mac.");
+  if (fullProject !== undefined && (!fullProject.trim() || !process.argv.includes("--full-access")))
+    throw new T3ConsentError("Full access requires --connect --full-access and a configured project.");
   const origin = installedOrigin();
+  const scope = scopes.join(" ");
   privateDirectory(directory);
   const resource = origin + "/mcp";
   const [protectedResource, authorizationServer] = await Promise.all([
@@ -221,7 +226,7 @@ export async function connectT3(directory: string): Promise<void> {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          client_name: "DearBuild Ask AI", redirect_uris: [redirectUri], grant_types: ["authorization_code"],
+          client_name: fullProject ? "DearBuild tasks (Full access)" : "DearBuild Ask AI", redirect_uris: [redirectUri], grant_types: ["authorization_code"],
           response_types: ["code"], token_endpoint_auth_method: "none", scope,
         }),
       });
@@ -247,7 +252,9 @@ export async function connectT3(directory: string): Promise<void> {
     }).toString(),
   });
   const lifetime = token.expires_in;
-  if (token.scope !== undefined && !exactScopes(token.scope))
+  if (fullProject && !exactScopes(token.scope, fullScopes))
+    throw new T3ConsentError("T3 Code did not confirm Full access. The previous connection is unchanged.");
+  if (!fullProject && token.scope !== undefined && !exactScopes(token.scope, scopes))
     throw new T3ConsentError("Choose Supervised in T3 Code for conversation read and operate access.");
   if (!bearer(token.access_token)) throw new T3ConsentError("T3 Code returned an unsupported token format.");
   if (typeof token.token_type !== "string" || token.token_type.toLowerCase() !== "bearer" ||
@@ -255,8 +262,9 @@ export async function connectT3(directory: string): Promise<void> {
       !Number.isSafeInteger(requestedAt + lifetime * 1000))
     throw new T3ConsentError("T3 Code returned an unusable OAuth credential.");
 
-  writePrivateJson(path.join(directory, credentialName), {
-    version: 1, origin, scope, accessToken: token.access_token, expiresAt: requestedAt + lifetime * 1000,
+  writePrivateJson(path.join(directory, fullProject ? fullCredential : credentialName), {
+    ...(fullProject ? {version: 2, projectId: fullProject, scope: fullScopes.join(" ")} : {version: 1, scope}),
+    origin, accessToken: token.access_token, expiresAt: requestedAt + lifetime * 1000,
   }, "replace");
 }
 
@@ -267,7 +275,7 @@ type T3Client = {
   close: () => Promise<void>;
 };
 
-function mcpError(error: unknown, action: string) {
+function mcpError(error: unknown, action: string, reconnect: string) {
   if (error instanceof StreamableHTTPError && (error.code === 401 || error.code === 403))
     return new Error("T3 Code rejected the local credential. " + reconnect);
   if (error instanceof T3Timeout || (error instanceof McpError && error.code === ErrorCode.RequestTimeout))
@@ -275,17 +283,21 @@ function mcpError(error: unknown, action: string) {
   return new Error(`T3 Code failed during ${action}.`);
 }
 
-export async function openT3(directory: string): Promise<T3Client> {
+export async function openT3(directory: string, fullProject?: string): Promise<T3Client> {
   const origin = installedOrigin();
+  if (fullProject !== undefined && !fullProject.trim()) throw Error("Missing Full access project.");
+  const reconnect = fullProject ? "Run Ask AI with --connect --full-access for this project."
+    : "Run Ask AI with --connect to grant local T3 Code access.";
   const resource = new URL(origin + "/mcp");
   const saved = (() => {
     try {
       privateDirectory(directory, false);
-      return readPrivateJson(path.join(directory, credentialName));
+      return readPrivateJson(path.join(directory, fullProject ? fullCredential : credentialName));
     }
     catch { throw new Error("Cannot read the private T3 Code credential. " + reconnect); }
   })();
-  if (saved?.version !== 1 || saved.origin !== origin || !exactScopes(saved.scope) ||
+  if (saved?.version !== (fullProject ? 2 : 1) || saved.origin !== origin ||
+      (fullProject && saved.projectId !== fullProject) || !exactScopes(saved.scope, fullProject ? fullScopes : scopes) ||
       !bearer(saved.accessToken) || !Number.isSafeInteger(saved.expiresAt))
     throw new Error("The saved T3 Code credential does not match this service. " + reconnect);
   const checkExpiry = () => {
@@ -309,7 +321,7 @@ export async function openT3(directory: string): Promise<T3Client> {
     await client.connect(transport, { timeout: httpTimeout });
   } catch (error) {
     await client.close();
-    throw mcpError(error, "initialization");
+    throw mcpError(error, "initialization", reconnect);
   }
 
   let closing: Promise<void> | undefined;
@@ -349,6 +361,10 @@ export async function openT3(directory: string): Promise<T3Client> {
   return {
     interruptCapability,
     async call(tool, args) {
+      if (tool === "t3_thread_launch" && args.runtimeMode === "full-access" &&
+          (!fullProject || args.projectId !== fullProject || args.interactionMode !== "default" ||
+           (args.workspaceStrategy as {type?:unknown} | undefined)?.type !== "worktree"))
+        throw Error("Full access requires a new task in the authorized project.");
       if (!tools.has(tool)) throw new Error("T3 Code tool is outside the Ask AI allowlist.");
       if (closing) throw new Error("The T3 Code connection is closed.");
       checkExpiry();
@@ -357,7 +373,7 @@ export async function openT3(directory: string): Promise<T3Client> {
       try {
         result = await client.callTool({ name: tool, arguments: args }, undefined, { timeout });
       } catch (error) {
-        throw mcpError(error, tool);
+        throw mcpError(error, tool, reconnect);
       }
       if (result.isError || result.structuredContent === undefined)
         throw new Error(`T3 Code did not return a successful structured result for ${tool}.`);

@@ -154,7 +154,8 @@ test("Ask AI with private PostgreSQL, actual handlers and a local T3 protocol fi
   let lost = true;
   // The provider accepted this run before the first heartbeat was lost.
   // Recovery must not request another prompt, even for an Ask-only chat.
-  await assert.rejects(runChatPoll(config, async(tool,args) => {
+  // Even a Full access Mac must launch Ask only as a supervised plan.
+  await assert.rejects(runChatPoll({...config,fullAccess:true}, async(tool,args) => {
     if(tool==="t3_thread_wait") return {timedOut:true,runId:run,status:"running"};
     return call(tool,args);
   }, async input => {

@@ -1,10 +1,11 @@
+import { boundMode, taskMode, type BoundMode } from "./chat-access";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { inquiryAnswers, inquiryOffer, validAnswers } from "../../lib/build/chat-inquiry";
 import { settledWork, waitingDelegate } from "./chat-delegation";
 
 type Call = (tool:string, args:Record<string,unknown>)=>Promise<unknown>;
-type Target = {
+type Target = BoundMode & {
   thread:string; run:string; model:string; count:number; branch:string;
   checkout:string; projectId:string; turn:string; askOnly?:true;
 };
@@ -17,7 +18,7 @@ const key = z.string().regex(/^[^\s\x00-\x1f]{1,500}$/);
 const detail = z.object({
   thread:z.object({
     threadId:key, projectId:key, activeRunId:key, latestRunId:key, model:key,
-    runtimeMode:z.literal("approval-required"), interactionMode:z.enum(["default","plan"]),
+    runtimeMode:taskMode, interactionMode:z.enum(["default","plan"]),
     providerInstanceId:z.literal("codex"), parentThreadId:key.nullable(), status:z.literal("waiting"),
     archived:z.literal(false), settled:z.literal(false), snoozed:z.literal(false),
     worktreePath:z.string(), branch:z.string(), runCount:z.number().int(),
@@ -53,7 +54,7 @@ export async function runningInputPending(target:Target,call:Call):Promise<boole
     const {thread:t,recentRuns:[run]}=activeInput.parse(await call("t3_thread_read",{
       threadId:target.thread,view:"messages",limit:1,runLimit:1,maxCharsPerItem:1,
     }));
-    return t.threadId===target.thread && t.projectId===target.projectId &&
+    return t.runtimeMode===boundMode(target) && t.threadId===target.thread && t.projectId===target.projectId &&
       t.interactionMode===(target.askOnly?"plan":"default") && t.model===target.model &&
       t.runCount===target.count && t.worktreePath===target.checkout && t.branch===target.branch &&
       t.activeRunId===target.run && t.latestRunId===target.run && run.runId===target.run &&
@@ -83,7 +84,7 @@ async function observe(target:Target, call:Call, child?:Delegated) {
   });
   const {thread:t}=detail.parse(result);
   const run=child?.binding.run ?? target.run;
-  if (t.interactionMode!==(target.askOnly ? "plan" : "default") || t.threadId!==threadId || t.projectId!==target.projectId || t.activeRunId!==run ||
+  if (t.runtimeMode!==boundMode(target) || t.interactionMode!==(target.askOnly ? "plan" : "default") || t.threadId!==threadId || t.projectId!==target.projectId || t.activeRunId!==run ||
       t.latestRunId!==run || t.model!==target.model || t.parentThreadId!==(child?target.thread:null) || t.runCount!==(child?1:target.count) ||
       t.worktreePath!==target.checkout || t.branch!==target.branch) return;
   if(child) {
@@ -114,7 +115,8 @@ async function observe(target:Target, call:Call, child?:Delegated) {
   // Keep the exact pre-upgrade order used in the Mac's attempted-answer
   // ledger, even if a caller builds the same object in another order.
   const {turn,thread,model,count,askOnly,checkout,branch,projectId}=target;
-  const identity={turn,thread,run:target.run,model,count,askOnly,checkout,branch,projectId};
+  const identity={turn,thread,run:target.run,model,count,askOnly,checkout,branch,projectId,
+    ...(target.runtimeMode==="full-access" ? {runtimeMode:target.runtimeMode} : {})};
   const ref=createHash("sha256").update(JSON.stringify(child?
     [identity,entry,child.role,child.binding]:[identity,entry])).digest("hex");
   return {entry,offer:inquiryOffer.parse({ref,fields})};

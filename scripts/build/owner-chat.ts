@@ -11,17 +11,19 @@ import { connectT3, openT3, T3ConsentError } from "./t3-mcp";
 
 async function main() {
   const [mode, ...extra] = process.argv.slice(2);
+  const grant = mode === "--connect" && extra.length === 1 && extra[0] === "--full-access";
   if (mode === "--preflight") {
     if (extra.length !== 1 || !buildId.safeParse(extra[0]).success)
       throw new PreflightError("Specify --preflight followed by the expected Next build ID.");
-  } else if (extra.length || !["--connect", "--check", "--once", "--run"].includes(mode)) {
-    throw new Error("Specify --connect, --check, --preflight BUILD_ID, --once or --run.");
+  } else if (!grant && (extra.length || !["--connect", "--check", "--once", "--run"].includes(mode))) {
+    throw new Error("Specify --connect [--full-access], --check, --preflight BUILD_ID, --once or --run.");
   }
   const directory = path.join(workerStorage(process.env).checkpointDir, "ask-ai");
   privateDirectory(directory, mode !== "--preflight");
   if (mode === "--connect") {
     console.log("Review the DearBuild request on this Mac in the next three minutes.");
-    await connectT3(directory);
+    if (grant) console.log("Choose Full access for new tasks. Agents can run Mac commands outside the checkout.");
+    await connectT3(directory, grant ? z.string().min(1).parse(process.env.DEARBUILD_T3_PROJECT) : undefined);
     console.log("T3 Code approved this Mac connection. No question was sent.");
     return;
   }
@@ -36,10 +38,13 @@ async function main() {
     directory, checkout: process.env.DEARBUILD_CHAT_CHECKOUT, models: [...new Set([...allowed, ...taskModels])]
   });
   checkoutBinding(config);
-  const local = await openT3(directory);
+  const fullAccess = tasks && process.env.DEARBUILD_CHAT_FULL_ACCESS === "1";
+  const local = await openT3(directory, fullAccess ? config.projectId : undefined);
   try {
     await inspectProject(config, local.call);
     const {models,choices,subagents}=await approvedCatalog({...config,tasks,taskModels}, local.call);
+    if (tasks && (mode === "--check" || mode === "--preflight"))
+      console.log("New task permissions:", fullAccess ? "Full access" : "Supervised");
     if (tasks && (mode === "--check" || mode === "--preflight")) console.log("T3 subagents:", subagents ? "available" : "unavailable");
     if (mode === "--check") {
       console.log("T3 Code verified the project. Allowed models:", models.join(", "));
@@ -72,7 +77,7 @@ async function main() {
     }
     const interrupt=tasks ? await local.interruptCapability() : undefined;
     do {
-      const handled = await runChatPoll({ ...config, tasks, taskModels, interrupt }, local.call, relay, key);
+      const handled = await runChatPoll({ ...config, tasks, taskModels, fullAccess, interrupt }, local.call, relay, key);
       if (mode === "--once") return;
       await sleep(handled ? 1000 : 12000);
     } while (true);

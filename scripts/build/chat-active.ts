@@ -1,3 +1,4 @@
+import { taskMode } from "./chat-access";
 import { closeSync, constants, fstatSync, openSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -10,7 +11,7 @@ import { privateRecord } from "./chat-receipt";
 const id = z.string().min(1).max(500).regex(/^[^\s\x00-\x1f]+$/);
 const identity = z.tuple([z.string(),z.string()]);
 const active = z.object({
-  task: chatAssignment,
+  task: chatAssignment, runtimeMode: taskMode.optional(),
   start: z.object({
     root:z.string(),checkout:z.string(),projectId:id,branch:z.string(),head:revision,
     rootIdentity:identity,treeIdentity:identity,git:identity

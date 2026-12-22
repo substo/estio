@@ -1,7 +1,8 @@
+import { boundMode, taskMode, type BoundMode } from "./chat-access";
 import { z } from "zod";
 
 type Call = (tool:string, args:Record<string,unknown>)=>Promise<unknown>;
-type Target = {projectId:string; thread:string; branch:string; checkout:string; model:string};
+type Target = BoundMode & {projectId:string; thread:string; branch:string; checkout:string; model:string};
 const id=z.string().min(1).max(500).regex(/^[^\s\x00-\x1f]+$/);
 const stamp=z.string().datetime({offset:true}).transform(s=>Date.parse(s));
 const page=z.object({
@@ -18,7 +19,7 @@ export const settledWork = {
 const assigned=z.object({
   ...settledWork,
   projectId:id,threadId:id,parentThreadId:id,relationshipToParent:z.literal("subagent"),
-  providerInstanceId:z.literal("codex"),runtimeMode:z.literal("approval-required"),
+  providerInstanceId:z.literal("codex"),runtimeMode:taskMode,
   createdBy:z.literal("agent"),createdAt:stamp, model:id, status:z.literal("completed"),
   latestRunId:id,waitingForInput:z.literal(false).nullish(),
 });
@@ -68,7 +69,7 @@ export async function delegationBaseline(target:Target,call:Call) {
 const supervisor=z.object({
   thread:z.object({
     projectId:id,threadId:id,parentThreadId:z.null(),activeRunId:id,latestRunId:id,runCount:z.number().int(),
-    providerInstanceId:z.literal("codex"),runtimeMode:z.literal("approval-required"),interactionMode:z.literal("default"),
+    providerInstanceId:z.literal("codex"),runtimeMode:taskMode,interactionMode:z.literal("default"),
     model:id,branch:z.string(),worktreePath:z.string(),status:z.enum(["waiting","running"]),
     archived:z.literal(false),settled:z.literal(false),snoozed:z.literal(false),readOnly:z.never().nullish(),
     pendingRequestCount:z.literal(0),pendingQuestionRequestIds:z.tuple([]).nullish(),
@@ -95,7 +96,7 @@ export async function waitingDelegate(target:Target & {run:string;count:number},
   const {thread:p,recentRuns:[span]}=supervisor.parse(await call("t3_thread_read",{
     threadId:target.thread,view:"messages",limit:1,runLimit:1,maxCharsPerItem:1,
   }));
-  if(p.threadId!==target.thread || p.projectId!==target.projectId || p.activeRunId!==target.run ||
+  if(p.runtimeMode!==boundMode(target) || p.threadId!==target.thread || p.projectId!==target.projectId || p.activeRunId!==target.run ||
       p.latestRunId!==target.run || p.runCount!==target.count || p.branch!==target.branch ||
       p.worktreePath!==target.checkout || p.model!==target.model || span.runId!==target.run ||
       span.model!==target.model) return;
@@ -105,14 +106,14 @@ export async function waitingDelegate(target:Target & {run:string;count:number},
   if(current.size!==baseline.length+1 || new Set(baseline).size!==baseline.length ||
     !baseline.every(key=>current.has(key))) return;
   const row=childWithInput.parse(current.get(childThreadId));
-  if(row.model!==target.model || row.createdAt<span.requestedAt || row.latestRunId===target.run) return;
+  if(row.runtimeMode!==boundMode(target) || row.model!==target.model || row.createdAt<span.requestedAt || row.latestRunId===target.run) return;
   if(row.status==="running") {
     // The list alone cannot prove that a running child needs input. Only
     // return a notice after a fresh read of the one assigned run.
     const {thread:c,recentRuns:[r]}=activeChildInput.parse(await call("t3_thread_read",{
       threadId:childThreadId,view:"messages",limit:1,runLimit:1,maxCharsPerItem:1,
     }));
-    if(c.projectId!==target.projectId || c.threadId!==childThreadId || c.parentThreadId!==target.thread ||
+    if(c.runtimeMode!==boundMode(target) || c.projectId!==target.projectId || c.threadId!==childThreadId || c.parentThreadId!==target.thread ||
       c.createdAt!==row.createdAt || c.worktreePath!==target.checkout || c.branch!==target.branch ||
       c.activeRunId!==row.latestRunId || c.latestRunId!==row.latestRunId || r.runId!==row.latestRunId ||
       r.requestedAt<c.createdAt || c.model!==target.model || r.model!==target.model ||
@@ -132,13 +133,13 @@ export async function watchDelegation(target:Target,call:Call,baseline?:string[]
       const added=[...current].filter(([key])=>!prior.has(key));
       if(added.length!==1 || prior.size+1!==current.size) return "unconfirmed";
       const listed=assigned.parse(added[0][1]);
-      if(listed.model!==target.model || listed.threadId===target.thread || listed.latestRunId===run) return "unconfirmed";
+      if(listed.runtimeMode!==boundMode(target) || listed.model!==target.model || listed.threadId===target.thread || listed.latestRunId===run) return "unconfirmed";
       // Do not request a child result until its exact project and parent are
       // confirmed. Discard all message contents and never copy any IDs to web.
       const read=(threadId:string)=>call("t3_thread_read",{threadId,view:"messages",limit:1,runLimit:1,maxCharsPerItem:1});
       const result=child.parse(await read(listed.threadId));
       const t=result.thread, r=result.recentRuns[0];
-      if(t.threadId!==listed.threadId || t.projectId!==target.projectId || t.parentThreadId!==target.thread ||
+      if(t.runtimeMode!==boundMode(target) || t.threadId!==listed.threadId || t.projectId!==target.projectId || t.parentThreadId!==target.thread ||
         t.createdAt!==listed.createdAt || t.latestRunId!==listed.latestRunId || t.model!==target.model ||
         t.branch!==target.branch || t.worktreePath!==target.checkout || r.runId!==t.latestRunId ||
         r.model!==target.model || r.executedModel!==target.model) return "unconfirmed";

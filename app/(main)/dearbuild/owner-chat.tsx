@@ -466,7 +466,7 @@ export function OwnerChat({ ruleRecorded, planning, cancelPlanning, recheckPlann
     : !currentModel ? "Choose a model for this conversation."
     : context && !isInEdition(context, edition) ? "Choose the product’s edition or remove the product context."
     : linkApp && linkApp !== edition ? `This request uses ${editionName[edition]}. The link points to ${editionName[linkApp]}.`
-    : task ? "Answer task questions here. T3 Code handles command permissions."
+    : task ? "Answer task questions here. Your Mac controls T3 command access."
     : `New chat uses ${currentModel}.`;
 
   const staleList = session.availability === "error" && session.snapshot && !displayed &&
@@ -610,7 +610,7 @@ export function OwnerChat({ ruleRecorded, planning, cancelPlanning, recheckPlann
       </span>
       <div>
         <h2 className={heading}>Ask AI</h2>
-        <p className="text-sm text-form-muted">{upgrade ?? (choices.length && !models.length ? "Start a supervised T3 task." : choices.length || task ? "Ask a question or start a supervised T3 task." : session.snapshot?.routes ? "Task planning is unavailable. Check the Mac connection in Settings." : "Explore product decisions and plans in a read-only chat.")}</p>
+        <p className="text-sm text-form-muted">{upgrade ?? (choices.length && !models.length ? "Start a T3 task." : choices.length || task ? "Ask a question or start a T3 task." : session.snapshot?.routes ? "Task planning is unavailable. Check the Mac connection in Settings." : "Explore product decisions and plans in a read-only chat.")}</p>
       </div>
       {navigate && <button type="button" className="ml-auto flex shrink-0 items-center gap-1.5 rounded-full bg-form-soft px-2.5 py-1 text-xs font-medium text-form-ink hover:underline"
         aria-label="T3 Code connection settings" onClick={() => navigate("settings")}>
@@ -716,7 +716,7 @@ export function OwnerChat({ ruleRecorded, planning, cancelPlanning, recheckPlann
         </p>
         <p className="text-sm text-form-muted">{session.availability === "disabled"
           ? "To launch Ask AI, enable pilot owner chat, set the allowed models, and start the chat relay on the pilot Mac. Then check the connection."
-          : upgrade ? upgrade : choices.length ? "New tasks use an isolated checkout. T3 can ask for approval on the Mac." : "Ask AI uses the pilot Mac’s T3 Code connection for read-only planning."}</p>
+          : upgrade ? upgrade : choices.length ? "New tasks use a separate checkout. The Mac controls command access. Full access can reach files outside that checkout." : "Ask AI uses the pilot Mac’s T3 Code connection for read-only planning."}</p>
         <FormButton size="sm" className="justify-self-start" icon={<RefreshCw aria-hidden="true" />}
           disabled={!!session.busy} onClick={() => void session.refresh()}>Check connection</FormButton>
       </div>

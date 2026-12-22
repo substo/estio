@@ -14,6 +14,16 @@ The MCP client initializes a Streamable HTTP session and accepts JSON or server-
 
 The allowlist contains `t3_project_list`, `t3_thread_list`, `t3_thread_launch`, `t3_thread_read`, `t3_thread_configure`, `t3_thread_send`, `t3_thread_wait`, and `orchestrator_capabilities`. The caller verifies the project and thread for each operation. Authorization for the connection alone grants no permission to send a specific message. Only new [owner tasks](ask-ai-tasks.md) use configuration to select a model and reasoning effort. T3 preserves the existing permission mode.
 
+## Full access for new tasks
+
+[The T3 access policy](https://github.com/pingdotgg/t3code/blob/main/docs/user/outside-agents.md) separates command permission from the DearBuild workflow. Full access lets a T3 agent run Mac commands outside the task checkout. This includes the planning turn. Review plan still requires owner approval for the next implementation turn. The prompt forbids early edits. The clean checkout check detects persistent changes to tracked work. Neither control can prevent all side effects on the Mac.
+
+1. Use the existing service environment and the configured Estio project ID. Run the new relay bundle with `--connect --full-access`. Select **Full access** in T3 on the Mac. Keep the callback address private.
+2. The installed T3 service advertises the two base scopes. The local consent screen adds `settings:write` and `source-control:write` when the owner grants Full access. The relay requires exactly these four returned scopes. It stores a separate project-bound credential in `t3-mcp-full-access.json`. An incomplete grant leaves both credentials unchanged. Renew authorization if the grant expires or T3 revokes it.
+3. Set `DEARBUILD_CHAT_FULL_ACCESS=1` only for the Mac runner with tasks enabled. Run `--check`. Confirm the project and six routes. Complete [idle preflight](../2026-12-21-dearbuild/relay-rollout.md) before switching. Never switch during a run. Keep the existing private state directory.
+4. Only new task reservations request Full access. The relay pins the mode in the reservation, active checkpoint and conversation receipt. Older records default to Supervised. Existing tasks keep their mode across model changes and restart. Ask only stays Supervised. The server and browser cannot grant Mac permissions. The relay withholds the prompt if T3 returns a different mode.
+5. For rollback, let active turns finish. Remove the Mac setting and verify the Supervised connection before restarting. Full access tasks require their original mode to continue. Revoke the separate Full access client in T3 if needed. Do not edit receipts or resubmit work to recover a missing result.
+
 ## Verification
 
 Run the offline fixture with `node --import tsx --test scripts/build/t3-mcp.test.ts`. It uses a disposable loopback service, a simulated browser opener, and a private temporary directory. The installed T3 service check read public discovery metadata only.

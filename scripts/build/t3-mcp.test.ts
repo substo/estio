@@ -172,6 +172,49 @@ test("explicit consent registers a public client and binds a private credential 
   assert.equal(statSync(credential).mode & 0o777, 0o600);
 });
 
+test("Full access needs explicit local consent, exact scopes and the same project", async t => {
+  const full = "source-control:write " + scope + " settings:write";
+  let granted:string|undefined=full;
+  let explicit=true;
+  const { directory, origin, credential } = await fixture(t, async (req,res)=>{
+    if (discovery(req,res,origin)) return;
+    if(req.url==="/register") {
+      const registration=JSON.parse(await body(req));
+      assert.equal(registration.client_name.includes("Full access"),explicit);
+      assert.equal(registration.scope,scope);
+      return json(res,{client_id:"full-fixture"},201);
+    }
+    assert.equal(req.url,"/token");
+    json(res,{access_token:sampleToken,token_type:"Bearer",expires_in:600,scope:granted});
+  });
+  connectFlag(t);
+  saveCredential(directory,credential,origin);
+  const old=readPrivateJson(credential);
+  await assert.rejects(connectT3(directory,"pilot"),/--full-access/);
+  process.argv.push("--full-access");
+  mockBrowser(t,async url=>{
+    const callback=new URL(url.searchParams.get("redirect_uri")!);
+    callback.search=new URLSearchParams({state:url.searchParams.get("state")!,code:"fixture",iss:origin}).toString();
+    assert.equal((await fetch(callback)).status,200);
+  });
+  await connectT3(directory,"pilot");
+  const file=path.join(directory,"t3-mcp-full-access.json");
+  const saved=readPrivateJson(file);
+  assert.equal(saved.projectId,"pilot");
+  assert.equal(saved.version,2);
+  assert.equal(statSync(file).mode & 0o777,0o600);
+  assert.deepEqual(saved.scope.split(" ").sort(),full.split(" ").sort());
+  await assert.rejects(openT3(directory,"other"),/does not match/);
+  for (granted of [undefined,scope,full+" settings:write",full+" filesystem:read",scope+" settings:write"]) {
+    await assert.rejects(connectT3(directory,"pilot"),/did not confirm Full access/);
+    assert.deepEqual(readPrivateJson(file),saved);
+  }
+  explicit=false;
+  granted=full;
+  await assert.rejects(connectT3(directory),/Choose Supervised/);
+  assert.deepEqual(readPrivateJson(credential),old);
+});
+
 for (const [error, message] of [
   ["access_denied", "T3 Code denied access."],
   ["server_error", "T3 Code could not complete authorization."],
@@ -291,7 +334,19 @@ test("MCP initializes, returns structured JSON or SSE results, and closes the se
   const mcp = await openT3(directory);
   t.after(() => mcp.close());
   await assert.rejects(mcp.call("t3_thread_organize", {}), /allowlist/);
+  const launch={runtimeMode:"full-access",projectId:"pilot",interactionMode:"default",workspaceStrategy:{type:"worktree"}};
+  await assert.rejects(mcp.call("t3_thread_launch",launch),/authorized project/);
   assert.deepEqual(calls, []);
+  writePrivateJson(path.join(directory,"t3-mcp-full-access.json"),{
+    version:2,projectId:"pilot",origin,scope:scope+" settings:write source-control:write",
+    accessToken:sampleToken,expiresAt:Date.now()+60_000
+  },"create");
+  const authorized=await openT3(directory,"pilot");
+  t.after(()=>authorized.close());
+  for(const change of [{projectId:"other"},{interactionMode:"plan"},{workspaceStrategy:{type:"existing_worktree"}}])
+    await assert.rejects(authorized.call("t3_thread_launch",{...launch,...change}),/authorized project/);
+  assert.deepEqual(calls,[]);
+  assert.deepEqual(await authorized.call("t3_thread_launch",launch),{received:"t3_thread_launch"});
   const allowed = ["t3_project_list", "t3_thread_list", "t3_thread_launch", "t3_thread_wait", "t3_thread_configure", "orchestrator_capabilities"];
   for (const name of allowed) {
     assert.deepEqual(await mcp.call(name, { sample: true }), { received: name });
@@ -317,9 +372,9 @@ test("MCP initializes, returns structured JSON or SSE results, and closes the se
   t.mock.method(AbortSignal, "timeout", (milliseconds: number) => timeout(milliseconds === 55_000 ? 50 : milliseconds));
   authStatus = 408;
   await assert.rejects(mcp.call("t3_thread_wait", {}), /timed out during t3_thread_wait/);
-  assert.equal(calls.length, allowed.length + 7);
-  await Promise.all([mcp.close(), mcp.close()]);
-  assert.equal(deletes, 1);
+  assert.equal(calls.length, allowed.length + 8);
+  await Promise.all([mcp.close(), mcp.close(), authorized.close()]);
+  assert.equal(deletes, 2);
   await assert.rejects(mcp.call("t3_project_list", {}), /closed/);
 });
 

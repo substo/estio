@@ -1,3 +1,4 @@
+import { checkMode, supervised, taskMode, type TaskMode } from "./chat-access";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -18,10 +19,10 @@ function selection(id: Route) {
   const [model, reasoningEffort] = routes[id];
   return { instanceId: "codex", model, options: { reasoningEffort } };
 }
-export async function verifySelection(call: Call, threadId: string, id: Route, change = false) {
+export async function verifySelection(call: Call, threadId: string, id: Route, change = false, runtimeMode: TaskMode = supervised) {
   const expected = selection(id);
   const request = change ? { threadId, modelSelection: expected } : { threadId };
-  const response = z.object({ threadId: remote, interactionMode: z.literal("default"), runtimeMode: z.literal("approval-required"),
+  const response = z.object({ threadId: remote, interactionMode: z.literal("default"), runtimeMode: z.literal(runtimeMode),
     modelSelection: z.object({ instanceId: z.literal("codex"), model: z.string(),
       options: z.union([z.array(z.object({ id: z.string(), value: z.unknown() })), z.object({ reasoningEffort: z.string() })]) })
   }).parse(await call("t3_thread_configure", request));
@@ -30,7 +31,7 @@ export async function verifySelection(call: Call, threadId: string, id: Route, c
   const effort = Array.isArray(options) ? options.find(o => o.id === "reasoningEffort")?.value : options.reasoningEffort;
   check(response.threadId === threadId && model === expected.model && effort === expected.options.reasoningEffort);
 }
-const saved = z.object({ checkout: z.string(), binding: z.string(), thread: remote, run: remote, model: z.string(), count: z.number().int().positive() });
+const saved = z.object({ runtimeMode: taskMode.default(supervised), checkout: z.string(), binding: z.string(), thread: remote, run: remote, model: z.string(), count: z.number().int().positive() });
 
 // T3 returns the thread before Git finishes creating the worktree. Only wait
 // for the same empty reservation. Never repeat launch, release or send.
@@ -62,6 +63,7 @@ export async function prepareTask(config: Connection, call: Call, task: Assignme
   const file = path.join(config.directory, task.conversation + ".json");
   if (task.prior) {
     const receipt = saved.parse(readPrivateJson(file));
+    checkMode(receipt, config.fullAccess, true);
     check((w.stage !== "plan" || w.revising) && receipt.thread === task.prior.thread && receipt.run === task.prior.run && receipt.checkout !== config.checkout);
     return { ...receipt, branch };
   }
@@ -70,17 +72,18 @@ export async function prepareTask(config: Connection, call: Call, task: Assignme
   execFileSync("python3", ["scripts/worktree-budget.py", "1"], {
     cwd: config.root, timeout: 10000, stdio: "ignore", env: { NODE_ENV: "production", PATH: process.env.PATH, HOME: process.env.HOME }
   });
-  writePrivateJson(file, { reserved: task.id }, "create");
+  const runtimeMode: TaskMode = config.fullAccess ? "full-access" : supervised;
+  writePrivateJson(file, { reserved: task.id, runtimeMode }, "create");
   const launch = z.object({ threadId: remote, projectId: remote, runId: z.null() }).parse(await call("t3_thread_launch", {
     clientRequestId: "dearbuild-open-" + task.conversation, title: taskLaunchTitle(task.conversation),
-    projectId: config.projectId, modelSelection: selection(w.route), interactionMode: "default", runtimeMode: "approval-required",
+    projectId: config.projectId, modelSelection: selection(w.route), interactionMode: "default", runtimeMode,
     workspaceStrategy: { type: "worktree", branch, baseRef: base, startFromOrigin: true },
   }));
   check(launch.projectId === config.projectId);
   const checkout = await waitForCheckout(call, launch.threadId, config.projectId, branch);
   check(checkout !== config.checkout && checkout !== config.root);
   const start = localGit(config.root, "rev-parse", base + "^{commit}").trim();
-  return { checkout, thread: launch.threadId, run: null, model: task.model, count: 0, branch, start };
+  return { checkout, runtimeMode, thread: launch.threadId, run: null, model: task.model, count: 0, branch, start };
 }
 
 export function verifyRemote(checkout: string, branch: string, head: string) {

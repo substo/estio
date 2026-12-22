@@ -1,3 +1,4 @@
+import { boundMode, checkMode, taskMode, type BoundMode } from "./chat-access";
 import { activeChat, exclusivePoll, type ActiveChat } from "./chat-active";
 import { delegationBaseline, settledWork, watchDelegation } from "./chat-delegation";
 import { inspectDelegatedInquiry, inspectInquiry, runningInputPending } from "./chat-inquiry";
@@ -19,7 +20,7 @@ import { taskBranch, mayInterrupt, needsChild, requiresSubagents, requiredRoutes
 
 type Call = (tool: string, args: Record<string, unknown>) => Promise<unknown>;
 type Relay = (request: RelayRequest) => Promise<unknown>;
-export type Connection = { interrupt?:InterruptRun; directory: string; projectId: string; root: string; checkout: string; models: string[]; tasks?: boolean; taskModels?: string[] };
+export type Connection = { fullAccess?: boolean; interrupt?:InterruptRun; directory: string; projectId: string; root: string; checkout: string; models: string[]; tasks?: boolean; taskModels?: string[] };
 const provider = "codex";
 const key = z.string().min(1).max(500).regex(/^[^\s\x00-\x1f]+$/);
 const modes = { runtimeMode: "approval-required", interactionMode: "plan" } as const;
@@ -114,7 +115,7 @@ export async function approvedCatalog(config:Pick<Connection,"models"|"tasks"|"t
 const summary = z.object({
   ...settledWork,
   projectId: key, threadId: key, providerInstanceId: z.literal(provider), model: chatModel,
-  runtimeMode: z.literal(modes.runtimeMode), interactionMode: z.enum(["plan","default"]),
+  runtimeMode: taskMode, interactionMode: z.enum(["plan","default"]),
   parentThreadId: z.null(), settled: z.literal(false), snoozed: z.literal(false),
   waitingForInput: z.literal(false).nullish(), readOnly: z.never().nullish(),
   latestRunId: key.nullable(), status: z.enum(["idle", "completed"]), itemCount: z.number().int().nonnegative(),
@@ -124,10 +125,11 @@ const detail = summary.extend({
   worktreePath: z.string(), branch: z.string(), runCount: z.number().int(),
 });
 const list = z.object({ threads: z.array(z.object({ threadId: key }).passthrough()), nextCursor: z.number().nullable() });
-type Destination = { task?: boolean; priorModel?: string; thread: string; run: string | null; count: number; model: string; branch: string };
+type Destination = BoundMode & { task?: boolean; priorModel?: string; thread: string; run: string | null; count: number; model: string; branch: string };
 
 // Check scoped metadata first. Never use thread show or import arbitrary history.
 async function inspect(config: Connection, call: Call, dest: Destination, answer = false) {
+  checkMode(dest, config.fullAccess, !!dest.task);
   const interaction = dest.task ? "default" : "plan";
   let cursor: number | null = 0, matched = false;
   let reported = true;
@@ -136,7 +138,7 @@ async function inspect(config: Connection, call: Call, dest: Destination, answer
     const found = result.threads.find(t => t.threadId === dest.thread);
     if (found) {
       const row = summary.parse(found);
-      verify(row.interactionMode === interaction && row.projectId === config.projectId && row.latestRunId === dest.run && row.model === dest.model &&
+      verify(row.runtimeMode === boundMode(dest) && row.interactionMode === interaction && row.projectId === config.projectId && row.latestRunId === dest.run && row.model === dest.model &&
         (dest.run ? row.status === "completed" : row.itemCount === 0 && row.status === "idle"));
       matched = true;
       break;
@@ -149,7 +151,7 @@ async function inspect(config: Connection, call: Call, dest: Destination, answer
       await call("t3_thread_read",{ threadId:dest.thread, view:"messages", limit:answer && !part ? 12 : 1,
         runLimit:1,maxCharsPerItem:answer ? 20000 : 1,...part }));
     const t = result.thread;
-    verify(t.interactionMode === interaction && t.projectId === config.projectId && t.threadId === dest.thread && t.latestRunId === dest.run &&
+    verify(t.runtimeMode === boundMode(dest) && t.interactionMode === interaction && t.projectId === config.projectId && t.threadId === dest.thread && t.latestRunId === dest.run &&
       t.branch === dest.branch && t.worktreePath === config.checkout && t.model === dest.model && t.runCount === dest.count &&
       (dest.run ? t.status === "completed" : t.status === "idle" && t.itemCount === 0));
     if (dest.run) {
@@ -230,6 +232,7 @@ async function poll(config:Connection, call:Call, relay:Relay, receiptKey?:strin
   }
   if (pending) {
     const {task,thread,run,start,deadline} = pending;
+    checkMode(pending, config.fullAccess, !!task.workflow);
     const ticket = {id:task.id,claim:task.claim};
     if (deadline <= Date.now()) {
       await relay({action:"stop",...ticket}).catch(()=>undefined);
@@ -269,16 +272,16 @@ async function poll(config:Connection, call:Call, relay:Relay, receiptKey?:strin
       // turn. It can also name this exact run if the process died between
       // updating the conversation and writing the final acknowledgement.
       const binding=readPrivateJson(path.join(config.directory,task.conversation+".json"));
-      const previous=z.object({thread:key,run:key,count:z.number().int(),binding:z.string()}).safeParse(binding);
+      const previous=z.object({runtimeMode:taskMode.optional(),thread:key,run:key,count:z.number().int(),binding:z.string()}).safeParse(binding);
       if (previous.success) {
         const last=previous.data;
-        verify(last.thread===thread && (
+        verify(boundMode(last)===boundMode(pending) && last.thread===thread && (
           (last.run===run && last.count===pending.count && last.binding===JSON.stringify(current)) ||
           (last.run===task.prior?.run && last.count===pending.count-1 && last.binding===JSON.stringify(start))
         ));
       } else {
-        verify(!task.prior && pending.count===1 &&
-          z.object({reserved:z.literal(task.id)}).strict().safeParse(binding).success);
+        const reservation=z.object({reserved:z.literal(task.id),runtimeMode:taskMode.optional()}).strict().safeParse(binding);
+        verify(!task.prior && pending.count===1 && reservation.success && boundMode(reservation.data)===boundMode(pending));
       }
       await inspectProject(config,inspectAgain);
       const catalog=await approvedCatalog(config,inspectAgain);
@@ -310,14 +313,14 @@ async function poll(config:Connection, call:Call, relay:Relay, receiptKey?:strin
     if (prepared && w) {
       verify("binding" in prepared ? prepared.binding === JSON.stringify(start) && start.head === w.head : start.head === prepared.start);
       dest = { thread: prepared.thread, branch: prepared.branch, run: prepared.run, count: prepared.count,
-        model: prepared.model, task: true };
+        model: prepared.model, runtimeMode: prepared.runtimeMode, task: true };
       await inspect(project, call, dest);
       if (w.stage === "ship") verifyRemote(project.checkout, dest.branch, start.head);
     } else dest = await destination(config, call, task, binding);
     await inspect(project, call, dest);
     // Check access to the project inventory before starting any edit that
     // depends on a later child. Capture a fresh baseline for the actual child.
-    const target={projectId:project.projectId, thread:dest.thread, branch:dest.branch, checkout:project.checkout, model:task.model};
+    const target={runtimeMode:dest.runtimeMode,projectId:project.projectId, thread:dest.thread, branch:dest.branch, checkout:project.checkout, model:task.model};
     if (w && (requiresSubagents(w) || w.stage==="plan")) {
       const inventory = subagents ? await delegationBaseline(target,call) : null;
       if (requiresSubagents(w)) verify(inventory !== null);
@@ -332,10 +335,10 @@ async function poll(config:Connection, call:Call, relay:Relay, receiptKey?:strin
     await inspect(project, call, dest);
     if (w) {
       verify(requiredRoutes(w).every(r => current.choices?.includes(r)) && (!requiresSubagents(w) || current.subagents));
-      await verifySelection(call, dest.thread, w.route, !!dest.run);
+      await verifySelection(call, dest.thread, w.route, !!dest.run, dest.runtimeMode);
       dest = { ...dest, priorModel: dest.model, model: task.model };
       await inspect(project, call, dest);
-      await verifySelection(call, dest.thread, w.route);
+      await verifySelection(call, dest.thread, w.route, false, dest.runtimeMode);
     }
     const children=w && needsChild(w) ? await delegationBaseline(target,call) : null;
     if (w && needsChild(w)) {
@@ -355,7 +358,7 @@ async function poll(config:Connection, call:Call, relay:Relay, receiptKey?:strin
     verify(sent.threadId === dest.thread && sent.runId !== dest.run);
     writePrivateJson(receipt, sent, "replace");
     const deadline = Date.now() + chatRunWindow(!!w);
-    running={task,start,thread:dest.thread,run:sent.runId,count:dest.count+1,deadline,children,attempted:[]};
+    running={task,start,runtimeMode:dest.runtimeMode,thread:dest.thread,run:sent.runId,count:dest.count+1,deadline,children,attempted:[]};
     active?.save(running);
   } catch (error) {
     await relay({ action: "stop", ...ticket }).catch(() => undefined);
@@ -374,11 +377,11 @@ async function interruptTask(config:Connection,call:Call,running:ActiveChat,rece
     id:z.literal(task.id),thread:z.literal(thread),run:z.literal(run),
   }).strict()}).strict().parse(receipt);
   await inspectProject(config,call);
-  await verifySelection(call,thread,w.route);
+  await verifySelection(call,thread,w.route,false,running.runtimeMode);
   z.object({thread:z.object({
     ...settledWork,threadId:z.literal(thread),projectId:z.literal(config.projectId),model:z.literal(task.model),
     parentThreadId:z.null(),providerInstanceId:z.literal(provider),interactionMode:z.literal("default"),
-    runtimeMode:z.literal("approval-required"),readOnly:z.never().nullish(),settled:z.literal(false),
+    runtimeMode:z.literal(boundMode(running)),readOnly:z.never().nullish(),settled:z.literal(false),
     archived:z.literal(false),snoozed:z.literal(false),activeRunId:z.literal(run),latestRunId:z.literal(run),
     branch:z.literal(start.branch),worktreePath:z.literal(start.checkout),runCount:z.literal(count),
     status:z.enum(["waiting","running"]),
@@ -397,7 +400,7 @@ async function followRun(config:Connection,call:Call,relay:Relay,running:ActiveC
   const ticket={id:task.id,claim:task.claim};
   const w=task.workflow;
   const project={...config,checkout:start.checkout};
-  const completed={thread,run,count,model:task.model,branch:start.branch,...(w ? {task:true} : {})};
+  const completed={runtimeMode:running.runtimeMode,thread,run,count,model:task.model,branch:start.branch,...(w ? {task:true} : {})};
   const attempted = new Set(running.attempted);
   let interruptCollected=!!running.interrupt;
   const interruptible=config.interrupt && w && mayInterrupt(w);
@@ -417,7 +420,7 @@ async function followRun(config:Connection,call:Call,relay:Relay,running:ActiveC
       if (result.timedOut || (result.runId === run && result.status === "waiting")) {
         const waiting=result.status==="waiting" && result.runId===run;
         if (waiting && !w) verify(JSON.stringify(checkoutBinding(project)) === JSON.stringify(start));
-        const target={turn:ticket.id,thread,run,model:task.model,count,
+        const target={runtimeMode:running.runtimeMode,turn:ticket.id,thread,run,model:task.model,count,
           checkout:project.checkout,branch:start.branch,projectId:project.projectId};
         const owner=w?target:{...target,askOnly:true as const};
         const direct=waiting && (!w || ["plan","implement","verify"].includes(w.stage))
@@ -452,7 +455,7 @@ async function followRun(config:Connection,call:Call,relay:Relay,running:ActiveC
           attempted.add(question.offer.ref);
           active?.save({...running,attempted:[...attempted]});
           // Never send a second response, even if the acknowledgement is lost.
-          const matched=w ? await verifySelection(call,thread,w.route).then(()=>true,()=>false)
+          const matched=w ? await verifySelection(call,thread,w.route,false,running.runtimeMode).then(()=>true,()=>false)
             : JSON.stringify(checkoutBinding(project)) === JSON.stringify(start);
           if (matched && await question.respond(receipt,Math.min(until,deadline)).catch(()=>false)) continue;
         }
@@ -470,7 +473,7 @@ async function followRun(config:Connection,call:Call,relay:Relay,running:ActiveC
       break;
     }
     const confirmChild=w && needsChild(w) ? await watchDelegation({
-      projectId:project.projectId,thread,branch:start.branch,checkout:project.checkout,model:task.model,
+      runtimeMode:running.runtimeMode,projectId:project.projectId,thread,branch:start.branch,checkout:project.checkout,model:task.model,
     },call,running.children) : undefined;
     const delegation=await confirmChild?.(run);
     const finalRead=resultReader(call,()=>{ preserve=!!active; });
@@ -478,7 +481,7 @@ async function followRun(config:Connection,call:Call,relay:Relay,running:ActiveC
     const end = checkoutBinding(project, w ? start.branch : undefined);
     verify(observed && JSON.stringify({ ...end, head: start.head }) === JSON.stringify(start));
     const {text,executedModel}=observed;
-    if (w) await verifySelection(finalRead, thread, w.route);
+    if (w) await verifySelection(finalRead, thread, w.route, false, running.runtimeMode);
     else verify(end.head === start.head);
     const completion = w ? taskResult(w, project.checkout, start.branch, start.head, end.head, text) : undefined;
     const answer = completion ? reportText(completion.result) : text;
