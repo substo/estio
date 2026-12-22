@@ -96,6 +96,9 @@ export async function saveAndReopen(t: TestContext, fixture: Awaited<ReturnType<
   await press("Saved comments");
   await owner.getByText("You have no saved comments for Studio Library.").waitFor();
   await owner.keyboard.press("Escape");
+  // The dialog returns focus asynchronously. Wait for the keyboard handoff
+  // before moving to Open Review, or Enter can reopen Saved comments.
+  await owner.waitForFunction(() => document.activeElement?.textContent === "Saved comments");
   const capture = await launch("Open Review");
   await button(capture, "Add source in the Library header").press("Enter");
   await capture.getByRole("textbox", { name: "Comment" }).fill(expected.comment);
