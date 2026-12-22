@@ -122,7 +122,7 @@ The same prompt from two devices can use two different thread IDs. Before this c
 
 The match requires the same project, owner, membership generation, edition and selected Product ID and revision. A plan from a reviewed answer also requires the same source turn and excerpt. The server compares the original request after converting CRLF to LF and trimming outer spaces, tabs and line breaks. It preserves case, punctuation and internal spacing. It makes no claim about similar wording. Regular questions and follow-up messages remain independent.
 
-A different model, reasoning level, task mode or automatic push setting cannot create a second copy of this work. Revise the existing plan to change the instructions. Describe a distinct outcome to request a separate task. An explicit decline, cancellation or confirmed release request ends the match. A release request alone cannot prove publication. An expired first reservation or a stopped first attempt before delivery allows a new start. Uncertain delivery keeps the original task available.
+A different model, reasoning level, task mode or automatic push setting cannot create a second copy of this work. Revise the existing plan to change the instructions. Describe a distinct outcome to request a separate task. An explicit decline, confirmed stop or cancellation ends the match. After a successful release request the [duplicate check](release-follow-up.md#follow-a-release-from-home--22-december-2026) stays active until the release history includes the approved commit. An expired first reservation or a stopped first attempt before delivery allows a new start. Uncertain delivery keeps the original task available.
 
 ### Concurrency and recovery
 

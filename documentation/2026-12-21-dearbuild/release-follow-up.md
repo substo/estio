@@ -4,7 +4,7 @@
 
 In Review mode, approve the plan and models first. That starts implementation and verification. **Push task branch** publishes the reviewed task commit to its branch. The separate deployment confirmation authorizes one request to the release keeper. A request alone cannot establish that the release went live.
 
-Keep the task or **Work** open to follow the request. DearBuild checks the current release records once per minute for up to 45 minutes for that view. It skips checks while the page is hidden. It gives explicit actions priority. Pending model work and uncertain sends have their own recovery controls. A new task, edition or release selection can start a new check window.
+Keep the task, **Home** or **Work** open to follow the request. DearBuild checks the current release records once per minute for up to 45 minutes for that view. It skips checks while the page is hidden. It gives explicit actions priority. Pending model work and uncertain sends have their own recovery controls. A new task, edition or release selection can start a new check window.
 
 - The open task checks its thread, last turn and exact approved commit. Work refreshes the visible feed when it contains a pending release. Work preserves an expanded task as its status changes.
 - A dropped read can recover automatically. Three consecutive temporary errors, an invalid request or an unexpected turn stop the automatic check. A 401 or 403 closes the private workspace. No automatic check can request another release.
@@ -17,7 +17,7 @@ Open the task in **Chats**. **Release request unconfirmed** means that the relay
 
 The task remains in the attention list. A publication record cannot close the delivery question or change the turn. If no publication appears, expand **If the release stays unconfirmed** to find the original T3 task title. Native permissions may still need a decision there.
 
-The browser adds `x-dearbuild-release-read: v1` on reads only. The JSON request stays unchanged across deployment and rollback. Older clients receive the original response shape. A missing or unrecognized header withholds the extra evidence. Only the original authorized reader can request it. The server and browser both check the completed edits, verification and push against the approved commit and base. An incomplete history cannot provide an unconfirmed release card with a publication. The check never creates a receipt, changes a turn or starts work.
+The first protocol used `x-dearbuild-release-read: v1`. The JSON request stays unchanged across deployment and rollback. Older clients receive the original response shape. A missing or unrecognized header withholds the extra evidence. Only the original authorized reader can request it. The server and browser both check the completed edits, verification and push against the approved commit and base. An incomplete history cannot provide an unconfirmed release card with a publication. The check never creates a receipt, changes a turn or starts work.
 
 ## Relay checks
 
@@ -63,6 +63,31 @@ The [stale page test](../../app/%28main%29/dearbuild/owner-task-publication.brow
 
 The [queued release test](../../app/%28main%29/dearbuild/owner-task-queued-publication.browser.test.ts) publishes the commit after the owner approves. The [handler](../../lib/build/owner-chat-store.ts) checks again when the Mac collects the prompt. The request stops before a fifth T3 send. The blocked turn has no external run or thread. The display requires a complete implementation, verification and push sequence for that exact head. A lost reply still has its own uncertain status.
 
-The current client uses `x-dearbuild-release-read: v2`. Earlier clients do not receive the additional publication field on a pushed or blocked turn. The server checks known publication for every client. These checks use the available release history and Git ancestry. Missing history can hide a prior publication. A release can still occur after the last check. The canonical keeper must verify the live branch and the approved commit before any switch.
+The second protocol uses `x-dearbuild-release-read: v2`. Earlier clients do not receive the additional publication field on a pushed or blocked turn. The server checks known publication for every client. These checks use the available release history and Git ancestry. Missing history can hide a prior publication. A release can still occur after the last check. The canonical keeper must verify the live branch and the approved commit before any switch.
 
 The checks used synthetic releases, offline Chrome, local Git and disposable PostgreSQL. There was no deployment or real T3 request.
+
+## Follow a release from Home · 22 December 2026
+
+The Mac can report a successful request before the site changes. **Awaiting publication** keeps the task in **Active tasks** on Home and Work. The owner can reopen the same thread after closing the tab. The pending release does not occupy the Mac. Home shows the outcome beside a completed task when it appears in Recent chats.
+
+The browser requests `x-dearbuild-release-read: v3`. The server retains v2 behavior for older clients. It checks publication before it limits an active page to 50 tasks. The open Home or Work screen can follow a request in the conversation list even if it falls outside the first 24 changes. Older tasks remain available from Work. Open a specific task to follow its exact commit.
+
+The duplicate check applies to all client versions. Before the fix a second submission from another window returned HTTP 200 after T3 acknowledged a handoff. The [phone test](../../app/%28main%29/dearbuild/owner-task-relay.test.fixture.ts) now receives HTTP 409 with the original thread. A matching accepted release ends that hold. A later rollback preserves the historical publication. Missing release evidence can keep an outstanding request open.
+
+**Release handoff failed** means T3 returned a failure. DearBuild still checks for the approved commit when the task is open. It requires the complete edit, verification and push sequence. A [separate publication](../../app/%28main%29/dearbuild/owner-task-failed-handoff.browser.test.ts) cannot turn the failed response into a success. The task stays available for attention. Automatic checks never send another request.
+
+### Local checks
+
+Commit `87b29d58f` passed 78 checks across 28 files. The active page returned one older outstanding handoff behind 51 newer published handoffs. The test also verified the earlier client response. Mixed header values received no extra evidence. Invalid commit or verification history could not supply a publication card for a failed request.
+
+Commit `4d900deb8` passed 26 checks across eight files. These overlap the earlier run. The [Home case](../../app/%28main%29/dearbuild/owner-chat.browser.test.ts) simulated a pending request outside the recent feed. The 390 px window kept its draft, stopped polling after publication and closed on access denial. Both runs had zero failures and zero skips. They used offline Chrome, disposable PostgreSQL and simulated T3 and release data. No live task ran.
+
+The scoped TypeScript check used a private Prisma client. It covered 253 changed files since `0eb3d9889` plus imports. It excluded the standalone instrumentation entry point. The earlier full build used a different revision.
+
+```zsh
+python3 -B scripts/test-dearbuild-combined.py \
+  lib/build/{owner-chat.db,release-ancestry,release-evidence}.test.ts \
+  'app/(main)/dearbuild/'{owner-chat*,owner-task*,owner-product-work,owner-dashboard}.browser.test.ts \
+  scripts/build/{chat-task-bridge,chat-preflight}.test.ts
+```

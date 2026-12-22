@@ -8,7 +8,7 @@ Expand a row for the reason, implementation and checks. **Open task** retrieves 
 
 A task can have several commits in one release. Each row keeps the original edit checks. Expand the row for the separate task verification when a matching result exists. A failed verification stays visible in the closed row. A successful correction cannot replace it. The status reports what the verifier returned. It cannot certify behavior on the live site.
 
-The current browser requests `x-dearbuild-release-read: v2`. This includes the earlier read-only recovery for a lost deployment reply. It also lets Work display a verification result. A missing, older or mixed value omits the extra result. Existing request bodies still work.
+The current browser requests [version 3](release-follow-up.md#follow-a-release-from-home--22-december-2026). It retains the features of `x-dearbuild-release-read: v2`. This includes the earlier read-only recovery for a lost deployment reply. It also lets Work display a verification result. A missing value, v1 or a mixed value omits the verification result. Existing request bodies still work.
 
 The reader checks the next ordinal in the same conversation. It requires an answered verification with matching project, owner generation, account version, edition, initial base and commit. A successful verification that lacks the required child evidence is unconfirmed. A pending check, another plan, an older attempt or a different commit cannot supply a pass.
 

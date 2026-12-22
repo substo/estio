@@ -18,7 +18,7 @@ The [discussion receiver](conditional-routing.md#postgresql-discussion-host--22-
 
 The [Library difference on Home](library-check.md#find-a-difference-on-home--22-december-2026) points to a fresh comparison. A shortcut can appear only for a dated test and its matching approved rule. The owner can check the result without sending a question or starting work.
 
-The [owner change history](change-history.md) covers edition filtering, older releases, original tasks and repeat publications. Settings includes a short guide to plan approval, external reports and Product rules.
+The [release check on Home](release-follow-up.md#follow-a-release-from-home--22-december-2026) follows an accepted handoff until publication. It prevents another window from starting the same task during that interval. The [owner change history](change-history.md) covers edition filtering, older releases, original tasks and repeat publications. Settings includes a short guide to plan approval, external reports and Product rules.
 
 The [full application rehearsal](full-application.md#task-evidence-and-delegation--22-december-2026) built all 103 static pages. The compiled application checked the preflight version and accepted both direct and delegation-capable relay heartbeats. It rejected anonymous chat access. See the listener limitation before changing how Next starts.
 
