@@ -11,6 +11,7 @@ export const canonical = "https://www.youtube.com/watch?v=Fixture0001";
 
 const first = "d34db001-0000-4000-8000-000000000001";
 export const second = "d34db001-0000-4000-8000-000000000002";
+export type LibrarySubmission = (stage:"original"|"repeat"|"retry") => Promise<{recordId:string; idempotencyKey:string}>;
 
 export async function observationFixture(t: TestContext, bin: string) {
   assert.equal(process.env.NODE_ENV, "test");
@@ -98,7 +99,7 @@ export async function installStudioImports(t: TestContext, fixture: Awaited<Retu
   }>>`SELECT location_id AS location,id,version::int,kind,source_url AS url,payload,
       (deleted_at IS NULL AND NOT archived) AS active
       FROM studio.studio_records ORDER BY location_id,id`;
-  async function measure(t: TestContext, app: "estio" | "substo", location: string, snapshots?:unknown[]) {
+  async function measure(t: TestContext, app: "estio" | "substo", location: string, snapshots?:unknown[], submit?:LibrarySubmission) {
     const tested = revisions();
     signIn(app, location);
     const others = await read();
@@ -109,9 +110,13 @@ export async function installStudioImports(t: TestContext, fixture: Awaited<Retu
     };
     assert.deepEqual(await local(), []);
     const key = (k: string) => `${app}:user_local:${k}`;
-    const add = (idempotencyKey: string) => importStudioLibrary(location, { input, idempotencyKey });
+    const add:LibrarySubmission = submit ?? (async stage => {
+      const idempotencyKey = stage === "original" ? first : second;
+      const { recordId } = await importStudioLibrary(location, { input, idempotencyKey });
+      return {recordId,idempotencyKey};
+    });
     const start = metadata.length, summaryStart = summaries.length;
-    const a = await add(first);
+    const a = await add("original");
     const created = await local();
     assert.equal(metadata.length - start, 1);
     assert.equal(created.length, 1);
@@ -119,7 +124,7 @@ export async function installStudioImports(t: TestContext, fixture: Awaited<Retu
     assert.ok(others.every(r => r.id !== a.recordId));
     assert.equal(created[0].kind, "reference");
     assert.equal(created[0].url, canonical);
-    assert.deepEqual(created[0].payload.importRequestKeys, [key(first)]);
+    assert.deepEqual(created[0].payload.importRequestKeys, [key(a.idempotencyKey)]);
     assert.equal(created[0].payload.notes, undefined);
 
     const notes = `My notes for ${location}\nKeep this line — 02:15.`;
@@ -144,21 +149,24 @@ export async function installStudioImports(t: TestContext, fixture: Awaited<Retu
         assert.equal(readSnapshot("-v",wrong),"");
       snapshots.push(JSON.parse(raw));
     }
-    capture("original",a.recordId,first);
-    const b = await add(second);
+    capture("original",a.recordId,a.idempotencyKey);
+    const b = await add("repeat");
+    assert.notEqual(a.idempotencyKey,b.idempotencyKey);
     const added = await local();
-    capture("repeat",b.recordId,second);
+    capture("repeat",b.recordId,b.idempotencyKey);
     const reads = metadata.length;
     assert.equal(pages.length - start, 2);
     assert.equal(summaries.length - summaryStart, 2);
-    const retry = await add(second);
+    const retry = await add("retry");
+    assert.equal(retry.idempotencyKey,b.idempotencyKey);
     const retried = await local();
-    capture("retry",retry.recordId,second);
+    capture("retry",retry.recordId,retry.idempotencyKey);
     const original = added.find(row => row.id === a.recordId && row.active);
     const measurement: Measurement = {
       ...tested, projectId: "estio-pilot", subject: { ...selection, app }, kind: "local-studio-postgres",
       newRequest: { activeSources: added.filter(row => row.active).length, returnedOriginal: b.recordId === a.recordId },
-      notesRetained: original && original.payload.notes === edited[0].payload.notes,
+      notesRetained: original && original.payload.notes === edited[0].payload.notes &&
+        retried.find(row=>row.id===a.recordId && row.active)?.payload.notes === edited[0].payload.notes,
       sameKeyRetry: { returnedSame: retry.recordId === b.recordId, rowsUnchanged: isDeepStrictEqual(retried, added) },
     };
     t.diagnostic(JSON.stringify({
@@ -178,7 +186,7 @@ export async function installStudioImports(t: TestContext, fixture: Awaited<Retu
     assert.equal(added[0].kind, "reference");
     assert.equal(added[0].url, canonical);
     assert.equal(added[0].payload.notes, notes);
-    assert.deepEqual(added[0].payload.importRequestKeys, [key(first), key(second)]);
+    assert.deepEqual(added[0].payload.importRequestKeys, [key(a.idempotencyKey), key(b.idempotencyKey)]);
     assert.deepEqual([created, edited, added].map(rows => rows[0].version), [1, 2, 3]);
     assert.equal(retry.recordId, b.recordId);
     assert.deepEqual(retried, added);

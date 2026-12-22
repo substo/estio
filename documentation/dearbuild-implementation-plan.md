@@ -6,6 +6,8 @@ DearBuild helps a team explain a decision once. A later agent can find the goal,
 
 ## Candidate checkpoint · 22 December 2026
 
+The [Studio import journeys](2026-12-21-dearbuild/library-check.md#browser-imports-and-lost-replies) now use **Add source** and the import POST handler for both editions. The comparison checks the original notes after a fresh import and after a lost reply. The Estio result reaches **Home → Needs you**. Production measurements still require independent release and signer checks.
+
 The [Mac recovery change](2026-12-21-dearbuild/relay-restart.md#completed-results-after-mac-sleep) keeps a completed result across a long disconnect. It rechecks access before sending the saved answer. A recovered verification cannot start an automatic push. This change remains local.
 
 The [combined Library and approval test](2026-12-21-dearbuild/reported-runtime.md#use-library-capture-and-owner-approval-together) found a conflict between two database permissions. The local migration lets the approval reader recognize the Library login's existing permission. A separate owner confirmation on the second slot made the rule available only to Estio. Production permissions remain unchanged.

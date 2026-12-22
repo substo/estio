@@ -63,6 +63,7 @@ export function prepare(action:string, input:unknown, now=Date.now()) {
     const time=Date.parse(pin.checkedAt);
     if(original.activeSourceDigests.length!==1 || original.requestKeyDigest===repeat.requestKeyDigest ||
         repeat.requestKeyDigest!==retry.requestKeyDigest || !repeat.activeSourceDigests.includes(first) ||
+        !retry.activeSourceDigests.includes(first) ||
         (repeat.activeSourceDigests.length===1)!==(repeat.returnedSourceDigest===first) ||
         time<Date.parse(pin.release.at) || time>now || now-time>86400000) throw Error("Inconsistent observation");
     const sameRows=repeat.rowsDigest===retry.rowsDigest;
@@ -71,7 +72,8 @@ export function prepare(action:string, input:unknown, now=Date.now()) {
         !repeat.activeSourceDigests.every(id=>retry.activeSourceDigests.includes(id))))
       throw Error("Conflicting retry records");
     return JSON.stringify(sample.parse({...pin,kind:"serving-test-v1",activeSources:repeat.activeSourceDigests.length,
-      returnedOriginal:repeat.returnedSourceDigest===first, notesRetained:original.originalNotesDigest===repeat.originalNotesDigest,
+      returnedOriginal:repeat.returnedSourceDigest===first,
+      notesRetained:[repeat,retry].every(row=>row.originalNotesDigest===original.originalNotesDigest),
       retryReturnedSame:repeat.returnedSourceDigest===retry.returnedSourceDigest, retryRowsUnchanged:sameRows}));
   }
   if(action==="assemble") {

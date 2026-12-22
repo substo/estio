@@ -5,11 +5,13 @@ import { libraryReadHeader } from "@/lib/build/library-owner-check-api";
 import { open } from "./offline-browser";
 import { ownerSession } from "./offline-owner.test.fixture";
 import { ownerRecords } from "./owner-lookup-journey.test.fixture";
+import { libraryForm } from "./library-import-form.test.fixture";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
 
-test("Needs you opens a fresh Library comparison after returning to Home", {skip:!bin}, async t => {
-  const owner = await ownerSession(t, () => libraryFixture(t, bin!,true));
+test("A repeated Studio import and lost reply reach the current Library comparison on Home", {skip:!bin}, async t => {
+  const submit=await libraryForm(t,"estio","east",390);
+  const owner = await ownerSession(t, () => libraryFixture(t, bin!,submit));
   const {web, release, previous, sql, session, item} = owner.fixture;
   const before = ownerRecords(sql);
   for (const width of [390, 1440]) {

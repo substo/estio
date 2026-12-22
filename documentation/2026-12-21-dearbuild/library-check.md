@@ -63,6 +63,8 @@ Use the test database service configured in `PGSERVICE`. Use a private working d
 2. Import the same URL with a fresh key. Capture `repeat`.
 3. Retry the second request with its exact key. Capture `retry`.
 
+In the Studio form, close and reopen **Add source** for step 2. Verify that the request key changed. For a simulated lost reply, keep that dialog open and submit the unchanged entry again. Check that the retry body matches the second request byte for byte. A new dialog can create a new request.
+
 ```sh
 umask 077
 psql -X -qAt -v stage="$stage" -v location="$location" -v edition="$edition" \
@@ -87,6 +89,27 @@ The [import test](../../lib/build/library-import-observation.test.ts) called the
 The Home and Ask AI tests used measurements from that importer. A separate sample rule requested a second source. Home showed the difference, and Ask AI required review with automatic push off. The test used simulated sign-in, external metadata, summaries, publication and signing authorities. It did not exercise the public Studio HTTP route or validate a live rule.
 
 All 34 checks passed with zero skips across eight suites. Focused strict TypeScript passed on seven inputs and their imports. Prisma retained the existing `SetNull` warning.
+
+### Browser imports and lost replies
+
+The [Studio form fixture](../../app/%28main%29/dearbuild/library-import-form.test.fixture.ts) calls the actual import POST handler with intercepted Chrome requests. The operator reads the second response after commit and disconnects the browser before it receives the reply. The original form retries with the same body. A stale Location and a different origin both fail before import.
+
+The [Estio journey](../../app/%28main%29/dearbuild/owner-library-difference.browser.test.ts) starts with **Add source** at 390 pixels. The operator captures three PostgreSQL snapshots. The signed test result reaches **Home → Needs you** and the Product comparison at 390 and 1440 pixels. Replacing the publication withdraws the comparison. The [Substo journey](../../app/%28main%29/dearbuild/owner-library-substo.browser.test.ts) starts at 1440 pixels. The tool refuses to use that observation for Estio.
+
+Both imports preserved one source and the original notes. Saving notes advanced version 1 to 2. The new import reached version 3. The retry kept version 3. The fixture simulated identity, active Location selection, external metadata, summaries, Mac transcription, signing authorities and the publication. It used the real membership check and storage transactions. It did not contact either website or verify production routing.
+
+The earlier tool could report retained notes when only the retry lost them. The updated tool compares both later reads with the original. A separate fault injection removes notes from a disposable Substo record after the successful retry. The tool reports the loss. A rule about notes alone now detects this difference even without a retry rule. Missing original rows invalidate the measurement. Repeat any affected check before signing. Existing signatures do not change.
+
+The focused run passed 42 checks in ten files with zero skips. Strict TypeScript passed for the eight changed TypeScript inputs and their imports. Prisma retained the existing `SetNull` warning. To repeat the browser and evidence checks on the committed candidate, run the following command on the test Mac.
+
+```sh
+python3 -B scripts/local-heavy-work.py run typecheck python3 -B scripts/test-dearbuild-combined.py \
+  'app/(main)/dearbuild/'owner-library-{difference,substo,sample,links}.browser.test.ts \
+  lib/build/{library-import-observation,library-check.db,new-conversation-sample.db}.test.ts \
+  scripts/build/library-proof.test.ts
+```
+
+The focused run also included `lib/studio/library-import-route.test.ts` and `lib/studio/library-import.test.ts`. Run these two separately with `node --import tsx --test` and a matching generated Prisma client.
 
 ## Find a difference on Home · 22 December 2026
 

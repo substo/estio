@@ -7,8 +7,9 @@ import { webFixture } from "./serving-review-evidence.test.fixture";
 import { pilotCatalog, pilotNodeSpec } from "./pilot/setup-catalog";
 import { prepare } from "../../scripts/build/library-proof";
 import { sample as sampleSchema } from "./library-proof";
+import type { LibrarySubmission } from "./library-import-observation.test.fixture";
 
-export async function libraryFixture(t:TestContext, bin:string, measureImport=false) {
+export async function libraryFixture(t:TestContext, bin:string, measureImport:boolean | LibrarySubmission=false) {
   const fixture = await buildTestDatabase(t,bin);
   const {db,sql,dir} = fixture;
   const {admin,session} = await buildTestAdmin(t,fixture);
@@ -55,7 +56,8 @@ export async function libraryFixture(t:TestContext, bin:string, measureImport=fa
     const snapshots:unknown[]=[];
     const saved={...session};
     try {
-      const measured=await studio.measure(t,"estio","east",snapshots);
+      const measured=await studio.measure(t,"estio","east",snapshots,
+        typeof measureImport==="function" ? measureImport : undefined);
       now=Date.now();
       const bytes=prepare("measure",{...scope,release,test:measured.testRevision,snapshots},now);
       assert.doesNotMatch(bytes,/My notes|Fixture0001|user_local|d34db001|Digest/);

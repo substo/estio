@@ -4,6 +4,7 @@ import { generateKeyPairSync, sign } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { prepare } from "./library-proof";
 import { checkBundle } from "../../lib/build/library-proof";
+import { differences } from "../../lib/build/library-check-api";
 
 const now=Date.now();
 const release={revision:"a".repeat(40),buildId:"sample_1",fingerprint:"1".repeat(64),slot:"green",
@@ -41,6 +42,15 @@ test("three scoped Studio snapshots produce only the dated outcome for the test 
   const changed=JSON.parse(prepare("measure",{...input,snapshots:[a,b,{...c,
     evidence:{...repeat,rowsDigest:"f".repeat(64)}}]},now));
   assert.equal(changed.retryRowsUnchanged,false);
+  assert.equal(changed.notesRetained,true);
+  const lostOnRetry=JSON.parse(prepare("measure",{...input,snapshots:[a,b,{...c,
+    evidence:{...repeat,rowsDigest:"f".repeat(64),originalNotesDigest:"a".repeat(64)}}]},now));
+  assert.equal(lostOnRetry.notesRetained,false);
+  assert.equal(lostOnRetry.retryRowsUnchanged,false);
+  // A later restore cannot hide loss during the second import.
+  const restored=JSON.parse(prepare("observation",{...measurement,
+    repeat:{...repeat,originalNotesDigest:"a".repeat(64)},retry:{...repeat,rowsDigest:"f".repeat(64)}},now));
+  assert.equal(restored.notesRetained,false);
 });
 
 function signer() {
@@ -48,6 +58,18 @@ function signer() {
   return {key:publicKey.export({format:"der",type:"spki"}).toString("base64url"),
     sign:(value:string)=>sign(null,Buffer.from(value),privateKey).toString("base64url")};
 }
+test("a rule about notes alone detects loss during retry without a rule about retries",()=>{
+  const owner=signer(),operator=signer();
+  const rule=prepare("criteria",{...criteria,criteria:{...criteria.criteria,retry:"unspecified"}});
+  const report=prepare("observation",{...measurement,
+    retry:{...repeat,rowsDigest:"f".repeat(64),originalNotesDigest:"a".repeat(64)}},now);
+  const bundle=JSON.stringify({mapping:JSON.parse(rule),ownerSignature:owner.sign(rule),
+    sample:JSON.parse(report),testSignature:operator.sign(report)});
+  const checked=checkBundle(bundle,owner.key,operator.key,"estio",release,now);
+  assert.ok(checked);
+  assert.deepEqual(differences(checked.result),["notes"]);
+});
+
 test("two independent signatures on redacted statements verify with the serving reader",()=>{
   const owner=signer(),operator=signer();
   const run=(action:string,input:string)=>spawnSync(process.execPath,["--import","tsx","scripts/build/library-proof.ts",action],
@@ -76,7 +98,8 @@ test("two independent signatures on redacted statements verify with the serving 
 
 test("inconsistent observations fail and a changed retry stays visible",()=>{
   for(const update of [{repeat:original},{retry:original},{checkedAt:new Date(now+10000).toISOString()},
-    {retry:{...repeat,originalNotesDigest:"f".repeat(64)}},{extra:"private data"}])
+    {retry:{...repeat,originalNotesDigest:"f".repeat(64)}},{extra:"private data"},
+    {retry:{...repeat,rowsDigest:"f".repeat(64),returnedSourceDigest:"8".repeat(64),activeSourceDigests:["8".repeat(64)]}}])
     assert.throws(()=>prepare("observation",{...measurement,...update},now));
   const next={...repeat,returnedSourceDigest:"8".repeat(64),activeSourceDigests:["3".repeat(64),"8".repeat(64)]};
   const item=JSON.parse(prepare("observation",{...measurement,repeat:next,retry:{...next,rowsDigest:"9".repeat(64)}},now));

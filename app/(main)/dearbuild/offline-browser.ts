@@ -77,6 +77,13 @@ export async function prepareWorkspace(standalone?: { contents: string; launch: 
     plugins: [{
       name: "stub-design-router",
       setup(plugin) {
+        // Standalone Studio forms have no Next server action compiler.
+        if (standalone) {
+          plugin.onResolve({filter:/^\.\/video-destination-actions$/}, ({path})=>({path,namespace:"unused-action"}));
+          plugin.onLoad({filter:/.*/,namespace:"unused-action"},()=>({
+            contents:'export function findVideoDestinations(){ throw Error("Unexpected Knowledge request"); }',
+          }));
+        }
         plugin.onResolve({ filter: /^next\/navigation$/ }, ({ path }) => ({ path, namespace: "fixture" }));
         plugin.onLoad({ filter: /.*/, namespace: "fixture" }, () => ({
           contents: "export const useRouter = () => ({ refresh() { window.dearBuildFixture.refreshes++; } });",
