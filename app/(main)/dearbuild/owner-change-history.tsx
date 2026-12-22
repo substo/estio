@@ -19,6 +19,7 @@ export function RecentChanges({
   releaseNotice,
   product,
   refreshProduct,
+  refreshTasks,
 }: {
   title: React.RefObject<HTMLHeadingElement | null>;
   snapshot: ChatSnapshot;
@@ -30,6 +31,7 @@ export function RecentChanges({
   releaseNotice?: string;
   product?: ChangeRequest["product"];
   refreshProduct?: () => void;
+  refreshTasks?: () => void;
 }) {
   const focus = useRef(false);
   const [cursor, setCursor] = useState<Cursor>({ index: 0, version: null });
@@ -92,11 +94,14 @@ export function RecentChanges({
           size="sm"
           disabled={busy || loading}
           onClick={() => {
-            if (enabled) go(0);
+            if (enabled) {
+              refreshTasks?.();
+              go(0);
+            }
             else refresh();
           }}
         >
-          Refresh changes
+          {refreshTasks ? "Refresh work and releases" : "Refresh changes"}
         </FormButton>
       </div>
       {!cursor.index && changes.some((c) => c.state === "requested") && releaseNotice && (
@@ -116,7 +121,7 @@ export function RecentChanges({
       )}
       {failed && (
         <p role="status" className="mt-2 text-sm">
-          Couldn’t verify this page. Refresh changes to return to the newest records.
+          Couldn’t verify this page. {refreshTasks ? "Refresh work and releases" : "Refresh changes"} to return to the newest records.
         </p>
       )}
       {failed && refreshProduct && (

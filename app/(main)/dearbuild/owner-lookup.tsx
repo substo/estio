@@ -300,7 +300,13 @@ export function OwnerLookupView({ initial, pilotSetup, productRules, review, gui
             chooseProduct(item);
             requestContext(value => value + 1);
           } : undefined}
-          linked={linked} allChats={() => setLinked(undefined)} returnProduct={() => navigate("product")} products={products} refreshProducts={refresh} contextRequest={contextRequest} navigate={navigate} view={chatView} app={app} product={product} draft={draft} setDraft={value => {
+          linked={linked} allChats={() => setLinked(undefined)} returnProduct={() => {
+            if (linked && mapReady && products.includes(linked.product) &&
+                (product !== linked.product || selectionEdition !== linked.app)) {
+              filter(linked.app);
+              chooseProduct(linked.product);
+            } else navigate("product");
+          }} products={products} refreshProducts={refresh} contextRequest={contextRequest} navigate={navigate} view={chatView} app={app} product={product} draft={draft} setDraft={value => {
           if (value === draft) return;
           clearPreviewHistory();
           setPreviewVersion(version => version + 1);
@@ -352,8 +358,16 @@ export function OwnerLookupView({ initial, pilotSetup, productRules, review, gui
           {view === "product" && mapReady && catalog.publicationComparison && <PublicationSummaryView read={compare} />}
           {catalog.savedComments && mapReady && review &&
             <LocateHost.Provider value={connect}><div hidden={app === "substo"}>{review}</div></LocateHost.Provider>}
-          {catalog.savedComments && mapVisible && mapReady && app !== "substo" &&
-            <SavedComments historyOnly draftPlan={chatAvailable && !planning ? (offer,eventId)=>{
+          {catalog.savedComments && mapReady && app !== "substo" &&
+            <SavedComments historyOnly visible={mapVisible}
+              work={catalog.commentFiling && chatAccess?.snapshot.routes ? {
+                access: chatAccess, products,
+                open: (product, initial) => {
+                  setLinked({ product, app: "estio", initial });
+                  navigate("chats");
+                },
+              } : undefined}
+              draftPlan={chatAvailable && !planning ? (offer,eventId)=>{
               setPlanning({offer,eventId});
               navigate("home");
               requestAnimationFrame(()=>composer.current?.querySelector("textarea")?.focus());

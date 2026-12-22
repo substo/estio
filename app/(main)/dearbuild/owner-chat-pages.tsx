@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { FormButton } from "@/components/form";
-import type { BrowseChats, ChatSnapshot } from "@/lib/build/owner-chat-api";
+import type { BrowseChats, ChangeRequest, ChatSnapshot } from "@/lib/build/owner-chat-api";
 
 type Row = ChatSnapshot["threads"][number];
 type Anchor = BrowseChats["before"];
@@ -167,7 +167,11 @@ export function useChatPages(
   };
 }
 
-export type ProductTaskAccess = { snapshot: ChatSnapshot; read: Read; busy: boolean };
+export type ProductTaskAccess = {
+  snapshot: ChatSnapshot;
+  read: (input: BrowseChats | ChangeRequest | { action: "read"; threadId: string }, signal: AbortSignal) => Promise<ChatSnapshot>;
+  busy: boolean;
+};
 
 export function ProductTasks({ access, product, app, open }: {
   access: ProductTaskAccess;

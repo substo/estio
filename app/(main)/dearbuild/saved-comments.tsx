@@ -12,6 +12,7 @@ import { CorrectSavedPin } from "./correct-saved-pin";
 import { LocateSavedComment, type SavedPinCapability } from "./locate-saved-comment";
 import { OriginalReviewTarget, targetName } from "./original-review-target";
 import type { ProductMemorySession } from "./product-memory";
+import type { ContextSession } from "./filed-feature-context";
 import { CommentFiling } from "./review-note-filing";
 import { useFilingSession } from "./use-comment-filing";
 import type { PlanningOffer } from "@/lib/build/routing-clarification-api";
@@ -34,6 +35,8 @@ type HistorySession = Pick<ProductMemorySession, "request" | "disabled" | "canRe
 export function SavedComments(props: {
   clarification?: RoutingClarificationAdapter;
   draftPlan?: (offer:PlanningOffer, eventId:string)=>void;
+  visible?: boolean;
+  work?: ContextSession["work"];
   historyOnly: true; pinCorrections?: boolean; session: HistorySession; savedPin?: SavedPinCapability; routing?: ProductMemorySession["filedComments"];
   ownerFiling?: ProductMemorySession["filedComments"]; guidance?: GuidanceCapability;
 } | {
@@ -55,7 +58,10 @@ export function SavedComments(props: {
   const unavailable = session.disabled || closedByServer;
   const filing = useFilingSession(unavailable);
   const guidanceSession = useGuidanceSession(unavailable || guidance?.authority !== "owner");
-  const open = list !== null && !unavailable;
+  // Dismiss the dialog when navigating to Chats, but retain the filing
+  // session (including an unresolved receipt) until the owner leaves.
+  const hidden = props.historyOnly && props.visible === false;
+  const open = list !== null && !unavailable && !hidden;
   useLayoutEffect(() => () => { requestVersion.current++; }, []);
   useLayoutEffect(() => {
     if (selected) back.current?.focus();
@@ -77,8 +83,8 @@ export function SavedComments(props: {
     setClosedByServer(true);
   }, [close]);
   useLayoutEffect(() => {
-    if (unavailable) close();
-  }, [close, unavailable]);
+    if (unavailable || hidden) close();
+  }, [close, unavailable, hidden]);
 
   async function read<T>(input: OwnerMemoryRequest, parse: (value: unknown) => Read<T>, show: (result: Read<T>) => void) {
     if (!session.canRequest()) return;
@@ -167,7 +173,11 @@ export function SavedComments(props: {
       {(props.ownerFiling || props.routing) && <HistoryDelivery key={eventId} eventId={eventId} filing={filing}
         draftPlan={props.draftPlan && (offer=>{ close(); props.draftPlan?.(offer,eventId); })}
         visible={visible} clarification={clarification} allowFiling={!!props.ownerFiling} allowDelivery={!!props.routing}
-        session={{...session,filedComments:props.ownerFiling ?? props.routing!}} missing={missing} disable={disable} />}
+        session={{...session,filedComments:props.ownerFiling ?? props.routing!,
+          work:props.work && {...props.work, open:(product, row) => {
+            close();
+            props.work?.open(product, row);
+          }}}} missing={missing} disable={disable} />}
     </> : <ReviewNoteFeaturesView key={eventId} eventId={eventId} session={props.session}
       disable={disable} filing={filing} missing={missing} visible={visible} clarification={clarification}>
       <OriginalComment note={note} />
@@ -265,7 +275,7 @@ function OriginalComment({ note }: { note: NonNullable<ReviewNoteDetail> }) {
 }
 
 function HistoryDelivery(props: Pick<Parameters<typeof useCommentDelivery>[0],"eventId"|"filing"|"session"|"missing"|"disable"|"visible"|"clarification"> &
-  {allowFiling:boolean;allowDelivery:boolean;draftPlan?:(offer:PlanningOffer)=>void}) {
+  {session: ContextSession;allowFiling:boolean;allowDelivery:boolean;draftPlan?:(offer:PlanningOffer)=>void}) {
   const delivery = useCommentDelivery({...props,comparisonPending:false,conflict:()=>{}});
   const status = props.allowDelivery ? <CommentDelivery delivery={delivery} draftPlan={props.draftPlan} /> : null;
   if (!props.allowFiling) return status;

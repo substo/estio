@@ -131,15 +131,56 @@ test("An unmatched request can start one separately worded Review plan", {skip:!
     parents:[release(3).revision+" "+release(2).revision,release(2).revision].join("\n")
   }));
   assert.notEqual((await compare()).advice,"plan","a different publication cannot clear the hold");
-  await web.publishAfter(release(4),[release(4).revision+" "+head,head].join("\n"));
-  const other=await draft();
   const {page}=await session(390);
   page.setDefaultTimeout(7500);
   const button=(name:string)=>page.getByRole("button",{name,exact:true});
   const prompt=page.getByRole("textbox",{name:"Question",exact:true});
   await prompt.fill("My unsent unrelated draft");
+  const featureReads:string[]=[];
+  page.on("request",r=>{
+    if (r.url().endsWith("/api/build/owner-chat") && ["browse","changes","read"].includes(r.postDataJSON()?.action))
+      featureReads.push(r.postData()!);
+  });
+  const work=page.getByRole("region",{name:"Feature work and releases"});
+  const activity=work.getByRole("region",{name:"Recent changes"});
   await button("Saved comments").click();
   await page.getByRole("button",{name:/^Library page/}).press("Enter");
+  await button("Review filing").click();
+  await button("Check work and releases").waitFor();
+  assert.equal(featureReads.length,0);
+  const reason=page.getByRole("textbox",{name:"Why (optional)"});
+  await reason.fill("Private filing draft");
+  await button("Check work and releases").press("Enter");
+  await activity.getByText("Show import progress",{exact:true}).waitFor();
+  assert.match(await activity.innerText(),/Release requested/);
+  assert.match(await work.innerText(),/Awaiting publication/);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  assert.equal(sent.length,0);
+  await web.publishAfter(release(4),[release(4).revision+" "+head,head].join("\n"));
+  const other=await draft();
+  await button("Refresh work and releases").click();
+  await activity.getByText(/In current release/).waitFor();
+  await work.getByText(/No open Ask AI tasks linked/).waitFor();
+  await activity.locator("summary").filter({hasText:"Show import progress"}).press("Enter");
+  await activity.getByText("Reduce repeat imports",{exact:true}).waitFor();
+  await activity.getByRole("button",{name:"Open task"}).press("Enter");
+  const heading=page.getByRole("heading",{name:"Explain the source import status",exact:true});
+  await heading.waitFor();
+  assert.ok(featureReads.some(value=>JSON.parse(value).threadId===earlier));
+  for (const secret of [event.eventId,preserveNotes.comment,preserveNotes.goal,"My unsent unrelated draft"])
+    assert.ok(featureReads.every(value=>!value.includes(secret)));
+  assert.ok(await heading.evaluate(node=>node===document.activeElement));
+  await button("Back to chats").click();
+  await button("Back to Product").click();
+  await page.getByRole("heading",{name:"Import video",exact:true}).waitFor();
+  await button("Home").click();
+  assert.equal(await prompt.inputValue(),"My unsent unrelated draft");
+  await button("Saved comments").click();
+  await page.getByRole("button",{name:/^Library page/}).press("Enter");
+  await button("Review filing").click();
+  await reason.waitFor();
+  assert.equal(await reason.inputValue(),"Private filing draft");
+  await button("Back to features").click();
   await button("Check delivery").click();
   await button("Preview routing").click();
   await button("Routing feedback").press("Enter");
@@ -200,4 +241,47 @@ test("An unmatched request can start one separately worded Review plan", {skip:!
   assert.equal(await db.buildRoutingAttempt.count(),0);
   assert.equal(await db.buildJob.count(),0);
   assert.equal(await db.buildReviewNote.count(),1);
+
+  // The dialog can close while access is being checked. A late denial still clears the private Workspace.
+  const desktop=(await session(1440)).page;
+  const click=(name:string)=>desktop.getByRole("button",{name,exact:true}).click();
+  let deny!:()=>void;
+  const pendingDenial=new Promise<void>(resolve=>{deny=resolve;});
+  await desktop.route("**/api/build/owner-chat", async route=>{
+    if (route.request().postDataJSON().action!=="changes") return route.fallback();
+    await pendingDenial;
+    await route.fulfill({status:403,body:""});
+  });
+  await click("Saved comments");
+  await desktop.getByRole("button",{name:/^Library page/}).click();
+  await click("Review filing");
+  const started=desktop.waitForRequest(r=>r.url().endsWith("/api/build/owner-chat")&&r.postDataJSON().action==="changes");
+  await click("Check work and releases");
+  await started;
+  await desktop.getByRole("region",{name:"Open Ask AI tasks"}).getByText(goal,{exact:true}).waitFor();
+  await click("Hide work and releases");
+  deny();
+  await desktop.getByText("DearBuild access denied",{exact:true}).waitFor();
+  assert.ok(!(await desktop.locator("body").innerText()).includes(goal));
+
+  // A correction in another session must prevent navigation even from a visible task.
+  await button("Saved comments").click();
+  await page.getByRole("button",{name:/^Library page/}).click();
+  await button("Review filing").click();
+  await button("Check work and releases").click();
+  await activity.getByText(/In current release/).waitFor();
+  const task=work.getByRole("region",{name:"Open Ask AI tasks"}).getByText(goal,{exact:true});
+  await task.waitFor();
+  await fixture.fileUnder(1,fixture.search);
+  await task.click();
+  await page.getByText(/The filing or feature changed/).waitFor();
+  assert.equal(await work.count(),0);
+  assert.equal(await page.getByRole("heading",{name:goal}).count(),0);
+  await button("Refresh filing").click();
+  await button("Check work and releases").click();
+  await activity.getByText(/No completed edits linked/).waitFor();
+  await work.getByText(/No open Ask AI tasks linked/).waitFor();
+  assert.doesNotMatch(await work.innerText(),/Show import progress|Explain what changes/);
+  assert.equal(sent.length,1);
+  assert.equal(await db.buildRoutingAttempt.count(),0);
 });

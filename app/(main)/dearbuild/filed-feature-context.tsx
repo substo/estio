@@ -8,6 +8,7 @@ import { reviewNoteDetail, type ReviewNoteDetail } from "@/lib/build/review-hist
 import { associationReviewFor, type LibraryAssociationReview } from "@/lib/build/review-note-association-api";
 import { BuildRequestError } from "./access-boundary";
 import type { ProductMemorySession } from "./product-memory";
+import { FiledFeatureWork, type FiledWorkAccess } from "./filed-feature-work";
 import { OverviewGuidance } from "./product-overview";
 import type { FilingSession } from "./use-comment-filing";
 
@@ -16,7 +17,7 @@ type Result = { overview: OwnerOverview; page: FeatureCommentPage; original?: No
 type Read = { version: number; state: "loading" | "changed" | "failed" } |
   { version: number; state: "ready"; result: Result };
 const date = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "medium" });
-export type ContextSession = Pick<ProductMemorySession, "request" | "canRequest" | "filedComments">;
+export type ContextSession = Pick<ProductMemorySession, "request" | "canRequest" | "filedComments"> & { work?: FiledWorkAccess };
 
 export function FiledFeatureContext({ review, session, filing, missing }: {
   review: LibraryAssociationReview; session: ContextSession; filing: FilingSession; missing: () => void;
@@ -98,7 +99,13 @@ export function FiledFeatureContext({ review, session, filing, missing }: {
     }
   }
 
+  const work = session.work;
+  const product = work?.products.find(item => item.kind === "feature" && item.id === feature.id &&
+    item.revision === feature.revision && item.app === feature.app && item.name === feature.name);
   return <section aria-label="Feature guidance and requests" className="space-y-2">
+    {!changed && work && product && !review.choices.partial && !observations.pending() &&
+      <FiledFeatureWork key={[eventId, current.revision, version].join("/")} product={product}
+        work={work} review={review} missing={missing} session={session} filing={filing} />}
     <FormButton ref={trigger} size="sm" aria-expanded={!!read} onClick={read ? close : () => void check()}
       disabled={!read && changed}>{read ? "Hide guidance and requests" : "Check guidance and requests"}</FormButton>
     {changed ? <p role="alert">The filing or feature changed. Refresh filing to check again.</p> : <>
