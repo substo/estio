@@ -2,7 +2,7 @@
 
 This record follows the [owner audit](implementation-audit.md). It covers local changes after release 0eb3d9889. The serving application and Mac services still need a separate rollout. No test below can grant production access.
 
-The [conversation workflow](task-questions.md) lets the owner answer a clarification in Ask-only mode. **Plan from this answer** carries reviewed research into a separate task. Edits require approval. Native command permissions still belong to T3.
+The [conversation workflow](task-questions.md) presents ordinary T3 questions one at a time. An unsent answer survives navigation in the same tab. The dashboard follows each task stage separately. **Plan from this answer** carries reviewed research into a separate task. Edits require approval. Native command permissions still belong to T3.
 
 The [Mac upgrade check](relay-rollout.md) compares both web build IDs, available models and unfinished work. A previous relay can still serve questions. New tasks need a compatible planner heartbeat.
 

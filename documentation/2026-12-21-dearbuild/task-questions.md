@@ -10,7 +10,9 @@ The server checks the latest answered turn twice, at submission and before relea
 
 ## Questions in a conversation or task
 
-Open the active task in Home or Chats. **Answer in DearBuild** means that the assigned T3 run has one supported question form. Choose one or more options, or enter an answer when the form permits it. Select **Send answer to T3**. Never enter credentials.
+Open the active task in Home or Chats. **Answer in DearBuild** presents one question form at a time. When the run has several ordinary requests, the next form appears after T3 clears the previous one. Choose one or more options, or enter an answer when the form permits it. Select **Send answer to T3**. Never enter credentials.
+
+An unsent answer stays in memory while you change views in this tab. The draft belongs to this conversation, turn, request and exact form. A replacement request starts empty, even when the words match. Reloading the page discards the draft.
 
 The dashboard distinguishes storage from Mac collection. Collection does not prove that T3 accepted the answer. After a lost browser response, DearBuild reads the conversation once. It never submits the answer again. After a lost T3 response, check the original T3 thread. The relay never retries that response.
 
@@ -28,7 +30,7 @@ If the Mac sends no update for 45 seconds, DearBuild removes the question and it
 
 ## Boundaries
 
-- The relay uses the existing local authorization. It reads a single ordinary question in Ask-only chat or during task planning, implementation or verification. Native approvals, unsupported forms and multiple requests stay in T3. The text filter is a precaution. It cannot classify every sensitive question.
+- The relay uses the existing local authorization. It reads ordinary questions in Ask-only chat or during task planning, implementation or verification. The pending count must match the unique question IDs. The relay selects one request in stable ID order. A mixed permission and question queue, native approvals and unsupported forms stay in T3. The text filter is a precaution. It cannot classify every sensitive question.
 - The Mac checks the project, checkout, branch, runtime, thread, model, active run and pending request. It repeats the checks before response. The web service receives display text, choice positions and a digest. The provider field IDs and option values stay local.
 - The owner route checks the current membership, account, task and product. One row lock serializes submissions. Only an authenticated heartbeat with the same claim, fields and digest can collect an answer. Changed guidance prevents release. No answer grants a permission or approves a plan.
 - A coding task stores the pending reply in the workflow column. An Ask-only conversation uses the separate nullable `askInput` column. A nonempty workflow still identifies a coding task. Dashboard reads omit the reply. Collection removes it in the same transaction. A changed question, end of the wait, finish or stop also clears it. After 45 seconds without a heartbeat the service withholds it. A later poll or heartbeat removes it. Backups and T3 may retain submitted text.
@@ -57,7 +59,7 @@ A dot on **Work** means an Ask AI task on the current active task list needs att
 - Home shows up to two active tasks in the selected edition, in addition to the latest question. Work shows up to 50 at a time. Use **Older tasks** and **Newer tasks** for the other pages. Home returns to the newest tasks.
 - Chats includes both editions. Use **Older chats** for earlier conversations, including finished tasks. Return from the detail to the same page. Each page uses the latest authorized data. A task that changes during browsing can move to a newer page.
 - DearBuild checks again when the page becomes visible or the browser returns online. It does not repeat an approval, answer or prompt. A pending send with an unknown receipt still requires an explicit check.
-- After an interrupted status read, the dashboard retries after six, twelve and twenty-four seconds within the existing time limit. Client errors stop automatic retries. Use **Check latest update** to recover manually. An access denial closes the private workspace.
+- After an interrupted status read, the dashboard retries after six, twelve and twenty-four seconds within the existing time limit. Client errors stop automatic retries. Use **Check latest update** or **Check for answer** to recover manually. An access denial closes the private workspace.
 - The indicator describes the loaded task page. It does not send system notifications. When the dashboard is closed, no browser check runs.
 
 ### Storage and compatibility
@@ -79,3 +81,17 @@ All 37 tests passed with zero skips. The 390 px test found one older approval be
 Tests used offline Chrome, disposable PostgreSQL and simulated sign-in and T3. They made no production changes. Physical phone behavior, production query performance and live delivery still require verification.
 
 The focused TypeScript check passed for 172 changed TypeScript sources and their imports, with a private generated Prisma client. It excluded instrumentation.ts. See the [full application checks](full-application.md) for the earlier repository diagnostics.
+
+## Several questions and long tasks · 22 December 2026
+
+The original browser stopped checking after 90 seconds. A question at 96 seconds did not appear. The updated browser follows the two-minute queue, then the relay's 12-minute question or 90-minute task window. It allows one more poll interval. Each new stage has its own window. An unchanged heartbeat cannot extend it. A manual read can resume checks.
+
+The [phone journey](../../app/%28main%29/dearbuild/owner-chat-journey.browser.test.ts) verified the late question, navigation with an unsent answer, a lost acknowledgement and two replacements. The [autonomous test](../../app/%28main%29/dearbuild/owner-task-autonomous.browser.test.ts) advanced the browser clock by 50 minutes twice. The phone reached verification without a manual refresh. The [relay tests](../../scripts/build/chat-task-bridge.test.ts) exercised recovery after an interrupted wait. Two requests in the same run received one answer each. A repeated request could not collect the previous answer. The [input checks](../../scripts/build/chat-inquiry.test.ts) covered reordered requests, duplicate IDs and a new native permission.
+
+The combined run on dc6d090cd passed 55 checks. Chrome stalled before opening its first dashboard context. Stopping that isolated browser affected seven checks. All seven passed in a fresh browser on the same sources. Neither run skipped any tests. The targeted TypeScript check passed for 213 files and their imports. These tests used disposable PostgreSQL, local Chrome, simulated sign-in and simulated T3. They included the bundled relay preflight. No live task ran.
+
+```zsh
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B scripts/test-dearbuild-combined.py \
+  'app/(main)/dearbuild/'{owner-chat*,owner-task*,owner-dashboard}.browser.test.ts \
+  lib/build/owner-chat*.test.ts scripts/build/chat-*.test.ts scripts/build/t3-mcp.test.ts
+```
