@@ -84,6 +84,22 @@ Three integration tests passed without skips. The console covered approval, with
 NODE_ENV=test DEARBUILD_TEST_PG_BIN=/opt/homebrew/opt/postgresql@17/bin node --import tsx --test --test-concurrency=1 scripts/build/projects/*.test.ts
 ```
 
+### Independent Codex client check · 22 December 2026
+
+The [Codex acceptance test](../../scripts/build/projects/codex.acceptance.ts) ran against the installed Codex CLI 0.177.3 on macOS. It started the app server with an empty temporary home. The sandbox permitted only the disposable connector socket for outbound connections. It used two temporary read-only threads, a synthetic Git repository and a private PostgreSQL database.
+
+The first thread discovered only the two read tools. It retrieved the project brief and the approved rule, reason and source. An exact retry kept one receipt. Correcting the rule invalidated that receipt without changing the feature version. A fresh thread retrieved decision 2. Device revocation blocked a fresh read and a retry. The database retained two guidance reads and no work or evidence submissions.
+
+The test calls the MCP tools directly. It starts no provider turn. It verifies client compatibility. Automatic guidance retrieval remains untested. Real repository enrollment and a live first prompt remain open. The separate device regression and focused strict TypeScript also passed.
+
+Run on a Mac with a trusted Codex executable and the local test database tools. The test requires the experimental app server interface and macOS sandbox support. It fails if the prerequisites are missing.
+
+```sh
+NODE_ENV=test DEARBUILD_TEST_CODEX_BIN="$(command -v codex)" \
+  DEARBUILD_TEST_PG_BIN=/opt/homebrew/opt/postgresql@17/bin \
+  node --import tsx --test scripts/build/projects/codex.acceptance.ts
+```
+
 ## Owner example from a goal through recovery
 
 The [recovery test](../../scripts/build/projects/connector.db.test.ts) uses two isolated sample projects. The names and rules below belong to that fixture. They carry no authority in Estio or Substo.
