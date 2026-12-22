@@ -10,6 +10,8 @@ The [relay restart rehearsal](relay-restart.md) interrupts a real relay process 
 
 An [unmatched Library request](conditional-routing.md#plan-an-unmatched-request) can now open a separate Review plan. The owner writes a new request. An expired offer can be checked again without losing that draft. This requires an enrolled planning policy. The live pilot has no such enrollment.
 
+The [busy discussion queue](conditional-routing.md#queue-one-reference-when-free) stores an explicit instruction for one discussion for up to ten minutes. The owner can check or cancel it after closing the tab. The queue requires a compatible PostgreSQL receiver and an independent active-session check. The standard T3 connection has no such queue.
+
 The [discussion receiver](conditional-routing.md#postgresql-discussion-host--22-december-2026) records one reference and a signed receipt in one transaction on a compatible PostgreSQL host. **Find receipt** is available immediately after a queued request or lost reply. The standard T3 connection cannot perform the required conditional append. Live delivery remains off.
 
 The [Library difference on Home](library-check.md#find-a-difference-on-home--22-december-2026) points to a fresh comparison. A shortcut can appear only for a dated test and its matching approved rule. The owner can check the result without sending a question or starting work.
@@ -107,6 +109,10 @@ The [private guidance service](guidance-runtime.md) supplies separate sharing an
 The optional [routing service](../../lib/build/routing-handoff.ts) checks the selected discussion twice. Selecting a purpose gives no permission to queue work. The separate confirmation expires in 60 seconds. The owner must still have the same access, filing, delivery history, destination and worker assignment. The project lock serializes the 24-hour attempt limit. The limit comes from the operator and cannot exceed 100 attempts.
 
 The [Saved comments view](../../app/%28main%29/dearbuild/review-note-delivery.tsx) requires a dedicated confirmation adapter. It can queue a reference. It cannot send the private comment, start work or mark a request delivered. A lost reply requires a delivery check. A rejected queue insert rolls back the attempt. The test destination uses a disposable outbox. The live application has no enrolled destination with an atomic comparison against the expected remote run. Leave dispatch off. A normal T3 message cannot replace that comparison.
+
+## Busy discussion checks · 22 December 2026
+
+At `1d6e4a9cc`, all 237 focused regression checks passed with five isolated Prisma clients. The follow-up ran 72 overlapping routing and browser checks. All passed. After adding a five-second limit on inspection, the queue test passed again, including cancellation during inspection. The final code at `afa0ac223` passed strict TypeScript for 237 changed files and imports, excluding the root instrumentation entry. Git whitespace checks passed. The existing Prisma `SetNull` warning remains. See the [verification details](conditional-routing.md#local-queue-checks--22-december-2026). No production data, Mac agent or runtime switch changed.
 
 ## Candidate regression checks
 

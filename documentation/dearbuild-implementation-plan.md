@@ -316,7 +316,7 @@ Follow the [review access plan](2026-12-19-dearbuild/phase-3.md#32--authorize-re
 
 The [unmatched request journey](2026-12-21-dearbuild/conditional-routing.md#plan-an-unmatched-request) opens a Review plan only after a positive check of the empty discussion inventory, current filing and planning policy. The owner writes a separate request. A simulated relay received only the new request and permitted project context. Live routing remains closed.
 
-The [foreground watch](2026-12-21-dearbuild/conditional-routing.md#watch-a-busy-discussion) can check a selected busy discussion until it is free. Delivery requires a separate confirmation. An unattended queue for busy discussions remains open.
+The [foreground watch](2026-12-21-dearbuild/conditional-routing.md#watch-a-busy-discussion) can check a selected busy discussion until it is free. Delivery requires a separate confirmation. The optional [busy discussion queue](2026-12-21-dearbuild/conditional-routing.md#queue-one-reference-when-free) can retain a separate owner instruction for ten minutes. It requires an enrolled transactional host. The live T3 connection cannot perform that operation.
 
 The [handoff rehearsal](2026-12-20-dearbuild/routing-conditional-handoff.md) tested competing consumers and a lost reply. The [4.2a restart test](2026-12-20-dearbuild/routing-restart.md) stopped the winning process at three points. A fresh process inspected the recorded attempt without sending again. Only verified acceptance produced a receipt. The two other attempts remained unresolved.
 

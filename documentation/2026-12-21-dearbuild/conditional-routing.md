@@ -97,4 +97,28 @@ After choosing a purpose, select **Watch for availability** if the selected disc
 
 Each check repeats the private comparison for the selected purpose. It uses a single-use choice that expires after 60 seconds. A change to the owner, assignment, confirmed purpose, filing, run or evidence can require a new comparison. A pending question or missing response stops the watch. The check cannot choose a different discussion, turn a busy reply into a delivery receipt or authorize a send.
 
-A ready reply can offer **Confirm and queue reference**. Only this separate action authorizes delivery. The receiver checks the destination again. This foreground watch cannot deliver while the owner is away. No production host is enrolled.
+A ready reply can offer **Confirm and queue reference**. The watch itself grants no delivery permission. The receiver checks the destination again. This foreground watch cannot deliver while the owner is away. No production host is enrolled.
+
+## Queue one reference when free
+
+**Saved comments → Check delivery → Preview routing** can offer two actions for a busy discussion. **Watch for availability** only checks status. **Queue when free** permits one reference to the selected discussion for ten minutes. Leaving the page does not cancel the second action. There is no automatic conversion from watching to queuing.
+
+Use **Check delivery** after reopening the original comment. A waiting instruction shows the filing revision and local deadline. Use **Preview routing** and **Cancel queued reference** to withdraw that instruction. Cancellation and acceptance take the same database lock. A lost response requires another status check. A late cancellation cannot retract a completed delivery or affect a replacement. **Find receipt** checks an actual attempt. A wait alone creates no attempt.
+
+The instruction contains the owner and event identifiers, filing revision, discussion identifier, enrollment generation, deadline and digests of the session, authority and destination. The server signs this record. Neither the browser session token nor the private comment, goal or purpose text enters the queue. The discussion receives only a Library reference. The reference does not approve any work.
+
+### Host requirements
+
+1. Install [the optional queue extension](../../scripts/postgres/dearbuild-routing-queue.sql) after the receiver. Use the same private schema owner. This is separate from application migrations. The script grants no application privileges.
+2. Keep the receiver's sender and receipt permissions separate. The trusted queue process needs schema usage and execution of `wait_window`, `waiting`, `wait_once`, `end_wait` and `wait_summary`. Grant no direct access to private destination tables. The ordinary receipt reader does not need these functions.
+3. Supply the original PostgreSQL receiver and the matching private signing key in `queue.signing` when calling `registerRoutingDestination`. Supply `queue.active` from an independent, current session authority. Check the original owner ID and the digest from `sessionDigest` on every call. Return false on missing, stale or revoked authority. A running process or a previous login is insufficient. The receiver still needs independent authorization at acceptance.
+4. Keep the registered host running. It checks up to 100 instructions every 15 seconds. The sender checks the rolling daily limit for new instructions and again for actual attempts. A busy result leaves the instruction pending. Failed checks stop it. A new enrollment generation ignores old instructions. The filtered database restore preserves signed delivery results and drops pending consent.
+5. Check every issuer, role and generation on the intended host before activation. Ordinary T3 sends cannot compare the previous run and append atomically. Production has no active queue enrollment.
+
+The [worker](../../lib/build/routing-queue.ts) rechecks the owner, filing, selection, proof of no earlier delivery, discussion purpose, assignment, policy, budget and current availability. It takes the project and ledger locks before the final comparison. It commits the attempt, reference, signed result and completion together. Errors roll back the transaction. A missed poll or unavailable host cannot extend the signed deadline.
+
+### Local queue checks · 22 December 2026
+
+The [PostgreSQL test](../../lib/build/routing-queue.db.test.ts) exercises the private handlers with a synthetic owner and host. It checks expiry, a mismatched watch token, an earlier immediate confirmation from another tab, withdrawal during inspection, a missing metadata response, pause, purpose replacement and session revocation. A metadata read has five seconds to finish. The timer never races a write. The test reconnects after a database restart and registers the host again. Two simultaneous polls produce one reference. Receipt recovery creates one confirmed record. The original observation remains unchanged. No Build job starts.
+
+A restricted test role can use the queue functions with no direct table privileges. The handler test itself uses the fixture database login. The [restore test](../../lib/build/routing-postgres.db.test.ts) keeps a signed result and removes all queued instructions. The [browser checks](../../app/%28main%29/dearbuild/routing-clarification.browser.test.ts) cover cancellation, lost replies, recovery and access denial with intercepted HTTP. Tests use disposable databases and offline Chrome. No real T3 discussion, production login or live role was tested.
