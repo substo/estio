@@ -95,3 +95,25 @@ python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B scrip
   'app/(main)/dearbuild/'{owner-chat*,owner-task*,owner-dashboard}.browser.test.ts \
   lib/build/owner-chat*.test.ts scripts/build/chat-*.test.ts scripts/build/t3-mcp.test.ts
 ```
+
+## Repeated task requests
+
+The same prompt from two devices can use two different thread IDs. Before this change, PostgreSQL accepted both submissions. Two tasks could reach the Mac.
+
+**Open existing task** now appears when another open task matches the initial plan request. This works from Home and from **Plan from this answer**. Opening the existing conversation reads it again. It cannot grant an approval, change the original model plan, restart execution or release a branch. The Home draft stays available.
+
+The match requires the same project, owner, membership generation, edition and selected Product ID and revision. A plan from a reviewed answer also requires the same source turn and excerpt. The server compares the original request after converting CRLF to LF and trimming outer spaces, tabs and line breaks. It preserves case, punctuation and internal spacing. It makes no claim about similar wording. Regular questions and follow-up messages remain independent.
+
+A different model, reasoning level, task mode or automatic push setting cannot create a second copy of this work. Revise the existing plan to change the instructions. Describe a distinct outcome to request a separate task. An explicit decline, cancellation or confirmed release request ends the match. A release request alone cannot prove publication. An expired first reservation or a stopped first attempt before delivery allows a new start. Uncertain delivery keeps the original task available.
+
+### Concurrency and recovery
+
+The [server](../../lib/build/owner-chat-store.ts) serializes matching new submissions with a transaction advisory lock. The key uses a digest. A separate SQL statement compares the actual scope and wording. An identical request ID can recover the original receipt under the existing checks. A different ID receives a conflict. The v2 response contains only the attempted turn ID, existing DearBuild references, original mode and scope. Earlier clients receive the existing generic conflict. No schema migration or additional model call is necessary.
+
+The lookup locks the matching latest turn before checking expiry. A Mac claim can start just before two minutes and commit after that deadline. Without the row lock, another device could still see the expired queue entry and start a replacement. The [race test](../../app/%28main%29/dearbuild/owner-task-duplicate.browser.test.ts) reproduced both failures. It also checks uncertain delivery, exact retries, independent membership, edition isolation, loss of access, and opening an existing plan from phone and desktop widths. The [research test](../../app/%28main%29/dearbuild/owner-chat-plan.browser.test.ts) verifies the same behavior from an answer.
+
+The browser checks the conflict against the submitted turn and scope. Opening the task requests the original thread under current owner authority. The dashboard checks its first turn, edition, Product revision, original mode and wording before opening the detail. A missing or malformed response cannot authorize an edit. The private site still requires a separate rollout and real-device acceptance.
+
+The [revised plan test](../../app/%28main%29/dearbuild/owner-chat-tasks.browser.test.ts) changes from Review plan to Autonomous after an owner correction. The Mac receives no second prompt. Opening the existing task shows the correction. The owner declines that plan, returns to the saved draft and explicitly starts another task. The [availability test](../../app/%28main%29/dearbuild/owner-task-availability.browser.test.ts) now uses distinct requests for two independent reviewer checks.
+
+The original concurrent submission returned HTTP 200 twice at `3986d98a4`. At `9463ceff2`, the winning submission returned 200. The other submission returned 409 with a link to the original task. See the [combined checks](implementation-progress.md#current-combined-verification) for the final candidate.

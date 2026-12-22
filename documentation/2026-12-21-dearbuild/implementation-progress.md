@@ -30,6 +30,8 @@ Product, unsent preview and Ask AI show the [Library check](library-check.md) wi
 
 The [first coding prompt](first-question-evidence.md) can include that same signed check and a separately authorized list of open work. It checks both sources again before installation. The local supervisor records each one-use grant across restarts. A real destination and independent enrollment issuer still require verification.
 
+The [same request from two devices](task-questions.md#repeated-task-requests) opens one task. Changing the mode cannot grant more authority to the first plan. The [release checks](release-follow-up.md#a-separate-release-before-delivery) also stop deployment requests for a known published commit. The server checks at approval and again before it releases the prompt to the Mac.
+
 ## Phone approval and relay verification
 
 The [phone approval test](../../app/%28main%29/dearbuild/owner-task-relay.browser.test.ts) starts from a 390 px Chrome window. It submits the Estio Platform URL and a mobile layout request in **Review plan**. The first relay poll after planning leaves the temporary repository unchanged. **Approve plan and models** authorizes implementation and verification in the same simulated T3 thread. The relay stops at **Push task branch** until the owner acts. The test then approves a simulated push. It separately confirms the exact task commit for the release keeper. The same conversation receives evidence of a merge and a later rollback. See the [release follow-up checks](release-follow-up.md).
@@ -232,6 +234,18 @@ The [independent project service](project-service.md) uses a separate database, 
 4. Connect delivery only after the actual destination can accept a conditional request and return a durable receipt. Verify the first real project and external harness in their own environment. Confirm revocation and restore before broader access.
 
 ## Current combined verification
+
+On 22 December the full DearBuild run at `e7dfa5ffbb141f8840089b986b3c05e422de5b8e` passed **2,018 checks in 235 files**. No checks failed, skipped or were cancelled. The run lasted 19 minutes and 36 seconds. It included the focused checks below. The runner created five private Prisma clients and removed the temporary checkout. It used offline Chrome, PostgreSQL 17 and simulated external services. The existing Prisma `SetNull` warning remains.
+
+The scoped strict TypeScript check passed for 231 changed source files and their imports. It excluded the root `instrumentation.ts` file. That entry has not changed since the previous full application build. This run did not build a release, update the Mac, send a live prompt or change production data.
+
+```zsh
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B scripts/test-dearbuild-combined.py
+```
+
+On 22 December the focused suite at `e7dfa5ffb` passed **149 checks in 35 files** without skips. The phone and desktop checks covered repeated requests, revised plans, activation of Autonomous mode after an explicit decline, lost replies and independent publication. Two requests that previously reached the queue now stop before delivery. The first is a duplicate plan from another device. The second is a request to release an already published task commit.
+
+An earlier run stalled while Chrome created a browser context. I stopped only the isolated test browser. The affected lost-reply case passed separately and again in the complete focused run. The checks used five temporary Prisma clients, private PostgreSQL, local Git, offline Chrome and simulated sign-in, model and release evidence. Use the same command below for either revision.
 
 On 22 December, the [linked Product history](change-history.md#product-history) suite at `05a0989cf` passed **143 checks in 32 files** with zero skips. Phone and desktop Chrome opened a task from Product and returned to the same change. The opposite path reopened the correct edition from Work. A rename during browsing withheld the old pages until the owner refreshed Product. This run used five temporary Prisma clients, disposable PostgreSQL and simulated sign-in, model and release evidence. Focused strict TypeScript passed for 228 changed files and imports. It excluded instrumentation.ts. The Prisma SetNull warning remains. The previous full application build predates this change.
 

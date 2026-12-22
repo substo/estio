@@ -54,3 +54,15 @@ At `3ac6db11f` the first combined run passed 53 checks. Chrome stalled at `brows
 ```zsh
 python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B scripts/test-dearbuild-combined.py 'app/(main)/dearbuild/'{owner-chat,owner-dashboard,owner-chat-pages,owner-chat-tasks,owner-task-relay,owner-task-lost-reply,owner-task-autonomous,owner-chat-journey}.browser.test.ts lib/build/owner-chat.db.test.ts lib/build/release-evidence.test.ts scripts/build/{chat-inquiry,chat-delegation,chat-task-bridge,t3-mcp}.test.ts
 ```
+
+## A separate release before delivery
+
+**Review published change** means the release history already includes the pushed commit. Open the task to see its first observed publication and current inclusion. Check the user outcome separately. A rollback preserves the earlier publication. A new corrective change needs its own review.
+
+The [stale page test](../../app/%28main%29/dearbuild/owner-task-publication.browser.test.ts) reproduced a second deployment request at `51e741d73`. The owner approved a release on an old phone screen after an independent merge. The handler returned 200 and queued the request. At `e7dfa5ffb` the same approval returns 409. The phone checks the task again and shows the release. The conversation still has four turns. A request using the older client protocol also stops after rollback.
+
+The [queued release test](../../app/%28main%29/dearbuild/owner-task-queued-publication.browser.test.ts) publishes the commit after the owner approves. The [handler](../../lib/build/owner-chat-store.ts) checks again when the Mac collects the prompt. The request stops before a fifth T3 send. The blocked turn has no external run or thread. The display requires a complete implementation, verification and push sequence for that exact head. A lost reply still has its own uncertain status.
+
+The current client uses `x-dearbuild-release-read: v2`. Earlier clients do not receive the additional publication field on a pushed or blocked turn. The server checks known publication for every client. These checks use the available release history and Git ancestry. Missing history can hide a prior publication. A release can still occur after the last check. The canonical keeper must verify the live branch and the approved commit before any switch.
+
+The checks used synthetic releases, offline Chrome, local Git and disposable PostgreSQL. There was no deployment or real T3 request.
