@@ -106,3 +106,11 @@ The existing protobuf dynamic dependency warning remains. Next.js skipped type v
 At `8a6c9d85d`, `python3 -B scripts/test-dearbuild-built.py` built the application from an isolated archive. All 103 static pages generated. The compiled listener passed the private planner check with no skips. It accepted a valid heartbeat, checked the build ID and refused unauthorized requests. The private database contained zero chat turns, Build jobs and Talk discussions after the test.
 
 The test used simulated login and provider responses. It did not contact the live Mac relay or publish the build. Next.js retained the protobuf dynamic import warning and skipped type validation as configured. See the [separate scope and test results](implementation-progress.md#current-combined-verification). The temporary build was removed after the check.
+
+## Updated Product planning · 22 December 2026
+
+At `c579cd607`, `python3 -B scripts/test-dearbuild-built.py` built the full application from a private archive. It generated 103 static pages. One compiled application smoke test passed with no skips. The listener accepted the direct and delegation-capable planner heartbeats. Anonymous owner chat and panel reads returned 403. The private database contained no chat turns, Build jobs or Talk discussions after the test. The runner removed the temporary checkout.
+
+The build reported a dynamic dependency warning from `@protobufjs/inquire` through the Google Cloud KMS dependency. The Next configuration skips type validation. The separate scoped check at `a6ebd0273` passed for 295 changed files plus imports, excluding the root instrumentation entry. Only documentation changed between that check and the build. The earlier repository-wide diagnostics remain separate.
+
+The [product revision journey](task-questions.md#product-revision-checks-on-22-december-2026) exercised the owner UI and handlers separately. The compiled smoke test did not sign in an owner, call a model or submit a task. The public version check still returned `5t44mfCZeNpgAW_yyyG24` during this rehearsal. Run the [release sequence](implementation-progress.md#release-sequence) only under separate authorization.
