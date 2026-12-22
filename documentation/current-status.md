@@ -2,6 +2,14 @@
 
 Updated 2026-11-08. This is the task/status source of truth; [architecture and decisions](how-the-app-works.md) owns product rules. Historical checkpoints do not override this page.
 
+## DearBuild private owner workflow (22 December 2026, task branch)
+
+The [implementation plan](dearbuild-implementation-plan.md#candidate-checkpoint--22-december-2026) separates local checks from production acceptance. The last public version check returned `0eb3d9889`. The updated workflow remains on `test/dearbuild-phase-1`.
+
+The owner can reopen a task on a phone, revise a plan, approve its models and check the result. [Pending chats](2026-12-21-dearbuild/task-questions.md#reopen-on-another-device--22-december-2026) shows ordinary T3 questions in Work. Native permissions still need T3 Code. A plan approval cannot authorize deployment.
+
+The candidate adds five migrations after that release. They cover preferences, review ingress, delivery receipts, chat input and routing feedback. Use the [release checks](2026-12-21-dearbuild/implementation-progress.md#release-conditions-for-this-candidate) and [relay upgrade sequence](2026-12-21-dearbuild/relay-rollout.md). Keep Library capture, sharing, delivery and project onboarding closed until their separate acceptance checks pass.
+
 ## Studio Trends Phase 4 (18 December 2026, task branch)
 
 Estio and Substo share the recommendations, pattern review, channel results and preference controls. Latest and the review inbox remain available without ranking evidence. The two Phase 4 switches default off. Latest led the synthetic replay, and live provider permissions and ranking quality require a permitted pilot. See the [Phase 4 verification and release notes](studio-trends-phase4.md).

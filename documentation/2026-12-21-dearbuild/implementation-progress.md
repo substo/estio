@@ -269,6 +269,17 @@ All 20 stop and relay checks passed. The focused suites had no skips. The scoped
 
 ## Current combined verification
 
+On 22 December the full DearBuild run at `8fd6b9bc7635d064ea9c5ffbde7f3d1746a4d236` passed **2,048 tests in 247 files**. No tests failed, skipped or were cancelled. The run lasted 20 minutes and 50 seconds. It used five private Prisma clients, PostgreSQL 17, offline Chrome and simulated external services. The existing Prisma `SetNull` warning remains.
+
+- Two phone cases failed on `c08fe78bb`. Home stopped following a delayed task. A slow status check disabled the task button. Both now pass. [Pending chats](task-questions.md#reopen-on-another-device--22-december-2026) also gives the owner a destination for an ordinary question flagged in Work.
+- Two restore cases on that base reached a foreign key error before testing the append-only trigger. Commit `b7c1fdd9f` includes the audit dependency in both disposable fixtures. The tests now exercise the triggers before and after restore. The fixture roles have no production grants.
+- A focused run stalled waiting for a simulated HTTP error to finish. The revised test disconnects the request and waits for the browser failure event with a timeout. All 39 focused checks passed again. These checks are included in the full total.
+- Strict TypeScript passed for 253 changed files and their imports, excluding root `instrumentation.ts`. Git whitespace checks passed. The [previous compiled application test](full-application.md) preceded the latest browser changes. The canonical build and signed-in checks remain outstanding.
+
+The public version endpoint still returned build `5t44mfCZeNpgAW_yyyG24` at 06:13 UTC on 22 December. This matches the earlier release at `0eb3d9889`. No prompt, production write, release or Mac update ran during verification.
+
+### Earlier combined run
+
 On 22 December the full DearBuild run at `e7dfa5ffbb141f8840089b986b3c05e422de5b8e` passed **2,018 checks in 235 files**. No checks failed, skipped or were cancelled. The run lasted 19 minutes and 36 seconds. It included the focused checks below. The runner created five private Prisma clients and removed the temporary checkout. It used offline Chrome, PostgreSQL 17 and simulated external services. The existing Prisma `SetNull` warning remains.
 
 The scoped strict TypeScript check passed for 231 changed source files and their imports. It excluded the root `instrumentation.ts` file. That entry has not changed since the previous full application build. This run did not build a release, update the Mac, send a live prompt or change production data.
