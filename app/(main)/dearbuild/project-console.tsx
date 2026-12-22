@@ -10,7 +10,54 @@ const permissions = ["read-context","read-guidance","register-work","receive-eve
 const field = "block w-full min-w-0 mt-1 rounded-lg border p-2 bg-transparent";
 const group = "grid min-w-0 gap-3 rounded-xl border p-4";
 
-function FeatureDecision({detail,change}:{detail:Detail;change:(value:Manage)=>void}) {
+// Desktop consoles run on an intercepted local origin. Share only the locator.
+// Never navigate to an address from a pasted link or include a login in it.
+function featureLink(project:string,feature:string) {
+  return "#"+project+"/feature/"+feature;
+}
+const identifier="[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}";
+const locator=new RegExp("^#(project-"+identifier+")/feature/("+identifier+")$");
+function linkedFeature(value:string) {
+  const match=locator.exec(value);
+  if(match) return {action:"open" as const,project:match[1],feature:match[2]};
+}
+
+function OpenFeature({open}:{open:(command:ProjectCommand)=>void}) {
+  const [invalid,setInvalid]=useState(false);
+  return <details>
+    <summary className="cursor-pointer">Open a feature link</summary>
+    <form className="mt-2 grid min-w-0 gap-2" onSubmit={event=>{
+      event.preventDefault();
+      const value=String(new FormData(event.currentTarget).get("link")).trim();
+      const target=linkedFeature(value.startsWith(location.origin+"/") ? value.slice(location.origin.length+1) : value);
+      if(!target) return setInvalid(true);
+      open(target);
+    }}>
+      <label>Feature link<input className={field} name="link" required autoComplete="off"
+        spellCheck={false} aria-invalid={invalid} onChange={()=>setInvalid(false)} /></label>
+      {invalid && <p role="alert">Paste the complete link from Copy feature link.</p>}
+      <FormButton type="submit">Open feature</FormButton>
+    </form>
+  </details>;
+}
+
+function ShareFeature({link}:{link:string}) {
+  const [state,setState]=useState<"ready"|"copied"|"manual">("ready");
+  return <div className="grid min-w-0 justify-items-start gap-2">
+    <FormButton size="sm" onClick={async()=>{
+      try {
+        await navigator.clipboard.writeText(link);
+        setState("copied");
+      } catch { setState("manual"); }
+    }}>Copy feature link</FormButton>
+    {state==="manual" && <label className="w-full">Copy this link
+      <input className={field} readOnly value={link} ref={node=>node?.select()}/>
+    </label>}
+    {state!=="ready" && <p role="status">{state==="copied"?"Link copied. ":""}Project members can paste it in Projects → Open a feature link. Access stays the same.</p>}
+  </div>;
+}
+
+function FeatureDecision({detail,change,back}:{detail:Detail;change:(value:Manage)=>void;back:()=>void}) {
   const [withdraw,setWithdraw]=useState(false);
   const [draft,setDraft]=useState<Extract<Manage,{action:"decision"}>>();
   const current=detail.history[0];
@@ -20,12 +67,18 @@ function FeatureDecision({detail,change}:{detail:Detail;change:(value:Manage)=>v
     current.version===target.version?"Current":"Needs review after a feature change";
   return <section className={group} aria-label="Feature decision">
     <h3 className="font-semibold">{target.name} · {status}</h3>
+    <p>{target.purpose}</p>
+    <p className="text-sm">Feature revision {target.version} · {target.route??"No page"}</p>
     {current && <>
       <p>Decision {current.number} · Feature revision {current.version}</p>
       {current.rule && <p>{current.rule}</p>}
       <p>Reason · {current.reason}</p>
       <p>Source · {current.source}</p>
     </>}
+    <div className="flex flex-wrap items-start gap-2">
+      <ShareFeature link={featureLink(detail.project,target.id)}/>
+      <FormButton size="sm" onClick={back}>Back to project</FormButton>
+    </div>
     {detail.history.length>1 && <details>
       <summary>Earlier decisions</summary>
       {detail.history.slice(1).map(previous=><div key={previous.number} className="mt-2 border-t pt-2">
@@ -188,7 +241,12 @@ export function ProjectConsole({request}:{request:ProjectClient}) {
       let result=await request(input);
       if(id!==active.current) return;
       if(result.kind==="registered") result=await request({action:"open",project:result.project});
-      if(id===active.current) setView(result);
+      if(id===active.current) {
+        const hash=result.kind==="detail" && result.detail.target ?
+          featureLink(result.detail.project,result.detail.target.id) : "";
+        if(location.hash!==hash) history.replaceState(null,"",location.pathname+hash);
+        setView(result);
+      }
     } catch {
       if(id===active.current) setFailed(true);
     } finally {
@@ -197,8 +255,7 @@ export function ProjectConsole({request}:{request:ProjectClient}) {
   }
   useEffect(()=>{
     const navigate=()=>{
-      const match=/^#(project-[a-f0-9-]{36})\/feature\/([a-f0-9-]{36})$/.exec(location.hash);
-      void send(match?{action:"open",project:match[1],feature:match[2]}:{action:"list"});
+      void send(linkedFeature(location.hash)??{action:"list"});
     };
     navigate();
     window.addEventListener("hashchange",navigate);
@@ -211,6 +268,7 @@ export function ProjectConsole({request}:{request:ProjectClient}) {
     {failed && <p role="alert">Cannot confirm this request. Check access and reopen the project before trying again.</p>}
     {!busy && view?.kind!=="list" && <FormButton onClick={()=>{if(location.hash) history.replaceState(null,"",location.pathname); void send({action:"list"});}}>All projects</FormButton>}
     {view?.kind==="list" && <>
+      <OpenFeature open={send}/>
       {view.projects.map(p=><FormButton key={p.project} onClick={()=>send({action:"open",project:p.project})}>{p.name} · {p.role}</FormButton>)}
       {!view.projects.length && <p>No projects available.</p>}
       {!!view.sources.length && <form className={group} onSubmit={e=>{
@@ -237,20 +295,20 @@ export function ProjectConsole({request}:{request:ProjectClient}) {
       <FormButton disabled={!!view.draft.gaps.length} onClick={()=>send({action:"confirm",token:view.token})}>Register project</FormButton>
     </>}
     {view?.kind==="detail" && <>
-      <p>{view.detail.brief.audience} · {view.detail.brief.outcome} · {view.detail.brief.success}</p>
+      <FeatureDecision detail={view.detail} back={()=>send({action:"open",project:view.detail.project})} change={command=>send({
+        action:"manage",project:view.detail.project,generation:view.detail.controls!.generation,command
+      })}/>
+      {view.detail.target ? <RecentWork detail={view.detail}/> :
+        <p>{view.detail.brief.audience} · {view.detail.brief.outcome} · {view.detail.brief.success}</p>}
       <h3>Confirmed features</h3>
-      {view.detail.features.map(f=><a key={f.id} className="underline" href={"#"+view.detail.project+"/feature/"+f.id}
+      {view.detail.features.map(f=><a key={f.id} className="underline" href={featureLink(view.detail.project,f.id)}
         onClick={e=>{if(e.currentTarget.hash===location.hash) void send({action:"open",project:view.detail.project,feature:f.id});}}>
         {f.name} · {f.purpose}
       </a>)}
-      {view.detail.target && <p>Feature revision {view.detail.target.version} · {view.detail.target.route??"No page"}</p>}
-      <FeatureDecision detail={view.detail} change={command=>send({
-        action:"manage",project:view.detail.project,generation:view.detail.controls!.generation,command
-      })}/>
       <h3>Proposed pages</h3>
       {view.detail.pages.map(p=><FormButton key={p.id} onClick={()=>send({action:"open",project:view.detail.project,page:p.id})}>{p.name} · {p.route}</FormButton>)}
       {view.detail.selected && <p>Selected page · {view.detail.selected.route}</p>}
-      <RecentWork detail={view.detail}/>
+      {!view.detail.target && <RecentWork detail={view.detail}/>}
       {view.detail.controls && <OwnerSettings detail={view.detail} controls={view.detail.controls} change={command=>send({
         action:"manage",project:view.detail.project,generation:view.detail.controls!.generation,command
       })}/>}

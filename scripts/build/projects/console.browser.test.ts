@@ -77,8 +77,25 @@ test("owner registers a paused project, pairs, limits and revokes without exposi
   await press("Confirm change");
   const link=page.getByRole("link",{name:"Search · Find one item"});
   const href=await link.getAttribute("href");
-  await link.press("Enter");
+  assert.ok(href);
+  assert.equal(new URL(page.url()).hash,href);
   await page.getByText("Feature revision 1 · /catalog").waitFor();
+  // Capture exactly what would be copied without touching the host clipboard.
+  const clipboard:string[]=[];
+  await page.exposeFunction("captureLink",(value:string)=>{clipboard.push(value);});
+  await page.evaluate(()=>{Object.defineProperty(navigator,"clipboard",{value:{
+    writeText:Reflect.get(window,"captureLink")
+  }});});
+  await press("Copy feature link");
+  await page.getByRole("status").filter({hasText:"Link copied."}).waitFor();
+  assert.deepEqual(clipboard,[href]);
+  const [copied]=clipboard;
+  assert.match(copied,/^#project-[a-f0-9-]{36}\/feature\/[a-f0-9-]{36}$/);
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await press("Back to project");
+  await page.getByText("Add feature",{exact:true}).waitFor();
+  assert.equal(new URL(page.url()).hash,"");
+  await link.press("Enter");
   await page.getByText("Add decision",{exact:true}).click();
   await page.getByLabel("Project rule").fill("Keep the original item.");
   await page.getByLabel("Reason",{exact:true}).fill("Preserve earlier work.");
@@ -133,9 +150,30 @@ test("owner registers a paused project, pairs, limits and revokes without exposi
   await press("Review feature");
   await press("Confirm change");
   assert.equal(await page.getByRole("link",{name:"Product search · Find one item"}).getAttribute("href"),href);
+  await page.getByText("Feature revision 2 · /catalog").waitFor();
+  assert.equal(new URL(page.url()).hash,copied);
+  const guest=await desktopConsole(db,reviewerLogin,{headless:true,width:1440});
+  t.after(()=>guest.close());
+  guest.page.setDefaultTimeout(5000);
+  const openLink=async(value:string)=>{
+    await guest.page.getByText("Open a feature link",{exact:true}).press("Enter");
+    await guest.page.getByLabel("Feature link",{exact:true}).fill(value);
+    await guest.page.getByRole("button",{name:"Open feature",exact:true}).press("Enter");
+  };
+  await openLink("https://elsewhere.invalid/"+copied);
+  await guest.page.getByText(/Paste the complete link/).waitFor();
+  await guest.page.getByLabel("Feature link",{exact:true}).fill(copied);
+  await guest.page.getByRole("button",{name:"Open feature",exact:true}).press("Enter");
+  await guest.page.getByRole("alert").filter({hasText:/Cannot confirm/}).waitFor();
+  assert.doesNotMatch(await guest.page.content(),/Shop|Catalog|Product search|Keep the original item/);
+  const all=guest.page.getByRole("button",{name:"All projects"});
+  await all.click();
   await press("Invite Bob");
   await press("Confirm change");
   await page.getByText("Remove Bob").waitFor();
+  for(let n=0;n<16;n++) await administer(db,project,"alice",{
+    action:"feature",name:"Additional feature "+n,purpose:"Other work",route:null,previous:null
+  });
   const reviewer=await visit(1400,reader);
   await reviewer.page.goto(origin+"/"+href);
   await reviewer.page.getByText("Feature revision 2 · /catalog").waitFor();
@@ -160,12 +198,20 @@ test("owner registers a paused project, pairs, limits and revokes without exposi
   await page.getByText("Keep the original item.").waitFor();
   await reviewer.press("Catalog · /catalog");
   await reviewer.page.getByText("Selected page · /catalog").waitFor();
+  assert.equal(new URL(reviewer.page.url()).hash,"");
   assert.equal(await reviewer.page.getByText("View private export").count(),0);
-  const guest=await desktopConsole(db,reviewerLogin,{headless:true,width:1440});
-  t.after(()=>guest.close());
-  guest.page.setDefaultTimeout(5000);
+  await openLink(copied.replace(project,"project-"+randomUUID()));
+  await guest.page.getByRole("alert").filter({hasText:/Cannot confirm/}).waitFor();
+  await all.click();
   await guest.page.getByRole("button",{name:"Shop · REVIEWER"}).click();
   await guest.page.getByText("Confirmed features").waitFor();
+  await all.click();
+  await openLink(copied);
+  await guest.page.getByText("Product search · Withdrawn").waitFor();
+  assert.ok(await guest.page.getByRole("region",{name:"Feature decision"}).evaluate(
+    section=>section.getBoundingClientRect().top>=0 && section.getBoundingClientRect().bottom<=innerHeight));
+  assert.equal(await guest.page.getByRole("region",{name:"Recent work"}).count(),0);
+  assert.equal(new URL(guest.page.url()).hash,href);
   sql("-c","DELETE FROM build_directory.reviewer");
   await press("All projects");
   await press("Shop · OWNER");
@@ -174,7 +220,7 @@ test("owner registers a paused project, pairs, limits and revokes without exposi
   await page.getByText("Connections · Paused").waitFor();
   await guest.check();
   assert.equal(guest.page.isClosed(),true);
-  await reviewer.press("Catalog · /catalog");
+  await reviewer.page.goto(origin+"/"+copied);
   await reviewer.page.getByRole("alert").waitFor();
   assert.equal(await reviewer.page.getByText("Shop").count(),0);
   const key=generateKeyPairSync("ed25519").publicKey.export({format:"der",type:"spki"}).toString("base64");
@@ -207,6 +253,14 @@ test("owner registers a paused project, pairs, limits and revokes without exposi
   desktop.page.setDefaultTimeout(5000);
   await desktop.page.getByRole("button",{name:"Shop · OWNER"}).click();
   await desktop.page.getByText("Connections · Paused").waitFor();
+  await desktop.page.getByRole("link",{name:"Product search · Find one item"}).press("Enter");
+  await desktop.page.getByText("Product search · Withdrawn").waitFor();
+  assert.ok(await desktop.page.getByRole("button",{name:"Copy feature link"}).evaluate(
+    button=>button.getBoundingClientRect().top>=0 && button.getBoundingClientRect().bottom<=innerHeight));
+  await desktop.page.evaluate(()=>{Object.defineProperty(navigator,"clipboard",{value:undefined});});
+  await desktop.page.getByRole("button",{name:"Copy feature link"}).press("Enter");
+  assert.equal(await desktop.page.getByLabel("Copy this link").inputValue(),href);
+  assert.ok(await desktop.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   assert.doesNotMatch(await desktop.page.content(), /private-checkout|NEVER_RETURN_SOURCE/);
   assert.equal((await desktop.page.content()).includes(session),false);
   sql("-c","UPDATE build_connection.entry SET observed=now()-interval '400 days' WHERE operation='register-work'");

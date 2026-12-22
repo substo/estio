@@ -100,15 +100,16 @@ export async function projectConsole(db:PrismaClient,authorize:(tx?:Prisma.Trans
       await current();
       return {kind:"registered",project} as const;
     }
+    let target: string | undefined;
     if(value.action==="manage") {
       const change=value.command;
       if(change.action==="reviewer" && change.enabled) requireValid(session.reviewers.some(r=>r.id===change.subject));
       const result=await administer(db,value.project,user,change,value.generation,confirmSession);
       await current();
       if(change.action==="export") return {kind:"export",data:JSON.stringify(result,null,2)} as const;
+      target=result.featureId ?? undefined;
     }
-    const detail=await open(session,value.project,value.action==="open"?value.page:undefined,value.action==="open"?value.feature:
-      value.command.action==="decision"?value.command.feature:undefined);
+    const detail=await open(session,value.project,value.action==="open"?value.page:undefined,value.action==="open"?value.feature:target);
     await confirmSession();
     return {kind:"detail",detail} as const;
   };
