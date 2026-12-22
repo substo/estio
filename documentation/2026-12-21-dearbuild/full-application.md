@@ -50,3 +50,13 @@ The Next build skips type validation. The separate checks and earlier repository
 At `c5ccb7f6b`, the isolated build generated 103 of 103 pages. The compiled listener passed the private access and task-only heartbeat test. The authenticated preflight verified `supportsAskInput: true` on a migrated PostgreSQL fixture. The separate database test withheld preflight success before the migration. The run did not send a real prompt or change the installed Mac service.
 
 The targeted strict TypeScript check covered 189 changed files and their imports with a private Prisma client. The build covered the instrumentation entry separately. The existing protobuf dependency warning, outdated Browserslist data and Prisma SetNull warning remain. The isolated test has no production secrets. This check does not resolve the earlier repository-wide type diagnostics.
+
+## Task evidence and delegation · 22 December 2026
+
+The isolated build of `acd16c45177dcef8235ae5fdcbeddc3d6973bd7c` generated all 103 static pages. The compiled listener passed one test with no skips. The authenticated preflight returned task evidence version 1 and left the heartbeat table empty. The bundled application then accepted a poll from the Mac code with simulated host and provider support for subagents. A second poll without that support changed the policy and retained the Astra high route. No chat turn, job or BuildTalk conversation appeared.
+
+The listener rejected anonymous chat access. Review remained unavailable. The test used a private database and synthetic configuration. It did not sign in, call a live model, install a relay or change a production record. The test removed the isolated archive.
+
+The build still skips type validation. The dynamic import warning in @protobufjs/inquire and outdated browser data remain. The synthetic build deliberately omitted production credentials. The earlier repository-wide type diagnostics remain outside this check.
+
+The separate strict TypeScript check passed for 211 changed files and their imports. It excluded instrumentation.ts, which participated in the full Next build. Git whitespace checks passed.

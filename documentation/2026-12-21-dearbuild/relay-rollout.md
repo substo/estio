@@ -12,7 +12,7 @@ A task requires a recent planner heartbeat for protocol 2 with the current task 
 2. Coordinate an idle window. Check the existing service and current queue before switching traffic. Keep owners off new submissions during the switch. Resolve unfinished work with the [recovery procedure](relay-restart.md). A cached heartbeat alone cannot establish that the queue is empty.
 3. Deploy the web release first through the [canonical release process](../release-workflow.md). Confirm the exact build ID against the release manifest. Check that the [chat input migration](../../prisma/migrations/20261221170000_dearbuild_chat_input/migration.sql) ran. It adds a nullable JSON column to `BuildChatTurn` and uses a five-second lock timeout. The updated dashboard reads this column even for older conversations. An older web service rejects the new protocol. A relay installed first cannot provide a reliable task service.
 4. Use the private launcher environment on the Mac. Run the new bundle once with `--preflight BUILD_ID`. Supply the exact Next build ID. Never use `--once` for this check. That mode can claim real work.
-5. Check the result. The command verifies the local T3 project and model catalog. It compares the unauthenticated public version and the authenticated private handler build. The handler returns the model intersection, aggregate queue counts and `supportsAskInput`. The updated Mac check requires this field to be true. It cannot reserve a task or publish a heartbeat. The command does not read T3 messages, submit prompts, write credentials or modify recovery records.
+5. Check the result. The command verifies the local T3 project and model catalog. It compares the unauthenticated public version and the authenticated private handler build. The handler returns the model intersection, aggregate queue counts and `supportsAskInput`. The updated Mac check requires this field to be true. It also requires `taskEvidenceVersion` 1. This version covers the delegation poll, the direct planning restriction and the executed model receipt. It cannot reserve a task or publish a heartbeat. The command does not read T3 messages, submit prompts, write credentials or modify recovery records.
 6. Stop if the version differs, the check fails, or a request is active. Review expired entries separately. They do not prove that the external operation stopped. Check local recovery records and the queue again before the switch. The check is a snapshot. It cannot lock out new submissions.
 7. Replace the idle launcher only under separate authorization. Pin the reviewed bundle digest. Keep a single service instance. Check the new heartbeat and the owner dashboard. Verify a real task only with authorization for that task.
 
@@ -38,3 +38,36 @@ python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B scrip
 ```
 
 The final fixture explicitly sets the subprocess test environment and UTF-8 output. The ten overlapping MCP and preflight checks passed again. Strict TypeScript passed for 187 changed files and their imports with a private generated client. This check excluded instrumentation.ts. See the [earlier full typecheck limits](full-application.md#separate-typescript-results).
+
+## Subagents and remaining models
+
+The [Mac relay](../../scripts/build/owner-chat-bridge.ts) checks both the T3 host and its Codex provider. The host must advertise `features.appOwnedSubagents`. The provider must advertise `canRunChildTask`. A missing or negative answer on the short list or an exact model search leaves only direct work available. Both local checks print the catalog result. A metadata-only check on 22 December returned both flags and the configured Sol and Astra reasoning options. This did not launch a task or prove that a child could run.
+
+A positive poll selects a separate heartbeat policy. An older protocol 2 poll can still offer direct tasks. An earlier relay can serve questions. The browser cannot supply the flags. Changing the relay catalog does not change conversation ownership. No migration or new grant is required.
+
+* With a fresh reviewer selected, **Review plan** and **Autonomous** wait for subagent support. **Ask only** still works when the chat model is online. **Check connection** retains the question. Settings keeps the reviewer preference.
+* Without a mandatory reviewer, the relay can request a direct plan if the project thread list is incomplete. The server pins this restriction to the planning turn. A later connection change cannot relax it. A model that proposes a subagent anyway receives no approval. The relay records a failed plan for revision in the same conversation.
+* The server checks every remaining model and effort before it queues and assigns an edit. The Mac repeats the checks before prompt release and after model discovery. Losing the planned verifier stops new edits. An earlier completed step does not need its original model to stay online.
+* Before work that needs a child, the Mac checks the project inventory. A changing total, missing thread, repeated ID or incomplete page stops the step. The relay records a fresh baseline immediately before delegated work. Child evidence still requires the correct parent, checkout, model and completed run.
+* A lost capability cannot silently remove a required reviewer. If a valid result arrives during the loss, DearBuild keeps the result. It cannot queue the dependent edit. Reconnecting does not retry a blocked send.
+
+T3 can change after the last check. The catalog cannot guarantee provider availability or prove actual child reasoning effort. T3 still controls native command permissions. The supervised runtime and the separate deployment approval stay in effect.
+
+The [phone test](../../app/%28main%29/dearbuild/owner-task-availability.browser.test.ts) uses the real private POST handlers, isolated PostgreSQL and simulated sign-in. It checks the owner's draft, reviewer preference, permission loss between reads, a changed model catalog, an invalid proposal and an interrupted automatic transition. The [relay tests](../../scripts/build/chat-task-bridge.test.ts) use temporary local repositories and simulated T3. The [autonomous test](../../app/%28main%29/dearbuild/owner-task-autonomous.browser.test.ts) checks a short inventory with optional delegation. No live task, push or release runs in these tests.
+
+## Evidence for each task phase
+
+Open the model information under a completed phase. **T3 reported the requested model** means the latest completed parent run matched the requested model on every page of the result. **Requested model only** means that the record has no such confirmation. Earlier records keep this label. The displayed reasoning level is a setting. T3 does not independently attest to the actual reasoning effort.
+
+The Mac checks the project, checkout, thread, run and provider before recording the result. Any conflicting model name stops delivery of that result. The authenticated handler checks the reported ID against the stored request. It stores one optional confirmation flag on that phase. A duplicate receipt cannot add or remove the flag. New phases start without a confirmation. Claims about a separate reviewer still need separate child evidence.
+
+Upgrade the web service before the relay. The previous owner browser receives neither the internal planning restriction nor the new model confirmation. This response compatibility does not certify rollback of the server binary. Before rollback, pause the relay and test the fallback reader against a restored copy with current task records. Preserve all history.
+
+### Reproduce the 22 December checks
+
+The task suite passed 110 checks on `9827e2223`. The updated preflight contract on `138e4116b` passed the 11 overlapping checks in the second command. Both runs had zero skips. They used local Chrome, a simulated T3 service and disposable PostgreSQL. The final preflight test used the bundled Mac command and a synthetic web response. The private handler test verified actual response fields against the isolated database. The [compiled listener](full-application.md#task-evidence-and-delegation--22-december-2026) also verified the preflight field and both relay modes.
+
+```bash
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B scripts/test-dearbuild-combined.py 'app/(main)/dearbuild/'{owner-task-availability,owner-task-expiry,owner-chat-plan,owner-change-history,owner-chat,owner-dashboard,owner-chat-pages,owner-chat-tasks,owner-task-relay,owner-task-recovery,owner-task-lost-reply,owner-task-autonomous,owner-chat-journey}.browser.test.ts lib/build/{owner-lookup.db,library-check.db,owner-chat.db,owner-panels-api,owner-panels.db,release-ancestry}.test.ts lib/build/release-evidence.test.ts scripts/build/{chat-result,chat-preflight,chat-active,chat-inquiry,chat-delegation,chat-task-bridge,t3-mcp}.test.ts
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B scripts/test-dearbuild-combined.py lib/build/owner-chat.db.test.ts scripts/build/{chat-preflight,t3-mcp}.test.ts
+```

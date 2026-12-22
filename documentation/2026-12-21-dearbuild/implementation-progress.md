@@ -10,7 +10,7 @@ The [relay restart rehearsal](relay-restart.md) interrupts a real relay process 
 
 The [owner change history](change-history.md) covers edition filtering, older releases, original tasks and repeat publications. Settings includes a short guide to plan approval, external reports and Product rules.
 
-The [full application rehearsal](full-application.md) built all 103 static pages. The compiled application accepted a task-only heartbeat from the Mac polling code. It rejected anonymous chat access. See the listener limitation before changing how Next starts.
+The [full application rehearsal](full-application.md#task-evidence-and-delegation--22-december-2026) built all 103 static pages. The compiled application checked the preflight version and accepted both direct and delegation-capable relay heartbeats. It rejected anonymous chat access. See the listener limitation before changing how Next starts.
 
 ## What the owner can do on this candidate
 
@@ -38,6 +38,8 @@ The test suite uses the real private handler, disposable PostgreSQL, the relay a
 The relay waits for delegated work and outstanding background work to finish before advancing. A response from the parent alone cannot confirm completion.
 
 ## Ask AI availability
+
+The [relay checks](relay-rollout.md#subagents-and-remaining-models) now cover all remaining implementation models and the verifier. On a Mac without subagents, the planner can propose direct work. A requested fresh reviewer remains mandatory. **Check connection** refreshes availability and preserves the draft.
 
 A Mac can supply planning and implementation models while the ordinary chat model is offline. **Ask only** stays unavailable in this case. Choose **Review plan** or **Autonomous**. If the selected planner is unavailable, choose an available planning model in Settings. The relay never substitutes another model.
 
@@ -151,6 +153,8 @@ python3 -B scripts/deploy-server-guard.test.py
 
 ## Delegated implementation and verification
 
+[Model evidence](relay-rollout.md#evidence-for-each-task-phase) distinguishes a setting from the actual model ID that T3 reported for a completed parent run. Each step has its own check. A queued push cannot inherit the verifier's confirmation.
+
 The relay checks project membership of the thread, the direct parent, one new child, the approved model, the checkout and the branch. It checks the completed child run against the parent time interval. The service records only the confirmation status. It never uses the model's own prose as proof. Incomplete pages, stale runs and missing executed-model data withhold confirmation. Earlier unconfirmed work cannot advance automatically or by a manual push. Request a revised plan. No approval follows the revision.
 
 The final combined run passed 82 tests with zero skips. Strict TypeScript passed for 90 files and their imports. The relay bundle compiled without installation. Chrome confirmed that an autonomous task with the push option selected could not push after the missing reviewer observation. A real T3 instance must expose the required child metadata. The tests used fixtures. They cannot establish provider support, the content of a review or the actual effort level. Check the real provider before enabling delegated tasks.
@@ -224,6 +228,8 @@ The [independent project service](project-service.md) uses a separate database, 
 
 ## Current combined verification
 
+After the 1,993-check baseline, the [relay suite](relay-rollout.md#reproduce-the-22-december-checks) passed 110 checks. The follow-up preflight checks passed all 11 repeated cases. These counts overlap. They cover model evidence, independent reviewers, loss of a later model and recovery on the phone.
+
 Run the following command from a clean task checkout with the repository dependencies, Chrome and PostgreSQL 17 installed. The runner tests committed HEAD in a temporary archive. It builds five private Prisma clients. It ignores uncommitted changes. Pass exact test paths after the script name to repeat a subset.
 
 ```sh
@@ -232,7 +238,7 @@ python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B scrip
 
 On 22 December the complete run on `154aa0c98dd9581a0808d3227a7ebc6baa399c5b` passed **1,993 checks in 226 files**. No checks failed, skipped or were cancelled. The run took about 18 minutes. The suite used offline Chrome, private PostgreSQL 17 databases, five generated Prisma clients and simulated external services. The existing Prisma `SetNull` warning remains. The runner removed the private archive. The separate strict TypeScript check passed for 210 changed files and their imports, excluding the root instrumentation entry.
 
-The run included the [owner comparison](library-check.md#owner-comparison), the [first prompt after a new supervisor starts](first-question-evidence.md), the Platform phone task, approval and correction, publication history, Library capture, guidance, routing and separate projects. These checks overlap earlier focused counts. The last full production-mode build used `c5ccb7f6b`. This suite did not replace the required release build.
+The run included the [owner comparison](library-check.md#owner-comparison), the [first prompt after a new supervisor starts](first-question-evidence.md), the Platform phone task, approval and correction, publication history, Library capture, guidance, routing and separate projects. These checks overlap earlier focused counts. The last full production-mode build before that run used `c5ccb7f6b`. This suite did not replace the required release build.
 
 After the run, the public version endpoint still returned build `5t44mfCZeNpgAW_yyyG24`. The candidate has no live acceptance yet. Keep the separately controlled writers, evidence issuers and incoming connections closed. Follow the [release sequence](#release-sequence) and [relay upgrade procedure](relay-rollout.md) on an approved release.
 
