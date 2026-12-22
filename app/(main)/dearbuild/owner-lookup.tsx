@@ -28,6 +28,7 @@ import { LookupOverview, LookupPreview } from "./owner-lookup-evidence";
 import { LookupHistory, type HistoryVisit } from "./owner-lookup-history";
 import { parseLookup, useLookupRead, type LookupEdition, type LookupProduct } from "./owner-lookup-read";
 import { ProductRuleEditor } from "./owner-product-rule";
+import { OwnerLibraryLinks } from "./owner-library-links";
 import { PilotSetup } from "./pilot-setup";
 import { editionName } from "./talk-selection";
 
@@ -56,7 +57,7 @@ function lookupQuery(text: string): ProductLinkQuery | undefined {
   if (productLinkQuery.safeParse(query).success) return query;
 }
 
-export function OwnerLookupView({ initial, pilotSetup, productRules, review, guidance }: { initial: OwnerLookup; productRules?: boolean; pilotSetup?: boolean; review?: ReactNode; guidance?: GuidanceCapability }) {
+export function OwnerLookupView({ initial, libraryLinks, pilotSetup, productRules, review, guidance }: { initial: OwnerLookup; libraryLinks?: boolean; productRules?: boolean; pilotSetup?: boolean; review?: ReactNode; guidance?: GuidanceCapability }) {
   const { filedComments, productMemory, readWorkspace, readProductLink, invalidateWorkspace, isDenied } = useBuildRequests();
   const routeComment = useRouteComment();
   const { capability, connect } = usePilotPins({ productMemory, isDenied });
@@ -340,6 +341,8 @@ export function OwnerLookupView({ initial, pilotSetup, productRules, review, gui
                 setPreviewVersion(v=>v+1);
                 clearPreviewHistory();
               }} />
+              {view === "settings" && app !== "substo" && catalog.commentFiling && libraryLinks &&
+                <OwnerLibraryLinks products={products} />}
             </div>
           </div>}
         </div>

@@ -9,6 +9,7 @@ import { pinCommand, pinResponseFor, type PinCommand, type PinResponse } from "@
 import { auditCommand, auditResponseFor, type AuditCommand, type AuditResult } from "@/lib/build/routing-audit-api";
 import { routingCommand, routingHeader, routingResponse, type RoutingCommand } from "@/lib/build/routing-clarification-api";
 import { associationDisabled, associationReceiptFor, associationRequest, associationReviewFor, type LibraryAssociationRequest } from "@/lib/build/review-note-association-api";
+import type { LibraryLinkRequest } from "@/lib/build/pilot/library-links-api";
 import type { RuleRequest } from "@/lib/build/pilot/rule-api";
 import type { SetupRequest } from "@/lib/build/pilot/setup-api";
 import type { ProductLinkQuery } from "@/lib/build/product-links";
@@ -22,7 +23,7 @@ type BuildRequests = {
   invalidateWorkspace: () => void;
   denyAccess: () => void;
   readDiscussion: (id: string) => Promise<unknown>;
-  pilotSetup: (input: SetupRequest | RuleRequest) => Promise<unknown>;
+  pilotSetup: (input: SetupRequest | RuleRequest | LibraryLinkRequest) => Promise<unknown>;
   readProductLink: (query: ProductLinkQuery) => Promise<unknown>;
   productIdentity: (input: OwnerIdentityRequest | PageFeatureReviewRequest) => Promise<unknown>;
   productMemory: (input: OwnerMemoryRequest) => Promise<unknown>;
@@ -127,8 +128,8 @@ export function DearBuildAccess({ current, children, showNavigation = true }: {
   const readProductLink = useCallback((query: ProductLinkQuery) =>
     request<unknown>("/product-link", { method: "POST", cache: "no-store", mode: "same-origin", redirect: "error",
       headers: { "content-type": "application/json" }, body: JSON.stringify(query) }, true), [request]);
-  const pilotSetup = useCallback((input: SetupRequest | RuleRequest) =>
-    request<unknown>("/pilot-setup", { ...("draft" in input && {signal:AbortSignal.timeout(15000)}), method: "POST", cache: "no-store", mode: "same-origin", redirect: "error",
+  const pilotSetup = useCallback((input: SetupRequest | RuleRequest | LibraryLinkRequest) =>
+    request<unknown>("/pilot-setup", { ...(("draft" in input || input.action === "review-library-links" || input.action === "confirm-library-link") && {signal:AbortSignal.timeout(15000)}), method: "POST", cache: "no-store", mode: "same-origin", redirect: "error",
       headers: { "content-type": "application/json" }, body: JSON.stringify(input) }, true), [request]);
   const productIdentity = useCallback((input: OwnerIdentityRequest | PageFeatureReviewRequest) =>
     request<unknown>("/product-identity", { method: "POST", cache: "no-store", mode: "same-origin", redirect: "error",

@@ -56,7 +56,7 @@ const queueLabels = {
 };
 
 /** DearBuild: talk, what needs you, the product with its status, and the app by section. Settings sit behind one button. */
-type WorkspaceProps = { productRules?: boolean; pilotSetup?: boolean; children?: ReactNode; guidance?: GuidanceCapability };
+type WorkspaceProps = { libraryLinks?: boolean; productRules?: boolean; pilotSetup?: boolean; children?: ReactNode; guidance?: GuidanceCapability };
 
 export default function BuildWorkspace(props: WorkspaceProps) {
   const [normal, setNormal] = useState(false);
@@ -102,7 +102,7 @@ function WorkspaceEntry({ confirmNormal, ...props }: WorkspaceProps & { confirmN
   useEffect(() => { void load(); }, [load]);
 
   if (entry && "normal" in entry) return <Workspace {...props} initial={entry.normal} />;
-  if (entry) return <OwnerLookupView initial={entry.lookup} pilotSetup={props.pilotSetup} productRules={props.productRules} review={props.children} guidance={props.guidance} />;
+  if (entry) return <OwnerLookupView initial={entry.lookup} pilotSetup={props.pilotSetup} libraryLinks={props.libraryLinks} productRules={props.productRules} review={props.children} guidance={props.guidance} />;
   return <FormScope frame className="min-h-dvh">
     <FormPage width="page" frame={false} className="grid-cols-1">
       <h1 className="fm-title fm-title--compact">DearBuild</h1>

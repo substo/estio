@@ -2,18 +2,19 @@
 
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { FormButton } from "@/components/form";
+import { readWithLibraryCheck, type CheckedRead } from "@/lib/build/library-owner-check-api";
 import { featureCommentPageFor, type FeatureCommentPage } from "@/lib/build/feature-comments-api";
 import { ownerOverview, type OwnerOverview } from "@/lib/build/product-overview-api";
 import { reviewNoteDetail, type ReviewNoteDetail } from "@/lib/build/review-history-api";
 import { associationReviewFor, type LibraryAssociationReview } from "@/lib/build/review-note-association-api";
-import { BuildRequestError } from "./access-boundary";
+import { BuildRequestError, useBuildRequests } from "./access-boundary";
 import type { ProductMemorySession } from "./product-memory";
 import { FiledFeatureWork, type FiledWorkAccess } from "./filed-feature-work";
 import { OverviewGuidance } from "./product-overview";
 import type { FilingSession } from "./use-comment-filing";
 
 type Reference = FeatureCommentPage["items"][number];
-type Result = { overview: OwnerOverview; page: FeatureCommentPage; original?: NonNullable<ReviewNoteDetail> };
+type Result = CheckedRead<OwnerOverview> & { page: FeatureCommentPage; original?: NonNullable<ReviewNoteDetail> };
 type Read = { version: number; state: "loading" | "changed" | "failed" } |
   { version: number; state: "ready"; result: Result };
 const date = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "medium" });
@@ -22,6 +23,7 @@ export type ContextSession = Pick<ProductMemorySession, "request" | "canRequest"
 export function FiledFeatureContext({ review, session, filing, missing }: {
   review: LibraryAssociationReview; session: ContextSession; filing: FilingSession; missing: () => void;
 }) {
+  const { productEvidence } = useBuildRequests();
   const { eventId, current } = review;
   const feature = review.choices.candidates.find(f => f.id === current?.target?.id && f.revision === current.target.revision);
   const observations = session.filedComments;
@@ -59,9 +61,9 @@ export function FiledFeatureContext({ review, session, filing, missing }: {
     setRead({ version, state: "loading" });
     trigger.current?.focus();
     try {
-      const overview = ownerOverview.parse(await session.request({ action: "overview", target }));
+      const context = readWithLibraryCheck(ownerOverview, await productEvidence({ action: "overview", target }));
       if (!active()) return;
-      const { subject } = overview;
+      const { subject } = context.guidance;
       if (subject.id !== target.id || subject.revision !== target.revision || subject.app !== target.app ||
           subject.kind !== "feature" || subject.scope !== feature.app || subject.name !== feature.name) return stale();
 
@@ -91,7 +93,7 @@ export function FiledFeatureContext({ review, session, filing, missing }: {
           latest.current.target.revision !== target.revision || !latest.choices.candidates.some(f =>
             f.id === feature.id && f.revision === feature.revision && f.name === feature.name && f.app === feature.app) ||
           page.items.some(item => item.classificationRevision < observations.minimum(item.eventId))) return stale();
-      setRead({ version, state: "ready", result: { overview, page, original } });
+      setRead({ version, state: "ready", result: { ...context, page, original } });
     } catch (error) {
       if (!active()) return;
       if (error instanceof BuildRequestError && error.status === 409) return stale();
@@ -114,7 +116,7 @@ export function FiledFeatureContext({ review, session, filing, missing }: {
       {read && read.state !== "loading" && <FormButton size="sm" onClick={() => void check()}>Check again</FormButton>}
       {result && related && <>
         <p className="fm-meta">At last check · {feature.name} · Estio</p>
-        <OverviewGuidance overview={result.overview} heading="h4" />
+        <OverviewGuidance overview={result.guidance} check={result.check} heading="h4" />
         <h4 className="font-medium">Other requests for this feature</h4>
         {!related.length && <p>No other requests found on this page.</p>}
         {result.page.incomplete && <p>Some filings could not be verified.</p>}

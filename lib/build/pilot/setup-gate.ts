@@ -1,3 +1,4 @@
+import { ownerFilingEnabled } from "../owner-filing-access";
 import { ownerMode } from "../project-access";
 
 export function pilotSetupEnabled() {
@@ -6,4 +7,8 @@ export function pilotSetupEnabled() {
 
 export function productRulesEnabled() {
   return pilotSetupEnabled() && process.env.DEARBUILD_OWNER_PRODUCT_RULES_ENABLED === "1";
+}
+
+export function libraryLinksEnabled() {
+  return pilotSetupEnabled() && process.env.DEARBUILD_OWNER_LIBRARY_LINKS_ENABLED === "1" && ownerFilingEnabled();
 }

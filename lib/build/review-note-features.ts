@@ -59,7 +59,7 @@ function signals(note: LibraryReviewNote, name: string, aliases: readonly string
 }
 
 function candidate(projectId: string, page: Page, spec: ReturnType<typeof nodeSpec.parse>, row: Link,
-  note: LibraryReviewNote): Candidate | undefined {
+  note?: LibraryReviewNote): Candidate | undefined {
   const parsed = edgeSpec.safeParse({ fromId: row.fromId, toId: row.toId, kind: "contains", evidence: row.evidence });
   if (!parsed.success || row.fromId !== page.id || row.toId !== row.id) return;
   const { evidence, kind: relation } = parsed.data;
@@ -83,7 +83,7 @@ function candidate(projectId: string, page: Page, spec: ReturnType<typeof nodeSp
   return {
     id: row.id, revision: row.revision, app: subject.app, name: subject.name,
     purpose: nodeSpec.parse(row.spec).purpose, link: described ? "owner-described" : "verified",
-    ...signals(note, subject.name, subject.confirmedAliases ?? []),
+    ...(note ? signals(note, subject.name, subject.confirmedAliases ?? []) : { match: "none", placement: "unknown" }),
   };
 }
 
@@ -127,9 +127,10 @@ function libraryNoteFeatures(eventId: string, entry?: ReviewHistoryEntry) {
 }
 
 type Snapshot = { result: Result; page?: Page; links?: Link[] };
-async function matchLibraryFeatures(tx: Pick<Prisma.TransactionClient, "$queryRaw">, projectId: string,
-  note: SavedNote, includeEvent: boolean): Promise<Snapshot> {
-  const { eventId } = note;
+// Setup checks the same inventory and links without loading a private observation.
+export async function inspectLibraryLinks(tx: Pick<Prisma.TransactionClient, "$queryRaw">, projectId: string,
+  note?: SavedNote): Promise<{ reason: "library-unavailable" | "limit" | "incomplete-links" } |
+    { page: Page; links: Link[]; candidates: Candidate[]; partial: boolean }> {
   const pages = await tx.$queryRaw<Page[]>`
     SELECT n.id, n.revision, n.spec, c.worker->>'head' AS head
     FROM "BuildNode" n JOIN "BuildControl" c ON c."projectId" = n."projectId" AND c.id = 'build'
@@ -138,15 +139,15 @@ async function matchLibraryFeatures(tx: Pick<Prisma.TransactionClient, "$queryRa
       AND c.worker->>'head' ~ '^[a-f0-9]{40}$' AND c.worker->>'scannedAt' IS NOT NULL
     LIMIT 2`;
   const [page] = pages;
-  if (pages.length !== 1 || page.id !== pageId) return incomplete("library-unavailable");
+  if (pages.length !== 1 || page.id !== pageId) return { reason: "library-unavailable" };
   const parsed = nodeSpec.safeParse(page.spec);
-  if (!parsed.success) return incomplete("library-unavailable");
+  if (!parsed.success) return { reason: "library-unavailable" };
   const spec = parsed.data;
   const app = scannedPageApp(spec);
   if (!activePage({ id: page.id, spec }) || spec.watch || spec.product !== "studio" ||
       spec.sourceRefs[0] !== file || (app !== "estio" && app !== "both") ||
       !spec.observed.startsWith("Tracked source; ") || !/^[a-f0-9]{40}:[a-f0-9]{64}$/.test(spec.sourceRevision))
-    return incomplete("library-unavailable");
+    return { reason: "library-unavailable" };
 
   const links = await tx.$queryRaw<Link[]>`
     SELECT e.id AS "edgeId", e."fromId", e."toId", e.evidence, n.id, n.revision, n.spec
@@ -157,9 +158,9 @@ async function matchLibraryFeatures(tx: Pick<Prisma.TransactionClient, "$queryRa
       AND (e."fromId" = ${page.id} OR e."toId" = ${page.id})
       AND (n.spec->>'app' IS DISTINCT FROM 'substo') AND (n.spec->>'kind' IS DISTINCT FROM 'process')
     ORDER BY n.id COLLATE "C" LIMIT ${pageFeatureLimit + 1}`;
-  if (links.length > pageFeatureLimit) return incomplete("limit");
+  if (links.length > pageFeatureLimit) return { reason: "limit" };
   if (new Set(links.map(row => row.id)).size !== links.length ||
-      new Set(links.map(row => row.edgeId)).size !== links.length) return incomplete("incomplete-links");
+      new Set(links.map(row => row.edgeId)).size !== links.length) return { reason: "incomplete-links" };
   const candidates: Candidate[] = [];
   let partial = false;
   for (const row of links) {
@@ -169,8 +170,16 @@ async function matchLibraryFeatures(tx: Pick<Prisma.TransactionClient, "$queryRa
     if (!item) partial = true;
     else candidates.push(item);
   }
+  return { page, links, candidates, partial };
+}
+
+async function matchLibraryFeatures(tx: Pick<Prisma.TransactionClient, "$queryRaw">, projectId: string,
+  note: SavedNote, includeEvent: boolean): Promise<Snapshot> {
+  const inspection = await inspectLibraryLinks(tx, projectId, note);
+  if ("reason" in inspection) return incomplete(inspection.reason);
+  const { page, links, candidates, partial } = inspection;
   const result = decide(note, page.head !== note.release.revision, candidates, partial);
-  const output = includeEvent ? { eventId, ...result } : result;
+  const output = includeEvent ? { eventId: note.eventId, ...result } : result;
   if (Buffer.byteLength(JSON.stringify(output)) > reviewNoteFeaturesByteLimit) return incomplete("limit");
   return { result, page, links };
 }

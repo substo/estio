@@ -1,15 +1,16 @@
 import { z } from "zod";
+import { libraryLinkRequest } from "@/lib/build/pilot/library-links-api";
 import { ruleRequest } from "@/lib/build/pilot/rule-api";
 import { readOwnerRequest } from "@/lib/build/owner-request";
 import { setupRequest, setupPreview } from "@/lib/build/pilot/setup-api";
-import { pilotSetupEnabled, productRulesEnabled } from "@/lib/build/pilot/setup-gate";
+import { libraryLinksEnabled, pilotSetupEnabled, productRulesEnabled } from "@/lib/build/pilot/setup-gate";
 import { runPilotSetup } from "@/lib/build/pilot/setup-store";
 import { BuildForbidden, withOwnerLookup } from "@/lib/build/project-access";
 import { BuildConflict } from "@/lib/build/store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-const allowed = z.discriminatedUnion("action",[...setupRequest.options,...ruleRequest.options]);
+const allowed = z.discriminatedUnion("action",[...setupRequest.options,...ruleRequest.options,...libraryLinkRequest.options]);
 const headers = { "Cache-Control": "private, no-store" };
 const failure = (status: number, error: string) => Response.json({ error }, { status, headers });
 
@@ -20,6 +21,11 @@ export async function POST(request: Request) {
       let input;
       try { input = await readOwnerRequest(request, allowed); }
       catch { return failure(400, "Invalid pilot setup request"); }
+      if (input.action === "review-library-links" || input.action === "confirm-library-link") {
+        if (!libraryLinksEnabled()) return failure(404, "Library links unavailable");
+        const { runLibraryLinks } = await import("@/lib/build/pilot/library-links");
+        return Response.json(await runLibraryLinks(input, actor, check), { headers });
+      }
       if ("draft" in input) {
         if (!productRulesEnabled()) return failure(404, "Product rules unavailable");
         const { runProductRule } = await import("@/lib/build/product-memory-store");
