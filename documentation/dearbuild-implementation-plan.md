@@ -6,6 +6,8 @@ DearBuild helps a team explain a decision once. A later agent can find the goal,
 
 ## Candidate checkpoint · 22 December 2026
 
+The [supervised Library listener](2026-12-21-dearbuild/reported-runtime.md#supervised-review-window--22-december-2026) stops forwarding when its operator disconnects or admission closes. Both local slots passed the interruption and receipt checks. The public edge and production permissions still require separate verification.
+
 [Update a project map](2026-12-21-dearbuild/project-service.md#review-a-new-repository-commit) when the operator approves a new repository commit. The owner sees added and removed pages before confirmation. Earlier lists remain available in the private export. The independent project installation stays separate from Estio.
 
 [Check a stopped or expired Library request](2026-12-22-dearbuild/library-feature-work.md#stopped-and-expired-requests) before planning again. A confirmed stop clears the hold. A competing Mac claim blocks a stale submission.

@@ -68,8 +68,8 @@ export async function relayReviewResponse(reply: IncomingMessage, res: ServerRes
   }
 }
 
-export function reviewForwarder(line: string, port: 3001 | 3002, key: KeyObject) {
-  const intake = reviewIntake(line, port, key);
+export function reviewForwarder(line: string, port: 3001 | 3002, key: KeyObject, live = () => true) {
+  const intake = reviewIntake(line, port, key, live);
   let active = true;
 
   // Separate intake from dispatch so the listener can withdraw a route
@@ -80,7 +80,7 @@ export function reviewForwarder(line: string, port: 3001 | 3002, key: KeyObject)
     const { raw, headers, peer, method, path } = original(req);
     const signed = await intake.receive(req);
     const ready = performance.now();
-    const current = () => active && available(req, res) && req.method === method && req.url === path &&
+    const current = () => active && live() && available(req, res) && req.method === method && req.url === path &&
       req.socket.remoteAddress === peer && raw.length === req.rawHeaders.length &&
       raw.every((field, i) => field === req.rawHeaders[i]);
     if (!current()) throw unsupported();

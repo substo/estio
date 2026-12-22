@@ -4,8 +4,10 @@ import json
 import os
 from pathlib import Path
 import runpy
+import socket
 import tempfile
 import threading
+import time
 import unittest
 
 here = Path(__file__).parent
@@ -91,6 +93,68 @@ class Route(unittest.TestCase):
                 source.write_bytes(value.encode())
                 with self.assertRaises(RuntimeError):
                     self.read()
+
+    def test_watch_requires_a_private_pair_and_fixed_challenges(self):
+        def unexpected(*args):
+            self.fail("An invalid peer must not query admission")
+        for invalid in [b"\n", b"a"*31+b"\n", b"b"*33, b"z"*32+b"\n"]:
+            client, peer = socket.socketpair()
+            with client:
+                client.sendall(invalid)
+                with self.assertRaises(RuntimeError):
+                    operator["watch_route"](peer.detach(), self.root, CURRENT, unexpected, unexpected)
+                self.assertEqual(client.recv(1), b"")
+        with socket.socket(socket.AF_INET) as tcp:
+            with self.assertRaises(RuntimeError):
+                operator["watch_route"](tcp.detach(), self.root, CURRENT, unexpected, unexpected)
+
+    def test_supervisor_rechecks_lease_and_generation_and_does_not_replace_a_route(self):
+        for failure in ("generation", "lease", "drain", "gate", "renew"):
+            with self.hold("independent-review", CURRENT):
+                def lease():
+                    self.guard.check("independent-review", CURRENT)
+                client, peer = socket.socketpair()
+                errors = []
+                def watch():
+                    try:
+                        operator["watch_route"](peer.detach(), self.root, CURRENT, lease, self.query)
+                    except Exception as error:
+                        errors.append(error)
+                worker = threading.Thread(target=watch)
+                with client:
+                    client.settimeout(4)
+                    worker.start()
+                    request = b"a"*32
+                    client.sendall(request[:4])
+                    client.sendall(request[4:]+b"\n")
+                    expected = request+b" "+self.read().encode("ascii")+b"\n"
+                    reply = b""
+                    while len(reply) < len(expected):
+                        part = client.recv(1024)
+                        self.assertTrue(part)
+                        reply += part
+                    self.assertEqual(reply,expected)
+                    if failure == "renew":
+                        time.sleep(1.05)
+                        client.sendall(b"b"*32+b"\n")
+                        self.assertEqual(client.recv(len(expected), socket.MSG_WAITALL), b"b"*32+expected[32:])
+                    else:
+                        time.sleep(1.05)
+                        if failure == "generation":
+                            self.gate["generation"] = "e"*32
+                        elif failure == "lease":
+                            (self.state / "lease.json").unlink()
+                        elif failure == "drain":
+                            (self.build / "estio-draining").touch()
+                        else:
+                            self.gate["open"] = False
+                        client.sendall(b"b"*32+b"\n")
+                        self.assertEqual(client.recv(1024),b"")
+                worker.join(4)
+                self.assertFalse(worker.is_alive())
+                self.assertEqual(len(errors), int(failure != "renew"))
+                self.gate.update(generation="d"*32, open=True)
+                (self.build / "estio-draining").unlink(missing_ok=True)
 
     def test_control_pipe_only(self):
         def lease():

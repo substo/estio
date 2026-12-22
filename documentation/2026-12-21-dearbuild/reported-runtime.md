@@ -49,6 +49,32 @@ The following contract is for a trusted first TLS listener with control of the o
 
 The observation describes one instant. It cannot certify continued visibility or continued admission. A host must still supply an approved first TLS listener and protected control channel. The existing public deployment has neither. Never install this adapter at an origin behind a normalizing proxy.
 
+### Supervised Review window · 22 December 2026
+
+The local candidate adds [supervised forwarding](../../scripts/build/review-supervisor.ts) for a bounded operator session. The one-time pipe above still supports isolated checks. It cannot detect a lost supervisor. Use a supervised session for a listener that must stop on loss of contact.
+
+1. Establish an authorized **direct** TLS listener and check its actual destination independently. The trusted process manager creates an unnamed local Unix stream socket pair before starting either process. Give only the two intended processes their respective endpoints. Close unused copies. Do not expose a named socket, network control port, web action or shell relay.
+2. The independent operator runs the existing helper with `watch-route TOKEN LIVE_REVISION` and its endpoint on descriptor 3. It needs the current release lease and the existing read-only Review login. Keep the token and database credentials out of the listener. The helper cannot acquire a lease or open admission. An active lease prevents another rollout. End this bounded session before releasing the lease or switching slots.
+3. Give the other endpoint to the isolated listener as a fresh binary duplex stream. Call `supervisedReview(control, port, key)` with the independently verified slot port and the listener's own signing key. Require `await route.ready` to return true before accepting traffic. Call `route.handle(req, res)` only for the three exact targets above. Stop routing on `route.closed`. Call `route.close()` on shutdown. Do not restart the session from a previous observation or retry a failed forward through another path.
+
+The listener sends one fresh challenge every 15 seconds. The helper checks the lease, destination files and current gate again and replies on the same socket. It accepts no SQL, destination or revision from the listener. The listener checks the reply against its challenge and original route. Each successful observation expires 30 seconds from the start of the check. Loss of the control stream, a malformed reply or a changed generation ends that session. An event loop delay cannot extend the signing or dispatch deadline.
+
+The database still checks the current release and authorization on each submission. A request already dispatched can finish. A prepared request cannot cross into a replacement session. A closed listener returns a private 503 to new requests. A fresh listener requires new operator evidence. No part of this change provisions a public endpoint, changes Cloudflare, opens admission or grants database access.
+
+The [two-slot browser journey](../../tests/dearbuild-review-runtime/signed.browser.test.ts) used a real child process and a private socket pair. Each challenge queried disposable PostgreSQL as the Review login. The test simulated sign-in, the lease and Caddy selection. A separate [operator suite](../../scripts/deploy-review-route.test.py) exercised the release guard in a temporary directory.
+
+Stopping the child before dispatch prevented the prepared Save. Stopping it after dispatch and dropping the reply still allowed exact receipt recovery. Closing admission stopped forwarding on the next check without another browser action. Both slots returned a private 503 after withdrawal. No new work, filing or decision appeared.
+
+The focused checks passed with zero skips. They covered 17 browser checks, 9 intake and forwarding checks, 9 operator tests, 11 guard tests and 19 database and release checks. Strict TypeScript passed. Prisma retained the existing SetNull warning.
+
+```sh
+python3 -B scripts/deploy-review-route.test.py
+PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/deploy-server-guard.test.py
+node --import tsx --test scripts/build/review-wire.test.ts scripts/build/review-forward.test.ts
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 10 python3 -B tests/dearbuild-review-runtime/run.py --reported-browser
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 10 python3 -B scripts/test-dearbuild-combined.py scripts/deploy-review-admission.db.test.ts lib/build/review-publication-admission.db.test.ts lib/build/serving-review-evidence.db.test.ts
+```
+
 ### Direct forwarding verification · 22 December 2026
 
 The [browser test](../../tests/dearbuild-review-runtime/signed.browser.test.ts) now uses the same forwarder for the three exact requests. It runs a private TLS server on an ephemeral port. The temporary source copy substitutes only that local port in the TLS check. The browser uses port 443 through a private tunnel. The fixture still supplies unrelated resources and simulates sign-in and the release observation.

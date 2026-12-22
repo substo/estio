@@ -4,9 +4,11 @@ import json
 import os
 from pathlib import Path
 import re
+import socket
 import stat
 import subprocess
 import sys
+import time
 
 # The migration installs no grants. A filtered restore can retain the ledger
 # and lose this schema. A missing schema is never evidence of a closed gate.
@@ -171,6 +173,40 @@ def send_route(fd, root, expected, lease, query):
         output.write(line + "\n")
 
 
+def watch_route(fd, root, expected, lease, query):
+    """Observe one opening over an inherited, unnamed Unix socket pair."""
+    with socket.socket(fileno=fd) as peer:
+        if (peer.family != socket.AF_UNIX or peer.type != socket.SOCK_STREAM or
+                peer.getsockname() or peer.getpeername()):
+            raise RuntimeError()
+        peer.settimeout(35)
+        route = None
+        last = None
+        while True:
+            request = b""
+            while len(request) < 33:
+                part = peer.recv(33 - len(request))
+                if not part:
+                    if not request:
+                        return
+                    raise RuntimeError()
+                request += part
+                if b"\n" in request:
+                    break
+            now = time.monotonic()
+            if (not re.fullmatch(b"[a-f0-9]{32}\n", request) or
+                    (last is not None and now - last < 1)):
+                raise RuntimeError()
+            last = now
+            # The peer supplies only a challenge. The release, lease, query
+            # and generation come from the operator on every observation.
+            current = route_snapshot(root, expected, lease, query)
+            if route is not None and current != route:
+                raise RuntimeError()
+            route = current
+            peer.sendall(request[:-1] + b" " + route.encode("ascii") + b"\n")
+
+
 def main():
     if os.getuid() != 0 or len(sys.argv) != 4:
         raise RuntimeError()
@@ -178,9 +214,10 @@ def main():
     def lease():
         subprocess.run(["python3", "/usr/local/lib/estio/deploy-guard.py", "check", token, live],
                        check=True, capture_output=True, timeout=10)
-    if action == "route":
-        # A separate, read-only operator action. Require a private pipe.
-        send_route(3, Path("/home/martin"), live, lease, production_query)
+    if action in ("route", "watch-route"):
+        # Both observations are read-only and use a private descriptor.
+        observe = send_route if action == "route" else watch_route
+        observe(3, Path("/home/martin"), live, lease, production_query)
         return
     lease()
     message = enforce(action, production_query)

@@ -41,14 +41,14 @@ function inspect(req:IncomingMessage) {
 // parsing. Retire the instance before a route change. The origin still
 // verifies generation and admission on every call, including old in-flight
 // requests. The operator never supplies the original path, headers or body.
-export function reviewIntake(line:string, port:3001|3002, key:KeyObject) {
+export function reviewIntake(line:string, port:3001|3002, key:KeyObject, live = () => true) {
   const route=destination(line,port);
   if (key.type!=="private" || key.asymmetricKeyType!=="ed25519") throw unsupported();
   let active=true;
   return {
     close() { active=false; },
     async receive(req:IncomingMessage) {
-      if (!active || req.readableDidRead || req.readableEnded || req.readableFlowing!==null || req.destroyed)
+      if (!active || !live() || req.readableDidRead || req.readableEnded || req.readableFlowing!==null || req.destroyed)
         throw unsupported();
       const {target,fields,size}=inspect(req);
       const bytes=Buffer.alloc(size);
@@ -62,7 +62,7 @@ export function reviewIntake(line:string, port:3001|3002, key:KeyObject) {
         }
       } finally { clearTimeout(timer); }
       const last=inspect(req);
-      if (!active || !req.complete || offset!==size || last.target!==target ||
+      if (!active || !live() || !req.complete || offset!==size || last.target!==target ||
           last.fields!==fields || last.size!==size || req.rawTrailers.length) throw unsupported();
       const record=wireRecord.parse({...route,target,fields,issued:Date.now(),
         nonce:randomBytes(16).toString("hex"),content:digest(bytes)});

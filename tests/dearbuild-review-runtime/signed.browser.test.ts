@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
+import { Duplex } from "node:stream";
 import { once } from "node:events";
 import { recentReviewNotes, reviewNoteDetail } from "../../lib/build/review-history-api";
 import { readFileSync } from "node:fs";
@@ -10,7 +11,8 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import type { Page } from "playwright";
 import { wireHeader } from "../../lib/auth/review-wire";
-import { reviewForwarder, relayReviewResponse } from "../../scripts/build/review-forward";
+import { relayReviewResponse } from "../../scripts/build/review-forward";
+import { supervisedReview } from "../../scripts/build/review-supervisor";
 import { setup } from "./database.fixture";
 import { startReported } from "./reported.fixture";
 import { connectBrowser } from "./tunnel.fixture";
@@ -46,24 +48,41 @@ async function startBrowser(t: TestContext, runtime: Runtime, slot: Slot) {
     ],
     { cwd, env, stdio: "ignore" },
   );
-  // Sample the real gate through the separate Review database login.
-  // The fixture supplies the synthetic lease and Caddy slot check only.
-  const [sample] = await runtime.db.$queryRaw<{ value:string }[]>`SELECT review_admission.sample(false)::text AS value`;
-  const line = execFileSync("/usr/bin/python3", ["-B", "-c", `
+  // The two processes communicate over an inherited Unix socket pair. The
+  // fixture supplies the lease and Caddy check. Each read samples the real
+  // disposable gate using the separate Review database login.
+  const database = new URL(runtime.url);
+  const directory = database.searchParams.get("host");
+  assert.ok(directory && /^\/tmp\/dearbuild-test-[a-zA-Z0-9]+$/.test(directory));
+  async function supervise(dir: string) {
+    const child = spawn("/usr/bin/python3", ["-B", "-c", `
 from pathlib import Path
-import os, runpy, sys
+import runpy, subprocess, sys
 operator = runpy.run_path("scripts/deploy-review-admission.py")
 def query(role, statement):
     assert role == 'estio_review_app' and statement == 'SELECT review_admission.sample(false)'
-    return sys.stdin.read()
-reader, writer = os.pipe()
-operator['send_route'](writer, Path(sys.argv[1]), sys.argv[2], lambda:None, query)
-with os.fdopen(reader) as pipe:
-    sys.stdout.write(pipe.read())
-`, join(cwd, ".."), publication.revision], {input:sample.value, encoding:"utf8"});
-  assert.throws(() => reviewForwarder(line,slot === 3001 ? 3002 : 3001,privateKey));
-  const forwarder = reviewForwarder(line,slot,privateKey);
-  t.after(() => forwarder.close());
+    return subprocess.check_output([sys.argv[4], "-XwAt", "-h", sys.argv[3], "-p", "55439",
+        "-U", role, "-d", "postgres", "-c", statement], env={}, timeout=5, text=True)
+operator["watch_route"](3, Path(sys.argv[1]), sys.argv[2], lambda:None, query)
+`, join(cwd, ".."), publication.revision, dir, join(process.env.DEARBUILD_TEST_PG_BIN!, "psql")],
+      { stdio: ["ignore","ignore","ignore","pipe"] });
+    const exit = once(child, "exit");
+    const wire = child.stdio[3];
+    assert.ok(wire instanceof Duplex);
+    const route = supervisedReview(wire, slot, privateKey);
+    const stop = async () => {
+      if (child.exitCode === null && child.signalCode === null) child.kill();
+      await Promise.all([exit, route.closed]);
+    };
+    t.after(stop);
+    assert.equal(await route.ready, true);
+    return { route, stop };
+  }
+  let operator = await supervise(directory);
+  async function restart() {
+    await operator.stop();
+    operator = await supervise(directory!);
+  }
   const ca = readFileSync(join(cwd, "test.pem"));
   const events: string[] = [];
   const fingerprints: string[] = [];
@@ -92,13 +111,13 @@ with os.fdopen(reader) as pipe:
       if (target === "GET /dearbuild") events.push("visit " + req.headers["sec-fetch-site"]);
       if (targets.has(target)) {
         if (action !== "note") {
-          await forwarder.handle(req, res);
+          await operator.route.handle(req, res);
           events.push(action + " " + res.statusCode);
           return;
         }
         // Hold only a complete submission. Fault injection cannot read or change
         // the signed bytes, envelope, client address or destination.
-        const submission = await forwarder.prepare(req, res);
+        const submission = await operator.route.prepare(req, res);
         fingerprints.push(submission.content);
         if (onNote) {
           const hold = onNote;
@@ -106,8 +125,10 @@ with os.fdopen(reader) as pipe:
           await hold();
         }
         const first = submission.send();
+        // Keep the rejection handler attached while the child is restarting.
+        const receipt = Promise.all([first, loseReceipt ? restart() : Promise.resolve()]);
         await assert.rejects(submission.send(), /Unsupported forwarding request/);
-        const reply = await first;
+        const [reply] = await receipt;
         events.push(action + " " + reply.statusCode);
         if (loseReceipt && reply.statusCode === 200) {
           loseReceipt = false;
@@ -181,6 +202,8 @@ with os.fdopen(reader) as pipe:
     close,
     publication,
     holdNote,
+    restart,
+    withdrawn: () => operator.route.closed,
     fingerprints,
     lose: () => {
       loseReceipt = true;
@@ -223,7 +246,7 @@ test("signed browser Review through stock Next", async (t) => {
   );
   for (const slot of [3001, 3002] as const)
     await t.test("listener " + slot, async (t) => {
-      const { context, events, close, publication, holdNote, fingerprints, lose } = await startBrowser(
+      const { context, events, close, publication, holdNote, fingerprints, lose, restart, withdrawn } = await startBrowser(
         t,
         runtime,
         slot,
@@ -339,6 +362,28 @@ test("signed browser Review through stock Next", async (t) => {
         await next.close();
       });
 
+      await t.test("a new supervisor cannot send a Save prepared before its predecessor exited", async () => {
+        const next = await context.newPage();
+        const waiting = await begin(next);
+        const barrier = holdNote();
+        const prior = events.length;
+        const rejected = waiting.waitForResponse(response => response.request().headers()["x-dearbuild-review-action"] === "note" &&
+          response.status() === 400);
+        try {
+          await button(waiting, "Save comment").press("Enter");
+          await Promise.race([barrier.pending, submissionTimeout(6000)]);
+          await restart();
+        } finally {
+          barrier.release();
+        }
+        await rejected;
+        assert.deepEqual(events.slice(prior).filter(event => event.startsWith("note ") || event === "ingress rejected"),
+          ["ingress rejected"]);
+        assert.equal(await db.buildReviewNote.count(), before+2);
+        await waiting.close();
+        await next.close();
+      });
+
       for (const reason of ["access revoked", "release closed"])
         await t.test(reason + " after Check prevents a new write", async () => {
           const next = await context.newPage();
@@ -375,6 +420,17 @@ test("signed browser Review through stock Next", async (t) => {
         assert.ok(!(await history.innerText()).includes(publication.fingerprint));
         assert.equal(sql("-Atc", 'SELECT count(*) FROM "BuildChatTurn"').toString().trim(), "0");
       });
+      await t.test("the operator withdraws forwarding on the next gate read without a browser request", async () => {
+        await Promise.race([withdrawn(), submissionTimeout(22000)]);
+        const reply = await blocked.evaluate(async () => {
+          const response = await fetch("/api/build/review", {
+            method:"POST", body:"{}", cache:"no-store", redirect:"error",
+          });
+          return [response.status, response.headers.get("cache-control"), await response.text()];
+        });
+        assert.deepEqual(reply, [503, "private, no-store", ""]);
+        assert.equal(await db.buildReviewNote.count(), before+2);
+      });
       assert.deepEqual(await db.buildReviewNote.findFirst({ where: { eventId: original.eventId } }), original);
       assert.deepEqual(
         await Promise.all([
@@ -387,7 +443,8 @@ test("signed browser Review through stock Next", async (t) => {
         ]),
         Array(6).fill(0),
       );
-      assert.ok(!events.some((e) => e.startsWith("Page error") || e === "ingress rejected"));
+      assert.equal(events.filter(e => e === "ingress rejected").length, 1);
+      assert.ok(!events.some((e) => e.startsWith("Page error")));
     });
 });
 

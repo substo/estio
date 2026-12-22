@@ -3,10 +3,12 @@ import { generateKeyPairSync } from "node:crypto";
 import { once } from "node:events";
 import { createServer, get, IncomingMessage, ServerResponse } from "node:http";
 import { Socket, type AddressInfo } from "node:net";
+import { Duplex } from "node:stream";
 import test from "node:test";
 import { TLSSocket } from "node:tls";
 import { digest, wireHeader } from "../../lib/auth/review-wire";
 import { relayReviewResponse, reviewForwarder } from "./review-forward";
+import { supervisedReview } from "./review-supervisor";
 
 const { privateKey } = generateKeyPairSync("ed25519");
 const line = JSON.stringify({ generation: "1".repeat(32), routed: {
@@ -27,6 +29,66 @@ function fixture(extra: string[] = []) {
   res.assignSocket(socket);
   return { req, res, socket };
 }
+
+function supervisor() {
+  const requests: string[] = [];
+  const control = new Duplex({
+    read() {},
+    write(bytes, _, done) { requests.push(bytes.toString("ascii").trim()); done(); },
+  });
+  const relay = supervisedReview(control, 3001, privateKey);
+  const message = (route = line) => requests.at(-1) + " " + route;
+  const send = (text: string) => control.emit("data", Buffer.from(text));
+  assert.match(requests[0], /^[a-f0-9]{32}$/);
+  return { requests, control, relay, message, send };
+}
+
+test("no forwarding before observation, with malformed control, or after a supervisor disconnect", async () => {
+  for (const bad of ["wrong-nonce","two-frames","oversize","wrong-port","malformed","ended"]) {
+    const { control, relay, message, send } = supervisor();
+    const { req, res, socket } = fixture();
+    await assert.rejects(relay.prepare(req, res), /unavailable/);
+    if (bad === "ended") control.destroy();
+    else send(bad === "wrong-nonce" ? "x"+message().slice(1) : bad === "two-frames" ? message()+message() :
+      bad === "oversize" ? " ".repeat(1058) : bad === "wrong-port" ? message(line.replace("blue","green")) : message("{}\n"));
+    assert.equal(await relay.ready, false);
+    await relay.closed;
+    send(message());
+    await assert.rejects(relay.prepare(req, res), /unavailable/);
+    socket.destroy();
+  }
+});
+
+test("renew only the same observed route and withdraw a prepared request on loss of supervision", async t => {
+  t.mock.timers.enable({ apis:["setTimeout","Date"], now:Date.now() });
+  for (const reason of ["expired","generation","replay","closed","error","extra","stall","manual"]) {
+    const { requests, control, relay, message, send } = supervisor();
+    const first = message();
+    send(first.slice(0,5));
+    send(first.slice(5));
+    assert.ok(await relay.ready);
+    t.mock.timers.tick(15001);
+    assert.equal(requests.length, 2);
+    assert.notEqual(requests[0], requests[1]);
+    send(message());
+    t.mock.timers.tick(15001);
+    assert.equal(requests.length, 3);
+    const { req, res, socket } = fixture();
+    const pending = await relay.prepare(req, res);
+    if (reason === "expired") t.mock.timers.tick(15001);
+    if (reason === "generation") send(message(line.replace("1".repeat(32),"2".repeat(32))));
+    if (reason === "replay") send(first);
+    if (reason === "closed") control.destroy();
+    if (reason === "error") control.emit("error", Error("private diagnostic"));
+    if (reason === "extra") { send(message()); send(message()); }
+    if (reason === "stall") t.mock.timers.setTime(Date.now()+30001);
+    if (reason === "manual") relay.close();
+    await assert.rejects(pending.send(), /Unsupported forwarding request/);
+    await relay.closed;
+    assert.ok(control.destroyed);
+    socket.destroy();
+  }
+});
 
 test("rejects untrusted transport fields and responses for other requests", async () => {
   const relay = reviewForwarder(line, 3001, privateKey);
