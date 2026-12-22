@@ -162,6 +162,7 @@ test("Choose a confirmed product for an ambiguous plan, check citations and appr
   await second.page.getByRole("combobox",{name:"Task mode"}).selectOption("review");
   await second.page.getByRole("combobox",{name:"Chat edition",exact:true}).selectOption("estio");
   await second.page.getByRole("button",{name:"Create plan",exact:true}).click();
+  await second.page.getByText(/It started in Autonomous mode/).waitFor();
   await second.page.getByRole("button",{name:"Open existing task",exact:true}).click();
   await second.page.getByRole("button",{name:"Approve plan and models",exact:true}).waitFor();
   assert.equal(await relay(poll),null);

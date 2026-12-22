@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { failedReleaseHead, unconfirmedReleaseHead } from "@/lib/build/chat-task";
-import { scopeReviewHeader, inclusionHeader, activityHeader, relatedWorkHeader, releaseReadHeader, chatRunWindow, chatSnapshot, existingTask, taskWording, type ExistingTask, type ChatRequest, type ChatSnapshot } from "@/lib/build/owner-chat-api";
+import { needsProduct, selectionMessage, scopeReviewHeader, inclusionHeader, activityHeader, relatedWorkHeader, releaseReadHeader, chatRunWindow, chatSnapshot, existingTask, taskWording, type ExistingTask, type ChatRequest, type ChatSnapshot } from "@/lib/build/owner-chat-api";
 import { useCommittedCallback } from "./use-committed-callback";
 import { useBuildRequests } from "./access-boundary";
 
@@ -485,8 +485,11 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
         // An unlinked request may have been clarified on a second device.
         // Require the original turn and a later explicit selection in this task.
         const clarified = !input.product && summary?.productId && summary.productRevision &&
-          first?.workflow?.guidance?.match !== "explicit" && data.thread?.turns.slice(1).some(turn =>
-            turn.workflow?.stage === "plan" && turn.workflow.revising && turn.workflow.guidance?.match === "explicit");
+          first?.workflow?.guidance?.match !== "explicit" && data.thread?.turns.some((turn,i,turns) =>
+            i > 0 && needsProduct(turns[i-1].workflow) && turn.question.startsWith(selectionMessage) &&
+            turn.workflow?.stage === "plan" && turn.workflow.revising && turn.workflow.guidance?.match === "explicit" &&
+            (!turn.guidance || (turn.guidance.id === summary.productId && turn.guidance.app === summary.app &&
+              turn.guidance.revision === summary.productRevision && turn.guidance.match === "explicit")));
         if (!summary || summary.app !== input.app || !clarified && (summary.productId !== (input.product?.id ?? null) ||
             summary.productRevision !== input.product?.revision) || !first || first.id !== existing.firstTurn ||
             first.workflow?.stage !== "plan" || first.workflow.options.mode !== existing.mode ||

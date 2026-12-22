@@ -50,7 +50,7 @@ test("Two owner windows can start only one copy of an open task", { skip: !bin }
     await draft.fill(prompt);
     await page.getByRole("combobox",{name:"Task mode"}).selectOption("auto");
     await button("Start autonomous task").click();
-    await page.getByText(/This Estio request already exists in Review plan/).waitFor();
+    await page.getByText(/This Estio request already exists\. It started in Review plan/).waitFor();
     assert.equal(await draft.inputValue(),prompt);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await button("Open existing task").press("Enter");

@@ -261,7 +261,7 @@ export function OwnerChat({ ruleRecorded, planning, cancelPlanning, recheckPlann
         input.product?.id !== item?.id || input.product?.revision !== item?.revision ||
         taskWording(input.question) !== taskWording(goal)) return null;
     return <div className="space-y-2 rounded-xl bg-form-soft p-3 text-sm">
-      <p role="status">This {editionName[existing.app]} request already exists in {existing.mode === "review" ? "Review plan" : "Autonomous"} mode. No new task was created.</p>
+      <p role="status">This {editionName[existing.app]} request already exists. It started in {existing.mode === "review" ? "Review plan" : "Autonomous"} mode. No new task was created.</p>
       <FormButton type="button" size="sm" disabled={!!session.busy}
         onClick={() => void session.openExisting(showOriginal)}>Open existing task</FormButton>
     </div>;
