@@ -43,11 +43,26 @@ The following contract is for a trusted first TLS listener with control of the o
 1. Complete the [operator checks](../2026-12-20-dearbuild/publication-rehearsal.md#operator-checklist-for-a-future-authorized-integration) for a separately authorized opening. Verify the actual destination through the intended uncached path. Reading the Caddy configuration cannot establish where traffic went.
 2. Run the [operator helper](../../scripts/deploy-review-admission.py) with arguments `route TOKEN LIVE_REVISION` under the independent release lease. The operator supervisor must supply a private anonymous pipe on file descriptor 3. Keep it separate from stdout, logs and network requests. No deployment script requests this action. The checks compare the current manifest, active link, build ID, source fingerprint and publication marker before and after the database read. A drain signal, lease loss or changed file stops the operation.
 3. The operator reads only `review_admission.sample(false)` through the Review login. It emits one line with the current publication and generation. Require successful exit and one complete line from the protected pipe. Never accept this line from a browser. Keep the signer separate from the deployment lease and database credentials.
-4. Initialize `reviewIntake(line, port, key)` with the independently selected destination port and the private signing key. At the direct TLS listener, call `receive(req)` before any body parser or rewrite. It accepts only the three supported requests. It limits reads to 65,536 bytes and ten seconds. It checks the original target and fields again after the read.
-5. Forward the returned bytes and single internal envelope to the checked port over the protected path. Never expose an envelope or log a request. Discard failed reads. Call `close()` before replacing a listener or route. It also stops signing any pending body. Retire the line and obtain a fresh observation for each opening.
+4. Initialize [reviewForwarder(line, port, key)](../../scripts/build/review-forward.ts) with the independently selected port and private signing key. Call `handle(req, res)` before any body parser or rewrite on the direct HTTP/1.1 TLS listener. Match only GET /dearbuild, POST /studio/library and POST /api/build/review. The intake limits reads to 65,536 bytes and ten seconds. It checks the original target and fields again after the read.
+5. Keep the listener on the same host as the checked Next process. Route other traffic separately without issuing or accepting an internal envelope. Disable request logging and tracing of headers and bodies. Never retry a failed forward through another route. Call `close()` before replacing the listener or route. This stops signing pending bodies and dispatching prepared requests. Retire the line and obtain a fresh observation for each opening.
 6. Treat a signed request as one input to the server. Admission can close after signing. The serving process checks the approved release, current generation, replay claim, owner, session and Location. The note transaction still needs the release lock.
 
 The observation describes one instant. It cannot certify continued visibility or continued admission. A host must still supply an approved first TLS listener and protected control channel. The existing public deployment has neither. Never install this adapter at an origin behind a normalizing proxy.
+
+### Direct forwarding verification · 22 December 2026
+
+The [browser test](../../tests/dearbuild-review-runtime/signed.browser.test.ts) now uses the same forwarder for the three exact requests. It runs a private TLS server on an ephemeral port. The temporary source copy substitutes only that local port in the TLS check. The browser uses port 443 through a private tunnel. The fixture still supplies unrelated resources and simulates sign-in and the release observation.
+
+The forwarder rebuilds transport fields from the actual connection. It sends once to the selected loopback port and sets a 60-second upstream deadline. A lost reply leaves the result uncertain. The browser can check Saved comments or explicitly retry the same event. Each retry needs fresh request evidence. A previously dispatched Save can finish after the tab closes.
+
+Seven intake and forwarding tests passed. They covered withdrawal, disconnection, request changes, concurrent preparation, untrusted fields, separate cookies and private caching. All 13 browser checks passed on the two slots with disposable PostgreSQL. The fixture used `prepare` and `send` to delay a Note or lose its receipt. A second dispatch from the same preparation failed. Revocation and release closure blocked new writes. Strict focused TypeScript passed. Prisma reported the existing SetNull warning.
+
+```sh
+node --import tsx --test scripts/build/review-wire.test.ts scripts/build/review-forward.test.ts
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 10 python3 -B tests/dearbuild-review-runtime/run.py --reported-browser
+```
+
+This verifies the adapter only. The public edge, private keys, direct listener supervision and production permissions remain unprovisioned. Keep public Review closed.
 
 ### Direct intake verification
 

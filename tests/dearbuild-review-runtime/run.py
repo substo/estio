@@ -34,7 +34,8 @@ with tempfile.TemporaryDirectory(prefix="dearbuild-suite.", dir="/tmp") as direc
     archive = subprocess.check_output(["git", "archive", tree, "--", suite, "tests/dearbuild-association/clerk.fixture.ts",
                                        "lib", "prisma", "middleware.ts", "app", "components", "tailwind.config.ts",
                                        "tests/dearbuild-ingress/delivery", "tests/dearbuild-picker/review-page-bundle.ts",
-                                       "tsconfig.json", "package.json", "Caddyfile", "scripts/deploy-server-guard.py", "scripts/deploy-review-admission.py", "scripts/build/review-wire.ts"])
+                                       "tsconfig.json", "package.json", "Caddyfile", "scripts/deploy-server-guard.py", "scripts/deploy-review-admission.py",
+                                       "scripts/build/review-wire.ts", "scripts/build/review-forward.ts", "scripts/build/review-forward.test.ts"])
     subprocess.run(["tar", "-xf", "-", "-C", root], input=archive, check=True)
     os.chdir(root)
     if signed_browser:
@@ -109,7 +110,7 @@ with tempfile.TemporaryDirectory(prefix="dearbuild-suite.", dir="/tmp") as direc
     Path("focused.json").write_text('''{"extends":"./tsconfig.json","compilerOptions":{"strict":true,
       "incremental":false,"noEmit":true},"include":["tests/dearbuild-review-runtime/*.ts",
       "lib/build/serving-review-evidence.db.test.ts","lib/build/review-publication-admission.db.test.ts",
-      "middleware.ts","app/api/build/review/route.ts","app/api/build/product-memory/route.ts",
+      "middleware.ts","app/api/build/review/route.ts","app/api/build/product-memory/route.ts","scripts/build/review-forward.test.ts",
       "tests/dearbuild-ingress/delivery/reserved*.fixture.ts*","lib/ops/process-diagnostics.ts"]}''')
     run("node_modules/typescript/bin/tsc", "-p", "focused.json", "--pretty", "false")
     def check(entry):

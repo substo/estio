@@ -50,13 +50,13 @@ The [duplicate task checks](2026-12-21-dearbuild/task-questions.md#repeated-task
 
 ### Acceptance still required
 
-The last public version check returned `0eb3d9889`. The table describes local candidate evidence. Keep the optional capabilities closed until each has its own acceptance.
+The [accepted release](current-status.md) is `4f6b123f7` with the updated Mac relay. The table separates local checks from remaining production tests. Keep each optional capability closed until it passes its own acceptance.
 
 | Owner outcome | Candidate evidence | Next proof |
 | --- | --- | --- |
-| Describe one change and manage it from the phone | [Revised plan, failed check, correction and release](2026-12-21-dearbuild/release-follow-up.md) | Check the [Mac upgrade](2026-12-21-dearbuild/relay-rollout.md) against the authorized web build. Verify one owner task with the real provider. T3 still owns native permissions. |
+| Describe one change and manage it from the phone | [Revised plan, failed check, correction and release](2026-12-21-dearbuild/release-follow-up.md). The [Mac upgrade](2026-12-21-dearbuild/relay-rollout.md) reported six routes on the accepted build. | Verify one owner task with the real provider. T3 still owns native permissions. |
 | Explain a rule once | [Direct owner entry and correction](2026-12-22-dearbuild/product-rules.md) and [consent, separate approval and cited guidance](2026-12-21-dearbuild/guidance-runtime.md) | Verify the separate production roles and keys. Confirm the approved rule appears on the intended edition only. |
-| Pin a problem in Library and find it later | [Browser save, tab close, exact retry and Locate](2026-12-21-dearbuild/reported-runtime.md) | Verify the original request at the public edge and the release lock through commit. Keep the selection labelled reviewer-reported. |
+| Pin a problem in Library and find it later | [Direct forwarding, browser save, tab close, exact retry and Locate](2026-12-21-dearbuild/reported-runtime.md#direct-forwarding-verification--22-december-2026) | Verify the original request at the public edge and the release lock through commit. Keep the selection labelled reviewer-reported. |
 | Reach the right discussion once | [Transactional receipt, race and restore checks](2026-12-21-dearbuild/conditional-routing.md#postgresql-discussion-host--22-december-2026) | Verify a native discussion host with independent history and authority. A normal thread send cannot substitute for this check. |
 | Know what changed and whether it worked | [Publication history](2026-12-21-dearbuild/change-history.md) and [Library differences on Home](2026-12-21-dearbuild/library-check.md#find-a-difference-on-home--22-december-2026) | Reconcile the first real release with the serving artifact. Measure behavior against a confirmed criterion. |
 | Use an independent project | [Separate accounts, databases, connectors and recovery](2026-12-21-dearbuild/project-service.md) and [work linked to an approved decision](2026-12-21-dearbuild/project-service.md#link-work-to-a-decision) | Enroll a real owner, a second repository and an independent harness. Verify revocation and restore before opening onboarding. |

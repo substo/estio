@@ -9,8 +9,8 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import type { Page } from "playwright";
-import { digest, wireHeader } from "../../lib/auth/review-wire";
-import { reviewIntake } from "../../scripts/build/review-wire";
+import { wireHeader } from "../../lib/auth/review-wire";
+import { reviewForwarder, relayReviewResponse } from "../../scripts/build/review-forward";
 import { setup } from "./database.fixture";
 import { startReported } from "./reported.fixture";
 import { connectBrowser } from "./tunnel.fixture";
@@ -61,9 +61,9 @@ operator['send_route'](writer, Path(sys.argv[1]), sys.argv[2], lambda:None, quer
 with os.fdopen(reader) as pipe:
     sys.stdout.write(pipe.read())
 `, join(cwd, ".."), publication.revision], {input:sample.value, encoding:"utf8"});
-  assert.throws(() => reviewIntake(line,slot === 3001 ? 3002 : 3001,privateKey));
-  const intake = reviewIntake(line,slot,privateKey);
-  t.after(() => intake.close());
+  assert.throws(() => reviewForwarder(line,slot === 3001 ? 3002 : 3001,privateKey));
+  const forwarder = reviewForwarder(line,slot,privateKey);
+  t.after(() => forwarder.close());
   const ca = readFileSync(join(cwd, "test.pem"));
   const events: string[] = [];
   const fingerprints: string[] = [];
@@ -87,10 +87,41 @@ with os.fdopen(reader) as pipe:
   const server = createServer({ key: readFileSync(join(cwd, "test.key")), cert: ca }, async (req, res) => {
     try {
       const target = req.method + " " + req.url;
-      const signed = targets.has(target) ? await intake.receive(req) : null;
+      const action = String(req.headers["x-dearbuild-review-action"] ?? req.url?.split("?")[0]);
+      if (req.headers.host !== "estio.co" || req.headers[wireHeader]) throw Error("Unexpected route");
+      if (target === "GET /dearbuild") events.push("visit " + req.headers["sec-fetch-site"]);
+      if (targets.has(target)) {
+        if (action !== "note") {
+          await forwarder.handle(req, res);
+          events.push(action + " " + res.statusCode);
+          return;
+        }
+        // Hold only a complete submission. Fault injection cannot read or change
+        // the signed bytes, envelope, client address or destination.
+        const submission = await forwarder.prepare(req, res);
+        fingerprints.push(submission.content);
+        if (onNote) {
+          const hold = onNote;
+          onNote = undefined;
+          await hold();
+        }
+        const first = submission.send();
+        await assert.rejects(submission.send(), /Unsupported forwarding request/);
+        const reply = await first;
+        events.push(action + " " + reply.statusCode);
+        if (loseReceipt && reply.statusCode === 200) {
+          loseReceipt = false;
+          reply.resume();
+          res.writeHead(502, { "Cache-Control": "private, no-store" }).end();
+          return;
+        }
+        await relayReviewResponse(reply, res);
+        return;
+      }
+      // Unsigned assets and ordinary application requests stay in the fixture.
       const chunks: Buffer[] = [];
-      if (!signed) for await (const chunk of req) chunks.push(chunk);
-      const bytes = signed?.bytes ?? Buffer.concat(chunks);
+      for await (const chunk of req) chunks.push(chunk);
+      const bytes = Buffer.concat(chunks);
       const headers = {
         ...req.headers,
         connection: "close",
@@ -99,33 +130,10 @@ with os.fdopen(reader) as pipe:
         "x-forwarded-for": "127.0.0.1",
         "x-forwarded-port": "443",
       };
-      const action = String(req.headers["x-dearbuild-review-action"] ?? req.url?.split("?")[0]);
-      if (req.headers.host !== "estio.co" || req.headers[wireHeader]) throw Error("Unexpected route");
-      if (action === "note") fingerprints.push(digest(bytes));
-      if (target === "GET /dearbuild") events.push("visit " + req.headers["sec-fetch-site"]);
-      if (signed)
-        Object.assign(headers, {
-          [wireHeader]: signed.token,
-        });
-      if (action === "note" && onNote) {
-        const hold = onNote;
-        onNote = undefined;
-        await hold();
-        if (res.destroyed) {
-          events.push("disconnected");
-          return;
-        }
-      }
       const upstream = request(
-        { host: "127.0.0.1", port: signed?.port ?? slot, method: req.method, path: req.url, headers, agent: false },
+        { host: "127.0.0.1", port: slot, method: req.method, path: req.url, headers, agent: false },
         (response) => {
-          if (signed || action === "/api/studio/tenant-context") events.push(action + " " + response.statusCode);
-          if (loseReceipt && action === "note" && response.statusCode === 200) {
-            loseReceipt = false;
-            response.resume();
-            res.writeHead(502, { "Cache-Control": "private, no-store" }).end();
-            return;
-          }
+          if (action === "/api/studio/tenant-context") events.push(action + " " + response.statusCode);
           res.writeHead(response.statusCode!, response.headers);
           response.pipe(res);
         },
