@@ -234,11 +234,19 @@ export async function stageRoutingReference(request: Request, raw:unknown, autho
   const run=await pinRoutingOwner(request,"stage");
   return run(op.eventId,true,async(tx,note,author,project,current)=>{
     if(current!==authority) throw new BuildForbidden();
+    return firstReference(tx,note,author,project,op,stage);
+  });
+}
+
+// Call under the exclusive project and ledger locks, after authorization.
+export async function firstReference(tx:Tx,note:SavedNote,author:string,project:string,
+  raw:unknown,stage:(tx:Tx)=>Promise<boolean>) {
+    const op=attemptOperation.parse(raw);
+    if(op.history!=="verified-unsent" || op.attempt.previousReceiptId!==null) return false;
     const first=await observe(tx,note,author,project,{...op,action:"recover"});
     if(first?.state!=="held") return false;
     const saved=await observe(tx,note,author,project,op);
     if(saved?.state!=="uncertain" || saved.attempt?.attemptId!==op.attempt.attemptId ||
         !await stage(tx)) throw new BuildForbidden();
     return true;
-  });
 }

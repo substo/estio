@@ -44,6 +44,10 @@ test("the owner confirmation and native discussion append commit together, with 
   assert.throws(()=>run(install),/Unexpected routing grants/);
   run("ALTER DEFAULT PRIVILEGES REVOKE SELECT ON TABLES FROM receipt_reader");
   run(install);
+  run(readFileSync("scripts/postgres/dearbuild-routing-queue.sql","utf8"));
+  run(`INSERT INTO dearbuild_destination.deferred (id,generation,event,author,revision,talk,authority,session_digest,binding,expires,signature)
+    VALUES(gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),'fixture',1,'local',repeat('a',64),repeat('b',64),repeat('c',64),
+    floor(extract(epoch FROM clock_timestamp())*1000)+60000,repeat('A',86))`);
   run(`GRANT USAGE ON SCHEMA dearbuild_destination TO receipt_reader;
     GRANT EXECUTE ON FUNCTION dearbuild_destination.read_result(text,uuid) TO receipt_reader`);
   assert.equal(run(`SELECT has_table_privilege('receipt_reader','dearbuild_destination.result','SELECT'),
@@ -210,6 +214,7 @@ test("the owner confirmation and native discussion append commit together, with 
   writeFileSync(dir+"/database.toc",toc);
   restoreArchive();
   const restored=(query:string)=>pg("psql","-X",...socket,"-d","recovery","-Atc",query).toString().trim();
+  assert.equal(restored("SELECT count(*) FROM dearbuild_destination.deferred"),"0");
   assert.equal(restored("SELECT count(*) FROM dearbuild_destination.enrollment"),"0");
   assert.equal(restored("SELECT to_regnamespace('dearbuild_host') IS NULL"),"t");
   assert.equal(restored("SELECT has_function_privilege('receipt_reader','dearbuild_destination.read_result(text,uuid)','EXECUTE')"),"f");

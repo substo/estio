@@ -339,6 +339,20 @@ export async function withRoutingOwnerRequest<T>(request: Request, read: (owner:
   finally { routingOwners.delete(request); }
 }
 
+// A deferred reference carries its own signed consent. No synthetic HTTP
+// request or reusable browser credential is allowed in the worker.
+export async function deferredOwner(tx:Tx, reviewerId:string, eventId:string) {
+  if (!ownerRoutingEnabled()) throw new BuildForbidden();
+  const scope={...library,projectId:"estio-pilot",reviewerId};
+  const users=await tx.$queryRaw<unknown[]>`SELECT 1 FROM public."User" WHERE id=${reviewerId}
+    AND "authRealm"='estio' AND "platformRole"='PLATFORM_ADMIN' FOR SHARE`;
+  if(users.length!==1) throw new BuildForbidden();
+  const versions=await ownerVersions(tx,scope,true);
+  const note=await savedNote(tx,scope,eventId);
+  if(!note || note.eventId!==eventId) throw new BuildForbidden();
+  return {versions,note};
+}
+
 // Only the owner-chat handler can consume an offered review plan. It supplies
 // its authenticated actor. No Library role may grant task access on its own.
 export async function lockedPlanningNote(tx: Tx, request: Request, actor: BuildAdmin, eventId: string, authority: string) {

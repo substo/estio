@@ -107,6 +107,13 @@ function check(basis: RoutingBasis, authorId: string, source: Source) {
   catch { return hold("destination"); }
 }
 
+// The queue uses the same independent inventory, history and purpose checks
+// as interactive comparisons. The database supplies a fresh basis each time.
+export function queueCandidates(basis:RoutingBasis,authorId:string,readers:ClarificationReaders) {
+  const result=check(basis,authorId,{kind:"owner",readers});
+  if (!("advice" in result)) return result.candidates;
+}
+
 type Comparison = {
   basis: RoutingBasis; authorId: string; sessionId: string;
   purposes: { assignment: ReturnType<typeof currentInspection>; text: string; revision: number }[];
@@ -241,6 +248,11 @@ function clarification(readers: ClarificationReaders, remember?:(value:Recommend
   }
 
   return {
+    waiting(token:string) {
+      const talkId=pending?.choices.get(token);
+      if(!pending || !talkId || pending.choices.size!==1) return;
+      return {comparison:pending.comparison,talkId};
+    },
     compare: (request: RoutingPreviewRequest, entry: ReviewHistoryEntry) => review(request, entry),
     choose: (request: RoutingPreviewRequest, entry: ReviewHistoryEntry, raw: unknown) => review(request, entry, { raw }),
   };
@@ -261,6 +273,7 @@ export function createRoutingReview(readers:ClarificationReaders) {
   });
   return {
     compare:view.compare,
+    waiting:view.waiting,
     async choose(input:RoutingPreviewRequest,entry:ReviewHistoryEntry,raw:unknown) {
       const expected=generation+2;
       const result=await view.choose(input,entry,raw);

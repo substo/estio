@@ -30,9 +30,10 @@ export type ConditionalDestination={
     Promise<boolean | { release():Promise<void> }>;
 };
 
-export function reviewHandoff(readers:ClarificationReaders,destination:ConditionalDestination) {
+export function reviewHandoff(readers:ClarificationReaders,destination:ConditionalDestination,
+  pending?:(tx:Tx,event:string)=>Promise<boolean>) {
   const review=createRoutingReview(readers);
-  return {compare:review.compare,choose:review.choose,
+  return {compare:review.compare,choose:review.choose,waiting:review.waiting,
     async confirm(input:RoutingPreviewRequest,entry:ReviewHistoryEntry,raw:unknown) {
       const approved=await review.consume(input,entry,raw);
       if(!approved) return "held";
@@ -60,6 +61,7 @@ export function reviewHandoff(readers:ClarificationReaders,destination:Condition
       // This callback belongs to one confirmation, never to the shared view.
       const committed:{release?:()=>Promise<void>}={};
       const staged=await stageRoutingReference(entry.request,operation,expected,async tx=>{
+        if(await pending?.(tx,eventId)) return false;
         const current=await currentRoutingSelection(tx,event,authorId);
         if(!current || current.disposition!=="request" || current.selection.revision!==classificationRevision) return false;
         const work=await projectRoutingWork(tx,event,current.selection);

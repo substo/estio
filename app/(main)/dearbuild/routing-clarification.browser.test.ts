@@ -270,6 +270,7 @@ for (const result of ["queued","held","lost","revoked"]) {
 
 for (const [width,pilot,scenario] of [
   [390,true,"lost"], [1440,false,"lost"], [1440,true,"lost"],
+  [390,true,"cancel wait"], [1440,true,"lost wait"], [390,true,"denied wait"],
   [390,true,"queued"], [390,true,"refresh first"], [1440,false,"revoked"],
 ] as const) test(`owner checks one reference without sending again · ${scenario} at ${width}px pilot=${pilot}`,async t=>{
   const {page}=await open(t,{width});
@@ -302,6 +303,45 @@ for (const [width,pilot,scenario] of [
   await reply(page,4,200,{advice:"outcome",choices:[{choice,purpose}]});
   await press(purpose);
   await send(5,{operation:"choose",input,answer:{choice}});
+  if (scenario==="cancel wait" || scenario==="lost wait" || scenario==="denied wait") {
+    const reservation=opaque(7),id=opaque(8);
+    await reply(page,5,200,{advice:"wait",purpose,recheck:opaque(9),reservation});
+    await delivery.getByText(/even after you leave/).waitFor();
+    assert.equal(await page.evaluate(()=>window.dearBuildFixture.calls.length),6);
+    await press("Queue when free");
+    await send(6,{operation:"defer",input,answer:{reservation}});
+    const queued={advice:"deferred",revision:1,id,until:Date.now()+600000};
+    let index=7;
+    if (scenario==="lost wait") {
+      await page.evaluate(()=>window.dearBuildFixture.disconnect(6));
+      await delivery.getByText(/Queue status unknown/).waitFor();
+      await press("Refresh delivery");
+      await call(page,index,memory,request);
+      await reply(page,index++,200,status());
+      await delivery.getByText("Current assignment at last check").waitFor();
+      await press("Preview routing");
+      await send(index,{operation:"compare",input});
+      await reply(page,index++,200,queued);
+    } else await reply(page,6,200,queued);
+    await delivery.getByText(/Filing change 1/).waitFor();
+    assert.equal(await delivery.getByText("Queue when free").count(),0);
+    await press("Cancel queued reference");
+    await send(index,{operation:"cancel-wait",input,id});
+    if (scenario==="denied wait") {
+      await reply(page,index,403,null);
+      await page.getByRole("alert").getByText("DearBuild access denied").waitFor();
+      await page.waitForFunction(()=>document.activeElement?.textContent==="Reload DearBuild");
+      assert.equal(await dialog.count(),0);
+      assert.equal(await page.getByRole("navigation").count(),0);
+      assert.equal(await page.getByRole("button",{name:"Cancel queued reference"}).count(),0);
+      assert.ok(!(await page.locator("body").innerText()).includes(note.comment.trim()));
+      return;
+    }
+    await reply(page,index,200,"cancelled");
+    await delivery.getByText(/Queue cancelled/).waitFor();
+    assert.equal(await page.evaluate(()=>window.dearBuildFixture.calls.length),index+1);
+    return;
+  }
   await reply(page,5,200,{advice:"suggest",purpose,confirmation});
   await press("Confirm and queue reference");
   await send(6,{operation:"confirm",input,answer:{action:"confirm-reference",confirmation}});

@@ -24,13 +24,16 @@ export function routingPermitDigest(s: Readonly<Permit>) {
 
 // Only for a native host sharing the caller's PostgreSQL transaction. The
 // signature is private until the native run and result commit together.
+const nativeGenerations = new WeakMap<TransactionalReceiver,string>();
+export function receiverGeneration(receiver:TransactionalReceiver) { return nativeGenerations.get(receiver); }
+
 export function postgresRoutingReceiver(db: Reader, generation: string, signing: KeyObject): TransactionalReceiver {
   if (!isLibraryReviewEventId(generation) || signing.type !== "private" || signing.asymmetricKeyType !== "ed25519") {
     throw new Error("Invalid routing enrollment");
   }
   const receiptKey = createPublicKey(signing);
   const signer = receiptFingerprint(receiptKey);
-  return {
+  const receiver:TransactionalReceiver = {
     receiptKey,
     async authorize(scope) {
       const binding = routingPermitDigest(scope);
@@ -61,6 +64,8 @@ export function postgresRoutingReceiver(db: Reader, generation: string, signing:
       if (rows.length !== 1 || rows[0].run !== result.runId) throw new Error("Reference not accepted");
     },
   };
+  nativeGenerations.set(receiver,generation);
+  return receiver;
 }
 
 // A restarted reader needs only the public keys, including retired signers.

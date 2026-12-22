@@ -26,7 +26,9 @@ export type PlanningOffer = z.infer<typeof planningOffer>;
 
 export const routingClarification = z.union([
   planningOffer,
-  z.object({ advice:z.literal("wait"), purpose:purposeLine, recheck:z.string().uuid().optional() }).strict(),
+  z.object({advice:z.literal("deferred"),id:z.string().uuid(),until:z.number().int().positive().safe(),
+    revision:z.number().int().positive().safe()}).strict(),
+  z.object({ advice:z.literal("wait"), purpose:purposeLine, recheck:z.string().uuid().optional(), reservation:z.string().uuid().optional() }).strict(),
   z.object({ advice: z.literal("outcome"), choices: options }).strict(),
   z.object({ advice: z.enum(["suggest", "blocked"]), purpose: purposeLine }).strict(),
   z.object({ advice: z.enum([
@@ -38,6 +40,7 @@ export type RoutingClarification = z.infer<typeof routingClarification>;
 
 export function describeClarification({ advice }: RoutingClarification) {
   switch (advice) {
+    case "deferred": return "A reference is waiting for the selected discussion. Delivery is not confirmed.";
     case "plan": return "No open discussion matches this request. You can ask for a new plan.";
     case "history-unknown": return "DearBuild cannot verify whether this comment was sent before.";
     case "purpose-unknown": return "Each open discussion needs a distinct purpose confirmed by you.";
@@ -53,10 +56,12 @@ export const routingHeader = "x-dearbuild-routing";
 export const routingCommand = z.discriminatedUnion("operation", [
   z.object({operation:z.literal("compare"), input:routingPreviewRequest}).strict(),
   z.object({operation:z.literal("choose"), input:routingPreviewRequest, answer:clarificationAnswer}).strict(),
+  z.object({operation:z.literal("defer"), input:routingPreviewRequest, answer:z.object({reservation:z.string().uuid()}).strict()}).strict(),
+  z.object({operation:z.literal("cancel-wait"), input:routingPreviewRequest, id:z.string().uuid()}).strict(),
   z.object({operation:z.literal("confirm"), input:routingPreviewRequest, answer:confirmReference}).strict(),
   z.object({operation:z.literal("recover"), eventId:routingPreviewRequest.shape.eventId}).strict(),
 ]);
 export type RoutingCommand = z.infer<typeof routingCommand>;
 export const routingResponse = z.union([
-  routingClarification, routingOffer, z.enum(["changed","busy","queued","held","uncertain","confirmed","rejected"]),
+  routingClarification, routingOffer, z.enum(["changed","busy","queued","held","uncertain","confirmed","rejected","cancelled"]),
 ]).nullable();
