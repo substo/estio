@@ -4,9 +4,11 @@ Updated 2026-11-08. This is the task/status source of truth; [architecture and d
 
 ## DearBuild owner workflow (22 December 2026, production)
 
-The release keeper accepted `a83487859` on blue with build `po7Xg-LsIFDzqa2NkuVWR`. Both post-switch samples passed. The previous release `4f6b123f7` introduced the owner workflow. The signed-in owner saw Ask only, Review plan and Autonomous. The updated Mac relay reported all six configured task routes. The checks sent no live AI request.
+The release keeper accepted `0be6f4144` on green with build `Zro41UVjWv5xiHNJJq8hM`. Both post-switch samples passed. Migration `20261222120000_dearbuild_task_access` added two nullable columns. The ledger showed one application and no unfinished migrations. The queue and claims stayed empty during deployment.
 
-A separate supervised Review plan returned to the signed-in dashboard. It proposed explaining gaps in release history while preserving verified entries. DearBuild held the plan for product selection. The task checkout stayed clean. The run did not establish the cause of the live warning. [Full access for new tasks](2026-12-20-dearbuild/ask-ai-t3-mcp.md#full-access-for-new-tasks) remains a local candidate.
+An earlier supervised Review plan proposed explaining gaps in release history. DearBuild held it for product selection. The run did not establish the cause of the live warning. The signed-in dashboard now offers **Replan with full request** on that conversation. The check left it untouched. See [request recovery](2026-12-21-dearbuild/task-questions.md) before resuming.
+
+The web release supports [Full access for new tasks](2026-12-20-dearbuild/ask-ai-t3-mcp.md#full-access-for-new-tasks). At web acceptance the previous relay was online and reported no command access mode. The switch requires a separate T3 grant on the Mac. Existing tasks keep their original permissions. Ask only stays supervised.
 
 The [release reader correction](2026-12-21-dearbuild/change-history.md#prebuilt-release-evidence-on-22-december) restored **Work → Recent changes**. Signed-in checks found 128 entries across six pages, newest first. The list still warns about incomplete history. The visible window does not cover every earlier release.
 
