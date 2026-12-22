@@ -57,7 +57,51 @@ function ShareFeature({link}:{link:string}) {
   </div>;
 }
 
-function FeatureDecision({detail,change,back}:{detail:Detail;change:(value:Manage)=>void;back:()=>void}) {
+type FeatureView = Extract<ProjectReply,{kind:"detail"}>;
+
+function AskAboutDecision({view,send}:{view:FeatureView;send:(input:ProjectCommand)=>void}) {
+  const [question,setQuestion]=useState("");
+  const sending=useRef(false);
+  const {detail}=view;
+  if(!detail.controls || !detail.target) return null;
+  if(view.answer) {
+    const {answer}=view;
+    return <section aria-label="Codex response" tabIndex={-1} className="grid gap-2 border-t pt-3">
+      <h4 className="font-semibold">Your question</h4>
+      <p className="whitespace-pre-wrap">{view.question}</p>
+      {answer.status==="answered"?<>
+        <h4 className="font-semibold">Codex answer</h4>
+        <p className="whitespace-pre-wrap">{answer.text}</p>
+        <p className="text-sm">Based on decision {detail.history[0].number} · {detail.history[0].source}</p>
+      </>:<p role="alert">{answer.status==="uncertain"?
+        "Codex may have received this question. DearBuild will not send it again automatically.":
+        "The question was not sent. Reopen this feature to check access and the latest decision."}</p>}
+      {answer.status==="answered" && <FormButton size="sm" onClick={()=>send({
+        action:"open",project:detail.project,feature:detail.target!.id,
+      })}>Ask another question</FormButton>}
+    </section>;
+  }
+  const invite=view.invitation;
+  if(!invite) return null;
+  return <details>
+    <summary className="cursor-pointer font-medium">Ask Codex about this decision</summary>
+    <form className="mt-3 grid min-w-0 gap-2" onSubmit={event=>{
+      event.preventDefault();
+      if(sending.current || !question.trim()) return;
+      sending.current=true;
+      send({action:"ask",project:detail.project,token:invite.token,question});
+    }}>
+      <label>Your question<textarea className={field} required maxLength={8000} rows={3}
+        autoComplete="off" value={question} onChange={event=>setQuestion(event.target.value)}/></label>
+      <p className="text-sm">Send your question and decision {detail.history[0].number}, including its reason and source,
+        to {invite.model} via {invite.provider}. Codex can read project files. This starts a new read-only conversation.</p>
+      <FormButton type="submit" disabled={!question.trim()}>Send question</FormButton>
+    </form>
+  </details>;
+}
+
+function FeatureDecision({view,send,change,back}:{view:FeatureView;send:(input:ProjectCommand)=>void;change:(value:Manage)=>void;back:()=>void}) {
+  const {detail}=view;
   const [withdraw,setWithdraw]=useState(false);
   const [draft,setDraft]=useState<Extract<Manage,{action:"decision"}>>();
   const current=detail.history[0];
@@ -75,6 +119,7 @@ function FeatureDecision({detail,change,back}:{detail:Detail;change:(value:Manag
       <p>Reason · {current.reason}</p>
       <p>Source · {current.source}</p>
     </>}
+    <AskAboutDecision view={view} send={send}/>
     <div className="flex flex-wrap items-start gap-2">
       <ShareFeature link={featureLink(detail.project,target.id)}/>
       <FormButton size="sm" onClick={back}>Back to project</FormButton>
@@ -230,10 +275,12 @@ export function ProjectConsole({request}:{request:ProjectClient}) {
   const [view,setView]=useState<ProjectReply>();
   const [busy,setBusy]=useState(false);
   const [failed,setFailed]=useState(false);
+  const [asking,setAsking]=useState(false);
   const active=useRef(0);
   const heading=useRef<HTMLHeadingElement>(null);
   async function send(input:ProjectCommand) {
     const id=++active.current;
+    setAsking(input.action==="ask");
     setBusy(true);
     setFailed(false);
     setView(undefined);
@@ -261,11 +308,16 @@ export function ProjectConsole({request}:{request:ProjectClient}) {
     window.addEventListener("hashchange",navigate);
     return ()=>{++active.current;window.removeEventListener("hashchange",navigate);};
   },[request]);
-  useEffect(()=>{ if(view||failed) heading.current?.focus(); },[view,failed]);
+  useEffect(()=>{
+    if(view?.kind==="detail" && view.answer) {
+      document.querySelector<HTMLElement>('[aria-label="Codex response"]')?.focus();
+    } else if(view||failed) heading.current?.focus();
+  },[view,failed]);
   return <section className="mx-auto grid max-w-2xl min-w-0 gap-4 p-4 [overflow-wrap:anywhere]" aria-busy={busy}>
     <h2 className="text-xl font-semibold" tabIndex={-1} ref={heading}>{view?.kind==="detail"?view.detail.brief.name:"Projects"}</h2>
-    {busy && <p role="status">Checking access…</p>}
-    {failed && <p role="alert">Cannot confirm this request. Check access and reopen the project before trying again.</p>}
+    {busy && <p role="status">{asking?"Checking the decision and waiting for Codex…":"Checking access…"}</p>}
+    {failed && <p role="alert">{asking?"Cannot confirm the answer. Reopen the feature to check access and the current decision. No automatic retry.":
+      "Cannot confirm this request. Check access and reopen the project before trying again."}</p>}
     {!busy && view?.kind!=="list" && <FormButton onClick={()=>{if(location.hash) history.replaceState(null,"",location.pathname); void send({action:"list"});}}>All projects</FormButton>}
     {view?.kind==="list" && <>
       <OpenFeature open={send}/>
@@ -312,7 +364,7 @@ export function ProjectConsole({request}:{request:ProjectClient}) {
       </>}
     </section>}
     {view?.kind==="detail" && <>
-      <FeatureDecision detail={view.detail} back={()=>send({action:"open",project:view.detail.project})} change={command=>send({
+      <FeatureDecision view={view} send={send} back={()=>send({action:"open",project:view.detail.project})} change={command=>send({
         action:"manage",project:view.detail.project,generation:view.detail.controls!.generation,command
       })}/>
       {view.detail.target ? <RecentWork detail={view.detail}/> :

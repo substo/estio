@@ -4,6 +4,7 @@ import type { Prisma, PrismaClient } from "@prisma/client";
 import { z } from "zod";
 import { administer, command, listProjects, readProject } from "./connector";
 import { ownerWork } from "./work";
+import { offerQuestion, type QuestionChannel } from "./console-question";
 import { reviewPageMap } from "./page-map";
 import { brief, previewProject, projectId, registerProject, type Registration } from "./onboard";
 
@@ -17,6 +18,8 @@ export type Session = {
 const select = z.object({action:z.literal("open"),project:projectId,feature:z.string().uuid().optional(),page:z.string().regex(/^[a-f0-9]{64}$/).optional()}).strict();
 const request = z.discriminatedUnion("action",[
   select,
+  z.object({action:z.literal("ask"),project:projectId,token:z.string().uuid(),
+    question:z.string().min(1).max(8000).refine(q=>!!q.trim() && !/[\0\ud800-\udfff]/u.test(q))}).strict(),
   z.object({action:z.literal("list")}).strict(),
   z.object({action:z.literal("preview"),source:z.string().max(180),brief}).strict(),
   z.object({action:z.literal("confirm"),token:z.string().uuid()}).strict(),
@@ -28,7 +31,8 @@ export type ProjectCommand=z.infer<typeof request>;
 
 // One console per authenticated host session. Never mount this on the Estio
 // operator endpoint. No browser path, repository URL, role or actor is trusted.
-export async function projectConsole(db:PrismaClient,authorize:(tx?:Prisma.TransactionClient)=>Promise<Session>) {
+export async function projectConsole(db:PrismaClient,authorize:(tx?:Prisma.TransactionClient)=>Promise<Session>,
+  channel?:QuestionChannel) {
   const {user,version}=await authorize();
   function requireValid(value:unknown):asserts value {
     if(!value) throw Error("Project access changed");
@@ -40,8 +44,12 @@ export async function projectConsole(db:PrismaClient,authorize:(tx?:Prisma.Trans
   }
   type Preview=ReturnType<typeof previewProject>;
   let proposal:{token:string;draft:Preview;at:number;checkout:string}|undefined;
+  type Offer = NonNullable<Awaited<ReturnType<typeof offerQuestion>>>;
+  let offer:{project:string;feature:string;value:Offer}|undefined;
+  const latestInvitation=()=>offer?.value.summary;
+  let visiting=new AbortController();
   let pageOffer:{token:string;expires:number;review:Awaited<ReturnType<typeof reviewPageMap>>["review"]}|undefined;
-  async function open(session:Session,project:string,page?:string,feature?:string) {
+  async function open(session:Session,project:string,page?:string,feature?:string,visit?:AbortSignal) {
     const map=await readProject(db,user,project,page,feature);
     const [record]=await db.$queryRaw<{brief:unknown;role:string;membership:string;repository:string;generation:string;paused:boolean;daily:number;days:number}[]>`
       SELECT p.brief,m.role::text AS role,m."reviewVersion" AS membership,p.repository,p.generation,p.paused,p.daily_limit AS daily,p.retention_days AS days
@@ -68,16 +76,39 @@ export async function projectConsole(db:PrismaClient,authorize:(tx?:Prisma.Trans
         AND m."reviewVersion"=${record.membership}::uuid AND m.role='OWNER' AND m."revokedAt" IS NULL`;
     requireValid(active?.ok);
     const changed=session.sources.some(s=>s.repository===repository && s.revision!==map.revision);
+    const last=map.history[0];
+    if(channel && visit && !paused && !changed && map.target && last?.rule && last.version===map.target.version) {
+      const rule={feature:map.target.id,version:last.version,number:last.number,
+        rule:last.rule,reason:last.reason,source:last.source};
+      const value=await offerQuestion(db,channel,session,{
+        project,revision:map.revision,repository,generation,membership:record.membership,rule,
+      },current);
+      if(value && !visit.aborted) offer={project,feature:map.target.id,value};
+    }
     return {...base,controls:{repository,generation,paused,daily,days,devices,reviewers,work,changed}};
   }
   return async (input:ProjectCommand)=>{
     const value=request.parse(input);
+    const selected=offer;
+    offer=undefined;
+    visiting.abort();
+    visiting=new AbortController();
+    const visit=visiting.signal;
     const offered=pageOffer;
     pageOffer=undefined;
     const session=await current();
     const confirmSession=async(tx?:Prisma.TransactionClient)=>{
       requireValid(isDeepStrictEqual(await authorize(tx),session));
     };
+    if(value.action==="ask") {
+      requireValid(selected && selected.project===value.project && selected.value.summary.token===value.token);
+      const answer=await selected.value.ask(value.question,visit);
+      requireValid(!visit.aborted);
+      const detail=await open(session,value.project,undefined,selected.feature);
+      await confirmSession();
+      requireValid(detail.controls && await selected.value.stillCurrent() && !visit.aborted);
+      return {kind:"detail",detail,answer,question:value.question} as const;
+    }
     if(value.action==="review-pages") {
       proposal=undefined;
       const {review,changes}=await reviewPageMap(db,session,value.project,value.generation,confirmSession);
@@ -127,9 +158,11 @@ export async function projectConsole(db:PrismaClient,authorize:(tx?:Prisma.Trans
       if(change.action==="export") return {kind:"export",data:JSON.stringify(result,null,2)} as const;
       target=result.featureId ?? undefined;
     }
-    const detail=await open(session,value.project,value.action==="open"?value.page:undefined,value.action==="open"?value.feature:target);
+    const detail=await open(session,value.project,value.action==="open"?value.page:undefined,value.action==="open"?value.feature:target,visit);
     await confirmSession();
-    return {kind:"detail",detail} as const;
+    requireValid(!visit.aborted);
+    const invitation=latestInvitation();
+    return {kind:"detail",detail,...(invitation?{invitation}:{})} as const;
   };
 }
 export type ProjectClient=Awaited<ReturnType<typeof projectConsole>>;

@@ -4,7 +4,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:http";
-import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import test from "node:test";
 import { z } from "zod";
@@ -13,12 +13,14 @@ import { independentDatabase } from "./isolated.test.fixture";
 import { listenProjects } from "./listener";
 import { previewProject, registerProject } from "./onboard";
 import { startProjectQuestion } from "./first-question";
+import { desktopConsole } from "./desktop";
+import { connectQuestionChannel } from "./console-channel";
 import { privateLedger } from "../../../lib/build/first-question-ledger.test.fixture";
 
 test("an isolated Codex app server reads the current project rule and loses access on revocation", async t => {
   const bin = process.env.DEARBUILD_TEST_PG_BIN, cli = process.env.DEARBUILD_TEST_CODEX_BIN;
   assert.ok(bin && cli && cli.startsWith("/") && process.platform === "darwin" && process.env.NODE_ENV === "test");
-  const { db, device: connector, dir, sql } = await independentDatabase(t, bin);
+  const { db, device: connector, dir, sql, token } = await independentDatabase(t, bin);
   const root = realpathSync(dir);
   const home = root + "/home", repo = root + "/repo", keys = root + "/device", socket = root + "/connector.sock";
   for (const path of [home, repo, keys]) mkdirSync(path, { mode: 0o700 });
@@ -52,14 +54,26 @@ test("an isolated Codex app server reads the current project rule and loses acce
   writeFileSync(keys + "/profile.json", JSON.stringify({ ...pair, version: 1, device, generation, project, repository }), { mode: 0o600 });
 
   const requests: string[] = [];
+  let hold:Promise<void>|undefined;
+  const answer = "Keep the original video and the editor’s notes. <b>Decision 3</b>";
   const simulator = createServer(async (req, res) => {
     const chunks: Buffer[] = [];
     for await (const part of req) chunks.push(part);
     if (req.method !== "POST" || req.url !== "/v1/responses") { res.writeHead(404).end(); return; }
     requests.push(Buffer.concat(chunks).toString("utf8"));
+    if(hold) await hold;
     res.writeHead(200, { "content-type": "text/event-stream" });
-    const response = { id: "resp_fixture", status: "completed", output: [] };
-    res.end("event: response.completed\ndata: " + JSON.stringify({ type: "response.completed", response }) + "\n\n");
+    const item={id:"msg_fixture",type:"message",role:"assistant",phase:"final_answer",
+      status:"completed",content:[{type:"output_text",text:answer,annotations:[]}]};
+    const response = { id: "resp_fixture", status: "completed", output: [item] };
+    const events=[
+      {type:"response.created",response:{id:response.id,status:"in_progress",output:[]}},
+      {type:"response.output_item.added",output_index:0,item:{...item,status:"in_progress",content:[]}},
+      {type:"response.output_text.delta",item_id:item.id,output_index:0,content_index:0,delta:answer},
+      {type:"response.output_item.done",output_index:0,item},
+      {type:"response.completed",response},
+    ];
+    res.end(events.map(event=>"event: "+event.type+"\ndata: "+JSON.stringify(event)+"\n\n").join(""));
   });
   simulator.listen(0, "127.0.0.1");
   await once(simulator, "listening");
@@ -98,7 +112,7 @@ test("an isolated Codex app server reads the current project rule and loses acce
       return message.result as unknown;
     }
   }
-  const timer = setTimeout(() => child.kill(), 45000);
+  const timer = setTimeout(() => child.kill(), 90000);
   try {
     await rpc("initialize", { clientInfo: { name: "dearbuild_offline", version: "1" }, capabilities: { experimentalApi: true } });
     child.stdin.write('{"jsonrpc":"2.0","method":"initialized"}\n');
@@ -137,7 +151,7 @@ test("an isolated Codex app server reads the current project rule and loses acce
       checkout: { project, repository, revision, harness: "external" as const }, feature, version: 1,
       question: "What happens if I import the same video twice?", model: "local-test", provider: "fixture",
     };
-    const {ledger, generation: ledgerGeneration} = privateLedger(t);
+    const {ledger, generation: ledgerGeneration, directory:ledgerDirectory} = privateLedger(t);
     const authorization = () => ({approval:randomUUID(),reservation:randomUUID(),root:repo,
       generation:ledgerGeneration, input:structuredClone(input), expires:Date.now()+60000});
     let active = authorization();
@@ -171,18 +185,94 @@ test("an isolated Codex app server reads the current project rule and loses acce
     assert.deepEqual(JSON.parse(text.split("\n")[2]), { feature, version: 1, number: 3, ...newest });
     assert.ok(!text.includes(project) && !text.includes(publicKey) && !text.includes(decision.source) &&
       !text.includes(corrected.rule) && !text.includes(device) && !text.includes(generation));
-    await administer(db, project, "alice", { action: "revoke", id: device });
+    sql("-c",`INSERT INTO build_directory.source(account,repository,checkout,revision)
+      VALUES ('alice','${repository}','${repo}','${revision}')`);
+    const serverHome=root+"/console";
+    mkdirSync(serverHome,{mode:0o700});
+    copyFileSync(home+"/config.toml",serverHome+"/config.toml");
+    const path=serverHome+"/codex.sock";
+    const server=spawn("/usr/bin/sandbox-exec",["-p",policy+'(allow network-bind network-inbound (local unix-socket))',
+      realpathSync(cli),"app-server","--listen","unix://"+path],{
+      cwd:repo,env:{...env,HOME:serverHome,CODEX_HOME:serverHome,TMPDIR:serverHome},stdio:"ignore",
+    });
+    const ended=once(server,"close");
+    t.after(async()=>{server.kill();await ended;});
+    for(let i=0;i<100 && !existsSync(path) && server.exitCode===null;i++) await new Promise(r=>setTimeout(r,50));
+    assert.ok(existsSync(path));
+    const file=root+"/questions.json";
+    writeFileSync(file,JSON.stringify({
+      user:"alice",project,root:repo,device,provider:input.provider,model:input.model,
+      generation:ledgerGeneration,ledgerDirectory,socket:path,socketUid:process.getuid!(),
+    }),{mode:0o600});
+    chmodSync(file,0o644);
+    await assert.rejects(connectQuestionChannel(file));
+    chmodSync(file,0o600);
+    const {channel,close}=await connectQuestionChannel(file);
+    t.after(close);
+    const desktop=await desktopConsole(db,token("alice"),{channel,headless:true,width:390});
+    t.after(()=>desktop.close());
+    const page=desktop.page;
+    page.setDefaultTimeout(10000);
+    await page.getByRole("button",{name:"Independent · OWNER"}).click();
+    await page.getByRole("link",{name:/^Import ·/}).click();
+    const disclosure=page.getByText("Ask Codex about this decision",{exact:true});
+    await disclosure.press("Enter");
+    const field=page.getByLabel("Your question",{exact:true});
+    const send=page.getByRole("button",{name:"Send question"});
+    assert.ok(await send.isDisabled());
+    const ownerQuestion="What will happen to my notes?\nPlease use the current rule.";
+    await field.fill(ownerQuestion);
+    assert.match(await page.locator("body").innerText(),/local-test via fixture/);
+    assert.equal(requests.length,1);
+    await send.press("Enter");
+    const result=page.getByRole("region",{name:"Codex response"});
+    await result.waitFor();
+    assert.ok((await result.textContent())?.includes(answer));
+    assert.ok((await result.textContent())?.includes(ownerQuestion));
+    assert.match(await result.innerText(),/Based on decision 3 · Owner clarification/);
+    assert.equal(await result.locator("b").count(),0);
+    assert.ok(await result.evaluate(node=>document.activeElement===node));
+    assert.equal(requests.length,2);
+    const sent=JSON.parse(requests[1]).input.filter((m:{role:string})=>m.role==="user").at(-1).content.at(-1).text;
+    assert.ok(sent.endsWith("\n\n"+ownerQuestion));
+    assert.deepEqual(JSON.parse(sent.split("\n")[2]),{feature,version:1,number:3,...newest});
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    await page.setViewportSize({width:1360,height:940});
+    await result.getByRole("button",{name:"Ask another question"}).click();
+    await disclosure.click();
+    await field.fill("Do not send this after a correction.");
+    await administer(db,project,"alice",{action:"decision",feature,version:1,previous:3,...decision});
+    await send.click();
+    await page.getByRole("alert").waitFor();
+    assert.equal(requests.length,2);
+    assert.ok(!(await page.locator("body").innerText()).includes(answer));
+    await page.getByRole("button",{name:"All projects"}).click();
+    await page.getByRole("button",{name:"Independent · OWNER"}).click();
+    await page.getByRole("link",{name:/^Import ·/}).click();
+    await disclosure.click();
+    await field.fill("Withhold the answer after revocation.");
+    let release!:()=>void;
+    hold=new Promise<void>(resolve=>{release=resolve;});
+    try {
+      await send.click();
+      for(let i=0;i<200 && requests.length<3;i++) await new Promise(resolve=>setTimeout(resolve,50));
+      assert.equal(requests.length,3);
+      await administer(db, project, "alice", { action: "revoke", id: device });
+    } finally {release();}
+    await page.getByRole("alert").waitFor();
+    assert.ok(!(await page.locator("body").innerText()).includes(answer));
+    await desktop.close();
     active = authorization();
     assert.deepEqual(await startProjectQuestion(host, input), {status:"withheld"});
     assert.equal(methods.filter(m => m==="turn/start").length, 1);
-    assert.equal(requests.length, 1);
+    assert.equal(requests.length, 3);
     for (const [id, event] of [[second, refreshed.event], [threadId, randomUUID()]]) {
       const denied = await call("dearbuild_read_guidance", { ...args, event }, id);
       refused.parse(denied);
       assert.ok(!JSON.stringify(denied).includes(decision.rule));
     }
     const count = (where: string) => sql("-Atc", "SELECT count(*) FROM build_connection.entry WHERE " + where).toString().trim();
-    assert.equal(count("operation='read-guidance'"), "4");
+    assert.equal(count("operation='read-guidance'"), "6");
     assert.equal(count("operation NOT IN ('negotiate','read-context','read-guidance')"), "0");
   } finally {
     child.stdin.end();

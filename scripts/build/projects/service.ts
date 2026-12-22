@@ -37,9 +37,16 @@ async function main() {
       console.log(JSON.stringify(await sweepProjects(db)));
     } else if(mode==="console") {
       const {desktopConsole}=await import("./desktop");
-      const window=await desktopConsole(db,await login());
-      await Promise.race([window.closed,stopSignal()]);
-      await window.close();
+      const credential=await login();
+      const config=process.env.DEARBUILD_PROJECT_QUESTION_FILE;
+      const connection=config ? await (await import("./console-channel")).connectQuestionChannel(config).catch(()=>{
+        console.warn("Codex is unavailable. Opening the project console without questions.");
+      }) : undefined;
+      try {
+        const window=await desktopConsole(db,credential,{channel:connection?.channel});
+        await Promise.race([window.closed,stopSignal()]);
+        await window.close();
+      } finally {connection?.close();}
     } else if(mode==="http"||mode==="socket") {
       const port=Number(process.env.DEARBUILD_CONNECTOR_PORT??0);
       if(!Number.isInteger(port) || port<0 || port>65535) throw Error();

@@ -90,7 +90,7 @@ The [Codex acceptance test](../../scripts/build/projects/codex.acceptance.ts) ru
 
 The first thread discovered only the two read tools. It retrieved the project brief and the approved rule, reason and source. An exact retry kept one receipt. Correcting the rule invalidated that receipt without changing the feature version. A fresh thread retrieved decision 2.
 
-The [first question](#use-an-approved-rule-in-the-first-question) test then introduced a correction between two reads of decision 2. The host withheld that question. A fresh thread sent decision 3 and the exact question once to the simulator. The test inspected the actual request body. Device revocation blocked a new submission, a fresh read and a retry. The database retained four guidance reads and no work or evidence submissions.
+The [first question](#use-an-approved-rule-in-the-first-question) test then introduced a correction between two reads of decision 2. The host withheld that question. A fresh thread sent decision 3 and the exact question once to the simulator. The test inspected the actual request body. The console also sent an owner question and withheld a subsequent reply after device revocation. Revocation blocked a new submission, a fresh read and a retry. The database retained six guidance reads and no work or evidence submissions.
 
 Run on a Mac with a trusted Codex executable and the local test database tools. The test requires the experimental app server interface and macOS sandbox support. It fails if the prerequisites are missing.
 
@@ -114,7 +114,7 @@ The host records digests of the approval, reservation, thread and read event in 
 
 The optional `checkout` field on a v1 guidance read contains project, repository, revision and harness. The connector checks all four under the same project lock as the feature and rule. Rechecking the same event requires the same decision. A corrected rule, changed project map or lost grant stops the read. The host sends only the selected evidence and question in the user message. The project service never receives the question. A later registration can use the bound receipt under the usual limits. Earlier clients can still omit the field.
 
-This is a point-in-time check. An owner can revoke access after the final read. A recipient can retain information already sent. The host must authorize disclosure separately. This adapter does not authorize edits. It has no production launcher or connection to a live model. The test uses synthetic authority. A real deployment still needs independent owner authentication, protected enrollment, account isolation and a real second repository.
+This is a point-in-time check. An owner can revoke access after the final read. A recipient can retain information already sent. The host must authorize disclosure separately. This adapter does not authorize edits. The [optional console connection](#ask-codex-about-a-decision) stays off by default. The test uses synthetic authority. A real deployment still needs independent owner authentication, protected enrollment, account isolation and a real second repository.
 
 The local run passed 42 checks with zero skips. It included the five independent project test files, the Codex acceptance test, the [ledger tests](../../scripts/build/first-question-ledger.test.ts) and three new-conversation database suites. The [host tests](../../scripts/build/projects/first-question.test.ts) reopened the ledger after a lost reply. Reusing the approval or reservation did not send a second prompt. The device tests checked both harness labels and older requests without the checkout field. Strict TypeScript passed on the eight changed TypeScript files and their imports. Prisma retained the existing `SetNull` warning.
 
@@ -175,6 +175,41 @@ At `a1424494a`, the three project journeys and 11 release evidence tests passed 
 The restore test registered **Verify retained notes** against decision 2 for version 3. The second project stayed closed. Two local MCP client profiles used the same test driver. Tests used temporary keys, sample repositories, and a disposable database. No live accounts, T3 tasks or installations changed.
 
 Strict TypeScript passed for 291 changed files and their imports with a private Prisma client. The instrumentation entry was excluded. The existing Prisma SetNull warning remains.
+
+## Ask Codex about a decision
+
+Open a feature with a current decision as its project owner. Expand **Ask Codex about this decision**. Check the named model and provider. Enter one question and choose **Send question**. Codex receives the decision, reason, source and question. It can read project files. Each submission opens a new read-only conversation. This does not start a Build job or change the Estio relay.
+
+The [console](../../scripts/build/projects/console-question.ts) checks the owner, project, checkout, device and exact rule before sending. The offer expires after five minutes. It accepts one submission. Only the completed answer for that turn appears, as plain text with the original decision number and source. A change to the decision or access can withhold the answer. Closing the window cannot recall a question already sent. After an uncertain reply, check the device records before making a new request.
+
+### Optional operator setup
+
+1. Follow the [independent enrollment procedure](#use-an-approved-rule-in-the-first-question). Use a separate, restricted Codex environment. Keep the console database login, owner credentials, ledger and unrelated files inaccessible to the model. Do not connect a shared interactive server.
+2. Start the dedicated server with `codex app-server --listen unix:///absolute/private/path/codex.sock`. Restrict access to the console and the operator. The [connector](../../scripts/build/projects/console-channel.ts) checks the directory owner and pins the socket. On macOS it also checks the private Codex daemon directory and the target of the generated link. The console must have permission to connect.
+3. Give the console account a private JSON file with mode `0600`. Set `DEARBUILD_PROJECT_QUESTION_FILE` to its absolute path for the console process only. Use the exact field names below. Replace all sample values with the approved enrollment. Use the generation returned by `provisionFirstQuestionLedger`, separate from the device policy generation.
+
+```json
+{
+  "user": "sample-owner",
+  "project": "project-e314b0ae-1e28-4e42-885c-bea3a3917193",
+  "device": "8bdc37ac-ec1f-42bd-a277-55b2004d5a28",
+  "provider": "fixture",
+  "model": "local-test",
+  "root": "/absolute/private/checkout",
+  "ledgerDirectory": "/absolute/private/ledger",
+  "generation": "eb2078ab-e967-45e8-843c-215181f235c9",
+  "socket": "/absolute/private/path/codex.sock",
+  "socketUid": 501
+}
+```
+
+4. Start the usual signed-in `console` command. Opening the feature sends no model prompt. If the socket is unavailable at startup, the console remains available without questions. Close the console and remove the setting to disconnect. Stop the dedicated server separately.
+
+### Console verification
+
+The [offline journey](../../scripts/build/projects/codex.acceptance.ts) used two isolated Codex processes, temporary credentials, a simulated model and disposable PostgreSQL. At 390 px, Chrome submitted one question by keyboard and displayed the literal answer and source without horizontal overflow. At 1360 px, a changed decision blocked a stale question. Revoking the device before the next reply prevented display. The connector recorded no work. The [reply checks](../../scripts/build/projects/console-question.test.ts) excluded other turns, commentary, tool results and incomplete replies.
+
+The combined run passed all 44 checks in 11 files with zero skips. Strict TypeScript passed on nine changed files and imports. The existing Prisma `SetNull` warning remains. No live model or production account participated. The test created its own private channel. It did not install a persistent service or verify access across separate operating system accounts.
 
 ## Share a feature in the project console
 
