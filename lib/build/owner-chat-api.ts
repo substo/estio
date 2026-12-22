@@ -30,12 +30,14 @@ export const taskDefaults = z.object({
 const settingsVersion = z.string().regex(/^[a-f0-9]{64}$/);
 export type TaskDefaults = z.infer<typeof taskDefaults>;
 const browse = z.object({
+  product: chatProduct.optional(),
   action: z.literal("browse"), kind: z.enum(["active", "chats"]), app: edition.nullable(),
   before: z.object({ updated: z.string().datetime({precision:3}), id: uuid }).strict().nullable(),
 }).strict();
 export type BrowseChats = z.infer<typeof browse>;
 const historyIndex = z.number().int().min(0).max(26); // 512 actions + 128 releases + 2 earlier records
 const changeRequest = z.object({
+  product: chatProduct.optional(),
   action:z.literal("changes"), app:edition.nullable(), index:historyIndex, version:settingsVersion.nullable(),
 }).strict();
 export type ChangeRequest = z.infer<typeof changeRequest>;
@@ -53,7 +55,9 @@ export const chatRequest = z.discriminatedUnion("action", [
     action: z.literal("send"), task: taskCommand.optional(), threadId: uuid, turnId: uuid, previous: uuid.nullable(),
     question, app: edition, product: chatProduct.nullable(), model: chatModel, fromChat:fromChat.optional(),
   }).strict(),
-]).refine(input=>input.action !== "changes" || (input.index === 0) === (input.version === null))
+]).refine(input => !(input.action === "changes" || input.action === "browse") || !input.product ||
+  (!!input.app && (input.action !== "browse" || input.kind === "chats")))
+.refine(input=>input.action !== "changes" || (input.index === 0) === (input.version === null))
 .refine(input => input.action !== "send" || !input.fromChat ||
   (input.previous === null && input.threadId !== input.fromChat.threadId && input.task?.stage === "plan" &&
    !input.task.reviseFrom && input.task.options.mode === "review" && input.task.options.execution === "adaptive" &&
@@ -83,12 +87,14 @@ const turn = z.object({
 }).strict().refine(t => (t.status === "answered") === (t.answer !== null) &&
   (!t.askInput || (!t.workflow && t.status === "sending")));
 const summary = z.object({
+  productRevision: chatProduct.shape.revision.optional(),
   askWaiting:z.enum(["answer","native","submitted"]).optional(),
   id: uuid, title: z.string().min(1).max(200), app: edition, productId: id.nullable(),
   task: z.object({ label: prose(100), state: z.enum(["attention","running","done"]) }).strict().optional(),
   model: chatModel, updated: z.string().datetime(),
 }).strict();
 const change = z.object({
+  product: chatProduct.optional(),
   thread: uuid.nullable(), app: z.enum(["estio","substo","both","platform"]),
   serving: z.boolean().optional(), publishedIn: revision.optional(), at: z.string().datetime(), revision,
   what: prose(500), why: prose(500), how: prose(500), checks: prose(500),
@@ -96,7 +102,7 @@ const change = z.object({
   state: z.enum(["committed", "pushed", "requested", "published"]),
 }).strict().refine(c => !c.verification || (!!c.thread && (c.app==="estio" || c.app==="substo")));
 export const chatSnapshot = z.object({
-  history: z.object({app:edition.nullable(), index:historyIndex, version:settingsVersion, more:z.boolean()}).strict().optional(),
+  history: z.object({product:chatProduct.optional(), app:edition.nullable(), index:historyIndex, version:settingsVersion, more:z.boolean()}).strict().optional(),
   page: z.object({ request: browse, more: z.boolean() }).strict().optional(),
   preferences:z.object({version:settingsVersion, settings:taskDefaults.nullable()}).strict().optional(),
   directOnly: z.literal(true).optional(),
@@ -118,5 +124,14 @@ export const chatSnapshot = z.object({
   }).nullable(),
 }).strict().refine(data=>!data.history || (!data.page && data.thread === null && !data.threads.length &&
   !!data.changes && (!data.history.more || data.changes.length === 24) && (!data.history.index || !!data.changes.length) &&
-  data.changes.every(row=>!data.history!.app || row.app==="both" || row.app===data.history!.app)));
+  data.changes.every(row=>!data.history!.app || row.app==="both" || row.app===data.history!.app)))
+.refine(data => {
+  const request = data.page?.request;
+  if (request?.product && (!request.app || request.kind !== "chats" || data.thread || data.changes ||
+      data.threads.some(row => row.app !== request.app || row.productId !== request.product!.id ||
+        !row.productRevision || row.productRevision > request.product!.revision))) return false;
+  const filter = data.history?.product;
+  return !filter || (!!data.history?.app && !!data.changes && data.changes.every(row =>
+    !!row.thread && row.app === data.history!.app && row.product?.id === filter.id && row.product.revision <= filter.revision));
+});
 export type ChatSnapshot = z.infer<typeof chatSnapshot>;

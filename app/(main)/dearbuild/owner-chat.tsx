@@ -20,6 +20,10 @@ type Edition = ChatSummary["app"];
 type OwnerChatProps = {
   visible?: boolean;
   onAttention?: (needed:boolean) => void;
+  onAvailable?: (ready:boolean) => void;
+  linked?: { product: LookupProduct; app: Edition };
+  returnProduct?: () => void;
+  allChats?: () => void;
   products?: LookupProduct[];
   refreshProducts?: () => void;
   contextRequest?: number;
@@ -64,10 +68,14 @@ function ModeOptions() {
   return <><option value="ask">Ask only</option><option value="review">Review plan</option><option value="auto">Autonomous</option></>;
 }
 
-export function OwnerChat({ visible = true, onAttention, products, refreshProducts, contextRequest = 0, navigate, view, app, product, draft, setDraft }: OwnerChatProps) {
+export function OwnerChat({ visible = true, onAttention, onAvailable, linked, returnProduct, allChats, products, refreshProducts, contextRequest = 0, navigate, view, app, product, draft, setDraft }: OwnerChatProps) {
   const [homeThread, setHomeThread] = useState<string>();
+  const changeOpener = useRef<HTMLElement | null>(null);
   const changeHeading = useRef<HTMLHeadingElement>(null);
-  const [selection, setSelection] = useState<ChatSummary>();
+  const [picked, setPicked] = useState<{ chat: ChatSummary; scope?: OwnerChatProps["linked"] }>();
+  const selection = picked?.scope === linked ? picked?.chat : undefined;
+  const setSelection = (chat?: ChatSummary) => setPicked(chat && { chat, scope: linked });
+  const [showChanges, setShowChanges] = useState<OwnerChatProps["linked"]>();
   const displayed = view === "home" ? homeThread : view === "chats" ? selection?.id : undefined;
   const session = useOwnerChatSession(displayed, !visible ? undefined : view === "work" ? app ?? "all" : "task");
   const inquiryDraft=useInquiryDraft(session.threads);
@@ -138,8 +146,8 @@ export function OwnerChat({ visible = true, onAttention, products, refreshProduc
   });
   const productKey = product ? `${contextRequest}:${product.id}:${product.revision}` : "";
   const context = product && productKey !== removedProduct ? product : undefined;
-  const linked = linkedEdition(draft);
-  const edition = app ?? localEdition ?? (context && context.app !== "both" ? context.app : linked);
+  const linkApp = linkedEdition(draft);
+  const edition = app ?? localEdition ?? (context && context.app !== "both" ? context.app : linkApp);
   const models = session.snapshot?.models ?? [];
   const plannerModel = routes[savedModels.plan][0];
   const preferredModel = chosenModel || (models.length === 1 ? models[0] : plannerModel);
@@ -171,7 +179,9 @@ export function OwnerChat({ visible = true, onAttention, products, refreshProduc
     } else if (!selection && returnRow.current) {
       const row = chatList.current?.querySelector<HTMLButtonElement>(`[data-chat-id="${CSS.escape(returnRow.current)}"]`);
       returnRow.current = null;
-      (row?.disabled ? headingRef.current : row ?? headingRef.current)?.focus();
+      if (changeOpener.current?.isConnected && !changeOpener.current.closest("[hidden]")) {
+        changeOpener.current.focus();
+      } else (row?.disabled ? headingRef.current : row ?? headingRef.current)?.focus();
     }
   }, [selection, view]);
 
@@ -272,7 +282,7 @@ export function OwnerChat({ visible = true, onAttention, products, refreshProduc
     : !edition ? "Choose Estio or Substo, or paste a link to one app."
     : !currentModel ? "Choose a model for this conversation."
     : context && !isInEdition(context, edition) ? "Choose the product’s edition or remove the product context."
-    : linked && linked !== edition ? `This request uses ${editionName[edition]}. The link points to ${editionName[linked]}.`
+    : linkApp && linkApp !== edition ? `This request uses ${editionName[edition]}. The link points to ${editionName[linkApp]}.`
     : task ? "T3 may ask for permission on the Mac."
     : `New chat uses ${currentModel}.`;
 
@@ -291,7 +301,18 @@ export function OwnerChat({ visible = true, onAttention, products, refreshProduc
   </>;
 
   const active = useChatPages(session.snapshot, session.request, "active", app, view === "work");
-  const history = useChatPages(session.snapshot, session.request, view === "chats" ? "chats" : undefined);
+  const history = useChatPages(session.snapshot, session.request, view === "chats" && visible ? "chats" : undefined,
+    linked?.app, true, linked?.product);
+  const previousLink = useRef(linked);
+  useEffect(() => { onAvailable?.(!!session.snapshot); }, [onAvailable, session.snapshot]);
+  useEffect(() => {
+    if (previousLink.current === linked) return;
+    previousLink.current = linked;
+    changeOpener.current = null;
+    setPicked(previous => previous?.scope === linked ? previous : undefined);
+    returnRow.current = null;
+    if (view === "chats") headingRef.current?.focus();
+  }, [linked, view]);
   const pages = view === "chats" ? history : active;
   const waitingChats = session.snapshot?.threads.filter(item =>
     (!app || app === item.app) && (item.askWaiting === "answer" || item.askWaiting === "native")) ?? [];
@@ -330,21 +351,31 @@ export function OwnerChat({ visible = true, onAttention, products, refreshProduc
     {(view === "work" || pages.error) && pages.controls}
   </section>;
 
-  if (view === "work") return <>{taskList}{session.snapshot?.changes && <RecentChanges title={changeHeading} key={app ?? "all"} app={app ?? null} releaseNotice={session.releaseNotice}
+  const changes = session.snapshot && (session.snapshot.changes || (linked && session.snapshot.routes)) && <RecentChanges title={changeHeading}
+    key={linked ? JSON.stringify([linked.app, linked.product.id, linked.product.revision]) : app ?? "all"}
+    product={linked?.product} app={linked?.app ?? app ?? null} releaseNotice={linked ? undefined : session.releaseNotice}
     snapshot={session.snapshot} read={session.request} refresh={()=>void session.refresh()} busy={!!session.busy}
     open={change => {
       const id = change.thread;
       if (!id) return;
+      changeOpener.current = linked ? document.activeElement?.closest("details")?.querySelector("summary") ?? null : null;
       const chat = session.snapshot?.threads.find(t => t.id === id);
-      if (chat) { focusDetail.current = true; setSelection(chat); navigate?.("chats"); void session.read(id); }
-      else {
-        if (change.app === "both" || change.app === "platform") return;
+      if (chat) {
+        if (linked && (chat.productId !== linked.product.id || chat.app !== linked.app)) return;
         focusDetail.current = true;
-        setSelection({ id, title: change.what, app: change.app, model: "", productId: null, updated: change.at });
+        setSelection({ ...chat, productRevision: change.product?.revision });
         navigate?.("chats");
         void session.read(id);
       }
-    }} />}</>;
+      else {
+        if (change.app === "both" || change.app === "platform") return;
+        focusDetail.current = true;
+        setSelection({ id, title: change.what, app: change.app, model: "", productId: change.product?.id ?? null, productRevision: change.product?.revision, updated: change.at });
+        navigate?.("chats");
+        void session.read(id);
+      }
+    }} />;
+  if (view === "work") return <>{taskList}{session.snapshot?.changes && changes}</>;
 
   if (view === "home") return <section aria-label="Ask AI" className={`${panel} space-y-3 border border-form-line sm:space-y-4`}>
     <div className="flex items-start gap-2.5 sm:gap-3">
@@ -518,18 +549,21 @@ export function OwnerChat({ visible = true, onAttention, products, refreshProduc
     {notices}
   </section>;
 
+  const linkedChanges = linked && showChanges === linked && changes;
+  let conversation: ReactNode;
   if (selection && summary && session.availability !== "disabled") {
+    const earlier = linked && selection.productRevision && selection.productRevision !== linked.product.revision;
     const replyDraft = replies[summary.id] ?? "";
     const replyHint = isOngoing(latest) ? "Wait for the current answer before replying."
       : !online ? "Check the Mac connection in Settings."
       : !replyModelAvailable ? "This conversation’s model is unavailable."
       : !canReply ? "Start a new chat on Home to continue planning."
       : undefined;
-    return <section aria-label="Conversation" className={`${panel} space-y-4`}>
+    conversation = <section aria-label="Conversation" className={`${panel} space-y-4`}>
       <FormButton variant="ghost" size="sm" icon={<ArrowLeft aria-hidden="true" />} onClick={() => {
         returnRow.current = selection.id;
         setSelection(undefined);
-      }}>Back to chats</FormButton>
+      }}>{linked && showChanges === linked ? "Back to changes" : "Back to chats"}</FormButton>
       <div>
         <h2 ref={headingRef} tabIndex={-1} className={`${heading} [overflow-wrap:anywhere]`}>{summary.title}</h2>
         <p className="mt-1 text-sm text-form-muted [overflow-wrap:anywhere]">
@@ -537,6 +571,8 @@ export function OwnerChat({ visible = true, onAttention, products, refreshProduc
         </p>
       </div>
       {notices}
+      {linked && !!earlier &&
+        <p className="text-sm text-form-muted">This conversation used Product revision {selection.productRevision}. The current revision is {linked.product.revision}. Start new work from Product.</p>}
       {readingSelection && !thread && <p role="status" className="text-sm text-form-muted">Loading conversation…</p>}
       {!thread && !readingSelection && <FormButton size="sm" disabled={!!session.busy}
         onClick={() => void session.read(selection.id)}>Check conversation</FormButton>}
@@ -556,29 +592,42 @@ export function OwnerChat({ visible = true, onAttention, products, refreshProduc
         {latest?.status==="sending" && latestInquiry &&
           <OwnerInquiry key={latestInquiry.ref} inquiry={latestInquiry} draft={inquiryDraft(selection.id,latest.id,latestInquiry)}
             disabled={staleDetail || !!session.busy} submit={answers=>void session.answer(selection.id,latest.id,latestInquiry.ref,answers)} />}
-        {planFromAnswer(summary, latest)}
+        {!earlier && planFromAnswer(summary, latest)}
         {latest?.workflow ? <>
           <PauseTask turn={latest} disabled={staleDetail || !!session.busy} pause={action => void session.pause(selection.id, latest.id, action)} />
-          {(latest.status === "answered" || latest.canReplan || (latest.status === "uncertain" && latest.workflow.stage === "ship")) && <TaskAction directOnly={directOnly} releaseNotice={session.releaseNotice} thread={thread} stopped={latest.canReplan} key={latest.id} w={latest.workflow} choices={choices} disabled={staleDetail || !canSend}
+          {!earlier && (latest.status === "answered" || latest.canReplan || (latest.status === "uncertain" && latest.workflow.stage === "ship")) && <TaskAction directOnly={directOnly} releaseNotice={session.releaseNotice} thread={thread} stopped={latest.canReplan} key={latest.id} w={latest.workflow} choices={choices} disabled={staleDetail || !canSend}
             decline={head => void session.decline(selection.id, latest.id, head)} submit={(command, note) => proceed(command, selection.id, note)} />}
           <FormButton size="sm" disabled={!!session.busy} onClick={() => void session.read(selection.id)}>Refresh task</FormButton>
-        </> : !latest?.askInput && <Composer label="Reply" placeholder="Continue this conversation" value={replyDraft}
+        </> : !earlier && !latest?.askInput && <Composer label="Reply" placeholder="Continue this conversation" value={replyDraft}
           setValue={value => setReplies(current => ({ ...current, [summary.id]: value }))}
           ready={!staleDetail && canSend && canReply && replyModelAvailable}
           busy={session.busy?.action === "send" && session.busy.threadId === selection.id} submit={reply} hint={replyHint} />}
       </>}
     </section>;
+    if (!linkedChanges) return conversation;
   }
 
   const conversations = [...pages.rows]
     .sort((a,b) => b.updated.localeCompare(a.updated) || a.id.localeCompare(b.id));
-  return <section aria-label="Chats" className={`${panel} space-y-3`}>
-    <h2 ref={headingRef} tabIndex={-1} className={heading}>Chats</h2>
+  // Keep the selected changes page and expanded row mounted during a detail read.
+  return <>{conversation}<section hidden={!!conversation} aria-label="Chats" className={`${panel} space-y-3`}>
+    <h2 ref={conversation ? undefined : headingRef} tabIndex={-1} className={heading}>{linked ? linked.product.name + " · " + editionName[linked.app] : "Chats"}</h2>
+    {linked && <div className="space-y-2">
+      <p className="text-sm text-form-muted">Only chats and tasks started with this product selected. Earlier revisions are included.</p>
+      <div className="flex flex-wrap gap-2">
+        <FormButton size="sm" icon={<ArrowLeft aria-hidden="true" />} onClick={returnProduct}>Back to Product</FormButton>
+        <FormButton size="sm" onClick={allChats}>All chats</FormButton>
+        {changes && <FormButton size="sm" onClick={() => setShowChanges(showChanges === linked ? undefined : linked)}>
+          {showChanges === linked ? "View linked chats" : "View linked changes"}
+        </FormButton>}
+      </div>
+    </div>}
     {notices}
+    {linkedChanges || <>
     {conversations.length > 0 ? <ul ref={chatList} role="list" className="divide-y divide-form-line">
       {conversations.map(chat => <li key={chat.id}>
         <ListRowButton className="w-full text-left" symbol={<MessageSquare aria-hidden="true" />} title={chat.title}
-          sub={`${editionName[chat.app]} · ${chat.askWaiting === "answer" ? "Answer in DearBuild" : chat.askWaiting === "native" ? "Check T3 for input" : chat.task?.label ?? chat.model}`}
+          sub={`${editionName[chat.app]} · ${chat.askWaiting === "answer" ? "Answer in DearBuild" : chat.askWaiting === "native" ? "Check T3 for input" : chat.task?.label ?? chat.model}${chat.productRevision ? " · Product revision " + chat.productRevision : ""}`}
           time={<time dateTime={chat.updated} className="hidden sm:inline">{dateFormat.format(new Date(chat.updated))}</time>}
           disabled={!!session.busy}
           onClick={() => {
@@ -588,10 +637,12 @@ export function OwnerChat({ visible = true, onAttention, products, refreshProduc
           }} data-chat-id={chat.id} />
       </li>)}
     </ul> : pages.error || pages.checking ? null : pages.older ? <p>No older chats.</p>
+      : session.availability === "ready" && linked ? <p role="status">No chats or tasks linked to this product in this edition.</p>
       : session.availability === "ready" ? <EmptyState title="No conversations yet">Ask a question on Home to start a conversation.</EmptyState>
       : <p role="status" className="text-sm text-form-muted">{status} {session.availability !== "checking" && "See Settings for connection details."}</p>}
     {pages.controls}
-  </section>;
+    </>}
+  </section></>;
 }
 
 function ResearchPlan({ edition, product, turn, excerpt, disabled, unavailable, submit }: {

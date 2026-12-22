@@ -140,20 +140,23 @@ function scope(o: Identity) {
 // Read only the verifier immediately following this edit. Corrections can
 // produce multiple commits in one chat. Never borrow another commit's checks.
 // The unique (threadId, ordinal) index bounds this lookup to one row.
-function changeRows(tx: Tx, o: Identity, includeChecks: boolean, history?: { app: Turn["app"] | null }) {
-  type ChangeRow = Pick<Turn,"threadId" | "updated" | "app" | "workflow"> & { verifier?: unknown };
+function changeRows(tx: Tx, o: Identity, includeChecks: boolean, history?: { app: Turn["app"] | null; product?: {id:string; revision:number} }) {
+  type ChangeRow = Pick<Turn,"threadId" | "updated" | "app" | "workflow"> & { verifier?: unknown; product?: {id:string;revision:number} };
   return tx.$queryRaw<ChangeRow[]>`
     SELECT "threadId", updated, app, workflow
+      ${history?.product ? Prisma.sql`, jsonb_build_object('id',"productId",'revision',revision) AS product` : Prisma.empty}
       ${includeChecks ? Prisma.sql`, CASE WHEN edit.workflow->>'stage'='implement' THEN (
         SELECT v.workflow FROM "BuildChatTurn" v
         WHERE v."threadId"=edit."threadId" AND v.ordinal=edit.ordinal+1
           AND ${scope(o)} AND v."accountVersion"=edit."accountVersion" AND v.app=edit.app
+          AND v."productId" IS NOT DISTINCT FROM edit."productId" AND v.revision IS NOT DISTINCT FROM edit.revision
           AND v.status='answered' AND v.workflow->>'stage'='verify'
           AND v.workflow->>'head'=edit.workflow->>'head'
           AND v.workflow->>'base'=edit.workflow->>'base'
       ) END AS verifier` : Prisma.empty}
     FROM "BuildChatTurn" edit WHERE ${scope(o)}
       ${history?.app ? Prisma.sql`AND app=${history.app}` : Prisma.empty}
+      ${history?.product ? Prisma.sql`AND "productId"=${history.product.id} AND revision BETWEEN 1 AND ${history.product.revision}` : Prisma.empty}
       AND status='answered' AND workflow IS NOT NULL AND workflow->>'stage' IN ('implement','push','ship')
       ${history ? Prisma.sql`AND workflow @> '{"result":{"ok":true}}'::jsonb` : Prisma.empty}
       ORDER BY updated DESC, ordinal DESC, id LIMIT ${history ? 512 : 96}`;
@@ -463,6 +466,14 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
     const o = await owner(tx, project, actor.internalUserId, actor.clerkUserId);
     if (!o) throw new BuildForbidden();
     const {models, choices, legacy, subagents} = await available(tx, project, config);
+    // Only an explicit subject selection can link a conversation to Product.
+    // The current record authorizes browsing earlier revisions across renames.
+    const linked = (input.action === "changes" || input.action === "browse") && input.product;
+    if (linked) {
+      requireCurrent(input.app && await productCurrent(tx, {
+        projectId: project, productId: linked.id, revision: linked.revision, app: input.app,
+      }));
+    }
     if (input.action === "changes") {
       requireCurrent(config.tasks);
       // Filter the owner and edition before imposing a query bound. Read only
@@ -471,7 +482,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
       // A release, rollback, access change or new result invalidates the old
       // offsets. The digest never substitutes for the owner and session checks.
       const version = createHash("sha256").update(JSON.stringify([
-        o.projectId, o.userId, o.ownerVersion, o.accountVersion, input.app, history.entries, history.partial,
+        o.projectId, o.userId, o.ownerVersion, o.accountVersion, input.app, ...(input.product ? [input.product] : []), history.entries, history.partial,
       ])).digest("hex");
       const offset = input.index * 24;
       requireCurrent(!offset || (version === input.version && offset < history.entries.length));
@@ -481,7 +492,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
       return chatSnapshot.parse({
         online: !!(models.length || choices.length), models, threads:[], thread:null,
         changes:history.entries.slice(offset,offset+24), releaseHistoryPartial: history.partial ? true : undefined,
-        history:{ app:input.app,index:input.index,version,more:offset+24 < history.entries.length },
+        history:{ product:input.product,app:input.app,index:input.index,version,more:offset+24 < history.entries.length },
       });
     }
     if (input.action === "send") {
@@ -546,9 +557,10 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
     const activeOnly = browse?.kind === "active";
     if (activeOnly) requireCurrent(config.tasks);
     const before = browse?.before;
-    const threads = await tx.$queryRaw<{ id: string; title: string; app: Turn["app"]; model: string; productId: string | null; updated: Date; currentTask: Turn["workflow"]; askWaiting:"answer"|"native"|"submitted"|null; delivery: string }[]>`
-      SELECT "threadId" AS id, left(question,90) AS title, app,model,"productId",last AS updated, "currentTask", "askWaiting", delivery FROM (
-        SELECT "threadId",question,app,model,"productId",ordinal,max(updated) OVER (PARTITION BY "threadId") AS last,
+    const threads = await tx.$queryRaw<{ id: string; title: string; app: Turn["app"]; model: string; productRevision?: number; productId: string | null; updated: Date; currentTask: Turn["workflow"]; askWaiting:"answer"|"native"|"submitted"|null; delivery: string }[]>`
+      SELECT "threadId" AS id, left(question,90) AS title, app,model,"productId",
+        ${linked ? Prisma.sql`revision AS "productRevision",` : Prisma.empty} last AS updated, "currentTask", "askWaiting", delivery FROM (
+        SELECT "threadId",question,app,model,"productId",revision,ordinal,max(updated) OVER (PARTITION BY "threadId") AS last,
           first_value(CASE WHEN workflow IS NULL AND status='sending' AND "askInput" IS NOT NULL
               AND updated > clock_timestamp()-interval '45 seconds' THEN
             CASE WHEN "askInput"->'inquiry' IS NULL THEN 'native'
@@ -561,6 +573,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
             WHEN status='sending' AND updated <= clock_timestamp()-interval '45 seconds' THEN 'delayed'
             ELSE status END) OVER latest AS delivery
         FROM "BuildChatTurn" WHERE ${scope(o)}
+          ${linked ? Prisma.sql`AND "productId"=${linked.id} AND revision BETWEEN 1 AND ${linked.revision} AND app=${browse!.app}` : Prisma.empty}
         WINDOW latest AS (PARTITION BY "threadId" ORDER BY ordinal DESC)
       ) visible WHERE ordinal=1
         ${browse?.app ? Prisma.sql`AND app=${browse.app}` : Prisma.empty}
@@ -596,7 +609,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
     // A long T3 run can have hundreds of status reads. Rebuild the release
     // history on explicit list refreshes and when the task settles.
     const pendingRead = input.action==="read" && (newest?.status==="queued" || newest?.status==="sending");
-    const recent = config.tasks && !pendingRead && !activeOnly ? await changes(await changeRows(tx, o, releaseRead === "v2"),
+    const recent = config.tasks && !pendingRead && !activeOnly && !linked ? await changes(await changeRows(tx, o, releaseRead === "v2"),
       latest?.stage === "ship" && newest?.status === "answered" && latest.result?.ok ? latest.head :
         input.action === "read" && releaseRead ? unconfirmedReleaseHead(turns) : undefined) : undefined;
     // A Mac completion can commit between READ COMMITTED statements. Read

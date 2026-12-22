@@ -19,6 +19,8 @@ function checkPage(data: ChatSnapshot, input: BrowseChats) {
     data.thread ||
     page.request.kind !== input.kind ||
     page.request.app !== input.app ||
+    page.request.product?.id !== input.product?.id ||
+    page.request.product?.revision !== input.product?.revision ||
     page.request.before?.id !== input.before?.id ||
     page.request.before?.updated !== input.before?.updated ||
     (page.more && threads.length !== 50) ||
@@ -45,9 +47,11 @@ export function useChatPages(
   kind: BrowseChats["kind"] | undefined,
   app?: Row["app"],
   allowOlder = true,
+  product?: BrowseChats["product"],
 ) {
-  const enabled = snapshot?.threads.length === 50 && kind && (kind === "chats" || !!snapshot.routes);
-  const scope = enabled ? kind + "/" + (app ?? "all") : "";
+  // An unfiltered snapshot cannot establish a Product link, even when short.
+  const enabled = snapshot && (product || snapshot.threads.length === 50) && kind && (kind === "chats" || !!snapshot.routes);
+  const scope = enabled ? [kind, app ?? "all", product?.id, product?.revision].join("/") : "";
   const [navigation, setNavigation] = useState<{ scope: string; stack: Anchor[] }>({ scope: "", stack: [] });
   const stack = navigation.scope === scope ? navigation.stack : [];
   const before = allowOlder ? stack.at(-1) ?? null : null;
@@ -73,7 +77,8 @@ export function useChatPages(
   useEffect(() => {
     if (!scope || !snapshot || !kind) return;
     const controller = new AbortController();
-    const input: BrowseChats = { action: "browse", kind, app: app ?? null, before };
+    const input: BrowseChats = { action: "browse", kind, app: app ?? null, before,
+      ...(product && { product: { id: product.id, revision: product.revision } }) };
     const identity = { scope, before, snapshot };
     void read(input, controller.signal)
       .then((data) => {
@@ -85,7 +90,7 @@ export function useChatPages(
         if (!controller.signal.aborted) setResult({ ...identity, error: true });
       });
     return () => controller.abort();
-  }, [scope, kind, app, before, snapshot, read, retry]);
+  }, [scope, kind, app, before, snapshot, read, retry, product]);
 
   const current = result?.scope === scope && result.before === before ? result : undefined;
   const pending = current?.snapshot !== snapshot;
@@ -97,7 +102,7 @@ export function useChatPages(
   }, [current, pending]);
   const label = kind === "active" ? "tasks" : "chats";
   const page = current?.data;
-  const rows = page?.threads ?? (before ? [] : (snapshot?.threads ?? []));
+  const rows = page?.threads ?? (before || product ? [] : (snapshot?.threads ?? []));
   const go = (stack: Anchor[]) => {
     focus.current = true;
     setNavigation({ scope, stack });
@@ -113,7 +118,7 @@ export function useChatPages(
     >
       {current?.error ? (
         <>
-          <span role="status">Couldn’t load all {label}.</span>
+          <span role="status">{product ? "Couldn’t verify these chats. Refresh Product if the record changed." : "Couldn’t load all " + label + "."}</span>
           <FormButton
             size="sm"
             onClick={() => {

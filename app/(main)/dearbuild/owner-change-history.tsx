@@ -17,6 +17,7 @@ export function RecentChanges({
   refresh,
   busy,
   releaseNotice,
+  product,
 }: {
   title: React.RefObject<HTMLHeadingElement | null>;
   snapshot: ChatSnapshot;
@@ -26,6 +27,7 @@ export function RecentChanges({
   refresh: () => void;
   busy: boolean;
   releaseNotice?: string;
+  product?: ChangeRequest["product"];
 }) {
   const focus = useRef(false);
   const [cursor, setCursor] = useState<Cursor>({ index: 0, version: null });
@@ -37,11 +39,12 @@ export function RecentChanges({
   // Pending status polls reuse the summary. They must not rebuild the
   // release timeline for every heartbeat.
   const summary = snapshot.changes;
-  const enabled = expanded || cursor.index > 0 || summary?.length === 24;
+  const enabled = !!product || expanded || cursor.index > 0 || summary?.length === 24;
   useEffect(() => {
     if (!enabled) return;
     const controller = new AbortController();
-    const input: ChangeRequest = { action: "changes", app, ...cursor };
+    const input: ChangeRequest = { action: "changes", app, ...cursor,
+      ...(product && { product: { id: product.id, revision: product.revision } }) };
     void read(input, controller.signal)
       .then((result) => {
         if (!controller.signal.aborted) setPage({ cursor, summary, result });
@@ -50,15 +53,15 @@ export function RecentChanges({
         if (!controller.signal.aborted) setPage({ cursor, summary });
       });
     return () => controller.abort();
-  }, [enabled, summary, cursor, app, read]);
+  }, [enabled, summary, cursor, app, read, product]);
   const current = enabled && page?.cursor === cursor ? page : undefined;
-  const loading = enabled && current?.summary !== summary;
+  const loading = enabled && (!current || current.summary !== summary);
   const failed = enabled && !loading && !current?.result;
   const result = current?.result;
   const changes = enabled
     ? (result?.changes ?? [])
     : (snapshot.changes ?? []).filter((c) => !app || c.app === app || c.app === "both");
-  const partial = (result ?? snapshot).releaseHistoryPartial;
+  const partial = (result ?? (product ? undefined : snapshot))?.releaseHistoryPartial;
   const history = result?.history;
   const go = (index: number) => {
     focus.current = true;
@@ -116,7 +119,7 @@ export function RecentChanges({
       )}
       {!loading && !failed && !changes.length && (
         <p className="mt-2 text-sm text-form-muted">
-          {app
+          {product ? "No completed edits linked to this product in the available history." : app
             ? "No changes for this edition in the available history."
             : "Completed Ask AI changes will appear here."}
         </p>
@@ -139,6 +142,7 @@ export function RecentChanges({
                       ? "Estio"
                       : "Substo"}{" "}
                 · {new Date(c.at).toLocaleString()} · {c.revision.slice(0, 9)}
+                {c.product && " · Product revision " + c.product.revision}
                 {c.verification?.outcome === "failed" && " · Verification failed"}
                 {c.verification?.outcome === "unconfirmed" && " · Verification unconfirmed"}
                 {c.serving === true && " · In current release"}

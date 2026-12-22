@@ -71,7 +71,7 @@ const accepted = [
     how: "Added Home, Chats, Work, Playbook and Settings with a supervised Mac relay.",
     checks: "Signed-in dashboard and access controls passed. Two healthy samples after the switch.", state: "published" },
 ];
-type Row = { threadId: string; updated: Date; app: "estio" | "substo"; workflow: unknown; verifier?: unknown };
+type Row = { product?: {id:string;revision:number}; threadId: string; updated: Date; app: "estio" | "substo"; workflow: unknown; verifier?: unknown };
 
 function verificationFor(edit: Workflow, value: unknown) {
   if (!value) return;
@@ -83,7 +83,7 @@ function verificationFor(edit: Workflow, value: unknown) {
   return { outcome, checks:v.result.checks };
 }
 
-export async function changes(rows: Row[], head?: string, history?: { app: Row["app"] | null }) {
+export async function changes(rows: Row[], head?: string, history?: { app: Row["app"] | null; product?: Row["product"] }) {
   const trail = await readReleaseTrail();
   const observed = publishedCommits(trail);
   // Inspect the selected task independently of the 24-entry display limit.
@@ -93,7 +93,12 @@ export async function changes(rows: Row[], head?: string, history?: { app: Row["
     included: trail.releases[0]?.revision === head || trail.parents.has(head) ? "yes"
       : trail.parents.size ? "no" : "unknown",
   } : undefined;
-  const entries = history ? changeTimeline(rows, trail, observed, history.app) : projectChanges(rows, trail, observed);
+  const product = history?.product;
+  const scoped = product ? rows.filter(row => row.product?.id === product.id && row.product.revision <= product.revision) : rows;
+  const timeline = history ? changeTimeline(scoped, trail, observed, history.app) : projectChanges(rows, trail, observed);
+  // A release can contain unrelated work. Only a task attribution belongs
+  // in an individual feature's history.
+  const entries = history?.product ? timeline.filter(entry => entry.thread !== null) : timeline;
   return { entries, publication,
     wasPublished: (commit: string) => observed.has(commit),
     partial: trail.partial || !trail.parents.size || rows.length >= (history ? 512 : 96) };
@@ -143,7 +148,7 @@ function changeTimeline(rows: Row[], trail: ReleaseTrail, observed: ReturnType<t
     const { what, why, how, checks } = w.result;
     const verified = observed.get(w.head), state = action.stage;
     if (verified) described.add(verified);
-    return [{ thread: row.threadId, app: row.app, at: verified ? new Date(verified.at).toISOString() : action.at.toISOString(),
+    return [{ thread: row.threadId, app: row.app, ...(row.product ? {product:row.product} : {}), at: verified ? new Date(verified.at).toISOString() : action.at.toISOString(),
       ...(verified ? {publishedIn:verified.revision, serving:w.head === releases[0]?.revision || parents.has(w.head) ? true : parents.size ? false : undefined} : {}),
       revision: w.head, what, why, how, checks, verification:verificationFor(w,row.verifier),
       state: verified ? "published" : state === "ship" ? "requested" : state === "push" ? "pushed" : "committed" }];

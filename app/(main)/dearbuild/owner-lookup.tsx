@@ -64,6 +64,8 @@ export function OwnerLookupView({ initial, pilotSetup, review, guidance }: { ini
   const [app, setApp] = useState<LookupEdition>();
   const [view, setView] = useState<OwnerView>("home");
   const [taskAttention, setTaskAttention] = useState(false);
+  const [chatAvailable, setChatAvailable] = useState(false);
+  const [linked, setLinked] = useState<{ product: LookupProduct; app: LookupEdition }>();
   const [chatView, setChatView] = useState<"home" | "chats" | "settings" | "work">("home");
   const [input, setInput] = useState("");
   const [invalidLink, setInvalidLink] = useState(false);
@@ -84,6 +86,7 @@ export function OwnerLookupView({ initial, pilotSetup, review, guidance }: { ini
   const refresh = useCommittedCallback(async () => {
     if (reloading.current || isDenied()) return;
     reloading.current = true;
+    setLinked(undefined);
     if (view === "product") heading.current?.focus();
     clear();
     setInput("");
@@ -145,6 +148,7 @@ export function OwnerLookupView({ initial, pilotSetup, review, guidance }: { ini
 
   function navigate(next: OwnerView) {
     setView(next);
+    if (next !== "chats") setLinked(undefined);
     if (next === "work" || next === "home" || next === "chats" || next === "settings") setChatView(next);
     if (next !== "home" && next !== "product" && result?.status === "loading") clear();
   }
@@ -181,6 +185,8 @@ export function OwnerLookupView({ initial, pilotSetup, review, guidance }: { ini
   }
 
   function filter(edition?: LookupEdition) {
+    if (linked && edition && visibleIn(linked.product, edition)) setLinked({ product: linked.product, app: edition });
+    else if (linked) navigate("product");
     setDifferenceVisit(undefined);
     clear();
     setInvalidLink(false);
@@ -256,7 +262,8 @@ export function OwnerLookupView({ initial, pilotSetup, review, guidance }: { ini
   return <OwnerDashboardShell taskAttention={taskAttention} view={view} setView={navigate} app={app} setApp={filter}>
     <div className={view === "home" ? "grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(21rem,1fr)] lg:gap-6" : "contents"}>
       <div ref={composer} hidden={!chatVisible} className="min-w-0 empty:hidden">
-        <OwnerChat visible={chatVisible} onAttention={setTaskAttention} products={products} refreshProducts={refresh} contextRequest={contextRequest} navigate={navigate} view={chatView} app={app} product={product} draft={draft} setDraft={value => {
+        <OwnerChat visible={chatVisible} onAttention={setTaskAttention} onAvailable={setChatAvailable}
+          linked={linked} allChats={() => setLinked(undefined)} returnProduct={() => navigate("product")} products={products} refreshProducts={refresh} contextRequest={contextRequest} navigate={navigate} view={chatView} app={app} product={product} draft={draft} setDraft={value => {
           if (value === draft) return;
           clearPreviewHistory();
           setPreviewVersion(version => version + 1);
@@ -396,6 +403,10 @@ export function OwnerLookupView({ initial, pilotSetup, review, guidance }: { ini
                   navigation={filedNavigation} delivery={!!catalog.commentRouting}
                   session={{ disabled: false, filedComments, canRequest: () => !isDenied(), request: productMemory,
                     refreshProduct: refresh, targetIsCurrent }} />}
+              {selectionEdition && chatAvailable && <FormButton size="sm" onClick={() => {
+                setLinked({ product, app: selectionEdition });
+                navigate("chats");
+              }}>Linked chats and changes</FormButton>}
               {selectionEdition && <FormButton size="sm" onClick={() => openHistory(product, { scope: selectionEdition })}>
                 Decisions and feedback
               </FormButton>}
