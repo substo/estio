@@ -669,7 +669,7 @@ test("Plan approval, same-thread execution, verification, release gate and autom
   await page.getByText("Use the latest decision.", {exact:true}).waitFor();
   assert.equal(await relay(poll),null);
   await button("Decline plan").click();
-  await page.getByText("Plan declined. No changes started.").waitFor();
+  await page.getByText("Revised plan declined. Earlier work stays in this chat.").waitFor();
   await button("Home").click();
   assert.equal(await question.inputValue(),"Account and Location access");
   assert.ok(await autoPush.isChecked());

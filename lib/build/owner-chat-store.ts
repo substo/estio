@@ -733,7 +733,14 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
         WHERE ${scope(o)} AND "threadId"=${input.threadId}::uuid AND id=${input.turnId}::uuid FOR UPDATE`;
       const w = plan?.workflow;
       requireCurrent(config.tasks && plan?.policy === config.policy && plan.status === "answered" &&
-        w?.stage === "plan" && w.options.mode === "review" && w.modelPlan && w.result?.ok && w.head === input.head);
+        w?.stage === "plan" && w.modelPlan && w.result?.ok && w.head === input.head);
+      // Only a stale plan can be closed this way in automatic mode.
+      // The client cannot declare it stale or cancel a later edit.
+      if (w.options.mode !== "review" && !w.declined) {
+        requireCurrent(plan.accountVersion === o.accountVersion && w.guidance &&
+          (w.guidanceChanged || !await productCurrent(tx,plan) ||
+            !await currentContext(tx,o,plan.threadId,plan.app,plan.productId,plan.evidence,w.guidance.version)));
+      }
       if (!w.declined) {
         const updated = await tx.$executeRaw`UPDATE "BuildChatTurn"
           SET workflow=workflow || '{"declined":true}'::jsonb, updated=clock_timestamp()

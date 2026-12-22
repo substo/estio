@@ -68,7 +68,7 @@ export function TaskReport({ w, change, outdated }: { w: Workflow; change?:Conte
       </details>
       {missingChildEvidence(w) && <p role="alert">T3 could not confirm a fresh subagent with the planned model. Further steps stopped. Request a revised plan.</p>}
       {w.delegation==="confirmed" && <p className="text-form-muted">{w.stage==="verify"?"Fresh reviewer":"Subagent"} · T3 confirmed the model</p>}
-      {w.declined && <strong>Plan declined. No changes started.</strong>}
+      {w.declined && <strong>{w.revising ? "Revised plan declined. Earlier work stays in this chat." : "Plan declined. No changes started."}</strong>}
       {result.question ? <div className="rounded-xl bg-form-soft p-3"><strong>AI needs your answer</strong>
         <p>{result.question}</p></div> : !result.ok && <strong>Stopped for review</strong>}
       {w.guidanceChanged ? !outdated && !w.declined && <ChangeNotice w={w} change={change} />
@@ -77,7 +77,7 @@ export function TaskReport({ w, change, outdated }: { w: Workflow; change?:Conte
           {w.guidance.match === "advisory" ? "Suggested feature" : "Selected feature"} · {w.guidance.label} · {w.guidance.count} approved
         </p>}
       {w.stage==="plan" && w.guidance?.difference && <p role="alert">The Library check differs from approved guidance. Review the evidence before approving edits. Automatic push is off.</p>}
-      {w.paused && <p role="status">{w.interrupt==="finished" && "The run finished before the stop was confirmed. "}Paused. Request a revised plan to continue.</p>}
+      {w.paused && !w.declined && !outdated && <p role="status">{w.interrupt==="finished" && "The run finished before the stop was confirmed. "}Paused. Request a revised plan to continue.</p>}
       <p>{result.what}</p>
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
         <dt className="text-form-muted">Why</dt><dd>{result.why}</dd>

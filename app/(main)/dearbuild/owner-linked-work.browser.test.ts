@@ -103,6 +103,7 @@ test("A fresh prompt sees only related task stages and a changed peer holds auto
 
   // The new plan sees the replacement. Its own previous turn is excluded.
   const button = (name:string) => page.getByRole("button",{name,exact:true});
+  await button("Decline outdated plan").waitFor();
   await button("Request changes").click();
   await page.getByLabel("What should change?").fill("Recheck the other import task first.");
   await button("Revise plan").click();
@@ -149,6 +150,21 @@ test("A fresh prompt sees only related task stages and a changed peer holds auto
   assert.equal((await decline(replacement)).status,200);
   assert.equal(await relay(poll),null);
 
+  // An automatic plan held after planning can also leave the open list.
+  // A decline cannot reach through to a successor or change earlier work.
+  assert.equal((await decline(input)).status,409);
+  const held = plan("Improve the hint on a duplicate video.",true);
+  const planning = await collect(held);
+  assert.equal((await post({action:"pause",threadId:held.threadId,turnId:held.turnId})).status,200);
+  await relay({...planning.ticket,action:"finish",run:"held-run",answer:reportText(result),completion:{head,result}});
+  assert.equal(await relay(poll),null);
+  assert.equal((await decline(held)).status,409);
+  sql("-c", `UPDATE "BuildChatTurn" SET workflow=workflow-'declined' WHERE id='${replacement.turnId}'`);
+  assert.equal((await decline(held)).status,200);
+  assert.equal((await decline(held)).status,200);
+  assert.equal(await db.buildChatTurn.count({where:{threadId:held.threadId}}),1);
+  assert.equal((await decline(replacement)).status,200);
+
   // The prompt budget must not depend on the number of related conversations.
   sql("-c", `UPDATE "BuildNode" SET revision=2, spec=jsonb_set(spec,'{name}','"Save video"') WHERE id='${id}';
     INSERT INTO "BuildChatTurn"
@@ -166,10 +182,12 @@ test("A fresh prompt sees only related task stages and a changed peer holds auto
 
   // Existing work alone is not a duplicate. The same approved comparison
   // must survive this task's own transition to its first edit.
-  const allowed = await collect({...plan("Show a hint after a new import.",true), product:{...product,revision:2}});
+  const allowedInput = {...plan("Show a hint after a new import.",true), product:{...product,revision:2}};
+  const allowed = await collect(allowedInput);
   assert.deepEqual(counts(allowed.prompt),counts(later.prompt));
   await relay({...allowed.ticket,action:"finish",run:"allowed-run",answer:reportText(result),completion:{head,result}});
   const implementation = await relay(poll);
+  assert.equal((await decline(allowedInput)).status,409);
   assert.equal(implementation.workflow.stage,"implement");
   const released = await relay({action:"release",id:implementation.id,claim:implementation.claim,thread:allowed.ticket.thread});
   assert.deepEqual(counts(released.prompt),counts(later.prompt));

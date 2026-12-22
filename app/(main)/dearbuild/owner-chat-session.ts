@@ -357,12 +357,31 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
   function decline(threadId: string, turnId: string, head: string) {
     return run("decline", async signal => {
       setNotice("");
+      const confirmed = (data:ChatSnapshot) => {
+        const latest=data.thread?.turns.at(-1);
+        return latest?.id === turnId && latest.workflow?.stage === "plan" &&
+          latest.workflow.head === head && latest.workflow.declined;
+      };
       try {
         const data = await request({ action: "decline", threadId, turnId, head }, signal);
+        if (!confirmed(data)) throw new Error("Missing plan receipt");
         apply(data, threadId);
       } catch (error) {
         if (signal.aborted || isDenied() || disabled(error)) return;
-        setNotice("Couldn’t confirm the decline. Check the conversation before continuing.");
+        // A competing approval can win the lock. Never repeat the decline.
+        try {
+          const current = await request({action:"read", threadId}, signal);
+          if (!current.thread) throw new Error("Missing conversation");
+          apply(current, threadId);
+          watchAnswer(threadId, current.thread);
+          if (confirmed(current)) return;
+          if (current.thread.turns.at(-1)?.id !== turnId)
+            return setNotice("This task already advanced. A decline cannot stop a later step.");
+        } catch (readError) {
+          if (signal.aborted || isDenied() || disabled(readError)) return;
+          setInterrupted(threadId);
+        }
+        setNotice("Couldn’t confirm the decline. Check the latest plan before continuing.");
       }
     }, threadId);
   }

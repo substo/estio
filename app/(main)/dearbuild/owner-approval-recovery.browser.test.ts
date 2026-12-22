@@ -55,7 +55,24 @@ test("Home and Chats recover from a changed product, a second device and a dropp
   await button("Continue in Chats").click();
   await outdated.waitFor();
   assert.equal(await approve.count(),0);
+  await button("Decline outdated plan").waitFor();
   await button("Home").click();
+  assert.equal(await question.inputValue(),"Keep my pending question");
+  let declined = 0;
+  // Drop only the response after the real handler has committed.
+  await page.route("**/api/build/owner-chat", async route => {
+    if (route.request().postDataJSON().action !== "decline") return route.fallback();
+    ++declined;
+    const body = route.request().postDataJSON();
+    assert.equal(body.turnId,original.id);
+    assert.equal((await post(body,"v3")).status,200);
+    await route.abort("connectionreset");
+  });
+  await button("Decline outdated plan").press("Enter");
+  await page.getByText("Plan declined. No changes started.").waitFor();
+  assert.equal(await button("Decline outdated plan").count(),0);
+  assert.equal(declined,1);
+  assert.equal(await relay(poll),null);
   assert.equal(await question.inputValue(),"Keep my pending question");
   await button("Remove product context: Import video").click();
 

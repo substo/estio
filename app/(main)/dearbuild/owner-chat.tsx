@@ -336,6 +336,16 @@ export function OwnerChat({ planning, cancelPlanning, recheckPlanning, visible =
       }} />;
   }
 
+  function declineOutdated(id:string, turn:ChatTurn, outdated?:boolean) {
+    const w=turn.workflow;
+    if (!session.snapshot?.routes || turn.status !== "answered" || w?.stage !== "plan" ||
+        (!outdated && !w.guidanceChanged) || !w.head ||
+        !w.result?.ok || !w.modelPlan || w.declined) return null;
+    const head=w.head;
+    return <FormButton size="sm" disabled={staleDetail || !!session.busy || session.recovery}
+      onClick={() => void session.decline(id,turn.id,head)}>Decline outdated plan</FormButton>;
+  }
+
   function proceed(command: Command, id = selection?.id, correction?: string) {
     const conversation = id && session.threads[id];
     const latest = conversation ? conversation.turns.at(-1) : undefined;
@@ -602,6 +612,7 @@ export function OwnerChat({ planning, cancelPlanning, recheckPlanning, visible =
         (homeLatest.canReplan || session.threads[homeThread]?.publication || homeLatest.status === "answered" || (homeLatest.status === "uncertain" && homeLatest.workflow.stage === "ship")) &&
         <TaskAction directOnly={directOnly} releaseNotice={session.releaseNotice} thread={session.threads[homeThread]!} stopped={homeLatest.canReplan} key={homeLatest.id} w={homeLatest.workflow} choices={choices} disabled={staleDetail || !canSend}
           decline={head => void session.decline(homeThread, homeLatest.id, head)} submit={(command, note) => proceed(command, homeThread, note)} />}
+      {declineOutdated(homeThread,homeLatest,homeOutdated)}
       {homeLatest.workflow && ((homeLatest.status === "uncertain" && homeLatest.workflow.interrupt!=="stopped") ||
         (homeLatest.workflow.stage === "push" && homeLatest.workflow.result?.ok) ||
         (homeLatest.workflow.stage === "ship" && (homeLatest.workflow.result || homeLatest.status === "blocked"))) &&
@@ -749,6 +760,7 @@ export function OwnerChat({ planning, cancelPlanning, recheckPlanning, visible =
           <PauseTask key={"pause-" + latest.id} turn={latest} disabled={staleDetail || !!session.busy} pause={action => void session.pause(selection.id, latest.id, action)} />
           {(!outdated || thread.publication || latest.workflow.stage === "ship") && (thread.publication || latest.status === "answered" || latest.canReplan || (latest.status === "uncertain" && latest.workflow.stage === "ship")) && <TaskAction directOnly={directOnly} releaseNotice={session.releaseNotice} thread={thread} stopped={latest.canReplan} key={latest.id} w={latest.workflow} choices={choices} disabled={staleDetail || !canSend}
             decline={head => void session.decline(selection.id, latest.id, head)} submit={(command, note) => proceed(command, selection.id, note)} />}
+          {declineOutdated(selection.id,latest,outdated)}
           {latest.workflow.interrupt!=="stopped" && <FormButton size="sm" disabled={!!session.busy} onClick={() => void session.read(selection.id)}>Refresh task</FormButton>}
         </> : !outdated && !latest?.askInput && <Composer label="Reply" placeholder="Continue this conversation" value={replyDraft}
           setValue={value => setReplies(current => ({ ...current, [summary.id]: value }))}
