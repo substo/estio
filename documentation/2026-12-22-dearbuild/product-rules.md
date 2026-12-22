@@ -1,0 +1,47 @@
+# Owner decisions and goals in Product
+
+22 December 2026 · Private pilot candidate · Default off
+
+## Record a rule
+
+1. Open Product. Select the confirmed feature or process. Choose Estio or Substo for a shared record.
+2. Select **Add decision or goal**. Choose the type and write the instruction and reason. Exclude private and customer information. Approved text can enter future AI requests.
+3. Select **Review decision** or **Review goal**. Check the name, edition, revision, text and reason. Select **Edit** to make changes.
+4. Approve the entry once. Select **Done**. Open **Decisions and feedback** to inspect the original feedback and the accepted revision.
+5. To correct your own entry, select **Correct decision** or **Correct goal** on its current revision. Compare the old and new terms. Select **Approve correction**. The earlier acceptance stays in history with the number of the active revision.
+
+In Chats, an answered question linked to a current Product revision offers the same blank editor. No question, answer or private comment is copied. The editor uses the conversation edition. A task or an older Product revision cannot open that shortcut.
+
+A general question can show a suggested match. Open **Guidance used** to check the sources. Select **Select suggested product** to open its edition in Product. This changes the context for an unsent question. The text stays intact. The original conversation keeps its original scope. No rule, task or new conversation starts from this selection.
+
+If the reply is lost, use **Check receipt** in the same editor. This action can only read. If you have closed the editor, use **Check approval** while that editor is still mounted. After navigation or a reload, check **Decisions and feedback** before creating another entry. A missing receipt is not evidence that a write failed.
+
+## Access and storage
+
+The existing private Estio pilot setup POST handles three new actions. The page and handler require all three server settings.
+
+- `DEARBUILD_OWNER_LOOKUP_ONLY=1`
+- `DEARBUILD_OWNER_PILOT_SETUP_ENABLED=1`
+- `DEARBUILD_OWNER_PRODUCT_RULES_ENABLED=1`
+
+Enabling the last setting grants a new write capability. Keep it off pending owner authorization and signed-in checks. Remove it to stop new writes and receipt checks. Existing approved rules stay in history and continue to guide future requests. No migration or worker change is required for this feature.
+
+The handler validates the existing session, sole active pilot owner, Estio administrator, target name, kind, ID, revision and edition. The owner supplies up to 4,000 characters in each field. The request accepts no chat, approval or comment reference. The server does not accept a shared target. Pilot proposals and private comment submissions retain their separate approval paths.
+
+- `review-rule` reads the edition journal and applicable shared journal under the project and subject locks. The review version covers the owner, account, draft and journals. A changed review requires a fresh comparison.
+- `approve-rule` checks the same facts again. A single transaction appends the original feedback, proposal and acceptance. A correction appends feedback, edit and supersession. Each operation uses an immutable request ID. The server rechecks access before commit.
+- `check-rule` validates the complete original request and all three committed events. It reports whether the acceptance remains current. A profile change invalidates a pending approval. A fresh authorized session with the same membership can recover a committed receipt.
+
+The [handler](../../app/api/build/pilot-setup/route.ts), [store](../../lib/build/product-memory-store.ts) and [browser contract](../../lib/build/pilot/rule-api.ts) use the existing memory journal. No new implementation, delivery, deployment or AI permission follows from a rule.
+
+## Local verification
+
+The [owner journey](../../app/%28main%29/dearbuild/owner-product-rules.browser.test.ts) uses disposable PostgreSQL, Chrome at 390 and 1440 pixels, real private handlers, simulated sign-in and synthetic relay replies. It forces an insert failure, races identical approvals and reads earlier receipts after correction. The phone recovers a lost reply. The desktop corrects the goal. The test checks edition separation, both original citations, denied access, unchanged chat links and zero work orders. The prompt for a fresh general question contains the corrected decision, reason and goal. The test verifies the model input only.
+
+Run the committed journey from the task checkout with the local heavy work gate.
+
+```sh
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B scripts/test-dearbuild-combined.py 'app/(main)/dearbuild/owner-product-rules.browser.test.ts'
+```
+
+At `0a08af635`, all 187 checks in 23 test files passed without skips. Strict TypeScript passed for 271 changed files and their imports, excluding the root instrumentation entry. An earlier dashboard run timed out during the transition from Saved comments to Settings. The rerun passed alone. The fixture now waits for the dialog to close. Both the 169-test and 187-test runs passed after this change. Live access remains unverified.

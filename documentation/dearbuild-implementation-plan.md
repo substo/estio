@@ -6,6 +6,8 @@ DearBuild helps a team explain a decision once. A later agent can find the goal,
 
 ## Candidate checkpoint · 22 December 2026
 
+[Owner decisions and goals](2026-12-22-dearbuild/product-rules.md) can start in Product or an answered chat linked to the exact product revision. The owner reviews the wording before approval. Corrections preserve earlier versions. A general question can suggest the current product. Selecting it leaves the original conversation unlinked. The new write permission stays off.
+
 [Release changes in Work, Product and Chats](2026-12-21-dearbuild/change-history.md#exclusions-and-returns--22-december-2026) show when a release dropped or restored a task commit. The original checks stay with the edit. The latest release still needs a separate behavior check.
 
 [Plan changes before approval](2026-12-21-dearbuild/task-questions.md#when-a-plan-changes-before-approval--22-december-2026) show the verified difference in Home and Chats. Update a plan in the original conversation or decline an outdated plan. A changed Product revision requires a new request. The owner can check an uncertain approval without submitting it again.
@@ -39,7 +41,7 @@ The last public version check returned `0eb3d9889`. The table describes local ca
 | Owner outcome | Candidate evidence | Next proof |
 | --- | --- | --- |
 | Describe one change and manage it from the phone | [Revised plan, failed check, correction and release](2026-12-21-dearbuild/release-follow-up.md) | Check the [Mac upgrade](2026-12-21-dearbuild/relay-rollout.md) against the authorized web build. Verify one owner task with the real provider. T3 still owns native permissions. |
-| Explain a rule once | [Consent, separate approval and cited guidance](2026-12-21-dearbuild/guidance-runtime.md) | Verify the separate production roles and keys. Confirm the approved rule appears on the intended edition only. |
+| Explain a rule once | [Direct owner entry and correction](2026-12-22-dearbuild/product-rules.md) and [consent, separate approval and cited guidance](2026-12-21-dearbuild/guidance-runtime.md) | Verify the separate production roles and keys. Confirm the approved rule appears on the intended edition only. |
 | Pin a problem in Library and find it later | [Browser save, tab close, exact retry and Locate](2026-12-21-dearbuild/reported-runtime.md) | Verify the original request at the public edge and the release lock through commit. Keep the selection labelled reviewer-reported. |
 | Reach the right discussion once | [Transactional receipt, race and restore checks](2026-12-21-dearbuild/conditional-routing.md#postgresql-discussion-host--22-december-2026) | Verify a native discussion host with independent history and authority. A normal thread send cannot substitute for this check. |
 | Know what changed and whether it worked | [Publication history](2026-12-21-dearbuild/change-history.md) and [Library differences on Home](2026-12-21-dearbuild/library-check.md#find-a-difference-on-home--22-december-2026) | Reconcile the first real release with the serving artifact. Measure behavior against a confirmed criterion. |
