@@ -120,6 +120,22 @@ function FeatureDecision({view,send,change,back}:{view:FeatureView;send:(input:P
       <p>Source · {current.source}</p>
     </>}
     <AskAboutDecision view={view} send={send}/>
+    {detail.controls?.receipts===null && <p role="status">Codex receipts are unavailable. Questions are paused.</p>}
+    {!!detail.controls?.receipts?.length && <details>
+      <summary className="cursor-pointer">Recent Codex questions</summary>
+      <p className="mt-2 text-sm">Up to 20 approvals on this computer. Receipts omit the question and answer.</p>
+      <ol aria-label="Question receipts">
+        {detail.controls.receipts.map((row,index)=><li className="mt-2 border-t pt-2" key={index}>
+          <p>Decision {row.decision} · Feature revision {row.version}</p>
+          <p className="text-sm">{row.model} via {row.provider} · <time dateTime={new Date(row.at).toISOString()}>
+            {new Date(row.at).toLocaleString()}
+          </time></p>
+          <p>{row.status==="completed"?"Codex completed the answer.":
+            row.status==="accepted"?"Codex accepted the question. Completion is unconfirmed.":
+            "You approved the question. Delivery is unconfirmed."}</p>
+        </li>)}
+      </ol>
+    </details>}
     <div className="flex flex-wrap items-start gap-2">
       <ShareFeature link={featureLink(detail.project,target.id)}/>
       <FormButton size="sm" onClick={back}>Back to project</FormButton>

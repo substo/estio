@@ -48,21 +48,30 @@ export function provisionFirstQuestionLedger(directory: string) {
   });
 }
 
-// The generation is pinned independently in the enrollment. Store only four
-// domain-separated digests. Never expire them or infer failure from silence.
-export function firstQuestionLedger(directory: string): FirstQuestionLedger {
+// Internal host storage. A receipt and its four replay keys must commit in
+// the same transaction. Never expose a database handle to a caller over RPC.
+export function firstQuestionStorage(directory: string) {
   const file = location(directory);
   const original = identity(file);
+  function run<T>(generation:string, operation:(db:DatabaseSync)=>T) {
+    if(location(directory)!==file) throw Error("Question storage changed");
+    return transaction(file,original,db=>{
+      if(db.prepare("SELECT generation FROM ledger WHERE id=1").get()?.generation!==generation)
+        throw Error("Question enrollment changed");
+      return operation(db);
+    });
+  }
   return {
-    claim(generation, keys) {
+    run,
+    claim(generation:string, keys:readonly string[], record?:(db:DatabaseSync)=>void) {
       try {
-        if (location(directory) !== file || keys.length !== 4 || !keys.every(key => /^[a-f0-9]{64}$/.test(key))) return false;
-        return transaction(file, original, db => {
-          if (db.prepare("SELECT generation FROM ledger WHERE id=1").get()?.generation !== generation) return false;
+        if (keys.length !== 4 || !keys.every(key => /^[a-f0-9]{64}$/.test(key))) return false;
+        return run(generation, db => {
           const insert = db.prepare("INSERT INTO spent(digest) VALUES (?)");
           for (const key of keys) {
             if (insert.run(key).changes !== 1) throw Error("Missing claim");
           }
+          record?.(db);
           return true;
         });
       } catch {
@@ -70,4 +79,10 @@ export function firstQuestionLedger(directory: string): FirstQuestionLedger {
       }
     },
   };
+}
+
+// Keep the original supervisor API and its permanent, digest-only claims.
+export function firstQuestionLedger(directory: string): FirstQuestionLedger {
+  const store=firstQuestionStorage(directory);
+  return {claim:(generation,keys)=>store.claim(generation,keys)};
 }

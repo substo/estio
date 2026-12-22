@@ -6,6 +6,8 @@ DearBuild helps a team explain a decision once. A later agent can find the goal,
 
 ## Candidate checkpoint · 22 December 2026
 
+[Check earlier Codex questions](2026-12-21-dearbuild/project-service.md#check-a-question-after-a-restart) from the original feature after a console restart. The independent project owner can distinguish approval, acceptance and completion while Codex is offline. The console keeps no copy of the question or answer in the ledger.
+
 [Model setup recovery](2026-12-21-dearbuild/relay-restart.md#model-setup-before-delivery--local-candidate) keeps the prompt on the server until the Mac checks the selected model. The owner can request a new plan for an unsent edit or verification in the same chat. A released prompt stays protected against replay. This update requires a later web release and relay upgrade.
 
 [Long Ask AI requests](2026-12-21-dearbuild/task-questions.md#replan-with-a-long-request) use the complete message for guidance. An owner can request a new plan in the original chat after an earlier length-related hold. This does not start edits or change the task's Mac permissions.

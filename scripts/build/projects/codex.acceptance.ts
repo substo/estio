@@ -14,7 +14,9 @@ import { listenProjects } from "./listener";
 import { previewProject, registerProject } from "./onboard";
 import { startProjectQuestion } from "./first-question";
 import { desktopConsole } from "./desktop";
-import { connectQuestionChannel } from "./console-channel";
+import { projectConsole } from "./console";
+import { directorySession } from "./host";
+import { connectQuestionChannel, openQuestionConsole } from "./console-channel";
 import { privateLedger } from "../../../lib/build/first-question-ledger.test.fixture";
 
 test("an isolated Codex app server reads the current project rule and loses access on revocation", async t => {
@@ -216,7 +218,9 @@ test("an isolated Codex app server reads the current project rule and loses acce
     await page.getByRole("button",{name:"Independent · OWNER"}).click();
     await page.getByRole("link",{name:/^Import ·/}).click();
     const disclosure=page.getByText("Ask Codex about this decision",{exact:true});
+    const history=page.getByText("Recent Codex questions",{exact:true});
     await disclosure.press("Enter");
+    assert.equal(await history.count(),0);
     const field=page.getByLabel("Your question",{exact:true});
     const send=page.getByRole("button",{name:"Send question"});
     assert.ok(await send.isDisabled());
@@ -232,6 +236,12 @@ test("an isolated Codex app server reads the current project rule and loses acce
     assert.match(await result.innerText(),/Based on decision 3 · Owner clarification/);
     assert.equal(await result.locator("b").count(),0);
     assert.ok(await result.evaluate(node=>document.activeElement===node));
+    await history.press("Enter");
+    const firstReceipt=page.getByRole("list",{name:"Question receipts"});
+    assert.match(await firstReceipt.innerText(),/Decision 3 · Feature revision 1/);
+    assert.match(await firstReceipt.innerText(),/Codex completed the answer/);
+    assert.equal(await firstReceipt.getByRole("listitem").count(),1);
+    await history.press("Enter");
     assert.equal(requests.length,2);
     const sent=JSON.parse(requests[1]).input.filter((m:{role:string})=>m.role==="user").at(-1).content.at(-1).text;
     assert.ok(sent.endsWith("\n\n"+ownerQuestion));
@@ -262,6 +272,41 @@ test("an isolated Codex app server reads the current project rule and loses acce
     await page.getByRole("alert").waitFor();
     assert.ok(!(await page.locator("body").innerText()).includes(answer));
     await desktop.close();
+    close();
+    server.kill();
+    await ended;
+    const restart=await openQuestionConsole(file);
+    t.after(restart.close);
+    assert.equal(restart.channel,undefined);
+    const offline=await desktopConsole(db,token("alice"),{history:restart.history,headless:true,width:1360});
+    t.after(()=>offline.close());
+    const reopened=offline.page;
+    reopened.setDefaultTimeout(10000);
+    await reopened.getByRole("button",{name:"Independent · OWNER"}).click();
+    await reopened.getByRole("link",{name:/^Import ·/}).click();
+    await reopened.getByText("Recent Codex questions",{exact:true}).press("Space");
+    const receipts=reopened.getByRole("list",{name:"Question receipts"}).getByRole("listitem");
+    assert.equal(await receipts.count(),2);
+    assert.match(await receipts.first().innerText(),/Decision 4 · Feature revision 1/);
+    assert.match(await receipts.last().innerText(),/Decision 3 · Feature revision 1/);
+    assert.equal(await reopened.getByText("Ask Codex about this decision",{exact:true}).count(),0);
+    const body=await reopened.locator("body").innerText();
+    assert.ok(!body.includes(answer) && !body.includes("Withhold the answer") && !body.includes("What will happen"));
+    await offline.close();
+    sql("-c","INSERT INTO build_directory.account(id,label) VALUES ('bob','Bob')");
+    await administer(db,project,"alice",{action:"reviewer",subject:"bob",enabled:true});
+    const reviewer=await projectConsole(db,directorySession(db,token("bob")),undefined,restart.history);
+    const shared=await reviewer({action:"open",project,feature});
+    assert.ok(shared.kind==="detail" && shared.detail.target && shared.detail.controls===null);
+    assert.ok(!JSON.stringify(shared).includes("local-test"));
+    await administer(db,project,"alice",{action:"reviewer",subject:"bob",enabled:false});
+    await assert.rejects(reviewer({action:"open",project,feature}));
+    const missing=await projectConsole(db,directorySession(db,token("alice")),undefined,{
+      ...restart.history,receipts:{...restart.history.receipts,history:()=>{throw Error("Unavailable");}},
+    });
+    const visible=await missing({action:"open",project,feature});
+    assert.ok(visible.kind==="detail" && visible.detail.target && visible.detail.controls?.receipts===null);
+    assert.ok(!("invitation" in visible));
     active = authorization();
     assert.deepEqual(await startProjectQuestion(host, input), {status:"withheld"});
     assert.equal(methods.filter(m => m==="turn/start").length, 1);

@@ -4,7 +4,8 @@ import type { Prisma, PrismaClient } from "@prisma/client";
 import { z } from "zod";
 import { administer, command, listProjects, readProject } from "./connector";
 import { ownerWork } from "./work";
-import { offerQuestion, type QuestionChannel } from "./console-question";
+import { offerQuestion, type QuestionChannel, type QuestionHistory } from "./console-question";
+import type { QuestionReceipt } from "./question-receipts";
 import { reviewPageMap } from "./page-map";
 import { brief, previewProject, projectId, registerProject, type Registration } from "./onboard";
 
@@ -32,7 +33,7 @@ export type ProjectCommand=z.infer<typeof request>;
 // One console per authenticated host session. Never mount this on the Estio
 // operator endpoint. No browser path, repository URL, role or actor is trusted.
 export async function projectConsole(db:PrismaClient,authorize:(tx?:Prisma.TransactionClient)=>Promise<Session>,
-  channel?:QuestionChannel) {
+  channel?:QuestionChannel,history:QuestionHistory|undefined=channel) {
   const {user,version}=await authorize();
   function requireValid(value:unknown):asserts value {
     if(!value) throw Error("Project access changed");
@@ -70,6 +71,15 @@ export async function projectConsole(db:PrismaClient,authorize:(tx?:Prisma.Trans
     for(const member of members) if(!reviewers.some(r=>r.id===member.id))
       reviewers.push({id:member.id,name:"Former reviewer · "+member.id,active:true});
     const work=await ownerWork(db,project,user,record.membership,generation,feature);
+    let receipts:QuestionReceipt[]|null=[];
+    if(history && history.project===project && history.user===user) {
+      try {
+        receipts=history.receipts.history({user,project,membership:record.membership,days},map.target?.id);
+      } catch {
+        // A missing private ledger stops questions, not ordinary project access.
+        receipts=null;
+      }
+    }
     const [active]=await db.$queryRaw<{ok:boolean}[]>`
       SELECT true AS ok FROM build_connection.profile p JOIN "BuildProjectMember" m ON m."projectId"=p.project
       WHERE p.project=${project} AND p.generation=${generation}::uuid AND m."userId"=${user}
@@ -77,15 +87,15 @@ export async function projectConsole(db:PrismaClient,authorize:(tx?:Prisma.Trans
     requireValid(active?.ok);
     const changed=session.sources.some(s=>s.repository===repository && s.revision!==map.revision);
     const last=map.history[0];
-    if(channel && visit && !paused && !changed && map.target && last?.rule && last.version===map.target.version) {
+    if(channel && receipts && visit && !paused && !changed && map.target && last?.rule && last.version===map.target.version) {
       const rule={feature:map.target.id,version:last.version,number:last.number,
         rule:last.rule,reason:last.reason,source:last.source};
       const value=await offerQuestion(db,channel,session,{
-        project,revision:map.revision,repository,generation,membership:record.membership,rule,
+        project,revision:map.revision,repository,generation,membership:record.membership,rule,days,
       },current);
       if(value && !visit.aborted) offer={project,feature:map.target.id,value};
     }
-    return {...base,controls:{repository,generation,paused,daily,days,devices,reviewers,work,changed}};
+    return {...base,controls:{repository,generation,paused,daily,days,devices,reviewers,work,changed,receipts}};
   }
   return async (input:ProjectCommand)=>{
     const value=request.parse(input);

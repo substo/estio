@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { PrismaClient } from "@prisma/client";
 import { z } from "zod";
-import type { FirstQuestionLedger } from "../../../lib/build/new-conversation-bridge";
+import type { QuestionReceipts } from "./question-receipts";
 import { startProjectQuestion, type Rpc, type SelectedRule } from "./first-question";
 import type { Session } from "./console";
 
@@ -11,14 +11,15 @@ import type { Session } from "./console";
 export type QuestionChannel = {
   user:string; project:string; device:string; root:string;
   provider:string; model:string;
-  generation:string; ledger:FirstQuestionLedger;
+  generation:string; receipts:QuestionReceipts;
   rpc:Rpc;
   notifications:(signal:AbortSignal)=>AsyncIterable<unknown>;
   revoked:AbortSignal;
 };
+export type QuestionHistory=Pick<QuestionChannel,"user"|"project"|"receipts">;
 type Scope = {
   project:string; repository:string; revision:string; generation:string;
-  membership:string; rule:SelectedRule;
+  membership:string; rule:SelectedRule; days:number;
 };
 const running = new WeakSet<QuestionChannel>();
 const label = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/);
@@ -92,8 +93,12 @@ export async function offerQuestion(db:PrismaClient, channel:QuestionChannel, se
       const input={checkout:{project,repository,revision,harness:"external" as const},
         feature:rule.feature,version:rule.version,question,model,provider};
       const permission={input,root,approval:token,reservation:randomUUID(),generation:channel.generation,expires};
+      const receipt=channel.receipts.prepare({
+        user,project,membership:scope.membership,days:scope.days,device,repository,revision,
+        policy:scope.generation,rule,question,model,provider,
+      });
       const run=await startProjectQuestion({
-        root,rpc:channel.rpc,ledger:channel.ledger,revoked:signal,current:()=>permission,
+        root,rpc:channel.rpc,ledger:receipt.ledger,revoked:signal,current:()=>permission,
         verify:async (selected,receipt)=>{
           if(!isDeepStrictEqual(selected,rule) || !await current(receipt)) return false;
           event=receipt;
@@ -103,7 +108,9 @@ export async function offerQuestion(db:PrismaClient, channel:QuestionChannel, se
       if(run.status!=="started") return {status:run.status};
       let text:string;
       try {
+        receipt.advance("accepted");
         text=await finalAnswer(channel.notifications(signal),run.threadId,run.turnId);
+        receipt.advance("completed");
       } catch {return {status:"uncertain"};}
       if(signal.aborted || !event || !await current(event)) throw Error("Project access changed");
       return {status:"answered",text};

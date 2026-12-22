@@ -4,7 +4,7 @@ import { lstat, open, readlink, realpath } from "node:fs/promises";
 import { dirname } from "node:path";
 import WebSocket from "ws";
 import { z } from "zod";
-import { firstQuestionLedger } from "../first-question-ledger";
+import { questionReceipts } from "./question-receipts";
 import type { QuestionChannel } from "./console-question";
 import { projectId } from "./onboard";
 
@@ -19,7 +19,7 @@ const config=z.object({
 
 // Use a dedicated private server. Never discover an interactive Codex session,
 // load an account profile, follow a redirect or connect to a network address.
-export async function connectQuestionChannel(file:string) {
+async function loadProfile(file:string) {
   if(!file.startsWith("/") || await realpath(file)!==file) throw Error();
   const fd=await open(file,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
   const settings=await (async()=>{
@@ -29,7 +29,26 @@ export async function connectQuestionChannel(file:string) {
       return config.parse(JSON.parse(await fd.readFile("utf8")));
     } finally {await fd.close();}
   })();
-  const {socket,socketUid,ledgerDirectory,...profile}=settings;
+  const {ledgerDirectory,...profile}=settings;
+  const receipts=questionReceipts(ledgerDirectory,profile.generation);
+  return {...profile,receipts};
+}
+
+export async function connectQuestionChannel(file:string) {
+  const profile=await loadProfile(file);
+  return connect(profile);
+}
+
+// Keep the signed-in owner's local history available during a server outage.
+export async function openQuestionConsole(file:string) {
+  const profile=await loadProfile(file);
+  const {project,user,receipts}=profile;
+  const history={project,user,receipts};
+  try {return {history,...await connect(profile)};}
+  catch {return {history,channel:undefined,close:()=>{}};}
+}
+
+async function connect({socket,socketUid,...profile}:Awaited<ReturnType<typeof loadProfile>>) {
   async function endpoint() {
     const parent=await lstat(dirname(socket));
     const entry=await lstat(socket);
@@ -50,7 +69,6 @@ export async function connectQuestionChannel(file:string) {
     return {path,id:[entry.dev,entry.ino,target.dev,target.ino].join("-")};
   }
   const pinned=await endpoint();
-  const ledger=firstQuestionLedger(ledgerDirectory);
   const ws=new WebSocket("ws+unix://"+pinned.path+":/",{
     handshakeTimeout:5000,followRedirects:false,maxPayload:2_000_000,perMessageDeflate:false,
   });
@@ -132,7 +150,7 @@ export async function connectQuestionChannel(file:string) {
     await once(ws,"open");
     await rpc("initialize",{clientInfo:{name:"dearbuild_console",version:"1"},capabilities:{experimentalApi:true}});
     ws.send(JSON.stringify({jsonrpc:"2.0",method:"initialized"}));
-    const channel:QuestionChannel={...profile,ledger,rpc,notifications,revoked:revoke.signal};
+    const channel:QuestionChannel={...profile,rpc,notifications,revoked:revoke.signal};
     return {channel,close};
   } catch {close();throw Error("Question channel unavailable");}
 }

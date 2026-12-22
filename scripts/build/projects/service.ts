@@ -39,11 +39,10 @@ async function main() {
       const {desktopConsole}=await import("./desktop");
       const credential=await login();
       const config=process.env.DEARBUILD_PROJECT_QUESTION_FILE;
-      const connection=config ? await (await import("./console-channel")).connectQuestionChannel(config).catch(()=>{
-        console.warn("Codex is unavailable. Opening the project console without questions.");
-      }) : undefined;
+      const connection=config ? await (await import("./console-channel")).openQuestionConsole(config).catch(()=>undefined) : undefined;
+      if(config && !connection?.channel) console.warn("Codex is unavailable. Opening the project console without questions.");
       try {
-        const window=await desktopConsole(db,credential,{channel:connection?.channel});
+        const window=await desktopConsole(db,credential,{channel:connection?.channel,history:connection?.history});
         await Promise.race([window.closed,stopSignal()]);
         await window.close();
       } finally {connection?.close();}

@@ -182,6 +182,24 @@ Open a feature with a current decision as its project owner. Expand **Ask Codex 
 
 The [console](../../scripts/build/projects/console-question.ts) checks the owner, project, checkout, device and exact rule before sending. The offer expires after five minutes. It accepts one submission. Only the completed answer for that turn appears, as plain text with the original decision number and source. A change to the decision or access can withhold the answer. Closing the window cannot recall a question already sent. After an uncertain reply, check the device records before making a new request.
 
+### Check a question after a restart
+
+Sign in on the same computer. Open the original feature and expand **Recent Codex questions**. The latest 20 approvals appear first. Check the decision number, feature revision, model, provider and approval time. The console can read these receipts when the local Codex server is offline. Keep the same protected question configuration and ledger.
+
+| What the console reports | What happened |
+| --- | --- |
+| Delivery is unconfirmed | The console recorded approval and spent the authorization. Codex may have received the question. |
+| Codex accepted the question | The server acknowledged that turn. The console did not record a complete answer. |
+| Codex completed the answer | The console received the final message and completion for that turn. A later access check can still withhold the answer. |
+
+No status starts another question. An absent receipt cannot prove that a question was never sent. For example, an earlier client could spend a grant without recording a receipt. Do not retry an uncertain question automatically.
+
+Only the original owner with the same active project membership can see these records. A device revocation blocks new questions. A reviewer cannot read the owner's approvals. A replacement membership starts with a separate history.
+
+The [local receipt store](../../scripts/build/projects/question-receipts.ts) adds a table and indexes to the existing private SQLite ledger on first use. Each approval and its four replay keys commit together before submission. A fingerprint binds the exact question, approved decision, destination, device and repository version to that claim. The ledger contains no question or answer text. This is a local audit record. It cannot prove who physically used the account or what the provider retained.
+
+Receipt metadata expires under the project retention period at approval. Opening the project also applies any shorter current period to that membership. The console purges expired rows on setup and project reads. An offline computer can retain expired rows until the next check. Deleting a receipt never releases the permanent replay keys. The project database export excludes the local ledger. Do not restore an older ledger into an active enrollment.
+
 ### Optional operator setup
 
 1. Follow the [independent enrollment procedure](#use-an-approved-rule-in-the-first-question). Use a separate, restricted Codex environment. Keep the console database login, owner credentials, ledger and unrelated files inaccessible to the model. Do not connect a shared interactive server.
@@ -210,6 +228,10 @@ The [console](../../scripts/build/projects/console-question.ts) checks the owner
 The [offline journey](../../scripts/build/projects/codex.acceptance.ts) used two isolated Codex processes, temporary credentials, a simulated model and disposable PostgreSQL. At 390 px, Chrome submitted one question by keyboard and displayed the literal answer and source without horizontal overflow. At 1360 px, a changed decision blocked a stale question. Revoking the device before the next reply prevented display. The connector recorded no work. The [reply checks](../../scripts/build/projects/console-question.test.ts) excluded other turns, commentary, tool results and incomplete replies.
 
 The combined run passed all 44 checks in 11 files with zero skips. Strict TypeScript passed on nine changed files and imports. The existing Prisma `SetNull` warning remains. No live model or production account participated. The test created its own private channel. It did not install a persistent service or verify access across separate operating system accounts.
+
+The subsequent receipt run passed all 47 checks in 12 files with zero skips. This count includes the earlier 44 checks. Strict TypeScript passed on ten changed files and their imports. The [interruption tests](../../scripts/build/projects/question-receipts.test.ts) stopped a process after each delivery stage. A fresh reader saw the last recorded stage and refused replay. A rejected receipt insert rolled back all four claims. Shorter retention removed the receipt and preserved the replay protection.
+
+Chrome checked the empty and populated disclosure by keyboard at 390 px. After device revocation, the test stopped the Codex server and opened a new 1360 px console session. It found two receipts, newest first. The correction that blocked submission created no receipt. Neither private question nor the answer reappeared. The reviewer received no owner controls. With an unavailable ledger, project access still worked and the console withheld the invitation.
 
 ## Share a feature in the project console
 
