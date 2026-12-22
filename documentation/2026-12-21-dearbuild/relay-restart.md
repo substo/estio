@@ -2,11 +2,25 @@
 
 ## What the owner sees
 
+### Model setup before delivery · local candidate
+
+When a model change fails before an edit or verification reaches T3, the chat can offer **Request a new plan**. It checks the remaining work from the last completed run. Select **Add instructions** to change the request first. Check the revised plan and its models. Edits require fresh approval. Automatic push stays off.
+
+An earlier task with uncertain delivery remains uncertain. This change cannot prove what happened after the server released a prompt. It does not give that task a retry button.
+
+### Connection loss
+
 Keep the original conversation open in Home or Chats. If the Mac disconnects, wait for a fresh update. Do not send the instruction again. Once the Mac reconnects, it can monitor the same acknowledged T3 run. This applies to Ask only and tasks. A stale question is hidden until the service receives a current observation.
 
 If DearBuild cannot confirm delivery, select **Check for answer** for an ordinary question or **Refresh task** for a task. Both actions read the original conversation. Neither repeats the prompt. If the result is still missing, check the named conversation in T3 before starting more work. For a native permission request, review the actual command in T3 Code. A stopped relay does not cancel the provider run.
 
 ## When recovery is possible
+
+For follow-up tasks the Mac checks the previous run and requests the approved model route with `check-model`. The server validates the current claim, owner, Product, last answered thread and run, original permissions and reservation age. The check returns only the route. It cannot deliver a prompt, renew the claim or start work.
+
+Before changing the model, the Mac records the settings' previous and requested model IDs beside the completed run in the private conversation receipt. An interrupted write can leave either selection active. The next inspection pins the observed selection, checks the completed run against its original model and checks the branch, checkout and permissions. A different run or unrelated model stops the handoff. The next completed run replaces the temporary settings record.
+
+The Mac verifies the selected model and reasoning level before prompt release and checks them again after release. The server independently rechecks authorization at release. A failed setup that reaches the server's stop handler before release leaves an unsent record. A lost stop response can still leave the task uncertain. The relay never sends a stopped turn automatically.
 
 The relay must have the exact T3 response that reports a started run. It stores a private encrypted record in the existing scoped Ask AI directory. This happens after the local turn receipt and before the first wait. The record contains the assignment, original checkout identity, accepted thread and run, expected count, prior child identifiers, deadline and attempted answer digests. It omits the prompt, answer values and raw provider messages.
 

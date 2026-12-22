@@ -128,7 +128,8 @@ const list = z.object({ threads: z.array(z.object({ threadId: key }).passthrough
 type Destination = BoundMode & { task?: boolean; priorModel?: string; thread: string; run: string | null; count: number; model: string; branch: string };
 
 // Check scoped metadata first. Never use thread show or import arbitrary history.
-async function inspect(config: Connection, call: Call, dest: Destination, answer = false) {
+async function inspect(config: Connection, call: Call, dest: Destination, answer = false,
+  setup?: {before:string; after:string}) {
   checkMode(dest, config.fullAccess, !!dest.task);
   const interaction = dest.task ? "default" : "plan";
   let cursor: number | null = 0, matched = false;
@@ -138,6 +139,13 @@ async function inspect(config: Connection, call: Call, dest: Destination, answer
     const found = result.threads.find(t => t.threadId === dest.thread);
     if (found) {
       const row = summary.parse(found);
+      if (setup) {
+        // Only the first inspection of an interrupted model change can
+        // observe either setting. Pin it for all subsequent reads.
+        verify(!answer && dest.task && dest.run && (row.model===setup.before || row.model===setup.after));
+        dest.priorModel = dest.model;
+        dest.model = row.model;
+      }
       verify(row.runtimeMode === boundMode(dest) && row.interactionMode === interaction && row.projectId === config.projectId && row.latestRunId === dest.run && row.model === dest.model &&
         (dest.run ? row.status === "completed" : row.itemCount === 0 && row.status === "idle"));
       matched = true;
@@ -297,7 +305,8 @@ async function poll(config:Connection, call:Call, relay:Relay, receiptKey?:strin
   const binding = checkoutBinding(config);
   await inspectProject(config, call);
   const {models,choices,subagents}=await approvedCatalog(config,call);
-  const task = chatAssignment.nullable().parse(await relay({ action: "poll", models, ...(choices ? { routes: choices, planner: true, taskProtocol: 2, ...(subagents ? {subagents} : {}) } : {}) },
+  // An older strict listener must reject this poll before claiming a task.
+  const task = chatAssignment.nullable().parse(await relay({ action: "poll", models, ...(choices ? { routes: choices, planner: true, taskProtocol: 2, modelCheck:true, ...(subagents ? {subagents} : {}) } : {}) },
     choices?.length ? (config.fullAccess ? "full-access" : modes.runtimeMode) : undefined));
   if (!task) return false;
   const ticket = { id: task.id, claim: task.claim };
@@ -315,7 +324,7 @@ async function poll(config:Connection, call:Call, relay:Relay, receiptKey?:strin
       verify("binding" in prepared ? prepared.binding === JSON.stringify(start) && start.head === w.head : start.head === prepared.start);
       dest = { thread: prepared.thread, branch: prepared.branch, run: prepared.run, count: prepared.count,
         model: prepared.model, runtimeMode: prepared.runtimeMode, task: true };
-      await inspect(project, call, dest);
+      await inspect(project, call, dest, false, "binding" in prepared ? prepared.setup : undefined);
       if (w.stage === "ship") verifyRemote(project.checkout, dest.branch, start.head);
     } else dest = await destination(config, call, task, binding);
     await inspect(project, call, dest);
@@ -328,6 +337,22 @@ async function poll(config:Connection, call:Call, relay:Relay, receiptKey?:strin
       if (inventory===null) w.directOnly=true;
       await inspect(project,call,dest);
     }
+    // Keep the prompt on the server until model setup succeeds. An owner
+    // can then replan a stopped step without replaying a released turn.
+    if (w && dest.run) {
+      verify(prepared && "binding" in prepared);
+      z.object({route:z.literal(w.route)}).strict().parse(await relay({
+        action:"check-model", ...ticket, thread:dest.thread, run:dest.run,
+      },boundMode(dest)));
+      await inspect(project, call, dest);
+      verify(JSON.stringify(checkoutBinding(project, expectedBranch)) === JSON.stringify(start));
+      writePrivateJson(path.join(config.directory, task.conversation + ".json"),
+        {...prepared, setup:{before:dest.model,after:task.model}}, "replace");
+      await verifySelection(call, dest.thread, w.route, true, dest.runtimeMode);
+      dest = { ...dest, priorModel: dest.priorModel ?? dest.model, model: task.model };
+      await inspect(project, call, dest);
+    }
+    if (w) await verifySelection(call, dest.thread, w.route, false, dest.runtimeMode);
     const { prompt } = chatPrompt.parse(await relay({ action: "release", ...ticket, thread: dest.thread,
       ...(w?.stage==="plan" && w.directOnly && subagents ? {directOnly:true} : {}) }, w ? boundMode(dest) : undefined));
     const current=await approvedCatalog(config,call);
@@ -336,9 +361,6 @@ async function poll(config:Connection, call:Call, relay:Relay, receiptKey?:strin
     await inspect(project, call, dest);
     if (w) {
       verify(requiredRoutes(w).every(r => current.choices?.includes(r)) && (!requiresSubagents(w) || current.subagents));
-      await verifySelection(call, dest.thread, w.route, !!dest.run, dest.runtimeMode);
-      dest = { ...dest, priorModel: dest.model, model: task.model };
-      await inspect(project, call, dest);
       await verifySelection(call, dest.thread, w.route, false, dest.runtimeMode);
     }
     const children=w && needsChild(w) ? await delegationBaseline(target,call) : null;

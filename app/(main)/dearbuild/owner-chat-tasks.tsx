@@ -181,8 +181,17 @@ export function TaskAction({ chooseIn, products, w, choices, disabled, submit, d
   if (!hasRoom(request)) return <>{action}{(!next || hasRoom(next)) && limit}</>;
   const available = choices.includes(w.options.models.plan);
   const latest=thread.turns.at(-1);
+  const unsentWork = stopped && latest?.canReplan && (w.stage === "implement" || w.stage === "verify");
   if (!editing) return <div className="space-y-2">
     {action}
+    {unsentWork && <>
+      <p className="text-sm">Keep the original request and check any completed work. Review the new plan before edits. Automatic push stays off.</p>
+      <FormButton variant="primary" size="sm" disabled={disabled || !available} onClick={() =>
+        submit(request,"Review the completed work and plan the remaining steps for my original request. Wait for my approval.")}>
+        Request a new plan
+      </FormButton>
+      {!available && <p role="status">The original planning model is unavailable.</p>}
+    </>}
     {chooseIn && latest?.retryFullRequest && <>
       <p className="text-sm">AI will read the original request again. Review the new plan before edits. Automatic push stays off.</p>
       <FormButton variant="primary" size="sm" disabled={disabled || !available}
@@ -210,7 +219,7 @@ export function TaskAction({ chooseIn, products, w, choices, disabled, submit, d
         submit(request,"Update the plan for my original request using the latest guidance and related work.")}>Update plan</FormButton>
       {!available && <p role="status">The original planning model is unavailable.</p>}
     </>}
-    <FormButton size="sm" onClick={() => edit(true)}>{stopped ? "Replan stopped step" : w.result?.question ? "Answer question" : w.result?.ok ? "Request changes" : "Explain and replan"}</FormButton>
+    <FormButton size="sm" onClick={() => edit(true)}>{unsentWork ? "Add instructions" : stopped ? "Replan stopped step" : w.result?.question ? "Answer question" : w.result?.ok ? "Request changes" : "Explain and replan"}</FormButton>
   </div>;
   return <form className="space-y-3 rounded-xl bg-form-soft p-3 text-sm" onSubmit={event => {
     event.preventDefault();

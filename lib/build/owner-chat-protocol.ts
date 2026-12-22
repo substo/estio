@@ -8,8 +8,9 @@ const remote = z.string().min(1).max(500).regex(/^[^\s\x00-\x1f]+$/);
 const activeRun = z.object({thread:remote,run:remote}).strict();
 const ticket = { id: uuid, claim: uuid };
 export const chatRelayRequest = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("poll"), subagents: z.literal(true).optional(), planner: z.literal(true).optional(), taskProtocol: z.literal(2).optional(), routes: z.array(route).max(6).optional(), models: z.array(chatModel).min(1).max(16) }).strict(),
+  z.object({ action: z.literal("poll"), modelCheck: z.literal(true).optional(), subagents: z.literal(true).optional(), planner: z.literal(true).optional(), taskProtocol: z.literal(2).optional(), routes: z.array(route).max(6).optional(), models: z.array(chatModel).min(1).max(16) }).strict(),
   z.object({ action: z.literal("resume"), ...ticket, thread: remote }).strict(),
+  z.object({ action: z.literal("check-model"), ...ticket, ...activeRun.shape }).strict(),
   z.object({ action: z.literal("release"), ...ticket, thread: remote, directOnly: z.literal(true).optional() }).strict(),
   z.object({ action: z.literal("finish"), completion: z.object({ head: revision, result: report, executedModel:chatModel.optional(), delegation:delegation.optional() }).strict().optional(), ...ticket, thread: remote, run: remote, answer: chatAnswer }).strict(),
   z.object({ action: z.literal("heartbeat"), active:activeRun.optional(), waiting: z.boolean().optional(), inquiry: inquiryOffer.optional(), ...ticket }).strict(),
@@ -19,7 +20,7 @@ export type RelayRequest = z.infer<typeof chatRelayRequest>;
 // Separate from RelayRequest so the polling loop never sends a readiness
 // request in place of a claim, heartbeat, or acknowledgement.
 export const preflightRequest = z.object({
-  action: z.literal("preflight"), taskProtocol: z.literal(2), planner: z.literal(true),
+  action: z.literal("preflight"), taskProtocol: z.literal(2), planner: z.literal(true), modelCheck: z.literal(true).optional(),
   models: z.array(chatModel).min(1).max(16), routes: z.array(route).min(1).max(6),
 }).strict();
 export type PreflightRequest = z.infer<typeof preflightRequest>;
@@ -27,7 +28,7 @@ export const relayHttpRequest = z.union([chatRelayRequest, preflightRequest]);
 export const buildId = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
 const count = z.number().int().nonnegative();
 export const preflightResult = z.object({
-  buildId: buildId.nullable(), taskProtocol: z.literal(2), supportsAskInput: z.literal(true),
+  buildId: buildId.nullable(), taskProtocol: z.literal(2), supportsAskInput: z.literal(true), modelCheck: z.literal(true).optional(),
   taskEvidenceVersion: z.literal(2),
   models: z.array(chatModel).max(16), routes: z.array(route).max(6),
   queued: count, sending: count, expired: count,

@@ -322,6 +322,7 @@ test("One isolated task across models, delegated work and restart in " + runtime
   async function relay(input: RelayRequest) {
     if(input.action==="poll"){
       assert.deepEqual(input.routes,routeIds);
+      assert.equal(input.modelCheck,true);
       assert.equal(input.subagents,true);
       return task;
     }
@@ -336,6 +337,11 @@ test("One isolated task across models, delegated work and restart in " + runtime
       assert.ok(!offered.has(input.inquiry.ref));
       offered.add(input.inquiry.ref);
       return {ok:true,ref:input.inquiry.ref,answers:[[1],replies?"Check both widths":"Use compact cards"]};
+    }
+    if(input.action==="check-model"){
+      assert.equal(input.thread,threadId);
+      assert.equal(input.run,run);
+      return {route:current.route};
     }
     if(input.action==="release"){
       released++;
@@ -453,6 +459,37 @@ test("One isolated task across models, delegated work and restart in " + runtime
     return data;
   },relay,key));
   assert.equal(queried,true);
+  assert.equal(released,1);
+  assert.equal(count,1);
+  // A stale or overbroad response cannot change settings or obtain a prompt.
+  for (const bad of [{route:"sol-low"},{route:current.route,prompt:"unexpected"},null]) {
+    let writes=0;
+    await assert.rejects(runChatPoll(config,async(tool,args)=>{
+      if(tool==="t3_thread_configure" && args.modelSelection) writes++;
+      return call(tool,args);
+    },async input=>input.action==="check-model" ? bad : relay(input),key));
+    assert.equal(writes,0);
+    assert.equal(released,1);
+    assert.equal(count,1);
+  }
+  // The write may have stopped before T3 applied the new setting.
+  await assert.rejects(runChatPoll(config,async(tool,args)=>{
+    if(tool==="t3_thread_configure" && args.modelSelection) throw Error("T3 offline");
+    return call(tool,args);
+  },relay,key),/T3 offline/);
+  assert.equal(released,1);
+  assert.equal(count,1);
+  // A pending change cannot authorize any other model or rewrite the last run.
+  const before=selected;
+  selected={...selected,model:"unrelated"};
+  await assert.rejects(runChatPoll(config,call,relay,key));
+  selected=before;
+  await assert.rejects(runChatPoll(config,async(tool,args)=>{
+    const data=await call(tool,args);
+    if(tool==="t3_thread_read" && "recentRuns" in data && data.recentRuns)
+      return {...data,recentRuns:data.recentRuns.map(row=>({...row,model:"unrelated"}))};
+    return data;
+  },relay,key));
   assert.equal(released,1);
   assert.equal(count,1);
   await poll(current);

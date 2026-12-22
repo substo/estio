@@ -439,7 +439,8 @@ test("Bundled Mac preflight reads T3 metadata and checks the web release without
       assert.equal(data.action,"preflight");
       assert.equal(data.taskProtocol,2);
       assert.equal(data.routes.length,6);
-      return Response.json({buildId:"fixture-release",taskProtocol:2,supportsAskInput:true,taskEvidenceVersion:2,models:["gpt-6.2-sol"],
+      assert.equal(data.modelCheck,true);
+      return Response.json({buildId:"fixture-release",taskProtocol:2,supportsAskInput:true,modelCheck:true,taskEvidenceVersion:2,models:["gpt-6.2-sol"],
         routes:data.routes,queued:0,sending:0,expired:0});
     };
   `);

@@ -664,9 +664,9 @@ test("Plan approval, same-thread execution, verification, release gate and autom
   const stop = {action:"stop",id:stopped.id,claim:stopped.claim};
   await relay(stop);
   await page.clock.runFor(3500);
-  await button("Replan stopped step").waitFor();
+  await button("Request a new plan").waitFor();
   assert.equal((await post({...approval,threadId:answered.conversation,previous:stopped.id,turnId:randomUUID()})).status,409);
-  await button("Replan stopped step").click();
+  await button("Add instructions").click();
   await page.getByLabel("What should change?").fill("Recheck access and keep the original layout.");
   await button("Revise plan").click();
   await page.getByText("Waiting for the Mac…").waitFor();
@@ -704,6 +704,8 @@ test("Plan approval, same-thread execution, verification, release gate and autom
     question:"Repeat anyway", task:{stage:"plan",planner:true,reviseFrom:a,options:resumed.workflow.options}})).status,409);
   await page.clock.runFor(3500);
   assert.equal(await button("Replan stopped step").count(),0);
+  assert.equal(await button("Request a new plan").count(),0);
+  assert.equal(await button("Add instructions").count(),0);
   await button("Work").click();
   await active.getByRole("button",{name:/Make a verified change.*Review deployment request/}).waitFor();
   assert.equal(await active.getByText("Research something else").count(),0);

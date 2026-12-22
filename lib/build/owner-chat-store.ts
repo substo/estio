@@ -1095,7 +1095,21 @@ export async function inspectRelay(input: PreflightRequest, config: Policy) {
                        OR (status='sending' AND updated <= now()-interval '15 minutes'))::int AS expired
     FROM "BuildChatTurn" WHERE "projectId"='estio-pilot' AND status IN ('queued','sending')`;
   requireCurrent(counts?.supportsAskInput);
-  return { taskProtocol: 2, taskEvidenceVersion: 2, models, routes: choices, ...counts };
+  return { taskProtocol: 2, taskEvidenceVersion: 2, ...(input.modelCheck ? {modelCheck:true} : {}), models, routes: choices, ...counts };
+}
+
+// Both checks must use the last actual answer. A blocked turn with no
+// released prompt has no T3 run and cannot change the thread's access.
+async function boundRun(tx: Tx, turn: Turn, thread: string, access?: TaskAccess) {
+  const [bound] = await tx.$queryRaw<{run:string|null}[]>`SELECT "t3Run" AS run FROM "BuildChatTurn"
+    WHERE ${scope(turn)} AND "threadId"=${turn.threadId}::uuid AND ordinal=(
+      SELECT max(ordinal) FROM "BuildChatTurn" WHERE ${scope(turn)} AND "threadId"=${turn.threadId}::uuid
+        AND ordinal<${turn.ordinal} AND NOT (status='blocked' AND "t3Thread" IS NULL AND "t3Run" IS NULL))
+      AND "t3Thread"=${thread} AND status='answered'
+      AND ("taskAccess"=${access ?? null}
+        OR ("taskAccess" IS NULL AND ${access !== "full-access"}))`;
+  requireCurrent(bound?.run);
+  return bound.run;
 }
 
 // Poll discloses only a one-use reservation. The Mac must verify the empty or
@@ -1172,6 +1186,18 @@ export async function relayChat(input: RelayRequest, config: Policy, access?: Ta
       return { ok: true };
     }
     requireCurrent(await authorized(tx, turn, config));
+    if (input.action === "check-model") {
+      // No prompt, binding, heartbeat extension or permission to send.
+      // Release repeats authority and binding checks after configuration.
+      requireCurrent(access && turn.workflow && turn.ordinal > 1 && !turn.t3Thread && !turn.t3Run);
+      requireCurrent(await boundRun(tx, turn, input.thread, access) === input.run);
+      const [fresh] = await tx.$queryRaw<{ok:boolean}[]>`SELECT created > clock_timestamp()-interval '2 minutes' AS ok
+        FROM "BuildChatTurn" WHERE id=${turn.id}::uuid`;
+      requireCurrent(fresh?.ok);
+      const {route} = workflow.parse(turn.workflow);
+      requireCurrent(routes[route][0] === turn.model);
+      return {route};
+    }
     if (input.action === "heartbeat") {
       requireCurrent(turn.t3Thread);
       const stop=turn.workflow?.interrupt;
@@ -1253,14 +1279,7 @@ export async function relayChat(input: RelayRequest, config: Policy, access?: Ta
       if (turn.ordinal > 1) {
         // Pre-migration tasks ran supervised. A missing receipt is compatible
         // with older relays but must never authorize a Full access follow-up.
-        const [bound] = await tx.$queryRaw<unknown[]>`SELECT 1 FROM "BuildChatTurn"
-          WHERE ${scope(turn)} AND "threadId"=${turn.threadId}::uuid AND ordinal=(
-            SELECT max(ordinal) FROM "BuildChatTurn" WHERE ${scope(turn)} AND "threadId"=${turn.threadId}::uuid
-              AND ordinal<${turn.ordinal} AND NOT (status='blocked' AND "t3Thread" IS NULL AND "t3Run" IS NULL))
-            AND "t3Thread"=${input.thread} AND status='answered'
-            AND ("taskAccess"=${access ?? null}
-              OR ("taskAccess" IS NULL AND ${access !== "full-access"}))`;
-        requireCurrent(bound);
+        await boundRun(tx, turn, input.thread, access);
       }
       const count = await tx.$executeRaw`UPDATE "BuildChatTurn" SET "t3Thread"=${input.thread},"taskAccess"=${access ?? null},updated=clock_timestamp(),
         workflow=CASE WHEN ${!!input.directOnly} THEN workflow || '{"directOnly":true}'::jsonb ELSE workflow END

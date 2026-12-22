@@ -36,7 +36,13 @@ export async function verifySelection(call: Call, threadId: string, id: Route, c
   const effort = Array.isArray(options) ? options.find(o => o.id === "reasoningEffort")?.value : options.reasoningEffort;
   check(response.threadId === threadId && model === expected.model && effort === expected.options.reasoningEffort);
 }
-const saved = z.object({ runtimeMode: taskMode.default(supervised), checkout: z.string(), binding: z.string(), thread: remote, run: remote, model: z.string(), count: z.number().int().positive() });
+const saved = z.object({
+  runtimeMode: taskMode.default(supervised), checkout: z.string(), binding: z.string(), thread: remote,
+  run: remote, model: z.string(), count: z.number().int().positive(),
+  // A settings write may succeed even if its acknowledgement never arrives.
+  // Neither configuration changes the model recorded for the completed run.
+  setup: z.object({before:remote, after:remote}).strict().optional(),
+});
 
 // T3 returns the thread before Git finishes creating the worktree. Only wait
 // for the same empty reservation. Never repeat launch, release or send.

@@ -16,7 +16,7 @@ export async function POST(request: Request) {
     const input = await readOwnerRequest(request, relayHttpRequest, "authenticated-relay").catch(() => null);
     if (!input) return fail(400);
     const access = taskAccess.optional().safeParse(request.headers.get(taskAccessHeader) ?? undefined);
-    if (!access.success || (access.data && input.action !== "poll" && input.action !== "release")) return fail(400);
+    if (!access.success || (access.data && input.action !== "poll" && input.action !== "release" && input.action !== "check-model")) return fail(400);
     if (input.action === "preflight") {
       const result = await inspectRelay(input, config);
       return Response.json(preflightResult.parse({ ...result, buildId: await getRuntimeBuildId() }), { headers });

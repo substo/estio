@@ -9,7 +9,7 @@ import { runChatPoll } from "../../../scripts/build/owner-chat-bridge";
 import { offlineTaskRef, taskRepo } from "../../../scripts/build/chat-task-repo.test.fixture";
 import { taskWorkspace } from "./owner-task.test.fixture";
 
-export async function phoneRelease(t: TestContext, bin: string, scenario: "review" | "failed-handoff" | "lost-reply" | "auto" | "recovery" | "unusable-plan" | "external" | "queued-publication" | "interrupt" | "late-stop" | "swapped-stop" | "stop-edit" | "stop-verify") {
+export async function phoneRelease(t: TestContext, bin: string, scenario: "review" | "failed-handoff" | "lost-reply" | "auto" | "recovery" | "model-setup" | "unusable-plan" | "external" | "queued-publication" | "interrupt" | "late-stop" | "swapped-stop" | "stop-edit" | "stop-verify") {
   const failed = scenario === "failed-handoff";
   const recovery = scenario === "recovery";
   const lostReply = scenario === "lost-reply";
@@ -31,7 +31,7 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
   const baseline = git("-C", root, "rev-parse", "HEAD");
   const projectId = "test-project", threadId = "private-thread";
   const models = ["gpt-6.2-sol","gpt-6.3-astra"];
-  const full = scenario === "review" || scenario === "auto";
+  const full = scenario === "review" || scenario === "auto" || scenario === "model-setup";
   const runtimeMode = full ? "full-access" : "approval-required";
   const config = {root, checkout, directory, projectId, tasks:true, models, fullAccess:full,
     interrupt:stopMode ? async (...ids:string[]) => {
@@ -65,7 +65,7 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
   const stages = recovery
     ? ["plan", "plan", "implement", "verify", "plan", "implement", "verify", "push", "ship"]
     : ["plan","implement","verify","push","ship"];
-  if (unusable) {
+  if (unusable || scenario === "model-setup") {
     results.unshift(results[0]);
     stages.unshift("plan");
   }
@@ -346,6 +346,62 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
     }
     await button("Approve plan and models").click();
     await page.getByText("Waiting for the Mac…").waitFor();
+  }
+  if (scenario === "model-setup") {
+    let releases = 0, checks = 0;
+    await assert.rejects(runChatPoll(config, async (tool,args) => {
+      const result = await call(tool,args);
+      if (tool==="t3_thread_configure" && args.modelSelection) throw Error("Lost model reply");
+      return result;
+    }, async (request, access) => {
+      if (request.action==="release") releases++;
+      if (request.action==="check-model") {
+        checks++;
+        const before=await db.buildChatTurn.findUniqueOrThrow({where:{id:request.id}});
+        await relay(request,409);
+        await relay(request,409,"approval-required");
+        await relay({...request,thread:"other"},409,access);
+        await relay({...request,run:"other"},409,access);
+        await relay({...request,model:models[0]},400,access);
+        const result=await relay(request,access);
+        assert.deepEqual(result,{route:"astra-low"});
+        assert.deepEqual(await db.buildChatTurn.findUniqueOrThrow({where:{id:request.id}}),before);
+        return result;
+      }
+      return relay(request, access);
+    },secret),/Lost model reply/);
+    assert.equal(releases,0);
+    assert.equal(checks,1);
+    assert.equal(selection.model,"gpt-6.3-astra");
+    const last=await db.buildChatTurn.findFirstOrThrow({where:{threadId:id},orderBy:{ordinal:"desc"}});
+    assert.equal(last.status,"blocked");
+    assert.equal(last.t3Thread,null);
+    assert.equal(last.t3Run,null);
+    assert.equal(await poll(),false);
+    assert.equal(sent.length,1);
+    await page.clock.runFor(3500);
+    assert.equal(await button("Approve plan and models").count(),0);
+    await page.getByText("T3 did not receive this step. You can request a new plan in this chat.").waitFor({timeout:5000});
+    await button("Request a new plan").press("Enter",{timeout:5000});
+    await page.getByText("Waiting for the Mac…").waitFor();
+    assert.equal(await poll(),true);
+    assert.equal(await poll(),false);
+    assert.equal(launches,1);
+    assert.equal(sent.length,2);
+    assert.ok(sent[1].message.includes("plan the remaining steps for my original request"));
+    assert.equal(sent[1].model,models[0]);
+    assert.equal(git("-C",tree,"rev-parse","HEAD"),baseline);
+    await page.clock.runFor(3500);
+    await button("Approve plan and models").click({timeout:5000});
+    await page.getByText("Waiting for the Mac…").waitFor();
+    assert.equal(await poll(),true);
+    assert.equal(await poll(),true);
+    assert.equal(await poll(),false);
+    await page.clock.runFor(3500);
+    await button("Push task branch").waitFor({timeout:5000});
+    assert.equal(launches,1);
+    assert.deepEqual(sent.map(s=>s.model),[models[0],models[0],models[1],models[0]]);
+    return;
   }
   assert.equal(await poll(),true);
   assert.equal(await poll(),true);

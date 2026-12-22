@@ -1135,7 +1135,7 @@ function Turn({ turn, conversation, progress, products, refresh, stepRef, outdat
                 "Waiting for your answer in this conversation." : "Waiting for T3 to continue.") :
               <NativeRequest key={title} title={title}/>
             : turn.status === "sending" && progress ? progress
-            : turn.canReplan ? "This step stopped before the Mac received it. Request a new plan to continue." : turnStatus[turn.status]}</p>
+            : turn.canReplan ? "T3 did not receive this step. You can request a new plan in this chat." : turnStatus[turn.status]}</p>
           {turn.status === "sending" && progress === delayedTaskLabel && <p role="status">
             The task may still be running. Do not send it again. This chat checks for updates when the Mac reconnects.
           </p>}

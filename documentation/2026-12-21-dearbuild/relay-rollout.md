@@ -103,3 +103,17 @@ The verifier reported 58 passing checks and zero skips for local commit `a2b2652
 Signed-in Work showed **Local commit** and **Verification → Passed**. The chat stopped at **Push task branch**. T3 reported no pending request. The relay reported no queued or active work. The web build stayed at `vbw14fJa2_IvLC0omkt26`. No push or deployment ran.
 
 A separate temporary combination of `40cc47f32` and `a2b2652f4` passed focused strict TypeScript and 66 checks with zero skips. These checks overlap the task suite. The two branches remain separate.
+
+### Model check compatibility · local candidate
+
+Deploy the updated web handler first. The current Mac can continue using it. New task polls and preflight requests include `modelCheck: true`. The earlier handler rejects these requests before claiming work. The updated preflight requires explicit confirmation. An earlier client receives its original response shape.
+
+Drain the queue and finish active turns before replacing the relay. Keep the existing private directory and credentials. Before a web rollback, restore the compatible Mac relay while idle. Preserve all receipts. An older Mac can refuse to continue an interrupted settings change if the selected model differs from the completed run. See [model setup recovery](relay-restart.md#model-setup-before-delivery--local-candidate). No schema change or new T3 permission is required.
+
+The [phone regression](../../app/%28main%29/dearbuild/owner-task-model-setup.browser.test.ts) reproduced a prompt release on the old relay when the model acknowledgement was lost. On the candidate, no prompt left the server for that step. The test rejected absent and changed permissions, a different thread, a different run and an extra model field. The model check left the stored turn unchanged. The owner requested a new plan by keyboard and approved it separately. The same T3 fixture thread ran the new plan, one edit and verification. It stopped before push.
+
+The local candidate passed 36 checks across 14 files with zero skips. Focused strict TypeScript passed on 25 inputs and imports. The run used offline Chrome, disposable PostgreSQL, the actual private HTTP handlers and simulated authentication, T3 and publication. The existing Prisma SetNull warning remains. No live relay change or model request ran.
+
+```sh
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B scripts/test-dearbuild-combined.py 'app/(main)/dearbuild/'{owner-chat-tasks,owner-task-model-setup,owner-task-relay,owner-task-recovery,owner-task-autonomous,owner-task-lost-reply,owner-task-access,owner-task-stop-edit,owner-task-availability,owner-task-stop-verify}.browser.test.ts lib/build/owner-chat.db.test.ts scripts/build/{chat-preflight,chat-task-bridge,t3-mcp}.test.ts
+```

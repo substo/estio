@@ -56,6 +56,7 @@ test("Ask AI with private PostgreSQL, actual handlers and a local T3 protocol fi
   assert.equal((await worker(relayRequest(probe))).status,409);
   sql("-f","prisma/migrations/20261222120000_dearbuild_task_access/migration.sql");
   const idle = await relay(probe);
+  assert.deepEqual(await relay({...probe,modelCheck:true}),{...idle,modelCheck:true});
   assert.deepEqual(idle, {buildId:idle.buildId, taskProtocol:2,supportsAskInput:true,taskEvidenceVersion:2,models:[model],routes:[],queued:0,sending:0,expired:0});
   assert.equal(await db.buildChatRelay.count(),0);
   for (const [action, access, key, status] of [
