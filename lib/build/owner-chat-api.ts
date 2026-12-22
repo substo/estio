@@ -112,6 +112,15 @@ export const scopeMessage = "For this task I reviewed the shared and edition rul
   "Neither takes precedence. If they conflict, stop and explain why. Revise the plan only and wait for my approval.";
 export const relatedWorkHeader = "x-dearbuild-related-work";
 export const inclusionHeader = "x-dearbuild-release-inclusion";
+export const releaseGapsHeader = "x-dearbuild-release-gaps";
+// Only report the boundary reached. Do not send file, process or server diagnostics.
+const releaseGaps = z.object({
+  releases: z.enum(["limit","timeout","gap","unavailable"]).optional(),
+  commits: z.enum(["current","earlier","limit","timeout"]).optional(),
+  tasks: z.enum(["summary","history"]).optional(),
+}).strict().refine(g => !!(g.releases || g.commits || g.tasks) &&
+  !(g.releases === "unavailable" && g.commits));
+export type ReleaseGaps = z.infer<typeof releaseGaps>;
 export const linkedCommitsHeader = "x-dearbuild-linked-commits";
 const count = z.number().int().min(0).max(2147483647);
 export const linkedCommits = z.object({
@@ -212,6 +221,7 @@ export const chatSnapshot = z.object({
   directOnly: z.literal(true).optional(),
   routes: z.array(route).max(6).optional(),
   releaseHistoryPartial: z.literal(true).optional(),
+  releaseGaps: releaseGaps.optional(),
   changes: z.array(change).max(24).optional(),
   relayIssue: z.literal("upgrade").optional(),
   busy: z.literal(true).optional(), online: z.boolean(), models: z.array(chatModel).max(16), threads: z.array(summary).max(50),
@@ -238,6 +248,8 @@ export const chatSnapshot = z.object({
       latest.workflow.result?.ok && latest.workflow.head === value.publication.head;
   }).nullable(),
 }).strict().refine(data=>!data.newTaskAccess || (data.online && !!data.routes?.length && !data.relayIssue))
+.refine(data=>!data.releaseGaps || (!!data.releaseHistoryPartial && !!data.changes &&
+  (!data.releaseGaps.tasks || data.releaseGaps.tasks === (data.history ? "history" : "summary"))))
 .refine(data=>!data.history || (!data.page && data.thread === null && !data.threads.length &&
   !!data.changes && (!data.history.more || data.changes.length === 24) && (!data.history.index || !!data.changes.length) &&
   data.changes.every(row=>!data.history!.app || row.app==="both" || row.app===data.history!.app)))

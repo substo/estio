@@ -4,6 +4,7 @@ import type { BigIntStats } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { matchesSourceFile, publication, type Publication } from "./release-publication";
+import type { ReleaseGaps } from "./owner-chat-api";
 
 const root = "/home/martin";
 const state = join(root, ".deploy-state");
@@ -125,12 +126,13 @@ export type ReleaseTrail = {
   // Historical edges prove a past release only. Never include these in serving.
   historical?: Map<string,string[]>;
   partial: boolean;
+  gaps?: Pick<ReleaseGaps,"releases"|"commits">;
 };
 
 // Only follow the links from the committed publication. A history file can
 // exist before a failed switch and must never establish a release by itself.
 export async function readReleaseTrail(): Promise<ReleaseTrail> {
-  const empty = { releases: [], parents: new Map<string,string[]>(), partial: true };
+  const empty: ReleaseTrail = { releases: [], parents: new Map(), partial: true, gaps:{releases:"unavailable"} };
   const evidence = await readLocalReleaseEvidence();
   if (evidence.status !== "local-match") return empty;
   const { current } = evidence;
@@ -143,10 +145,12 @@ export async function readReleaseTrail(): Promise<ReleaseTrail> {
     let cursor = head.previous;
     const seen = new Set([head.token]);
     const history = join(state, "history");
-    let partial = false;
+    const gaps: NonNullable<ReleaseTrail["gaps"]> = {};
     const deadline = Date.now() + 300;
     while ("token" in cursor) {
-      if (seen.has(cursor.token) || releases.length >= 128 || Date.now() > deadline) { partial = true; break; }
+      if (seen.has(cursor.token)) { gaps.releases = "gap"; break; }
+      if (releases.length >= 128) { gaps.releases = "limit"; break; }
+      if (Date.now() > deadline) { gaps.releases = "timeout"; break; }
       seen.add(cursor.token);
       releases.push(project(cursor));
       priorReleases.push(cursor);
@@ -158,7 +162,7 @@ export async function readReleaseTrail(): Promise<ReleaseTrail> {
             JSON.stringify(project(value)) !== JSON.stringify(project(cursor)) || !await sameFile(previous)) throw Error();
         cursor = value.previous;
       } catch {
-        partial = true;
+        gaps.releases = "gap";
         break;
       }
     }
@@ -167,16 +171,21 @@ export async function readReleaseTrail(): Promise<ReleaseTrail> {
     let reads = 0;
     for (const prior of priorReleases) {
       if (parents.has(prior.revision) || historical.has(prior.revision)) continue;
-      if (++reads > 4 || Date.now() > deadline) { partial = true; break; }
-      if (!await lstat(history).then(info => info.isDirectory(), () => false)) { partial = true; break; }
+      if (++reads > 4) { gaps.commits ??= "limit"; break; }
+      if (Date.now() > deadline) { gaps.commits ??= "timeout"; break; }
+      if (!await lstat(history).then(info => info.isDirectory(), () => false)) { gaps.commits = "earlier"; break; }
       const graph = await releaseParents(join(history,prior.token+".parents"),prior);
-      if (!graph.size || graph.size + historical.size > 100000) { partial = true; continue; }
+      if (!graph.size || graph.size + historical.size > 100000) {
+        gaps.commits ??= graph.size ? "limit" : "earlier";
+        continue;
+      }
       for (const [id,edges] of graph)
         if (!parents.has(id)) historical.set(id,edges);
     }
     const checked = await readLocalReleaseEvidence();
     if (checked.status !== "local-match" || JSON.stringify(checked.current) !== JSON.stringify(current) || !await sameFile(record)) return empty;
-    return { releases, parents, historical, partial };
+    const partial = !!(gaps.releases || gaps.commits);
+    return { releases, parents, historical, partial, ...(partial ? {gaps} : {}) };
   } catch { return empty; }
 }
 

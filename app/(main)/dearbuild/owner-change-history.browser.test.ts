@@ -64,6 +64,19 @@ test(
     const count = await db.buildChatTurn.count();
     const list = chatSnapshot.parse(await (await post({ action: "list" })).json());
     assert.equal(list.changes?.length, 24);
+    assert.equal(list.releaseGaps, undefined);
+    const withGaps = async (version: string, header: string) => chatSnapshot.parse(await (
+      await post({action:"list"},version,undefined,undefined,undefined,header)).json());
+    assert.equal((await withGaps("v2","v1")).releaseGaps,undefined);
+    assert.equal((await withGaps("v3","other")).releaseGaps,undefined);
+    const current = await withGaps("v3","v1");
+    assert.deepEqual(current.releaseGaps,{releases:"unavailable",tasks:"summary"});
+    for (const malformed of [{}, {tasks:"history"}, {releases:"broken"}, {commits:"earlier",releases:"unavailable"},
+      {releases:"gap",file:"private"}]) {
+      assert.equal(chatSnapshot.safeParse({...current,releaseGaps:malformed}).success,false);
+    }
+    assert.equal(chatSnapshot.safeParse({...current,releaseHistoryPartial:undefined}).success,false);
+    assert.equal(chatSnapshot.safeParse({...current,changes:undefined}).success,false);
     assert.equal(
       list.changes.some((c) => c.app === "substo"),
       false,
@@ -114,6 +127,8 @@ test(
       await draft.fill("Keep this question");
       await button("Work").click();
       await region.getByText("Changes page 1").waitFor();
+      await region.getByText(/could not verify the current release/).waitFor();
+      assert.equal(await region.getByText(/latest 96/).count(),0);
       const tasks = page.getByRole("region", { name: "Active tasks" });
       await tasks.getByRole("button", { name: "Jump to recent changes" }).press("Enter");
       assert.ok(
@@ -173,12 +188,15 @@ test(
     // edition changes the scope and starts again on page one.
     await page.getByRole("combobox", { name: "Edition", exact: true }).selectOption("");
     await page.getByText("Platform release · 777777777").waitFor();
+    await page.getByText(/could not verify an earlier release/).waitFor();
+    await page.getByText(/which earlier commits are in the current release/).waitFor();
     await web.publish(
       { ...published, revision: "9".repeat(40), at: "2026-12-21T12:00:00+00:00", slot: "green" },
       published,
     );
     await button("Older changes").click();
     await page.getByText(/Couldn’t verify this page/).waitFor();
+    assert.equal(await page.getByText(/could not verify an earlier release/).count(),0);
     await button("Refresh changes").click();
     await page.getByText("Platform release · 999999999").waitFor();
     // Only the recorded release build may use these reviewed descriptions.

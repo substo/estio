@@ -1,6 +1,6 @@
 import "server-only";
 import { releaseDescription, reviewedEdits } from "./owner-release-notes";
-import type { InclusionChange } from "./owner-chat-api";
+import type { InclusionChange, ReleaseGaps } from "./owner-chat-api";
 import { readReleaseTrail, type ReleaseTrail } from "./release-evidence";
 import { missingChildEvidence, delegatedStep, routes, taskBranch, workflow, type Workflow } from "./chat-task";
 
@@ -102,8 +102,11 @@ export async function changes(rows: Row[], {head, history, inclusion=false}: {
   // A release can contain unrelated work. Only a task attribution belongs
   // in an individual feature's history.
   const entries = product ? timeline.filter(entry => entry.thread !== null) : history ? timeline : timeline.slice(0,24);
-  return { entries, publication, ...scope,
-    partial: trail.partial || !trail.parents.size || rows.length >= (history ? 512 : 96) };
+  const gaps: ReleaseGaps = {...trail.gaps};
+  if (!trail.parents.size && trail.releases.length) gaps.commits = "current";
+  if (rows.length >= (history ? 512 : 96)) gaps.tasks = history ? "history" : "summary";
+  return { entries, publication, ...scope, gaps: Object.keys(gaps).length ? gaps : undefined,
+    partial: trail.partial || !trail.parents.size || !!gaps.tasks };
 }
 
 function publicationStatus(trail: ReleaseTrail, observed = publishedCommits(trail)) {

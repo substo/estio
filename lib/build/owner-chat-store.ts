@@ -13,7 +13,7 @@ import { currentAgentWork, readAgentBriefing } from "./agent-briefing";
 import { currentLibraryCheck, checkedBriefing } from "./library-check";
 import { confirmedProductSubject } from "./product-identity-store";
 import { reviewScopes } from "./owner-scope-review";
-import { type TaskAccess, fullRequestHeader, taskAccessHeader, needsProduct, revisionMessage, updateProductMessage, selectionMessage, scopeMessage, scopeReviewHeader, linkedCommits, linkedCommitsHeader, inclusionHeader, activityHeader, relatedCounts, relatedWorkHeader, existingTask, taskWording, researchExcerpt, taskDefaults, chatGuidance, chatModel, chatSnapshot, type ChatRequest, type ExistingTask, type ContextChange } from "./owner-chat-api";
+import { type TaskAccess, fullRequestHeader, taskAccessHeader, needsProduct, revisionMessage, updateProductMessage, selectionMessage, scopeMessage, scopeReviewHeader, linkedCommits, linkedCommitsHeader, releaseGapsHeader, inclusionHeader, activityHeader, relatedCounts, relatedWorkHeader, existingTask, taskWording, researchExcerpt, taskDefaults, chatGuidance, chatModel, chatSnapshot, type ChatRequest, type ExistingTask, type ContextChange } from "./owner-chat-api";
 import { chatPrompt, chatAssignment, type PreflightRequest, type RelayRequest } from "./owner-chat-protocol";
 import { mayInterrupt, separatePublicationHead, delayedTaskLabel, failedReleaseHead, unconfirmedReleaseHead, releaseCheck, missingChildEvidence, needsChild, requiresSubagents, advance, conversationLimit, revisionRequest, turnsNeeded, canAutomate, requiredRoutes, validatePlan, nextCommand, reportText, routes, taskText, workflow, type Workflow, type Route } from "./chat-task";
 import { taskPrompt, changes, publishedLookup, readPublicationStatus } from "./chat-task-server";
@@ -688,6 +688,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
   const capability = follow && request?.headers.get(activityHeader);
   const activityCheck = capability === "check-v1" && input.action === "list" && !input.preferences;
   const activity = capability === "v1" || activityCheck;
+  const showGaps = follow && request?.headers.get(releaseGapsHeader) === "v1";
   const inclusion = follow && request?.headers.get(inclusionHeader) === "v1";
   const detail = follow && config.tasks && request?.headers.get(relatedWorkHeader);
   const scopesEnabled = follow && config.tasks && request?.headers.get(scopeReviewHeader)==="v1" &&
@@ -799,6 +800,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
       return chatSnapshot.parse({
         online: !!(models.length || choices.length), models, threads:[], thread:null,
         changes:history.entries.slice(offset,offset+24), releaseHistoryPartial: history.partial ? true : undefined,
+        ...(showGaps && history.gaps ? {releaseGaps:history.gaps} : {}),
         history:{ product:input.product,app:input.app,index:input.index,version,more:offset+24 < history.entries.length },
       });
     }
@@ -1021,6 +1023,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
     if (confirming) requireCurrent(process.env.DEARBUILD_OWNER_SCOPE_REVIEW_ENABLED==="1");
     const recorded = new Set(turns.map(t=>t.taskAccess).filter(Boolean));
     return chatSnapshot.parse({
+      ...(showGaps && recent?.gaps ? {releaseGaps:recent.gaps} : {}),
       ...(showAccess && newTaskAccess ? {newTaskAccess} : {}),
       ...(releaseRead === "v2" && choices.length && !subagents ? {directOnly:true} : {}),
       ...(legacy && releaseRead === "v2" ? { relayIssue: "upgrade" } : {}),

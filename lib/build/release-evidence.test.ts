@@ -59,7 +59,7 @@ async function fixture(t: TestContext) {
   // has no request, environment path override or injectable production reader.
   const env = { NODE_ENV: "production", PROCESS_ROLE: "web", PORT: "3002", ESTIO_WEB_REVISION: green.revision as string };
   const runtime = { env, dir: slot, physical: slot };
-  const hooks: { beforeStat?: (file: string) => Promise<void>; failOpen?: string } = {};
+  const hooks: { beforeStat?: (file: string) => Promise<void>; failOpen?: string; now?: () => number } = {};
   const deps: Record<string, unknown> = {
     "server-only": {}, zod: require("zod"), "./release-publication": require("./release-publication"),
     "node:path": { join: (base: string, ...parts: string[]) => join(base === "/home/martin" ? root : base, ...parts) },
@@ -79,6 +79,7 @@ async function fixture(t: TestContext) {
   const logs: unknown[] = [];
   vm.runInNewContext(code, {
     exports: api, require: (id: string) => deps[id], Buffer, TextDecoder,
+    Date: class extends Date { static now() { return hooks.now?.() ?? Date.now(); } },
     process: { env, cwd: () => runtime.dir },
     console: new Proxy({}, { get: () => () => logs.push(true) }),
   });
@@ -377,6 +378,41 @@ test("the owner feed follows only committed predecessors, including a rollback",
   assert.equal((await f.trail()).releases.length,2);
   await fs.rm(f.marker);
   assert.equal((await f.trail()).releases.length,0);
+});
+
+test("Work distinguishes the release window, read timeout, broken link and complete trail", async t => {
+  const f = await fixture(t);
+  const history = join(f.state, "history");
+  await f.publish();
+  const graph = {head:green.revision, buildId:green.buildId, fingerprint:green.fingerprint,
+    parents:green.revision+" "+blue.revision+"\n"+blue.revision};
+  await fs.writeFile(join(f.slot,".next","dearbuild-parents.json"),JSON.stringify(graph));
+  assert.deepEqual((await f.trail()).gaps, { releases:"gap" });
+  let time=0;
+  f.hooks.now=() => time+=301;
+  assert.deepEqual((await f.trail()).gaps, { releases:"timeout" });
+  f.hooks.now=() => 100;
+  let prior: typeof green | typeof blue = blue;
+  let token=f.record.previous.token;
+  for (let i=1;i<=127;i++) {
+    const previous = {...(i%2 ? green : blue),token:randomUUID()};
+    await f.replace(join(history,token+".json"), JSON.stringify({...prior,token,previous}));
+    if (i===127) break;
+    token=previous.token;
+    prior=i%2 ? green : blue;
+  }
+  const limited=await f.trail();
+  assert.equal(limited.releases.length,128);
+  assert.deepEqual(limited.gaps,{releases:"limit"});
+  assert.equal(limited.partial,true);
+  await f.replace(join(history,token+".json"),JSON.stringify({...blue,token,
+    previous:{...green,bootstrap:"explicit-operator-verified-live-build"}}));
+  const complete=await f.trail();
+  assert.equal(complete.releases.length,128);
+  assert.equal(complete.partial,false);
+  assert.equal(complete.gaps,undefined);
+  await fs.rm(f.marker);
+  assert.deepEqual((await f.trail()).gaps,{releases:"unavailable"});
 });
 
 function taskFeed() {

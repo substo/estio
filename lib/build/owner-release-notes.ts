@@ -28,6 +28,24 @@ export const reviewedEdits: readonly Omit<Note, "buildId">[] = [
 
 const notes: readonly Note[] = [
   {
+    revision: "65b51f7120fbed3795fe98c097e3e896cffbf19a",
+    buildId: "vbw14fJa2_IvLC0omkt26",
+    app: "estio",
+    what: "Open Ask AI reviews from Home",
+    why: "Task approvals were hard to distinguish from Product rules and external reports.",
+    how: "Needs you opens the existing chat and shows its edition. Older tasks keep their original permissions.",
+    checks: "Signed-in checks at 390 and 1280 pixels opened the same review. No AI request or approval ran.",
+  },
+  {
+    revision: "0be6f4144290d2d7c711d60d47d3591f50d1b80f",
+    buildId: "Zro41UVjWv5xiHNJJq8hM",
+    app: "estio",
+    what: "Show Mac command access for new DearBuild tasks",
+    why: "Repeated command prompts interrupted work from a phone.",
+    how: "After Mac consent, the relay can offer Full access for new tasks. Ask only stays supervised.",
+    checks: "The Mac verified six model settings. The signed-in dashboard showed Full access. No new task ran in this check.",
+  },
+  {
     revision: "a83487859f7c973b1f79e759bb852e5731466635",
     buildId: "po7Xg-LsIFDzqa2NkuVWR",
     app: "estio",
