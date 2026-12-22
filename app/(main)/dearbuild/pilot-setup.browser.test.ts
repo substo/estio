@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import test from "node:test";
 import { pilotCatalog } from "@/lib/build/pilot/setup-catalog";
+import { libraryLinks } from "@/lib/build/pilot/library-links-api";
+import { scanSources } from "@/lib/build/scanner";
 import { setupPreview } from "@/lib/build/pilot/setup-api";
 import { buildTestAdmin, buildTestDatabase } from "@/lib/build/test-postgres";
 import { openOwnerVisit, ownerSession } from "./offline-owner.test.fixture";
@@ -42,7 +44,8 @@ test("the released evidence catalog has valid references and distinct edition lo
 test("enrolled owner reviews and records pilot features and their own decision in Chrome", async t => {
   const bin = process.env.DEARBUILD_TEST_PG_BIN;
   assert.ok(bin, "Use a private PostgreSQL 17 installation");
-  for (const key of [gate, trial]) {
+  for (const key of [gate, trial, "DEARBUILD_OWNER_HISTORY_ENABLED", "DEARBUILD_OWNER_FILING_ENABLED",
+    "DEARBUILD_REVIEW_ENVIRONMENT", "DEARBUILD_ASSOCIATION_REVIEW_KEY", "DEARBUILD_OWNER_LIBRARY_LINKS_ENABLED"]) {
     const saved = process.env[key];
     delete process.env[key];
     t.after(() => { if (saved === undefined) delete process.env[key]; else process.env[key] = saved; });
@@ -168,4 +171,38 @@ test("enrolled owner reviews and records pilot features and their own decision i
   await readOnly.page.getByRole("button", { name: /^Substo public Brand addresses/ }).waitFor();
   assert.deepEqual(records().filter(row => !/^public\.(BuildNode|BuildMemoryEvent)\|/.test(row)),
     before.filter(row => !/^public\.(BuildNode|BuildMemoryEvent)\|/.test(row)));
+
+  // Keep the 40 existing products and their original confirmation history.
+  Object.assign(process.env,{
+    [gate]:"1", DEARBUILD_OWNER_HISTORY_ENABLED:"1", DEARBUILD_OWNER_FILING_ENABLED:"1",
+    DEARBUILD_REVIEW_ENVIRONMENT:"production", DEARBUILD_ASSOCIATION_REVIEW_KEY:"a".repeat(64),
+  });
+  const {reconcile} = await import("@/lib/build/store");
+  const file = "app/(main)/studio/(tenant)/library/page.tsx";
+  await reconcile(owner.project,scanSources(proposed.release,[file],()=>"export default function Library(){return null}"));
+  const review = {action:"review-library-links"};
+  await post(setup,review,404);
+  process.env.DEARBUILD_OWNER_LIBRARY_LINKS_ENABLED="1";
+  let links=libraryLinks.parse(await post(setup,review));
+  assert.deepEqual(links.features.map(f=>f.name),["Studio Library","Import video","Library search"]);
+  assert.ok(links.features.every(f=>!f.linked));
+  const command=(name:string)=>({action:"confirm-library-link",id:links.features.find(f=>f.name===name)!.id,
+    fingerprint:links.fingerprint});
+  const search=command("Library search");
+  const add=command("Import video");
+  await db.buildProjectMember.updateMany({data:{role:"REVIEWER"}});
+  await post(setup,add,403);
+  await db.buildProjectMember.updateMany({data:{role:"OWNER"}});
+  await post(setup,add,409);
+  links=libraryLinks.parse(await post(setup,review));
+  links=libraryLinks.parse(await post(setup,command("Import video")));
+  await post(setup,search,409);
+  assert.deepEqual(links.features.filter(f=>f.linked).map(f=>f.name),["Import video"]);
+  links=libraryLinks.parse(await post(setup,command("Library search")));
+  assert.deepEqual(links.features.filter(f=>f.linked).map(f=>f.name),["Import video","Library search"]);
+  assert.equal(await db.buildEdge.count(),2);
+  assert.equal(setupPreview.parse(await post(setup,{action:"preview"})).status,"confirmed");
+  assert.deepEqual(await db.buildNode.findMany({where:{id:{in:stored.map(row=>row.id)}},orderBy:{id:"asc"}}),stored);
+  assert.deepEqual(await db.buildMemoryEvent.findMany({orderBy:{position:"asc"}}),events);
+  assert.equal(await db.buildJob.count(),0);
 });
