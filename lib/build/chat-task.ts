@@ -40,7 +40,7 @@ export const report = z.object({
 }).strict();
 export type Report = z.infer<typeof report>;
 export const taskCommand = z.discriminatedUnion("stage", [
-  z.object({ stage: z.literal("plan"), planner: z.literal(true), options: taskOptions, reviseFrom: revision.optional() }).strict(),
+  z.object({ stage: z.literal("plan"), planner: z.literal(true), options: taskOptions, reviseFrom: revision.optional(), scopeReview: z.string().regex(/^[0-9a-f]{64}$/).optional() }).strict(),
   z.object({ stage: z.literal("implement"), head: revision, route, approve: modelPlan.optional() }).strict(),
   z.object({ stage: z.literal("verify"), head: revision, route: route }).strict(),
   z.object({ stage: z.literal("push"), head: revision }).strict(),
@@ -159,6 +159,9 @@ export function turnsNeeded(next: Workflow) {
   }
 }
 export function advance(command: Command, prior?: Workflow, automatic = false, stopped = false): Workflow {
+  if (command.stage === "plan" && command.scopeReview && (!command.reviseFrom || !prior?.guidance?.review ||
+      prior.stage !== "plan" || prior.guidance.match !== "explicit" || prior.guidanceChanged || stopped))
+    throw Error("Scope confirmation needs the current plan");
   if (command.stage === "plan" && !automatic && command.reviseFrom) {
     const expected = prior && revisionRequest(prior, stopped);
     if (!prior || !expected || expected.stage !== "plan" || command.reviseFrom !== expected.reviseFrom ||

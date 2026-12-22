@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
+import { OwnerScopeReview } from "./owner-scope-review";
 import { FormButton } from "@/components/form";
 import type { ChatSnapshot, ContextChange } from "@/lib/build/owner-chat-api";
 import { taskLaunchTitle, failedReleaseHead, unconfirmedReleaseHead, releaseCheck, taskBranch, missingChildEvidence, requiresSubagents, advance, conversationLimit, turnsNeeded, labels, nextCommand, revisionRequest, requiredRoutes, routeLabel, type Command, type Preferences, type Route, type Workflow } from "@/lib/build/chat-task";
@@ -69,13 +70,15 @@ export function TaskReport({ w, change, outdated, comparison }: { comparison?: R
       {missingChildEvidence(w) && <p role="alert">T3 could not confirm a fresh subagent with the planned model. Further steps stopped. Request a revised plan.</p>}
       {w.delegation==="confirmed" && <p className="text-form-muted">{w.stage==="verify"?"Fresh reviewer":"Subagent"} · T3 confirmed the model</p>}
       {w.declined && <strong>{w.revising ? "Revised plan declined. Earlier work stays in this chat." : "Plan declined. No changes started."}</strong>}
-      {result.question ? <div className="rounded-xl bg-form-soft p-3"><strong>AI needs your answer</strong>
-        <p>{result.question}</p></div> : !result.ok && <strong>Stopped for review</strong>}
-      {w.guidanceChanged ? !outdated && !w.declined && <ChangeNotice w={w} change={change} />
-        : w.guidance?.review ? <p role="alert">Check product guidance before continuing. Clarify the feature in a revised plan.</p>
+      {!w.declined && (result.question ? <div className="rounded-xl bg-form-soft p-3"><strong>AI needs your answer</strong>
+        <p>{result.question}</p></div> : !result.ok && <strong>Stopped for review</strong>)}
+      {!w.declined && (w.guidanceChanged ? !outdated && <ChangeNotice w={w} change={change} />
+        : w.guidance?.review ? <p role="alert">{w.guidance.match==="explicit"
+          ? "This task is on hold. Check the approved rules and their sources before replanning."
+          : "Check product guidance before continuing. Clarify the feature in a revised plan."}</p>
         : w.stage === "plan" && w.guidance?.label && <p className="text-form-muted">
           {w.guidance.match === "advisory" ? "Suggested feature" : "Selected feature"} · {w.guidance.label} · {w.guidance.count} approved
-        </p>}
+        </p>)}
       {comparison}
       {w.stage==="plan" && w.guidance?.difference && <p role="alert">The Library check differs from approved guidance. Review the evidence before approving edits. Automatic push is off.</p>}
       {w.paused && !w.declined && !outdated && <p role="status">{w.interrupt==="finished" && "The run finished before the stop was confirmed. "}Paused. Request a revised plan to continue.</p>}
@@ -164,9 +167,12 @@ export function TaskAction({ w, choices, disabled, submit, decline, thread, stop
   if (!request) return action;
   if (!hasRoom(request)) return <>{action}{(!next || hasRoom(next)) && limit}</>;
   const available = choices.includes(w.options.models.plan);
+  const latest=thread.turns.at(-1);
   if (!editing) return <div className="space-y-2">
     {action}
-    {w.stage === "plan" && w.guidanceChanged && !w.guidance?.review && w.result?.ok && !w.result.question && <>
+    {latest?.scopeReview && <OwnerScopeReview key={latest.scopeReview.version} turn={latest} request={request}
+      disabled={disabled || !available} submit={submit} />}
+    {w.stage === "plan" && w.guidanceChanged && (!w.guidance?.review || w.guidance.match==="explicit") && w.result?.ok && !w.result.question && <>
       <p>Keep the original request and check current guidance and work. No edits start until you approve the new plan.</p>
       <FormButton variant="primary" size="sm" disabled={disabled || !available} onClick={() =>
         submit(request,"Update the plan for my original request using the latest guidance and related work.")}>Update plan</FormButton>

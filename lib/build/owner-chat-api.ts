@@ -82,6 +82,9 @@ export const chatRequest = z.discriminatedUnion("action", [
 export const releaseReadHeader = "x-dearbuild-release-read";
 // Opt in separately. Older dashboards reject unknown summary fields.
 export const activityHeader = "x-dearbuild-chat-activity";
+export const scopeReviewHeader = "x-dearbuild-scope-review";
+export const scopeMessage = "For this task I reviewed the shared and edition rules together. Apply all of them. " +
+  "Neither takes precedence. If they conflict, stop and explain why. Revise the plan only and wait for my approval.";
 export const relatedWorkHeader = "x-dearbuild-related-work";
 export const inclusionHeader = "x-dearbuild-release-inclusion";
 const count = z.number().int().min(0).max(2147483647);
@@ -117,6 +120,9 @@ export const chatGuidance = z.object({
     value.rules.filter(rule => matchesLibraryRule(value.check!,rule)).length===1)));
 const askInput = z.object({ waiting:z.literal(true), inquiry:inquiryView.optional() }).strict();
 const turn = z.object({
+  scopeReview:z.object({
+    version:z.string().regex(/^[0-9a-f]{64}$/), reasons:z.array(prose(8192)).min(2).max(16),
+  }).strict().optional(),
   change:contextChange.optional(),
   askInput:askInput.optional(),
   canReplan: z.literal(true).optional(),
@@ -124,6 +130,11 @@ const turn = z.object({
   id: uuid, workflow: workflow.optional(), question, answer: chatAnswer.nullable(), created: z.string().datetime(),
   status: z.enum(["queued", "sending", "answered", "uncertain", "blocked"]),
 }).strict().refine(t => (t.status === "answered") === (t.answer !== null) &&
+  (!t.scopeReview || (t.status==="answered" && t.workflow?.stage==="plan" && !!t.workflow.result &&
+    t.workflow.guidance?.review && !t.workflow.guidanceChanged && !t.workflow.declined &&
+    t.guidance?.match==="explicit" && t.workflow.guidance.match==="explicit" &&
+    t.guidance.rules.length===t.scopeReview.reasons.length && t.guidance.rules.length===t.workflow.guidance.count &&
+    t.guidance.rules.some(r=>r.app==="both") && t.guidance.rules.some(r=>r.app===t.guidance?.app))) &&
   (!t.change || (t.status === "answered" && t.workflow?.guidanceChanged && !!t.workflow.result && t.workflow.stage !== "ship")) &&
   (!t.askInput || (!t.workflow && t.status === "sending")));
 const summary = z.object({

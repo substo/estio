@@ -11,7 +11,8 @@ import { talkSubject } from "./talk-subject";
 import { currentAgentWork, readAgentBriefing } from "./agent-briefing";
 import { currentLibraryCheck, checkedBriefing } from "./library-check";
 import { confirmedProductSubject } from "./product-identity-store";
-import { inclusionHeader, activityHeader, relatedCounts, relatedWorkHeader, existingTask, taskWording, researchExcerpt, taskDefaults, chatGuidance, chatModel, chatSnapshot, type ChatRequest, type ExistingTask, type ContextChange } from "./owner-chat-api";
+import { reviewScopes } from "./owner-scope-review";
+import { scopeMessage, scopeReviewHeader, inclusionHeader, activityHeader, relatedCounts, relatedWorkHeader, existingTask, taskWording, researchExcerpt, taskDefaults, chatGuidance, chatModel, chatSnapshot, type ChatRequest, type ExistingTask, type ContextChange } from "./owner-chat-api";
 import { chatPrompt, chatAssignment, type PreflightRequest, type RelayRequest } from "./owner-chat-protocol";
 import { mayInterrupt, separatePublicationHead, delayedTaskLabel, failedReleaseHead, unconfirmedReleaseHead, releaseCheck, missingChildEvidence, needsChild, requiresSubagents, advance, conversationLimit, revisionRequest, turnsNeeded, canAutomate, requiredRoutes, validatePlan, nextCommand, reportText, routes, taskText, workflow, type Workflow, type Route } from "./chat-task";
 import { taskPrompt, changes, publishedLookup, readPublicationStatus } from "./chat-task-server";
@@ -458,6 +459,7 @@ async function findOpenTask(tx: Tx, o: Identity, input: Send, match: Awaited<Ret
 }
 
 async function enqueue(tx: Tx, o: Identity, config: Policy, input: Send, evidence: string, choices: Route[], automatic = false, guidance?: Workflow["guidance"], subagents = false) {
+  const confirmation = input.task?.stage === "plan" && input.task.scopeReview;
   const match = input.previous === null && input.task?.stage === "plan" ? await lockNewTask(tx, o, input) : undefined;
   const [last] = await tx.$queryRaw<Turn[]>`SELECT * FROM "BuildChatTurn"
     WHERE ${scope(o)} AND "threadId" = ${input.threadId}::uuid ORDER BY ordinal DESC LIMIT 1 FOR UPDATE`;
@@ -466,6 +468,8 @@ async function enqueue(tx: Tx, o: Identity, config: Policy, input: Send, evidenc
       WHERE ${scope(o)} AND "threadId"=${input.threadId}::uuid AND ordinal=${last.ordinal - 1}`;
     requireCurrent((parent?.id ?? null) === input.previous);
     const intent = transition(input, parent, choices, automatic);
+    if (confirmation) requireCurrent(parent && reviewScopes(o.projectId,parent,parent)?.version===confirmation &&
+      last.workflow?.guidance?.review===false);
     requireCurrent((researchStamp.exec(last.evidence)?.[0] ?? "") === (input.fromChat ? researchKey(input.fromChat) : ""));
     if (intent) {
       requireCurrent(last.workflow);
@@ -500,6 +504,19 @@ async function enqueue(tx: Tx, o: Identity, config: Policy, input: Send, evidenc
   if (task?.stage === "plan") {
     requireCurrent(guidance);
     task.guidance = guidance;
+    if (confirmation) {
+      // The owner asks for another plan only. Re-read both scopes and
+      // invalidate the comparison on any authority, evidence or work change.
+      requireCurrent(last && last.accountVersion===o.accountVersion && task.revising && !automatic &&
+        guidance.review && !guidance.difference && !task.options.push && task.options.mode==="review" &&
+        reviewScopes(o.projectId,last,last)?.version===confirmation &&
+        reviewScopes(o.projectId,last,{...last,evidence})?.version===confirmation &&
+        await currentContext(tx,o,input.threadId,input.app,last.productId,last.evidence,last.workflow!.guidance!.version));
+      requireCurrent(last.workflow?.result?.question
+        ? input.question.startsWith(scopeMessage+"\n") && input.question.slice(scopeMessage.length).trim()
+        : input.question===scopeMessage);
+      task.guidance = {...guidance,review:false};
+    }
     // A measured disagreement always returns to the owner before editing.
     if (guidance.difference && task.options.mode==="auto") {
       task.guidance = {...guidance, requestedAutomaticPush:task.options.push};
@@ -571,6 +588,12 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
   const activity = capability === "v1" || activityCheck;
   const inclusion = follow && request?.headers.get(inclusionHeader) === "v1";
   const detail = follow && config.tasks && request?.headers.get(relatedWorkHeader);
+  const scopesEnabled = follow && config.tasks && request?.headers.get(scopeReviewHeader)==="v1" &&
+    process.env.DEARBUILD_OWNER_SCOPE_REVIEW_ENABLED==="1";
+  const confirming = input.action==="send" && input.task?.stage==="plan" && input.task.scopeReview;
+  if (confirming) requireCurrent(scopesEnabled && input.previous && input.task?.stage==="plan" && input.task.reviseFrom);
+  else if (input.action==="send" && input.task?.stage==="plan" && input.task.reviseFrom)
+    requireCurrent(!input.question.startsWith(scopeMessage));
   const showWork = detail === "v1" || detail === "v2";
   const releaseRead=follow ? "v2" : version;
   const project = projectIdOf(adminProject(actor, "read"));
@@ -590,6 +613,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
       evidence = prior?.evidence ?? "";
     } else {
       const sample = await currentLibraryCheck(input.app, selected?.id ?? null);
+      if (confirming) requireCurrent(selected && !sample);
       const version = await guidanceVersion(db, project, input.app, selected?.id ?? null, sample ?? {});
       // "Keep step two" must not erase a feature clarified in a previous
       // answer. Re-read the search wording, never the older guidance block.
@@ -736,12 +760,12 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
         WHERE ${scope(o)} AND "threadId"=${input.threadId}::uuid AND id=${input.turnId}::uuid FOR UPDATE`;
       const w = plan?.workflow;
       requireCurrent(config.tasks && plan?.policy === config.policy && plan.status === "answered" &&
-        w?.stage === "plan" && w.modelPlan && w.result?.ok && w.head === input.head);
-      // Only a stale plan can be closed this way in automatic mode.
-      // The client cannot declare it stale or cancel a later edit.
+        w?.stage === "plan" && w.result && (w.guidance?.review || (w.modelPlan && w.result.ok)) && w.head === input.head);
+      // The server must have withheld edits or established that an
+      // automatic plan is stale. A decline cannot cancel a later edit.
       if (w.options.mode !== "review" && !w.declined) {
         requireCurrent(plan.accountVersion === o.accountVersion && w.guidance &&
-          (w.guidanceChanged || !await productCurrent(tx,plan) ||
+          (w.guidance.review || w.guidanceChanged || !await productCurrent(tx,plan) ||
             !await currentContext(tx,o,plan.threadId,plan.app,plan.productId,plan.evidence,w.guidance.version)));
       }
       if (!w.declined) {
@@ -836,6 +860,9 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
         "check", detail === "v2" && newest.status === "answered" ? reason => { change = reason; } : undefined))
         latest.guidanceChanged = true;
     }
+    const offer = scopesEnabled && newest && item?.productId && !productOutdated &&
+      reviewScopes(project,{productId:item.productId,revision:item.productRevision},newest);
+    const scopeReview = offer && item && !await currentLibraryCheck(item.app,item.productId) ? offer : undefined;
     // A long T3 run can have hundreds of status reads. Rebuild the release
     // history on explicit list refreshes and when the task settles.
     const pending = (row: typeof threads[number]) => (!row.currentTask || config.tasks) &&
@@ -861,6 +888,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
     await check();
     requireCurrent(chatPolicy()?.policy === config.policy && JSON.stringify(chatPolicy()?.taskModels) === JSON.stringify(config.taskModels));
     if (confirmPlan) requireCurrent(confirmPlan());
+    if (confirming) requireCurrent(process.env.DEARBUILD_OWNER_SCOPE_REVIEW_ENABLED==="1");
     return chatSnapshot.parse({
       ...(releaseRead === "v2" && choices.length && !subagents ? {directOnly:true} : {}),
       ...(legacy && releaseRead === "v2" ? { relayIssue: "upgrade" } : {}),
@@ -884,6 +912,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
       }),
       thread: selected ? { id: selected, productOutdated:productOutdated ? true : undefined,
         publication: recent?.publication, turns: turns.map(({evidence,app,askInput,...t}) => ({ ...t,
+        scopeReview: t.id === newest?.id ? scopeReview : undefined,
         change: t.id === newest?.id ? change : undefined,
         ...(releaseRead==="v2" && askInput ? {askInput} : {}),
         canReplan: canReplan && t.id === newest?.id ? true : undefined, workflow: t.workflow ? {...t.workflow, interrupt: releaseRead==="v2" ? t.workflow.interrupt : undefined, directOnly:undefined, modelReported:releaseRead==="v2" ? t.workflow.modelReported : undefined} : undefined, created: t.created.toISOString(),
