@@ -51,7 +51,8 @@ export function useCommentDelivery({ eventId, session, filing, visible, comparis
 }) {
   const [check, setCheck] = useState<Check>();
   const pending = useRef<symbol | null>(null);
-  const comparison = useRef<{ view: Extract<RoutingClarification, { advice: "outcome" }>;
+  const [watchUntil,setWatchUntil]=useState(0);
+  const comparison = useRef<{ view: Extract<RoutingClarification, { advice: "outcome" | "wait" }>;
     reader: ReturnType<RoutingClarificationAdapter> } | null>(null);
   const offer = useRef<{ confirmation: string; input: RoutingPreviewRequest;
     reader: ReturnType<RoutingClarificationAdapter> } | null>(null);
@@ -116,16 +117,18 @@ export function useCommentDelivery({ eventId, session, filing, visible, comparis
     }
   }
 
-  async function run(kind: "delivery" | "preview" | "recover", choice?: string) {
+  async function run(kind: "delivery" | "preview" | "recover", choice?: string, watching=false) {
     if (check?.state === "staging" || blocked || filedComments.pending() || !session.canRequest() || check?.state === "invalid") return;
     if (kind === "recover" && (pending.current || !clarification?.recover)) return;
     const previous = kind === "preview" && check?.state === "ready" ? check : undefined;
     if (kind === "preview" && (!previous || pending.current || previous.version !== filedComments.version()
       || (previous.data.current?.revision ?? 0) < readMinimum())) return;
     const offered = comparison.current;
-    const option = choice !== undefined && offered && offered.view === previous?.clarification
-      ? offered.view.choices.find(row => row.choice === choice) : undefined;
+    const selected = choice !== undefined && offered && offered.view === previous?.clarification ? offered.view : undefined;
+    const option = selected?.advice==="outcome" ? selected.choices.find(row=>row.choice===choice)
+      : selected?.recheck && selected.recheck===choice ? {choice:selected.recheck,purpose:selected.purpose} : undefined;
     if (choice !== undefined && !option) return;
+    if (!watching) setWatchUntil(0);
     offer.current = null;
     comparison.current = null;
     const token = Symbol();
@@ -164,11 +167,12 @@ export function useCommentDelivery({ eventId, session, filing, visible, comparis
               throw new Error("Unexpected plan scope");
           }
           if (selected.success) offer.current = { confirmation:selected.data.confirmation, input, reader };
-          if ((option && view.advice === "outcome") || ("purpose" in view && view.purpose !== option?.purpose)) {
+          if ((option && view.advice === "outcome") || ("purpose" in view && view.purpose !== option?.purpose) ||
+              (view.advice==="wait" && view.recheck && view.recheck===option?.choice)) {
             throw new Error("Unexpected routing clarification");
           }
           if (view.advice !== "delivery") {
-            if (view.advice === "outcome") comparison.current = { view, reader };
+            if (view.advice === "outcome" || (view.advice==="wait" && view.recheck)) comparison.current = { view, reader };
             setCheck({ ...previous, state: "ready", advice: undefined, clarification: view });
             return;
           }
@@ -217,7 +221,27 @@ export function useCommentDelivery({ eventId, session, filing, visible, comparis
     }
   }
 
-  return { check: stale ? { state: "changed" } as const : check, blocked, filingPending, close, invalidate,
+  // Only watch a purpose selected by the owner. Each response must supply a
+  // new one-use token. Never repeat a lost request or submit a confirmation.
+  const wait = check?.state==="ready" && check.clarification?.advice==="wait"
+    ? check.clarification.recheck : undefined;
+  useLayoutEffect(()=>{
+    if (!watchUntil) return;
+    const stop=()=>setWatchUntil(0);
+    if (blocked || stale || document.hidden || Date.now()>=watchUntil ||
+        (!wait && check?.state!=="previewing")) return stop();
+    document.addEventListener("visibilitychange",stop);
+    const timer=wait ? window.setTimeout(()=>{
+      if (document.hidden || Date.now()>=watchUntil || !session.canRequest()) return stop();
+      void run("preview",wait,true);
+    },15_000) : undefined;
+    return ()=>{
+      document.removeEventListener("visibilitychange",stop);
+      window.clearTimeout(timer);
+    };
+  },[watchUntil,blocked,stale,wait,check]);
+  return { watch:wait && !blocked && !stale ? ()=>setWatchUntil(watchUntil ? 0 : Date.now()+180_000) : undefined,
+    watching:!!watchUntil, check: stale ? { state: "changed" } as const : check, blocked, filingPending, close, invalidate,
     confirm: !blocked && !stale && offer.current ? confirm : undefined,
     recover: clarification?.recover && !stale && (check?.state === "queued" || check?.state === "uncertain" ||
       (check?.state === "ready" && check.data.delivery.state === "possible-send"))
@@ -268,6 +292,11 @@ export function CommentDelivery({ delivery, comparison, draftPlan }: {
             <p>Check the confirmed purposes before you preview routing again.</p>}
         </div>}
       </div>
+      {clarification?.advice === "wait" && delivery.watch && <div className="space-y-2">
+        <p>{delivery.watching ? "Checking every 15 seconds while this view stays open." :
+          "Check this discussion every 15 seconds for up to 3 minutes."} Nothing is sent without your confirmation.</p>
+        <FormButton size="sm" onClick={delivery.watch}>{delivery.watching ? "Stop checking" : "Watch for availability"}</FormButton>
+      </div>}
       {clarification?.advice === "plan" && !blocked && draftPlan && <div className="space-y-2">
         <p>Write a separate request in Ask AI. Your comment and goal stay private.</p>
         <FormButton size="sm" onClick={()=>draftPlan(clarification)}>Draft a review plan</FormButton>

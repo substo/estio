@@ -38,10 +38,11 @@ test("one committed conditional reference, lost acknowledgement and fresh recove
     },
   };
   const destination=conditionalDestination(receiver);
+  let purposeRevision=1;
   const readers={
     history:()=>proof("verified-unsent"),coverage:()=>proof({complete:true,open:[work]}),
     eligibility:()=>proof("eligible-online",target),inspection:()=>assigned,
-    confirmedPurpose:()=>proof({state:"owner-confirmed",confirmedBy:scope.authorId,revision:1,text:"Retain my chapters"},
+    confirmedPurpose:()=>proof({state:"owner-confirmed",confirmedBy:scope.authorId,revision:purposeRevision,text:"Retain my chapters"},
       {...target,work,version}),
   };
   const create=()=>reviewHandoff(readers,destination);
@@ -95,7 +96,29 @@ test("one committed conditional reference, lost acknowledgement and fresh recove
   const shown=await post(compare);
   assert.equal(shown.advice,"outcome");
   const choose={operation:"choose",input,answer:{choice:shown.choices[0].choice}};
-  const offer=await post(choose);
+  const idle=assigned.response.observe;
+  assigned.response.observe=async()=>({...assigned.metadata,status:"running",activeRunId:"run-1"});
+  const busy=await post(choose);
+  assert.equal(busy.advice,"wait");
+  assert.ok(busy.recheck && !busy.confirmation);
+  assert.equal(await post({operation:"confirm",input,answer:{action:"confirm-reference",confirmation:busy.recheck}}),"held");
+  const previous=await post(compare);
+  const superseded=await post({...choose,answer:{choice:previous.choices[0].choice}});
+  purposeRevision++;
+  assert.equal((await post({...choose,answer:{choice:superseded.recheck}})).advice,"stale-choice");
+  purposeRevision--;
+  const fresh=await post(compare);
+  const waiting=await post({...choose,answer:{choice:fresh.choices[0].choice}});
+  const retry={...choose,answer:{choice:waiting.recheck}};
+  const again=await post(retry);
+  assert.equal(again.advice,"wait");
+  assert.notEqual(again.recheck,waiting.recheck);
+  assert.equal(await post(retry),"changed");
+  assigned.response.observe=idle;
+  const offer=await post({...choose,answer:{choice:again.recheck}});
+  assert.equal(offer.advice,"suggest");
+  assert.equal(await db.buildRoutingAttempt.count(),0);
+  assert.equal(heard.length,0);
   assert.equal(offer.purpose,"Retain my chapters");
   assert.equal(await post(choose),"changed");
   const approved={operation:"confirm",input,answer:{action:"confirm-reference",confirmation:offer.confirmation}};

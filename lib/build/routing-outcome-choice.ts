@@ -227,6 +227,13 @@ function clarification(readers: ClarificationReaders, remember?:(value:Recommend
     if (answer && (advice === "suggest" || advice === "wait" || advice === "blocked")) {
       const selected = comparison.purposes.find(c => c.assignment.talkId === answer.talkId);
       if (!selected || ("talkId" in decision && decision.talkId !== answer.talkId)) return hold("stale-choice");
+      // A busy discussion can issue only another single-use choice. Keep the
+      // complete comparison so a new assignment, filing or purpose stops it.
+      if (advice==="wait" && remember) {
+        const recheck=randomUUID();
+        pending={comparison,choices:new Map([[recheck,answer.talkId]])};
+        return {advice,purpose:selected.text,recheck};
+      }
       if (advice==="suggest") remember?.({comparison:structuredClone(comparison),talkId:answer.talkId});
       return { advice, purpose: selected.text };
     }

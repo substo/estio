@@ -26,8 +26,9 @@ export type PlanningOffer = z.infer<typeof planningOffer>;
 
 export const routingClarification = z.union([
   planningOffer,
+  z.object({ advice:z.literal("wait"), purpose:purposeLine, recheck:z.string().uuid().optional() }).strict(),
   z.object({ advice: z.literal("outcome"), choices: options }).strict(),
-  z.object({ advice: z.enum(["suggest", "wait", "blocked"]), purpose: purposeLine }).strict(),
+  z.object({ advice: z.enum(["suggest", "blocked"]), purpose: purposeLine }).strict(),
   z.object({ advice: z.enum([
     "unfiled", "removed", "review-filing", "idea", "disposition", "delivery", "incomplete",
     "stale", "conflicting", "destination", "offline", "history-unknown", "purpose-unknown", "stale-choice",

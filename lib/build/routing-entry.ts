@@ -67,7 +67,10 @@ export function createRoutingEntry(enrollment: RoutingEnrollment) {
       consume(item);
       if (c.operation==="confirm") return item.view.confirm(input,entry,c.answer);
       const result=await item.view.choose(input,entry,c.answer);
-      if (result && typeof result!=="string" && "confirmation" in result) keep(item.view,authority,[result.confirmation]);
+      if (result && typeof result!=="string") {
+        if ("confirmation" in result) keep(item.view,authority,[result.confirmation]);
+        if (result.advice==="wait" && result.recheck) keep(item.view,authority,[result.recheck]);
+      }
       return result;
     }
     const result=routingResponse.parse(await apply(command));
