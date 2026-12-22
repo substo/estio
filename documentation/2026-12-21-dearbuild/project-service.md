@@ -86,11 +86,11 @@ NODE_ENV=test DEARBUILD_TEST_PG_BIN=/opt/homebrew/opt/postgresql@17/bin node --i
 
 ### Independent Codex client check · 22 December 2026
 
-The [Codex acceptance test](../../scripts/build/projects/codex.acceptance.ts) ran against the installed Codex CLI 0.177.3 on macOS. It started the app server with an empty temporary home. The sandbox permitted only the disposable connector socket for outbound connections. It used two temporary read-only threads, a synthetic Git repository and a private PostgreSQL database.
+The [Codex acceptance test](../../scripts/build/projects/codex.acceptance.ts) runs against the installed Codex CLI 0.177.3 on macOS. It starts the app server with an empty temporary home. The sandbox permits outbound connections only to the disposable connector socket and one local response simulator. It uses ephemeral read-only threads, a synthetic Git repository and a private PostgreSQL database.
 
-The first thread discovered only the two read tools. It retrieved the project brief and the approved rule, reason and source. An exact retry kept one receipt. Correcting the rule invalidated that receipt without changing the feature version. A fresh thread retrieved decision 2. Device revocation blocked a fresh read and a retry. The database retained two guidance reads and no work or evidence submissions.
+The first thread discovered only the two read tools. It retrieved the project brief and the approved rule, reason and source. An exact retry kept one receipt. Correcting the rule invalidated that receipt without changing the feature version. A fresh thread retrieved decision 2.
 
-The test calls the MCP tools directly. It starts no provider turn. It verifies client compatibility. Automatic guidance retrieval remains untested. Real repository enrollment and a live first prompt remain open. The separate device regression and focused strict TypeScript also passed.
+The [first question](#use-an-approved-rule-in-the-first-question) test then introduced a correction between two reads of decision 2. The host withheld that question. A fresh thread sent decision 3 and the exact question once to the simulator. The test inspected the actual request body. Device revocation blocked a new submission, a fresh read and a retry. The database retained four guidance reads and no work or evidence submissions.
 
 Run on a Mac with a trusted Codex executable and the local test database tools. The test requires the experimental app server interface and macOS sandbox support. It fails if the prerequisites are missing.
 
@@ -99,6 +99,24 @@ NODE_ENV=test DEARBUILD_TEST_CODEX_BIN="$(command -v codex)" \
   DEARBUILD_TEST_PG_BIN=/opt/homebrew/opt/postgresql@17/bin \
   node --import tsx --test scripts/build/projects/codex.acceptance.ts
 ```
+
+### Use an approved rule in the first question
+
+The [host adapter](../../scripts/build/projects/first-question.ts) is for an independent project with its own trusted Codex app server. An operator must enroll a separate external device with **read-guidance**. The host can also enable **read-context**. Use only this device on the server. Keep other tools, accounts and private files outside the session. Use a dedicated checkout. The Git checks verify the repository root, origin and commit. They do not verify uncommitted content.
+
+1. Let the owner choose the project, feature, version, question and approved model destination. Keep the approved request outside model control. Supply the actual repository and revision from the authorized project map.
+2. Provision the [first-question ledger](../../scripts/build/first-question-ledger.ts) once in a separate private host directory. Keep its generation in the original enrollment. Reopen that ledger on restart. Never replace a lost ledger or restore an older copy under the same grants.
+3. Give `host.current()` one short-lived owner authorization. Include the approved input, absolute checkout root, expiry in Unix milliseconds, pinned generation and separate approval and reservation UUIDs. Keep both UUIDs stable across restarts. Abort `host.revoked` on access loss. Keep authorization, device configuration and ledger access outside the model session.
+4. Call `startProjectQuestion(host, input)` with the ledger and an exclusive app server RPC connection. Give the RPC client finite deadlines. Reject requests to run additional commands. The adapter opens an ephemeral read-only thread. It checks the provider, model, tools and sandbox. Keep the app server private until the handoff finishes. Ephemeral threads report their current status without a turn history.
+5. A `started` result identifies the accepted turn. Use the same app server to observe completion. A `withheld` result means the adapter issued no turn in this attempt. A missing reply after submission gives `uncertain`. Inspect the original thread. Never send the question again automatically.
+
+The host records digests of the approval, reservation, thread and read event in one SQLite transaction before submission. A collision stops the send. The ledger stores no question, rule or credentials. An interruption after this transaction can consume an approval even when the question never arrived.
+
+The optional `checkout` field on a v1 guidance read contains project, repository, revision and harness. The connector checks all four under the same project lock as the feature and rule. Rechecking the same event requires the same decision. A corrected rule, changed project map or lost grant stops the read. The host sends only the selected evidence and question in the user message. The project service never receives the question. A later registration can use the bound receipt under the usual limits. Earlier clients can still omit the field.
+
+This is a point-in-time check. An owner can revoke access after the final read. A recipient can retain information already sent. The host must authorize disclosure separately. This adapter does not authorize edits. It has no production launcher or connection to a live model. The test uses synthetic authority. A real deployment still needs independent owner authentication, protected enrollment, account isolation and a real second repository.
+
+The local run passed 42 checks with zero skips. It included the five independent project test files, the Codex acceptance test, the [ledger tests](../../scripts/build/first-question-ledger.test.ts) and three new-conversation database suites. The [host tests](../../scripts/build/projects/first-question.test.ts) reopened the ledger after a lost reply. Reusing the approval or reservation did not send a second prompt. The device tests checked both harness labels and older requests without the checkout field. Strict TypeScript passed on the eight changed TypeScript files and their imports. Prisma retained the existing `SetNull` warning.
 
 ## Owner example from a goal through recovery
 

@@ -17,23 +17,25 @@ const origin = z.string().max(240).regex(/^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)+
 const input = z.object({ brief, repository, revision, origin:origin.optional() }).strict();
 export type Registration = z.infer<typeof input>;
 
+export function verifyCheckout(checkout:string, planned:Pick<Registration,"repository"|"revision">) {
+  const git = (...args:string[]) => localGit(checkout,"--no-replace-objects",...args);
+  const remote = git("config","--get-all","remote.origin.url").trim();
+  if (!/^(?:git@github\.com:|https:\/\/github\.com\/)[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+$/.test(remote) ||
+      remote !== git("remote","get-url","--all","origin").trim() ||
+      remote.replace(/^git@github.com:/,"github.com/").replace(/^https:\/\//,"").toLowerCase().replace(/\.git$/,"") !== planned.repository ||
+      git("rev-parse","--verify","HEAD^{commit}").trim() !== planned.revision)
+    throw Error("Repository identity or revision changed");
+}
+
 // A caller with operator authority supplies the independently approved repository
 // and commit. Do not fetch, execute repository code or import uncommitted content.
 export function previewProject(checkout:string, value: Registration) {
   const planned = input.parse(value);
-  const git = (...args:string[]) => localGit(checkout,"--no-replace-objects",...args);
-  const verify = () => {
-    const remote = git("config","--get-all","remote.origin.url").trim();
-    if (!/^(?:git@github\.com:|https:\/\/github\.com\/)[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+$/.test(remote) ||
-        remote !== git("remote","get-url","--all","origin").trim() ||
-        remote.replace(/^git@github.com:/,"github.com/").replace(/^https:\/\//,"").toLowerCase().replace(/\.git$/,"") !== planned.repository ||
-        git("rev-parse","--verify","HEAD^{commit}").trim() !== planned.revision)
-      throw Error("Repository identity or revision changed");
-  };
+  const verify = () => verifyCheckout(checkout,planned);
   verify();
   const pages = new Map<string,string>();
   const ambiguous = new Set<string>();
-  const tree = git("ls-tree","-rz",planned.revision);
+  const tree = localGit(checkout,"--no-replace-objects","ls-tree","-rz",planned.revision);
   for (const row of tree.split("\0")) {
     const match = /^100(?:644|755) blob [0-9a-f]{40}\t((?:src\/)?app\/[a-zA-Z0-9_./()@\[\]-]{0,300})$/.exec(row);
     const route = match && pageRoute(match[1].replace(/^src\//,""));

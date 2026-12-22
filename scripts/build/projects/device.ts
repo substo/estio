@@ -6,7 +6,7 @@ import { isDeepStrictEqual } from "node:util";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
-import { body, envelope, guidance, pair, signingBytes } from "./device-contract";
+import { body, checkoutBinding, envelope, guidance, pair, signingBytes } from "./device-contract";
 import { trustedSocket } from "./device-socket";
 import { brief, revision } from "./onboard";
 
@@ -90,7 +90,8 @@ async function main() {
     const base=z.object({version:z.literal(1),event:z.literal(event),operation:z.literal(operation.operation)});
     if(operation.operation==="read-context") return base.extend(context.shape).strict().parse(result);
     if(operation.operation==="read-guidance") {
-      const resultView=base.extend({guidance}).strict().parse(result);
+      const resultView=base.extend({guidance,checkout:checkoutBinding.optional()}).strict().parse(result);
+      if(!isDeepStrictEqual(operation.checkout,resultView.checkout)) throw Error();
       if(resultView.guidance.feature!==operation.feature || resultView.guidance.version!==operation.version) throw Error();
       return resultView;
     }

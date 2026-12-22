@@ -191,6 +191,11 @@ export async function exchange(db:PrismaClient, value:unknown) {
         requireAccess(d.capabilities.includes("read-guidance") && grant.capabilities.includes("read-guidance"));
     }
     const existing = await get(m.event);
+    const checkout = {project:m.project,repository:p.repository,revision:p.revision,harness:m.harness};
+    if(b.operation==="read-guidance" && b.checkout) {
+      requireAccess(b.checkout.project===checkout.project && b.checkout.repository===checkout.repository &&
+        b.checkout.revision===checkout.revision && b.checkout.harness===checkout.harness);
+    }
     // A read receipt is valid for one projection. Do not let an old event
     // fetch a new map for free or disclose it under a redacted receipt.
     const context = b.operation==="read-context"
@@ -207,8 +212,11 @@ export async function exchange(db:PrismaClient, value:unknown) {
       if(b.operation==="register-work" && b.basis) {
         const {feature,version,number,receipt}=b.basis;
         const read=await get(receipt);
+        const request={operation:"read-guidance",feature,version} as const;
+        // A checkout-bound receipt stops working when the approved map advances.
+        // The v1 work message and ordinary guidance receipts stay unchanged.
         requireAccess(read?.operation==="read-guidance" && Date.now()-read.observed.getTime()<900_000 &&
-          read.digest===eventDigest(m,receipt,{operation:"read-guidance",feature,version}));
+          (read.digest===eventDigest(m,receipt,request) || read.digest===eventDigest(m,receipt,{...request,checkout})));
         const current=await currentGuidance(tx,m.project,feature,version);
         requireAccess(current.status==="current" && current.number===number &&
           z.object({contextDigest:z.string()}).parse(read.payload).contextDigest===projectionDigest({guidance:current}));
@@ -230,6 +238,7 @@ export async function exchange(db:PrismaClient, value:unknown) {
       requireAccess(inserted===1);
     }
     return {version:1, event:m.event,operation:b.operation,
+      ...(b.operation==="read-guidance" && b.checkout ? {checkout} : {}),
       ...(b.operation==="negotiate" ? {capabilities:b.capabilities} : {}),
       ...context};
   });

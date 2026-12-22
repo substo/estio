@@ -87,6 +87,26 @@ test("scoped device processes negotiate, retry and stop without database or admi
     const accepted=linked();
     const registered=await client.callTool(accepted);
     assert.equal(content(registered).event,accepted.arguments.event);
+    const checkout={project,repository,revision,harness};
+    const pinned={...original,arguments:{...guide(1).arguments,checkout}};
+    for (const mismatch of [{revision:"0".repeat(40)}, {repository:"github.com/example/other"},
+      {project:"project-"+randomUUID()}, {harness:harness==="t3"?"external":"t3"}]) {
+      const denied=await client.callTool({...pinned,arguments:{...pinned.arguments,checkout:{...checkout,...mismatch}}});
+      assert.equal(denied.isError,true);
+      assert.ok(!JSON.stringify(denied).includes(decision.rule));
+    }
+    const pinnedResult=content(await client.callTool(pinned));
+    assert.deepEqual(pinnedResult.checkout,checkout);
+    assert.deepEqual(pinnedResult.guidance,content(result).guidance);
+    assert.equal((await client.callTool({...original,arguments:{...pinned.arguments,checkout:undefined}})).isError,true);
+    const receipt=pinned.arguments.event;
+    const pinnedWork=linked({receipt});
+    assert.equal(content(await client.callTool(pinnedWork)).event,pinnedWork.arguments.event);
+    sql("-c",`UPDATE build_connection.profile SET revision='${"b".repeat(40)}' WHERE project='${project}'`);
+    assert.equal((await client.callTool(pinned)).isError,true);
+    assert.equal((await client.callTool(linked({receipt}))).isError,true);
+    assert.equal(content(await client.callTool(pinnedWork)).event,pinnedWork.arguments.event);
+    sql("-c",`UPDATE build_connection.profile SET revision='${revision}' WHERE project='${project}'`);
     const expired=guide(1);
     assert.deepEqual(content(await client.callTool(expired)).guidance,content(result).guidance);
     sql("-c",`UPDATE build_connection.entry SET observed=now()-interval '16 minutes' WHERE event='${expired.arguments.event}'`);
@@ -155,5 +175,5 @@ test("scoped device processes negotiate, retry and stop without database or admi
     chmodSync(path+"/device.pem",0o644);
     denied();
   }
-  assert.equal(sql("-Atc","SELECT count(*) FROM build_connection.entry WHERE operation='register-work'").toString().trim(),"4");
+  assert.equal(sql("-Atc","SELECT count(*) FROM build_connection.entry WHERE operation='register-work'").toString().trim(),"6");
 });

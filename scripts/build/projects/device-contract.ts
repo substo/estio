@@ -3,6 +3,9 @@ import { projectId, repository, revision } from "./onboard";
 
 const uuid = z.string().uuid();
 const harness = z.enum(["t3","external"]);
+// The trusted caller supplies the approved project and the actual checkout.
+// Neither the question nor the selected conversation travels to the service.
+export const checkoutBinding = z.object({project:projectId,repository,revision,harness}).strict();
 const capabilities = z.array(z.enum(["read-context","read-guidance","register-work","receive-event","report-evidence"]))
   .min(1).max(5).refine(list => new Set(list).size === list.length);
 const text = z.string().trim().min(1).max(500).regex(/^[^\x00-\x1f]+$/);
@@ -14,7 +17,8 @@ export const guidance=z.object({
 export const body = z.discriminatedUnion("operation",[
   z.object({operation:z.literal("negotiate"), capabilities}).strict(),
   z.object({operation:z.literal("read-context")}).strict(),
-  z.object({operation:z.literal("read-guidance"),feature:uuid,version:z.number().int().positive()}).strict(),
+  z.object({operation:z.literal("read-guidance"),feature:uuid,version:z.number().int().positive(),
+    checkout:checkoutBinding.optional()}).strict(),
   z.object({operation:z.literal("register-work"), thread:text, outcome:text,
     basis:z.object({feature:uuid,version:z.number().int().positive(),number:z.number().int().positive(),receipt:uuid}).strict().optional()
   }).strict(),

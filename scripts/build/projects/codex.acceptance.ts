@@ -1,8 +1,9 @@
-// Explicit, offline macOS acceptance. No user profile, provider turn or live project.
+// Explicit, offline macOS acceptance. No user profile, real model or live project.
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
+import { createServer } from "node:http";
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import test from "node:test";
@@ -11,6 +12,8 @@ import { administer } from "./connector";
 import { independentDatabase } from "./isolated.test.fixture";
 import { listenProjects } from "./listener";
 import { previewProject, registerProject } from "./onboard";
+import { startProjectQuestion } from "./first-question";
+import { privateLedger } from "../../../lib/build/first-question-ledger.test.fixture";
 
 test("an isolated Codex app server reads the current project rule and loses access on revocation", async t => {
   const bin = process.env.DEARBUILD_TEST_PG_BIN, cli = process.env.DEARBUILD_TEST_CODEX_BIN;
@@ -45,18 +48,37 @@ test("an isolated Codex app server reads the current project rule and loses acce
   }).trim();
   const pair = { harness: "external" as const, publicKey, capabilities: ["read-context", "read-guidance"] as ("read-context" | "read-guidance")[] };
   const device = (await administer(db, project, "alice", { action: "pair", device: pair })).device!;
-  const { generation } = await administer(db, project, "alice", { action: "policy", paused: false, dailyLimit: 15, retentionDays: 3 });
+  const { generation } = await administer(db, project, "alice", { action: "policy", paused: false, dailyLimit: 25, retentionDays: 3 });
   writeFileSync(keys + "/profile.json", JSON.stringify({ ...pair, version: 1, device, generation, project, repository }), { mode: 0o600 });
 
-  // Codex communicates with the device over stdio. Its only permitted network
-  // destination is this test's connector socket, including in child processes.
+  const requests: string[] = [];
+  const simulator = createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const part of req) chunks.push(part);
+    if (req.method !== "POST" || req.url !== "/v1/responses") { res.writeHead(404).end(); return; }
+    requests.push(Buffer.concat(chunks).toString("utf8"));
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    const response = { id: "resp_fixture", status: "completed", output: [] };
+    res.end("event: response.completed\ndata: " + JSON.stringify({ type: "response.completed", response }) + "\n\n");
+  });
+  simulator.listen(0, "127.0.0.1");
+  await once(simulator, "listening");
+  t.after(() => { simulator.closeAllConnections(); simulator.close(); });
+  const address = simulator.address();
+  assert.ok(address && typeof address !== "string");
+  const endpoint = "127.0.0.1:" + address.port;
+  // Only the disposable socket and this loopback simulator are reachable.
   writeFileSync(home + "/config.toml", [
+    'model_provider = "fixture"', 'model = "local-test"',
+    '[model_providers.fixture]', 'name = "Fixture"', 'wire_api = "responses"',
+    'base_url = "http://' + endpoint + '/v1"', 'request_max_retries = 0', 'stream_max_retries = 0',
     "[analytics]", "enabled = false", "[mcp_servers.dearbuild]",
     "command = " + JSON.stringify(process.execPath), "args = " + JSON.stringify([...entry, "mcp"]),
     "cwd = " + JSON.stringify(process.cwd()), "[mcp_servers.dearbuild.env]",
     ...Object.entries(variables).map(([key, value]) => key + " = " + JSON.stringify(value)),
   ].join("\n"), { mode: 0o600 });
-  const policy = '(version 1)(allow default)(deny network*)(allow network-outbound (remote unix-socket (path "' + socket + '")))';
+  const policy = '(version 1)(allow default)(deny network*)(allow network-outbound (remote unix-socket (path "' + socket +
+    '")) (remote tcp "localhost:' + address.port + '"))';
   const child = spawn("/usr/bin/sandbox-exec", ["-p", policy, realpathSync(cli), "app-server"], {
     env, cwd: repo, stdio: ["pipe", "pipe", "ignore"],
   });
@@ -76,7 +98,7 @@ test("an isolated Codex app server reads the current project rule and loses acce
       return message.result as unknown;
     }
   }
-  const timer = setTimeout(() => child.kill(), 30000);
+  const timer = setTimeout(() => child.kill(), 45000);
   try {
     await rpc("initialize", { clientInfo: { name: "dearbuild_offline", version: "1" }, capabilities: { experimentalApi: true } });
     child.stdin.write('{"jsonrpc":"2.0","method":"initialized"}\n');
@@ -111,14 +133,56 @@ test("an isolated Codex app server reads the current project rule and loses acce
     const refreshed = { ...args, event: randomUUID() };
     const next = await call("dearbuild_read_guidance", refreshed, second);
     assert.deepEqual(read.parse(next).structuredContent.guidance, { feature, version: 1, number: 2, status: "current", decision: corrected });
+    const input = {
+      checkout: { project, repository, revision, harness: "external" as const }, feature, version: 1,
+      question: "What happens if I import the same video twice?", model: "local-test", provider: "fixture",
+    };
+    const {ledger, generation: ledgerGeneration} = privateLedger(t);
+    const authorization = () => ({approval:randomUUID(),reservation:randomUUID(),root:repo,
+      generation:ledgerGeneration, input:structuredClone(input), expires:Date.now()+60000});
+    let active = authorization();
+    const methods: string[] = [];
+    const host = { root: repo, rpc: async (method: string, params: object) => {
+      methods.push(method);
+      return rpc(method, params);
+    }, current: () => active, ledger, revoked:new AbortController().signal };
+    const newest = { ...corrected, rule: "Keep one video and retain the editor's notes", source: "Owner clarification" };
+    const racing = await startProjectQuestion({ ...host, rpc: async (method, params) => {
+      const result = await host.rpc(method, params);
+      if (method === "thread/read") {
+        await administer(db, project, "alice", { action: "decision", feature, version: 1, previous: 2, ...newest });
+      }
+      return result;
+    }}, input);
+    assert.deepEqual(racing, { status: "withheld" });
+    assert.equal(methods.filter(m => m === "mcpServer/tool/call").length, 2);
+    assert.equal(requests.length, 0);
+    active = authorization();
+    const started = await startProjectQuestion(host, input);
+    assert.equal(started.status, "started", methods.join(","));
+    assert.ok(started.threadId !== threadId && started.threadId !== second);
+    assert.equal(started.number, 3);
+    for (let i=0; i<100 && !requests.length; i++) await new Promise(resolve => setTimeout(resolve, 50));
+    assert.equal(requests.length, 1);
+    const payload = JSON.parse(requests[0]);
+    const messages = payload.input.filter((m:{role:string}) => m.role==="user");
+    const text = messages.at(-1).content.at(-1).text;
+    assert.ok(text.endsWith("\n\n" + input.question));
+    assert.deepEqual(JSON.parse(text.split("\n")[2]), { feature, version: 1, number: 3, ...newest });
+    assert.ok(!text.includes(project) && !text.includes(publicKey) && !text.includes(decision.source) &&
+      !text.includes(corrected.rule) && !text.includes(device) && !text.includes(generation));
     await administer(db, project, "alice", { action: "revoke", id: device });
+    active = authorization();
+    assert.deepEqual(await startProjectQuestion(host, input), {status:"withheld"});
+    assert.equal(methods.filter(m => m==="turn/start").length, 1);
+    assert.equal(requests.length, 1);
     for (const [id, event] of [[second, refreshed.event], [threadId, randomUUID()]]) {
       const denied = await call("dearbuild_read_guidance", { ...args, event }, id);
       refused.parse(denied);
       assert.ok(!JSON.stringify(denied).includes(decision.rule));
     }
     const count = (where: string) => sql("-Atc", "SELECT count(*) FROM build_connection.entry WHERE " + where).toString().trim();
-    assert.equal(count("operation='read-guidance'"), "2");
+    assert.equal(count("operation='read-guidance'"), "4");
     assert.equal(count("operation NOT IN ('negotiate','read-context','read-guidance')"), "0");
   } finally {
     child.stdin.end();
