@@ -15,8 +15,14 @@ export const second = "d34db001-0000-4000-8000-000000000002";
 export async function observationFixture(t: TestContext, bin: string) {
   assert.equal(process.env.NODE_ENV, "test");
   const fixture = await buildTestDatabase(t, bin);
-  const { db, sql } = fixture;
   const { session } = await buildTestAdmin(t, fixture);
+  return installStudioImports(t,fixture,session);
+}
+
+export async function installStudioImports(t: TestContext, fixture: Awaited<ReturnType<typeof buildTestDatabase>>,
+  session: Awaited<ReturnType<typeof buildTestAdmin>>["session"]) {
+  assert.equal(process.env.NODE_ENV, "test");
+  const {db,sql}=fixture;
 
   // Extend the Build fixture's User and AuthRealm with the CRM columns Studio reads.
   sql("-c", `
@@ -52,7 +58,7 @@ export async function observationFixture(t: TestContext, bin: string) {
     pages.push(url);
     return { finalUrl: url, description: "Local description" };
   } });
-  t.mock.method(globalThis, "fetch", async (url: string) => {
+  const metadataFetch = t.mock.method(globalThis, "fetch", async (url: string) => {
     metadata.push(url);
     assert.equal(url, "https://www.youtube.com/oembed?format=json&url=" + encodeURIComponent(canonical));
     return Response.json({ title: "Local video", author_name: "Local channel" });
@@ -92,7 +98,7 @@ export async function observationFixture(t: TestContext, bin: string) {
   }>>`SELECT location_id AS location,id,version::int,kind,source_url AS url,payload,
       (deleted_at IS NULL AND NOT archived) AS active
       FROM studio.studio_records ORDER BY location_id,id`;
-  async function measure(t: TestContext, app: "estio" | "substo", location: string) {
+  async function measure(t: TestContext, app: "estio" | "substo", location: string, snapshots?:unknown[]) {
     const tested = revisions();
     signIn(app, location);
     const others = await read();
@@ -123,13 +129,31 @@ export async function observationFixture(t: TestContext, bin: string) {
     assert.equal(edited[0].id, a.recordId);
     assert.equal(edited[0].payload.notes, notes);
 
+    function capture(stage:string, returned:string, request:string) {
+      if (!snapshots) return;
+      const readSnapshot=(...extra:string[])=>sql("-qAt","-v","edition="+app,"-v","location="+location,
+        "-v","actor=user_local","-v","video_id=Fixture0001","-v","request_key="+request,
+        "-v","original_id="+a.recordId,"-v","returned_id="+returned,"-v","stage="+stage,
+        ...extra,"-f","scripts/build/library-snapshot.sql").toString().trim();
+      const raw=readSnapshot();
+      assert.ok(raw,"Missing snapshot at "+stage);
+      assert.doesNotMatch(raw,/My notes|Fixture0001|user_local|d34db001/);
+      assert.ok(!raw.includes(a.recordId) && !raw.includes(returned));
+      for (const wrong of ["actor=wrong","location=unknown","request_key=00000000-0000-4000-8000-000000000003","video_id=Fixture0002",
+        "edition="+(app==="estio"?"substo":"estio"),"returned_id=00000000-0000-4000-8000-000000000000"])
+        assert.equal(readSnapshot("-v",wrong),"");
+      snapshots.push(JSON.parse(raw));
+    }
+    capture("original",a.recordId,first);
     const b = await add(second);
     const added = await local();
+    capture("repeat",b.recordId,second);
     const reads = metadata.length;
     assert.equal(pages.length - start, 2);
     assert.equal(summaries.length - summaryStart, 2);
     const retry = await add(second);
     const retried = await local();
+    capture("retry",retry.recordId,second);
     const original = added.find(row => row.id === a.recordId && row.active);
     const measurement: Measurement = {
       ...tested, projectId: "estio-pilot", subject: { ...selection, app }, kind: "local-studio-postgres",
@@ -165,5 +189,5 @@ export async function observationFixture(t: TestContext, bin: string) {
     assert.deepEqual(revisions(), tested);
     return measurement;
   }
-  return { db, session, signIn, summaries, importStudioLibrary, read, measure };
+  return { db, session, signIn, summaries, importStudioLibrary, read, measure, restoreFetch:()=>metadataFetch.mock.restore() };
 }

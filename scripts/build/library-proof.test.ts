@@ -16,6 +16,33 @@ const original={requestKeyDigest:"2".repeat(64),returnedSourceDigest:"3".repeat(
 const repeat={...original,requestKeyDigest:"6".repeat(64),rowsDigest:"7".repeat(64)};
 const measurement={...pin,release,checkedAt:new Date(now).toISOString(),test:"c".repeat(40),original,repeat,retry:repeat};
 
+test("three scoped Studio snapshots produce only the dated outcome for the test signer",()=>{
+  const snapshots=[original,repeat,repeat].map((evidence,index)=>({
+    stage:["original","repeat","retry"][index], edition:"estio", scopeDigest:"9".repeat(64),
+    capturedAt:new Date(now-2000+index*1000).toISOString(), evidence,
+  }));
+  const input={...pin,release,test:measurement.test,snapshots};
+  const bytes=prepare("measure",input,now);
+  assert.equal(bytes,prepare("observation",measurement,now));
+  assert.doesNotMatch(bytes,/Digest|snapshots|requestKey|capturedAt/);
+  const [a,b,c]=snapshots;
+  for (const bad of [[a,b],[a,b,b],[c,b,a],[a,b,c,c],[a,{...b,edition:"substo"},c],
+    [a,b,{...c,scopeDigest:"a".repeat(64)}],[a,b,{...c,capturedAt:b.capturedAt}],
+    [a,b,{...c,evidence:original}],[a,b,{...c,actor:"private"}],
+    [a,b,{...c,evidence:{...repeat,returnedSourceDigest:"7".repeat(64),activeSourceDigests:["7".repeat(64)]}}],
+    [{...a,capturedAt:new Date(now-60000).toISOString()},b,c]])
+    assert.throws(()=>prepare("measure",{...input,snapshots:bad},now));
+  assert.throws(()=>prepare("measure",input,now-1));
+  const at=a.capturedAt.replace("Z","001+00:00");
+  assert.throws(()=>prepare("measure",{...input,release:{...release,at}},now),/Inconsistent Studio snapshots/);
+  assert.throws(()=>prepare("measure",{...input,snapshots:[a,{...b,evidence:{...repeat,rowsDigest:original.rowsDigest}},c]},now));
+  assert.throws(()=>prepare("measure",input,now+86400001));
+  assert.throws(()=>prepare("measure",{...input,checkedAt:measurement.checkedAt},now));
+  const changed=JSON.parse(prepare("measure",{...input,snapshots:[a,b,{...c,
+    evidence:{...repeat,rowsDigest:"f".repeat(64)}}]},now));
+  assert.equal(changed.retryRowsUnchanged,false);
+});
+
 function signer() {
   const {publicKey,privateKey}=generateKeyPairSync("ed25519");
   return {key:publicKey.export({format:"der",type:"spki"}).toString("base64url"),

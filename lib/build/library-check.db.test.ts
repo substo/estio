@@ -11,11 +11,12 @@ import { differences } from "./library-check-api";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
 test("Ask AI checks an independently signed Library observation against the approved pair", {skip:!bin}, async t=>{
-  const {db,write,release,previous,item,now,file,raw,owner,operator,key,mapping,sample,proof,model,POST}=await libraryFixture(t,bin!);
+  const {db,write,release,previous,item,now,file,raw,owner,operator,key,mapping,sample,proof,model,POST}=await libraryFixture(t,bin!,true);
   const {checkBundle}=await import("./library-check");
   const valid=checkBundle(raw,key(owner),key(operator),"estio",release,now);
   assert.ok(valid);
   assert.deepEqual(differences(valid.result),["source"]);
+  assert.deepEqual(valid.result.observed,{source:"reuse",notes:"retained",retry:"unchanged"});
   for (const bad of [raw+" ",raw.replace('"retained"','"changed"'),raw.replace('"activeSources":1','"activeSources":2')])
     assert.equal(checkBundle(bad,key(owner),key(operator),"estio",release,now),undefined);
   assert.equal(checkBundle(raw,key(owner),key(owner),"estio",release,now),undefined);
@@ -113,7 +114,7 @@ test("Ask AI checks an independently signed Library observation against the appr
   const released=await relayChat({...claim,action:"release"},config);
   assert.ok(released && "prompt" in released && released.prompt);
   assert.match(released.prompt,/"differences":\["source"\]/);
-  assert.doesNotMatch(released.prompt,/Private project feedback|textDigest|Signature|fingerprint/);
+  assert.doesNotMatch(released.prompt,/Private project feedback|textDigest|Signature|fingerprint|Fixture0001|user_local|My notes for east|d34db001/);
   const result:Report={ok:true,what:"Duplicate",why:"Intent",how:"Check",checks:"Pending",
     steps:[{title:"Check duplicates",difficulty:"easy"}],modelPlan:{steps:[{route:"sol-low",reason:"One change",delegate:false}],
       verify:{route:"sol-medium",reason:"Check retry"}}};

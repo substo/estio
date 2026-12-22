@@ -9,7 +9,7 @@ import { ownerRecords } from "./owner-lookup-journey.test.fixture";
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
 
 test("Needs you opens a fresh Library comparison after returning to Home", {skip:!bin}, async t => {
-  const owner = await ownerSession(t, () => libraryFixture(t, bin!));
+  const owner = await ownerSession(t, () => libraryFixture(t, bin!,true));
   const {web, release, previous, sql, session, item} = owner.fixture;
   const before = ownerRecords(sql);
   for (const width of [390, 1440]) {
@@ -50,6 +50,12 @@ test("Needs you opens a fresh Library comparison after returning to Home", {skip
     await hint.press("Enter");
     await card.getByText("Differs from the rule · Duplicate video URL").waitFor();
     assert.equal(await page.evaluate(()=>document.activeElement?.id),"lookup-selection-title");
+    await card.getByText("Compare rule and result").press("Enter");
+    await card.getByText("Result · Reused the source").waitFor();
+    await card.getByText("Result · Kept the notes").waitFor();
+    await card.getByText("Result · No change").waitFor();
+    await card.getByText("Release "+release.revision.slice(0,12)+" · Test "+owner.fixture.sample.test.slice(0,12)).waitFor();
+    assert.doesNotMatch(await card.innerText(),/My notes for east|user_local|Fixture0001|d34db001/);
     assert.equal(await draft.inputValue(),"Keep my unsent question");
     assert.equal(reads.length,1);
     await button("Home").press("Enter");

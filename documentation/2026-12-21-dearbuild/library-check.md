@@ -31,7 +31,7 @@ A separately enrolled [first coding prompt](first-question-evidence.md) can use 
 
 A difference sends even an autonomous plan to the owner for review. Automatic push stays off. A changed or removed check invalidates a plan that depends on it. Earlier answers keep their dated sample. Remove the active file or withdraw the verification key to stop new use. Test a new issuance after key rotation. Do not replay an old observation after rollback.
 
-The private PostgreSQL rehearsal signs both statements with temporary keys. It tests tampering, expiry, edition isolation, rollback, exact pairing, duplicate submission, owner review and withdrawal. No Studio or T3 operation runs.
+The private PostgreSQL rehearsal signs both statements with temporary keys. It tests tampering, expiry, edition isolation, rollback, exact pairing, duplicate submission, owner review and withdrawal. The importer runs against a disposable database. No live Studio or T3 operation runs.
 
 ## Prepare and verify an observation offline
 
@@ -50,6 +50,43 @@ node --import tsx scripts/build/library-proof.ts assemble < signed.json > candid
 ```
 
 The [test](../../scripts/build/library-proof.test.ts) uses temporary keys. It checks valid signatures, an incorrect signer, conflicting editions, repeated fields, inconsistent source rows and changed retries.
+
+## Measure three Studio imports
+
+The [read-only query](../../scripts/build/library-snapshot.sql) can prepare the digests for steps 2 and 3. Use a separate test Location with no existing references. Use synthetic data only. Keep the snapshots private. Someone could guess short notes from their digest.
+
+Confirm the serving release independently for each request and read. Discard the series if the release changes or the read returns no row. The query checks membership and source records. It cannot verify which server handled the request.
+
+Use the test database service configured in `PGSERVICE`. Use a private working directory for the output and run from the repository root. Set `actor` to the test Clerk ID and `video_id` to the 11-character YouTube ID. Set `original_id` once. Set `returned_id` from each actual response.
+
+1. Import the video and save notes. Capture `original` with the first request key.
+2. Import the same URL with a fresh key. Capture `repeat`.
+3. Retry the second request with its exact key. Capture `retry`.
+
+```sh
+umask 077
+psql -X -qAt -v stage="$stage" -v location="$location" -v edition="$edition" \
+  -v actor="$actor" -v video_id="$video_id" -v request_key="$request_key" \
+  -v original_id="$original_id" -v returned_id="$returned_id" \
+  -f scripts/build/library-snapshot.sql > "$private_dir/$stage.json"
+```
+
+Prepare `scope.json` with project, feature, revision, edition, scenario, release and test from the [measurement example](../../scripts/build/library-proof.test.ts). Use the actual publication and test revision. The tool takes the time from the third read. It checks the order, scope, request keys and 24-hour window.
+
+```sh
+jq -s '.[0] + {snapshots: .[1:]}' "$private_dir"/{scope,original,repeat,retry}.json \
+  | node --import tsx scripts/build/library-proof.ts measure > "$private_dir/observation.json"
+```
+
+Review and sign only a successful observation. Continue with step 4. The measurement itself grants no permission to run a task or publish evidence.
+
+### Local verification on 22 December 2026
+
+The [import test](../../lib/build/library-import-observation.test.ts) called the Studio importer against disposable PostgreSQL in two Estio Locations and one Substo Location. All three kept one record and the original notes. A fresh key advanced version 2 to 3. The retry kept version 3. Combining observations from different Locations or editions failed.
+
+The Home and Ask AI tests used measurements from that importer. A separate sample rule requested a second source. Home showed the difference, and Ask AI required review with automatic push off. The test used simulated sign-in, external metadata, summaries, publication and signing authorities. It did not exercise the public Studio HTTP route or validate a live rule.
+
+All 34 checks passed with zero skips across eight suites. Focused strict TypeScript passed on seven inputs and their imports. Prisma retained the existing `SetNull` warning.
 
 ## Find a difference on Home · 22 December 2026
 

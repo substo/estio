@@ -17,6 +17,13 @@ const measurement = sample.pick({project:true, feature:true, revision:true, edit
   scenario:true, release:true, checkedAt:true, test:true}).extend({
   original:evidence, repeat:evidence, retry:evidence,
 });
+const snapshot = z.object({
+  stage:z.enum(["original","repeat","retry"]), edition:sample.shape.edition,
+  capturedAt:z.string().datetime({precision:3}), scopeDigest:digest, evidence,
+}).strict();
+const series = measurement.omit({checkedAt:true,original:true,repeat:true,retry:true}).extend({
+  snapshots:z.tuple([snapshot,snapshot,snapshot]),
+});
 const rule = mapping.omit({textDigest:true,kind:true}).extend({
   acceptedText:z.string().min(1).max(4000).refine(text=>!!text.trim() && !/[\0\ud800-\udfff]/u.test(text)),
 });
@@ -26,6 +33,23 @@ const assembly = z.object({
 }).strict();
 
 export function prepare(action:string, input:unknown, now=Date.now()) {
+  if(action==="measure") {
+    const {snapshots,...pin}=series.parse(input);
+    const [original,repeat,retry]=snapshots;
+    const start=Date.parse(original.capturedAt), end=Date.parse(retry.capturedAt);
+    // Round up the release boundary when publication has sub-millisecond precision.
+    const micros=pin.release.at.match(/\.(\d{6})\+/)?.[1];
+    const earliest=Date.parse(pin.release.at)+(micros && Number(micros.slice(3))>0 ? 1 : 0);
+    if(snapshots.some((s,i)=>s.edition!==pin.edition || s.scopeDigest!==original.scopeDigest ||
+        s.stage!==(["original","repeat","retry"] as const)[i] ||
+        (i>0 && Date.parse(s.capturedAt)<=Date.parse(snapshots[i-1].capturedAt))) ||
+        start<earliest || end>now || now-start>86400000 ||
+        original.evidence.rowsDigest===repeat.evidence.rowsDigest ||
+        !retry.evidence.activeSourceDigests.includes(original.evidence.returnedSourceDigest))
+      throw Error("Inconsistent Studio snapshots");
+    return prepare("observation",{...pin,checkedAt:retry.capturedAt,
+      original:original.evidence,repeat:repeat.evidence,retry:retry.evidence},now);
+  }
   if(action==="criteria") {
     const {acceptedText,...pin}=rule.parse(input);
     if((pin.scope!=="both" && pin.scope!==pin.edition) || Object.values(pin.criteria).every(v=>v==="unspecified"))

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { prepare } from "../../scripts/build/library-proof";
 import { checkComparisons, type Measurement } from "./behavior-comparison.test.fixture";
 import { input, observationFixture, second } from "./library-import-observation.test.fixture";
 import { seedLibraryDecisions, selection } from "./new-conversation.test.fixture";
@@ -32,11 +33,37 @@ test("local Library observation with independent sample citations", { skip: !bin
     }
   });
 
+  const captures: unknown[][] = [];
+  const release = { revision: "a".repeat(40), buildId: "sample_1", fingerprint: "1".repeat(64), slot: "green",
+    at: new Date(Date.now() - 30000).toISOString().replace(/\.\d+Z$/, "+00:00") };
   for (const [app, location] of [["estio", "east"], ["substo", "south"], ["estio", "west"]] as const) {
     await t.test(`${app} / ${location} — explicit Add source, edit, fresh key, retry`, async t => {
-      measured.push(await measure(t, app, location));
+      const snapshots: unknown[] = [];
+      measured.push(await measure(t, app, location, snapshots));
+      captures.push(snapshots);
     });
   }
+  await t.test("the operator can compare each series but cannot mix Locations or editions", () => {
+    const inputs = measured.map((m, i) => ({
+      project: m.projectId, feature: "pilot-20261220-studio-source-import", revision: 1,
+      edition: m.subject.app, scenario: "library-video-import", release, test: m.testRevision, snapshots: captures[i],
+    }));
+    for (const [i, input] of inputs.entries()) {
+      const sample = JSON.parse(prepare("measure", input));
+      const m = measured[i];
+      assert.equal(sample.edition, m.subject.app);
+      assert.equal(sample.activeSources, m.newRequest.activeSources);
+      assert.equal(sample.returnedOriginal, m.newRequest.returnedOriginal);
+      assert.equal(sample.notesRetained, m.notesRetained);
+      assert.equal(sample.retryReturnedSame, m.sameKeyRetry.returnedSame);
+      assert.equal(sample.retryRowsUnchanged, m.sameKeyRetry.rowsUnchanged);
+    }
+    const [east, south, west] = captures;
+    for (const other of [south, west]) {
+      for (const snapshots of [[east[0], ...other.slice(1)], [east[0], east[1], other[2]]])
+        assert.throws(() => prepare("measure", { ...inputs[0], snapshots }), /Inconsistent Studio snapshots/);
+    }
+  });
   await t.test("the import transaction rejects synthetic Substo access to an Estio Location", async () => {
     const rows = await read(), requests = summaries.length;
     signIn("substo", "east"); // Deliberately inconsistent stub. Exercise the real membership check.

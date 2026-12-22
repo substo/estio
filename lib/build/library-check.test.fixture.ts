@@ -5,13 +5,15 @@ import { promises as fs } from "node:fs";
 import { buildTestAdmin, buildTestDatabase } from "./test-postgres";
 import { webFixture } from "./serving-review-evidence.test.fixture";
 import { pilotCatalog, pilotNodeSpec } from "./pilot/setup-catalog";
+import { prepare } from "../../scripts/build/library-proof";
+import { sample as sampleSchema } from "./library-proof";
 
-export async function libraryFixture(t:TestContext, bin:string) {
+export async function libraryFixture(t:TestContext, bin:string, measureImport=false) {
   const fixture = await buildTestDatabase(t,bin);
   const {db,sql,dir} = fixture;
   const {admin,session} = await buildTestAdmin(t,fixture);
   const web = await webFixture(t);
-  const now=Date.now();
+  let now=Date.now();
   const release = {revision:"a".repeat(40),buildId:"sample_1",fingerprint:"1".repeat(64),slot:"green",
     at:new Date(now-30000).toISOString().replace(/\.\d+Z$/,"+00:00")} as const;
   const previous = {...release,revision:"b".repeat(40),slot:"blue",at:"2026-01-01T12:00:00+00:00"} as const;
@@ -47,8 +49,25 @@ export async function libraryFixture(t:TestContext, bin:string) {
   const mapping={...scope,kind:"owner-criteria-v1",decision:{recordId:"rule",revision:2},feedback:{recordId:"feedback",revision:1},
     scope:"estio",textDigest:createHash("sha256").update(text).digest("hex"),
     criteria:{source:"separate",notes:"retained",retry:"unspecified"}};
-  const sample={...scope,kind:"serving-test-v1",release,checkedAt:new Date(now).toISOString(),test:"c".repeat(40),
-    activeSources:1,returnedOriginal:true,notesRetained:true,retryReturnedSame:true,retryRowsUnchanged:true};
+  async function observe() {
+    const {installStudioImports}=await import("./library-import-observation.test.fixture");
+    const studio=await installStudioImports(t,fixture,session);
+    const snapshots:unknown[]=[];
+    const saved={...session};
+    try {
+      const measured=await studio.measure(t,"estio","east",snapshots);
+      now=Date.now();
+      const bytes=prepare("measure",{...scope,release,test:measured.testRevision,snapshots},now);
+      assert.doesNotMatch(bytes,/My notes|Fixture0001|user_local|d34db001|Digest/);
+      return sampleSchema.parse(JSON.parse(bytes));
+    } finally {
+      Object.assign(session,saved);
+      studio.restoreFetch();
+    }
+  }
+  const sample=measureImport ? await observe() : sampleSchema.parse({...scope,kind:"serving-test-v1",release,
+    checkedAt:new Date(now).toISOString(),test:"c".repeat(40),activeSources:1,returnedOriginal:true,
+    notesRetained:true,retryReturnedSame:true,retryRowsUnchanged:true});
   const proof=(input:object,pair:typeof owner)=>sign(null,Buffer.from(JSON.stringify(input)),pair.privateKey).toString("base64url");
   const raw=JSON.stringify({mapping,ownerSignature:proof(mapping,owner),sample,testSignature:proof(sample,operator)});
   const file=dir+"/observation.json";
