@@ -1,7 +1,8 @@
 import test from "node:test";
+import {writeFile} from "node:fs/promises";
 import assert from "node:assert/strict";
 import { generateKeyPairSync, randomUUID } from "node:crypto";
-import { defaults } from "@/lib/build/chat-task";
+import { defaults, reportText, type Workflow } from "@/lib/build/chat-task";
 import { inspectionFixture } from "@/lib/build/routing-inspection.test.fixture";
 import { importVideo, preserveNotes } from "@/lib/build/test-fixtures/library-routing.test.data";
 import { webFixture } from "@/lib/build/serving-review-evidence.test.fixture";
@@ -10,7 +11,7 @@ import { taskHarness } from "./owner-task.test.fixture";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
 test("An unmatched request can start one separately worded Review plan", {skip:!bin,timeout:90000}, async t=>{
-  await webFixture(t);
+  const web=await webFixture(t);
   const fixture = await inspectionFixture(t,bin!);
   const {event,entry,receipt,db,talk,request,run} = fixture;
   const sent:unknown[]=[];
@@ -100,6 +101,37 @@ test("An unmatched request can start one separately worded Review plan", {skip:!
   limitPerDay=1;
   assert.notEqual((await compare()).advice,"plan");
   limitPerDay=10;
+  const issuedBeforeHandoff=await draft();
+  // This older task is for the same feature. The release keeper accepted a
+  // request but has not yet published its commit.
+  const head="e".repeat(40);
+  const completed:Workflow={
+    stage:"implement",route:"sol-low",options:{models:defaults,execution:"adaptive",mode:"review",push:false},
+    automatic:false,index:0,steps:[{title:"Explain the import state",difficulty:"easy"}],head,
+    result:{ok:true,what:"Show import progress",why:"Reduce repeat imports",how:"Show the source state",
+      checks:"Checked the import form",steps:[]}
+  };
+  const earlier=randomUUID();
+  run(`INSERT INTO "BuildChatTurn"
+    (id,"threadId","projectId","userId","ownerVersion","accountVersion",ordinal,app,model,policy,
+      "productId",revision,question,evidence,updated,status,"t3Thread","t3Run",workflow,answer)
+    SELECT gen_random_uuid(),'${earlier}',"projectId","userId","ownerVersion","accountVersion",n,app,
+      model,policy,"productId",revision,'Explain the source import status','private-test-evidence',
+      updated+n*interval '1 second','answered','earlier-task','run-'||n,
+      jsonb_set('${JSON.stringify(completed)}'::jsonb,'{stage}',to_jsonb(stage)),'${reportText(completed.result!)}'
+    FROM "BuildChatTurn" CROSS JOIN (VALUES (1,'plan'),(2,'implement'),(3,'verify'),(4,'push'),(5,'ship')) AS steps(n,stage)
+    WHERE id='${turnId}'`);
+  assert.notEqual((await compare()).advice,"plan","a handoff cannot prove publication");
+  assert.equal((await post(issuedBeforeHandoff,"v3")).status,409);
+  const release=(n:number)=>({revision:String(n).repeat(40),buildId:"fixture-"+n,fingerprint:"f".repeat(64),
+    slot:n%2 ? "blue" as const : "green" as const, at:"2026-12-21T1"+n+":00:00+00:00"});
+  await web.publish(release(3),release(2));
+  await writeFile(web.artifact("dearbuild-parents.json"),JSON.stringify({
+    head:release(3).revision,buildId:release(3).buildId,fingerprint:release(3).fingerprint,
+    parents:[release(3).revision+" "+release(2).revision,release(2).revision].join("\n")
+  }));
+  assert.notEqual((await compare()).advice,"plan","a different publication cannot clear the hold");
+  await web.publishAfter(release(4),[release(4).revision+" "+head,head].join("\n"));
   const other=await draft();
   const {page}=await session(390);
   page.setDefaultTimeout(7500);

@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual as same } from "node:util";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
+import { publishedLookup } from "./chat-task-server";
 import { activePlanner } from "./owner-chat-store";
 import type { ChatRequest } from "./owner-chat-api";
 import { ownerMode, type BuildAdmin } from "./project-access";
@@ -49,20 +50,31 @@ async function basis(tx:Tx, note:SavedNote, authorId:string, projectId:string, i
   if (!control || control.projectId!==projectId || control.paused || control.revision!==grant.policyRevision) return;
   // Include other owners without exposing their tasks. Count all project
   // plans against the cap. A completed release never removes its budget cost.
-  const [check] = await tx.$queryRaw<{busy:boolean; capped:boolean}[]>`
-    SELECT EXISTS (
-      SELECT 1 FROM (
-        SELECT DISTINCT ON ("threadId") status, workflow, ordinal FROM "BuildChatTurn"
-        WHERE "projectId"=${projectId} AND app='estio' AND "productId"=${subject.id}
-        ORDER BY "threadId",ordinal DESC
-      ) recent WHERE workflow IS NOT NULL AND NOT (
+  const [check] = await tx.$queryRaw<{busy:boolean; capped:boolean; requested:string[] | null}[]>`
+    WITH latest AS (
+      SELECT DISTINCT ON ("threadId") status, workflow, ordinal FROM "BuildChatTurn"
+      WHERE "projectId"=${projectId} AND app='estio' AND "productId"=${subject.id}
+      ORDER BY "threadId",ordinal DESC
+    ), outstanding AS (
+      SELECT CASE WHEN status='answered' AND workflow @> '{"stage":"ship","result":{"ok":true}}'
+             THEN workflow->>'head' END AS requested
+      FROM latest WHERE workflow IS NOT NULL AND NOT (
         workflow @> '{"declined":true}' OR workflow @> '{"cancelled":true}' OR
-        (ordinal=1 AND status='blocked') OR
-        (status='answered' AND workflow @> '{"stage":"ship","result":{"ok":true}}'))
-    ) AS busy, (SELECT count(*) FROM "BuildChatTurn" WHERE "projectId"=${projectId}
+        (ordinal=1 AND status='blocked'))
+    )
+    SELECT EXISTS (SELECT 1 FROM outstanding WHERE requested IS NULL) AS busy,
+      (SELECT array_agg(DISTINCT requested) FROM outstanding WHERE requested IS NOT NULL) AS requested,
+      (SELECT count(*) FROM "BuildChatTurn" WHERE "projectId"=${projectId}
       AND ordinal=1 AND workflow->>'stage'='plan' AND created >= clock_timestamp()-interval '24 hours')
       >= ${grant.limitPerDay} AS capped`;
-  if (!check || check.busy || check.capped || !same(grant,policy())) return;
+  if (!check || check.busy || check.capped) return;
+  // A keeper handoff can still be waiting for publication. Match the same
+  // accepted release history used by Work, including an earlier publication.
+  if (check.requested?.length) {
+    const published = await publishedLookup();
+    if (!check.requested.every(head => published(head))) return;
+  }
+  if (!same(grant,policy())) return;
   return { scope, grant, current:()=>same(grant,policy()) };
 }
 
