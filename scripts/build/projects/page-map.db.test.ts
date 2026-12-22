@@ -42,7 +42,9 @@ test("a populated console upgrade keeps the old map and requires a fresh device 
     return exchange(service,{message,signature:sign(null,signingBytes(message),privateKey).toString("base64url")});
   };
   const oldGrant=(await read(generation,null)).event;
-  assert.equal((await read(generation,oldGrant)).revision,prior);
+  const saved=await read(generation,oldGrant);
+  assert.ok(saved.operation==="read-context" && "revision" in saved);
+  assert.equal(saved.revision,prior);
   const preview=await owner({action:"review-pages",project,generation});
   assert.ok(preview.kind==="pages" && preview.token);
   assert.deepEqual(preview.changes.removed,["/old"]);
@@ -52,6 +54,7 @@ test("a populated console upgrade keeps the old map and requires a fresh device 
   await assert.rejects(read(generation,oldGrant));
   await assert.rejects(read(current,oldGrant));
   const result=await read(current,(await read(current,null)).event);
+  assert.ok(result.operation==="read-context" && "revision" in result);
   assert.equal(result.revision,revision);
   assert.deepEqual(result.proposedPages,[{name:"New",route:"/new"}]);
   assert.equal(sql("-Atc","SELECT pages->0->>'route' FROM build_connection.page_history").toString().trim(),"/old");
