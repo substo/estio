@@ -69,7 +69,7 @@ export function OwnerInquiry({ inquiry, disabled, submit, draft }: {
         </label>}
       </fieldset>;
     })}
-    <p className="text-form-muted">Your answer goes to this conversation. Keep credentials and customer data out. This cannot grant permissions.</p>
+    <p className="text-form-muted">Your answer goes to the agent that asked. Keep credentials and customer data out. This cannot grant permissions.</p>
     <FormButton type="submit" variant="primary" size="sm" disabled={!ready}>Send answer to T3</FormButton>
   </form>;
 }

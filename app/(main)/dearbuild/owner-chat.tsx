@@ -449,7 +449,7 @@ export function OwnerChat({ ruleRecorded, planning, cancelPlanning, recheckPlann
     : !currentModel ? "Choose a model for this conversation."
     : context && !isInEdition(context, edition) ? "Choose the product’s edition or remove the product context."
     : linkApp && linkApp !== edition ? `This request uses ${editionName[edition]}. The link points to ${editionName[linkApp]}.`
-    : task ? "T3 may ask for permission on the Mac."
+    : task ? "Answer task questions here. T3 Code handles command permissions."
     : `New chat uses ${currentModel}.`;
 
   const staleList = session.availability === "error" && session.snapshot && !displayed &&
@@ -1018,6 +1018,23 @@ function GuidanceSources({source,products,refresh}:SourceProps & {source:NonNull
   </details>;
 }
 
+function NativeRequest({title}:{title:string}) {
+  const [copied,setCopied]=useState<"ready"|"done"|"manual">("ready");
+  return <span className="block space-y-2 rounded-xl bg-form-soft p-3 text-form-ink">
+    <span className="block font-medium">T3 is waiting for input</span>
+    <span className="block">DearBuild can’t answer this request. Open this conversation in T3 Code to check it.</span>
+    <strong className="block select-text">{title}</strong>
+    <button type="button" className="min-h-10 rounded-lg border px-3 font-medium focus-visible:outline-2"
+      onClick={async()=>{
+        try { await navigator.clipboard.writeText(title); setCopied("done"); }
+        catch { setCopied("manual"); }
+      }}>Copy thread title</button>
+    <span className="block" role="status">{copied==="done"?"Thread title copied.":copied==="manual"?
+      "Select the title above to copy it.":null}</span>
+    <span className="block text-form-muted">Only T3 Code can accept command permissions. This chat updates when work resumes.</span>
+  </span>;
+}
+
 function Turn({ turn, conversation, progress, products, refresh, stepRef, outdated, comparison }: {
   comparison?: ReactNode;
   outdated?:boolean;
@@ -1047,8 +1064,7 @@ function Turn({ turn, conversation, progress, products, refresh, stepRef, outdat
             : turn.workflow?.cancelled ? "Cancelled before delivery. No further steps will start." : input?.waiting && turn.status === "sending"
             ? input.inquiry ? (input.inquiry.status === "open" ?
                 "Waiting for your answer in this conversation." : "Waiting for T3 to continue.") :
-              <>T3 is waiting for input. Open <strong>{title}</strong> in T3 Code.
-                {" "}Check the request there. This chat will update when T3 continues.</>
+              <NativeRequest key={title} title={title}/>
             : turn.status === "sending" && progress ? progress
             : turn.canReplan ? "This step stopped before the Mac received it. Request a new plan to continue." : turnStatus[turn.status]}</p>
           {turn.status === "sending" && progress === delayedTaskLabel && <p role="status">

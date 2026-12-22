@@ -63,6 +63,43 @@ export async function delegationBaseline(target:Target,call:Call) {
   return children(target,call).then(rows=>[...rows.keys()],()=>null);
 }
 
+// A waiting child is not completion evidence. Only inspect a child the
+// current parent is explicitly awaiting, with no competing parent request.
+const supervisor=z.object({
+  thread:z.object({
+    projectId:id,threadId:id,parentThreadId:z.null(),activeRunId:id,latestRunId:id,runCount:z.number().int(),
+    providerInstanceId:z.literal("codex"),runtimeMode:z.literal("approval-required"),interactionMode:z.literal("default"),
+    model:id,branch:z.string(),worktreePath:z.string(),status:z.enum(["waiting","running"]),
+    archived:z.literal(false),settled:z.literal(false),snoozed:z.literal(false),readOnly:z.never().nullish(),
+    pendingRequestCount:z.literal(0),pendingQuestionRequestIds:z.tuple([]).nullish(),
+    pendingBackgroundTasks:z.tuple([z.object({kind:z.literal("subagent"),childThreadId:id,taskId:id,awaited:z.literal(true)})]),
+  }),
+  recentRuns:z.tuple([z.object({runId:id,model:id,providerInstanceId:z.literal("codex"),
+    status:z.enum(["running","waiting"]),requestedAt:stamp,completedAt:z.null()})]),
+});
+const waitingChild=assigned.extend({
+  status:z.literal("waiting"),waitingForInput:z.literal(true).nullish(),interactionMode:z.literal("default"),
+  settled:z.literal(false),snoozed:z.literal(false),readOnly:z.literal(true).nullish(),
+});
+
+export async function waitingDelegate(target:Target & {run:string;count:number},call:Call,baseline:string[]) {
+  const {thread:p,recentRuns:[span]}=supervisor.parse(await call("t3_thread_read",{
+    threadId:target.thread,view:"messages",limit:1,runLimit:1,maxCharsPerItem:1,
+  }));
+  if(p.threadId!==target.thread || p.projectId!==target.projectId || p.activeRunId!==target.run ||
+      p.latestRunId!==target.run || p.runCount!==target.count || p.branch!==target.branch ||
+      p.worktreePath!==target.checkout || p.model!==target.model || span.runId!==target.run ||
+      span.model!==target.model) return;
+  const [{childThreadId,taskId}]=p.pendingBackgroundTasks;
+  if(childThreadId===target.thread || baseline.includes(childThreadId)) return;
+  const current=await children(target,call);
+  if(current.size!==baseline.length+1 || new Set(baseline).size!==baseline.length ||
+    !baseline.every(key=>current.has(key))) return;
+  const row=waitingChild.parse(current.get(childThreadId));
+  if(row.model!==target.model || row.createdAt<span.requestedAt || row.latestRunId===target.run) return;
+  return {thread:childThreadId,run:row.latestRunId,taskId,createdAt:row.createdAt,readOnly:row.readOnly===true};
+}
+
 export async function watchDelegation(target:Target,call:Call,baseline?:string[]|null) {
   const ids = baseline === undefined ? await delegationBaseline(target,call) : baseline;
   const prior = ids && new Set(ids);

@@ -37,11 +37,11 @@ export function taskPrompt(w: Workflow, conversation: string) {
     implement: "Implement only the authorized step below. Run focused tests. Commit on the task branch only after tests pass. No push. " +
       (delegatedStep(w)
         ? "Use exactly one implementation subagent in this checkout with " + model + " and " + effort +
-          " reasoning. Give it only this step. Do not permit more delegation, commits, pushes or releases by the child. Wait for it. Verify the result yourself. If unavailable, stop."
+          " reasoning. Give it only this step. Tell it to return blocking product questions to you for DearBuild before edits. Do not permit more delegation, commits, pushes or releases by the child. Wait for it. Verify the result yourself. If unavailable, stop."
         : "Do the work yourself without a subagent.") + "\nStep " + (w.index + 1) + ": " + w.steps[w.index]?.title,
     verify: "Review the full diff from " + w.base + " to " + w.head + ". Independently test the acceptance criteria. Give the checks and evidence. " +
       (w.options.independent
-        ? "Use a fresh review subagent with " + model + " and " + effort + " reasoning. Give it only the acceptance criteria and diff range. No prior conclusions. Wait for its findings. If unavailable, return ok=false. No edits, commit, push or further delegation by the reviewer. "
+        ? "Use a fresh review subagent with " + model + " and " + effort + " reasoning. Give it only the acceptance criteria and diff range. No prior conclusions. Tell it to return missing criteria as a question for DearBuild. Wait for its findings. If unavailable, return ok=false. No edits, commit, push or further delegation by the reviewer. "
         : "Do not delegate. ") +
       "Set ok=true only when all checks pass and there are no blocking findings. Do not edit, commit or push.",
     push: "Push only the reviewed commit " + w.head + " to origin refs/heads/" + branch + ". No other ref, force, edit, commit or delegation.",

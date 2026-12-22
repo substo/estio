@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { inspectInquiry } from "./chat-inquiry";
+import { inspectDelegatedInquiry, inspectInquiry } from "./chat-inquiry";
 
 const target={thread:"thread",run:"run",model:"gpt-6.2-sol",count:2,projectId:"project",checkout:"/path",turn:"turn",branch:"branch"};
 const thread={threadId:target.thread,projectId:target.projectId,model:target.model,providerInstanceId:"codex",
@@ -113,5 +113,94 @@ test("two ordinary requests use separate references and only one answer at a tim
     const again=await open();
     assert.equal(await again?.respond({...answer,ref:second.offer.ref}),true);
     assert.deepEqual(writes,["first-ticket","second-ticket"]);
+  }
+});
+
+function delegatedFixture() {
+  const at=(n:number)=>new Date(1000*n).toISOString();
+  const task={kind:"subagent",childThreadId:"child",taskId:"assignment",awaited:true};
+  const parent={...thread,status:"running",pendingRequestCount:0,pendingQuestionRequestIds:[],pendingBackgroundTasks:[task]};
+  const child={...thread,threadId:"child",parentThreadId:target.thread,createdBy:"agent",createdAt:at(2),
+    relationshipToParent:"subagent",activeRunId:"child-run",latestRunId:"child-run",runCount:1};
+  const run={runId:"child-run",providerInstanceId:"codex",model:target.model,status:"waiting",requestedAt:at(3),completedAt:null};
+  const state={parent,child,task,run,additional:false,partial:false,writes:0,reads:0,lose:false};
+  const open=(baseline:string[]=[],role:"implementation"|"verification"="implementation")=>inspectDelegatedInquiry(target,async(name,args)=>{
+    if(name==="t3_thread_list"){
+      const threads=[parent,child,...state.additional?[{...child,threadId:"extra"}]:[]];
+      return {threads,total:threads.length+Number(state.partial),nextCursor:null};
+    }
+    if(name==="t3_thread_read"){
+      assert.equal(args.maxCharsPerItem,1);
+      if(args.threadId===target.thread)return {thread:parent,recentRuns:[{...run,runId:target.run,requestedAt:at(1),status:"running"}]};
+      assert.equal(args.threadId,"child");
+      return {thread:child,recentRuns:[run]};
+    }
+    assert.equal(name,"t3_pending_request");
+    assert.equal(args.threadId,"child");
+    assert.equal(args.requestId,"ticket");
+    if(args.action==="read"){
+      state.reads++;
+      return {requestId:"ticket",questions:[question]};
+    }
+    assert.equal(args.action,"respond");
+    assert.deepEqual(args.answers,{screens:["Desktop"]});
+    state.writes++;
+    if(state.lose) throw Error("Reply lost");
+    return {sequence:4};
+  },baseline,role);
+  return {state,open};
+}
+
+test("a question from the one awaited agent stays on its exact child and never grants native permissions",async()=>{
+  for(const role of ["implementation","verification"] as const){
+    const {open,state}=delegatedFixture();
+    const item=(await open([],role))?.question;
+    assert.ok(item);
+    assert.equal(item.offer.fields[0].question,(role==="implementation"?"Implementation subagent":"Independent reviewer")+" asks\nWhich widths?");
+    assert.doesNotMatch(JSON.stringify(item.offer),/child-run|ticket|assignment|\/path/);
+    const receipt={ref:item.offer.ref,answers:[[1]],ok:true};
+    assert.equal(await item.respond(receipt),true);
+    assert.equal(await item.respond(receipt),false);
+    assert.equal(state.writes,1);
+  }
+  for(const bad of [{pendingRequestCount:2},{pendingQuestionRequestIds:[]},{readOnly:true},{runtimeMode:"auto"},
+    {branch:"other"},{projectId:"outside"},{relationshipToParent:"fork"},{parentThreadId:"other"},
+    {threadId:"other"},{activeRunId:"another"},{model:"other"},{runCount:2},{pendingBackgroundTasks:[{}]}]){
+    const {open,state}=delegatedFixture();
+    Object.assign(state.child,bad);
+    assert.equal((await open())?.question,undefined);
+    assert.equal(state.reads,0);
+  }
+  const {open,state}=delegatedFixture();
+  assert.equal(await open(["child"]),undefined);
+  state.partial=true;
+  assert.equal(await open(),undefined);
+  state.partial=false;
+  state.additional=true;
+  assert.equal(await open(),undefined);
+  assert.equal(state.reads,0);
+});
+
+test("recheck the parent, child, question and response deadline before releasing any answer",async()=>{
+  for(const change of ["parent","assignment","old","extra","approval","model","expired","lost"]){
+    const {open,state}=delegatedFixture();
+    const item=(await open())?.question;
+    assert.ok(item);
+    const receipt={ref:item.offer.ref,answers:[[1]],ok:true};
+    if(change==="parent") state.parent.activeRunId="next";
+    if(change==="assignment") state.task.taskId="different";
+    if(change==="old") state.run.requestedAt=new Date(0).toISOString();
+    if(change==="extra") state.additional=true;
+    if(change==="approval") state.child.pendingRequestCount=2;
+    if(change==="model") Object.assign(state.run,{executedModel:"other"});
+    if(change==="lost"){
+      state.lose=true;
+      await assert.rejects(item.respond(receipt),/Reply lost/);
+      assert.equal(state.writes,1);
+    } else {
+      assert.equal(await item.respond(receipt,change==="expired"?Date.now()-1:undefined),false);
+      assert.equal(state.writes,0);
+    }
+    assert.equal(await item.respond(receipt),false);
   }
 });

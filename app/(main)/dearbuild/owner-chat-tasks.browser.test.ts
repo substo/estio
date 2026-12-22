@@ -5,7 +5,7 @@ import { chatSnapshot } from "@/lib/build/owner-chat-api";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { defaults, needsChild, reportText, routeIds, type Report } from "@/lib/build/chat-task";
-import { inspectInquiry } from "../../../scripts/build/chat-inquiry";
+import { inspectDelegatedInquiry, inspectInquiry } from "../../../scripts/build/chat-inquiry";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
 test("Plan approval, same-thread execution, verification, release gate and automatic work", { skip: !bin }, async t => {
@@ -189,6 +189,52 @@ test("Plan approval, same-thread execution, verification, release gate and autom
       assert.deepEqual(await relay(next),{ok:true});
       await relay({action:"heartbeat",id,claim,waiting:false});
     }
+    if(thread==="fixture-thread" && stage==="implement" && needsChild(ticket.workflow)){
+      assert.match(prompt,/return blocking product questions to you for DearBuild/);
+      const target={thread,turn:id,model:ticket.model,count:4,projectId:"project",run:"parent-run",checkout:"/path",branch:"branch"};
+      const parent={threadId:thread,projectId:"project",model:ticket.model,providerInstanceId:"codex",
+        activeRunId:target.run,latestRunId:target.run,worktreePath:target.checkout,branch:target.branch,runCount:4,
+        parentThreadId:null,status:"running",settled:false,archived:false,snoozed:false,runtimeMode:"approval-required",
+        interactionMode:"default",pendingRequestCount:0};
+      const child={...parent,parentThreadId:thread,threadId:"private-child",activeRunId:"private-run",latestRunId:"private-run",
+        runCount:1,status:"waiting",relationshipToParent:"subagent",createdBy:"agent",createdAt:new Date(2).toISOString(),
+        pendingRequestCount:1,pendingQuestionRequestIds:["private-child-request"]};
+      let delivered=0;
+      const item=(await inspectDelegatedInquiry(target,async(name,args)=>{
+        if(name==="t3_thread_list") return {threads:[parent,child],nextCursor:null,total:2};
+        if(name==="t3_thread_read"){
+          const owner=args.threadId===thread;
+          const current=owner?{...parent,pendingBackgroundTasks:[{kind:"subagent",taskId:"assignment",childThreadId:"private-child",awaited:true}]}:child;
+          return {thread:current,recentRuns:[{runId:current.activeRunId,status:current.status,providerInstanceId:"codex",
+            requestedAt:new Date(owner?1:3).toISOString(),completedAt:null,model:ticket.model}]};
+        }
+        assert.equal(name,"t3_pending_request");
+        assert.equal(args.threadId,"private-child");
+        assert.equal(args.requestId,"private-child-request");
+        if(args.action==="read")return {requestId:args.requestId,questions:[
+          {id:"private-field",header:"Scope",question:"Which example should I document?",options:[]}]};
+        assert.equal(args.action,"respond");
+        assert.deepEqual(args.answers,{"private-field":"Use the mobile layout."});
+        delivered++;
+        return {sequence:5};
+      },[],"implementation"))?.question;
+      assert.ok(item);
+      const ask={action:"heartbeat",id,claim,waiting:true,inquiry:item.offer};
+      await relay(ask);
+      await page.clock.runFor(3500);
+      const form=page.getByRole("form",{name:"Answer in DearBuild"});
+      await form.getByText(/Implementation subagent asks/).waitFor();
+      assert.equal(await button("Copy thread title").count(),0);
+      await form.getByRole("textbox").fill("Use the mobile layout.");
+      await button("Send answer to T3").click();
+      await page.getByText(/Answer saved/).waitFor();
+      const snapshot=await (await post({action:"read",threadId:ticket.conversation})).text();
+      assert.doesNotMatch(snapshot,/private-child|private-run|private-field|Use the mobile layout/);
+      assert.equal(await item.respond(await relay(ask)),true);
+      assert.equal(await item.respond(await relay(ask)),false);
+      assert.equal(delivered,1);
+      await relay({action:"heartbeat",id,claim,waiting:false});
+    }
     if (thread === "pause-fixture") {
       sql("-c", `UPDATE "BuildChatRelay" SET "seenAt"=now()-interval '2 minutes'`);
       await relay({ action:"heartbeat", id, claim, waiting:true });
@@ -196,6 +242,12 @@ test("Plan approval, same-thread execution, verification, release gate and autom
       await page.getByText(/T3 is waiting for input/).waitFor();
       const launchTitle = "DearBuild task · " + ticket.conversation.slice(0,8);
       await page.getByText(launchTitle,{exact:true}).waitFor();
+      await page.evaluate(()=>Object.defineProperty(navigator,"clipboard",{value:{
+        async writeText(value:string){document.body.dataset.copied=value;}
+      }}));
+      await button("Copy thread title").press("Enter");
+      await page.getByText("Thread title copied.").waitFor();
+      assert.equal(await page.evaluate(()=>document.body.dataset.copied),launchTitle);
       assert.equal(await page.getByRole("button",{name:"Send answer to T3"}).count(),0);
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth),true);
       sql("-c", `UPDATE "BuildChatTurn" SET updated=now()-interval '1 minute' WHERE id='${id}'`);
@@ -367,6 +419,7 @@ test("Plan approval, same-thread execution, verification, release gate and autom
   assert.equal((await complete("implement","e".repeat(40))).workflow.route,"astra-low");
   assert.equal((await post({action:"decline",threadId:first.conversation,turnId:first.id,head:a})).status,409);
   const second = await complete("implement",b);
+  assert.equal(attempts.answers,2);
   assert.equal(second.workflow.route,"sol-medium");
   assert.equal(second.workflow.automatic,true);
   const review = await complete("verify",b);

@@ -157,7 +157,7 @@ test("T3 task keeps one isolated checkout and conversation when the planner, wri
   let task: Assignment;
   let remote:ReturnType<typeof offlineTaskRef> | undefined;
   const logs:string[]=[];
-  let waiting=false, replies=0;
+  let waiting=false, replies=0, childReplies=0;
   let pending=["private-second","private-request"];
   const offered=new Set<string>();
   async function call(tool:string,args:Record<string,unknown>) {
@@ -168,6 +168,9 @@ test("T3 task keeps one isolated checkout and conversation when the planner, wri
     const at=(i:number)=>new Date(i*1000).toISOString();
     const child={...thread,parentThreadId:threadId,threadId:"child",createdBy:"agent",createdAt:at(2),
       relationshipToParent:"subagent",runCount:1,latestRunId:"child-run"};
+    const asking=count===3 && waiting;
+    const waitingChild={...child,status:"waiting",activeRunId:"child-run",
+      pendingRequestCount:1,pendingQuestionRequestIds:["private-child-question"]};
     switch(tool) {
       case "t3_project_list": return {projects:[{id:projectId,workspaceRoot:root}],nextCursor:null};
       case "orchestrator_capabilities":return {features:{appOwnedSubagents:true},providers:[
@@ -181,12 +184,23 @@ test("T3 task keeps one isolated checkout and conversation when the planner, wri
         assert.equal(args.interactionMode,"default");
         git("-C",root,"worktree","add","-b",branch,tree);
         return {threadId,projectId,runId:null};
-      case "t3_thread_list":return {threads:args.includeSubagents && count===3 ? [thread,child] : [thread],nextCursor:null};
+      case "t3_thread_list":return {threads:args.includeSubagents && count===3 ? [thread,asking?waitingChild:child] : [thread],nextCursor:null};
       case "t3_thread_configure":
         assert.equal(args.threadId,threadId);
         if(args.modelSelection) selected=args.modelSelection as typeof selected;
         return {...thread,modelSelection:selected};
       case "t3_pending_request":
+        if(asking){
+          assert.equal(args.threadId,"child");
+          assert.equal(args.requestId,"private-child-question");
+          if(args.action==="read") return {requestId:args.requestId,questions:[
+            {id:"width",header:"Width",question:"Which mobile width?",options:[]}]};
+          assert.equal(args.action,"respond");
+          assert.deepEqual(args.answers,{width:"390 px"});
+          childReplies++;
+          waiting=false;
+          return {sequence:13};
+        }
         assert.equal(args.threadId,threadId);
         assert.equal(args.requestId,pending.includes("private-request")?"private-request":"private-second");
         assert.ok(waiting);
@@ -203,6 +217,12 @@ test("T3 task keeps one isolated checkout and conversation when the planner, wri
         waiting=false;
         return {sequence:12};
       case "t3_thread_read":
+        if(asking) return args.threadId==="child"
+          ? {thread:waitingChild,recentRuns:[{runId:"child-run",status:"waiting",requestedAt:at(3),
+              completedAt:null,providerInstanceId:"codex",model:selected.model}]}
+          : {thread:{...thread,status:"running",activeRunId:run,
+              pendingBackgroundTasks:[{kind:"subagent",childThreadId:"child",taskId:"assignment",awaited:true}]},
+            recentRuns:[{runId:run,status:"running",requestedAt:at(1),completedAt:null,providerInstanceId:"codex",model:selected.model}]};
         if (args.threadId==="child") return {thread:child,recentRuns:[{runId:"child-run",status:"completed",
           requestedAt:at(3),completedAt:at(4),providerInstanceId:"codex",model:selected.model,executedModel:selected.model}]};
         if (waiting) return {thread:{...thread,status:"waiting",activeRunId:run,
@@ -236,6 +256,10 @@ test("T3 task keeps one isolated checkout and conversation when the planner, wri
         return {threadId,runId:run,delivery:"started"};
       case "t3_thread_wait":
         assert.equal(args.untilDelegatedWorkSettled, true);
+        if(count===3 && !childReplies){
+          waiting=true;
+          return {runId:run,status:"running",timedOut:true};
+        }
         if (count===1 && replies<2) {
           waiting=true;
           return {runId:run,status:"waiting",timedOut:false};
@@ -253,6 +277,11 @@ test("T3 task keeps one isolated checkout and conversation when the planner, wri
     if(input.action==="heartbeat"){
       assert.ok(input.inquiry);
       assert.doesNotMatch(JSON.stringify(input),/private-/);
+      if(count===3){
+        assert.equal(input.waiting,true);
+        assert.equal(input.inquiry.fields[0].question,"Implementation subagent asks\nWhich mobile width?");
+        return {ok:true,ref:input.inquiry.ref,answers:["390 px"]};
+      }
       assert.ok(!offered.has(input.inquiry.ref));
       offered.add(input.inquiry.ref);
       return {ok:true,ref:input.inquiry.ref,answers:[[1],replies?"Check both widths":"Use compact cards"]};
@@ -339,6 +368,7 @@ test("T3 task keeps one isolated checkout and conversation when the planner, wri
   await poll(current);
   assert.deepEqual(logs,["gpt-6.2-sol medium","gpt-6.3-astra medium","gpt-6.2-sol medium","gpt-6.3-astra low"]);
   assert.equal(replies,2);
+  assert.equal(childReplies,1);
   assert.equal(opens,1);
   assert.equal(git("-C",checkout,"rev-parse","HEAD"),git("-C",root,"rev-parse","HEAD"));
   // A prior run can report completion while background work is still active.

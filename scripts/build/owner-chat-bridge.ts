@@ -1,6 +1,6 @@
 import { activeChat, exclusivePoll, type ActiveChat } from "./chat-active";
 import { delegationBaseline, settledWork, watchDelegation } from "./chat-delegation";
-import { inspectInquiry } from "./chat-inquiry";
+import { inspectDelegatedInquiry, inspectInquiry } from "./chat-inquiry";
 import { chatReceipt } from "./chat-receipt";
 import { setTimeout as sleep } from "node:timers/promises";
 import { lstatSync, realpathSync } from "node:fs";
@@ -417,13 +417,20 @@ async function followRun(config:Connection,call:Call,relay:Relay,running:ActiveC
       if (result.timedOut || (result.runId === run && result.status === "waiting")) {
         const waiting=result.status==="waiting" && result.runId===run;
         if (waiting && !w) verify(JSON.stringify(checkoutBinding(project)) === JSON.stringify(start));
-        const question=waiting && (!w || ["plan","implement","verify"].includes(w.stage))
-          ? await inspectInquiry({turn:ticket.id,thread,run,model:task.model,count,
-              ...(w ? {} : {askOnly:true}),
-              checkout:project.checkout,branch:start.branch,projectId:project.projectId},call) : undefined;
+        const target={turn:ticket.id,thread,run,model:task.model,count,
+          checkout:project.checkout,branch:start.branch,projectId:project.projectId};
+        const direct=waiting && (!w || ["plan","implement","verify"].includes(w.stage))
+          ? await inspectInquiry(w?target:{...target,askOnly:true},call) : undefined;
+        // A parent blocked on an awaited child may still report "running".
+        // Only the approved delegated step can surface a child request.
+        const child=!direct && result.runId===run && w && needsChild(w) && running.children &&
+          (waiting || result.status==="running")
+          ? await inspectDelegatedInquiry(target,call,running.children,w.stage==="verify"?"verification":"implementation")
+          : undefined;
+        const question=direct ?? child?.question;
         // Include transport and metadata checks in the local grant lifetime.
         const until=Date.now()+45_000;
-        const receipt=await observe(relay({ action: "heartbeat", ...ticket, ...(w || waiting ? {waiting} : {}),
+        const receipt=await observe(relay({ action: "heartbeat", ...ticket, ...(w || waiting ? {waiting:waiting || !!child} : {}),
           ...(interruptible && result.runId===run ? {active:{thread,run}} : {}),
           ...(question && !attempted.has(question.offer.ref) ? {inquiry:question.offer} : {}) }));
         if (receipt && typeof receipt==="object" && "interrupt" in receipt) {
@@ -444,7 +451,7 @@ async function followRun(config:Connection,call:Call,relay:Relay,running:ActiveC
           // Never send a second response, even if the acknowledgement is lost.
           const matched=w ? await verifySelection(call,thread,w.route).then(()=>true,()=>false)
             : JSON.stringify(checkoutBinding(project)) === JSON.stringify(start);
-          if (matched && await question.respond(receipt).catch(()=>false)) continue;
+          if (matched && await question.respond(receipt,Math.min(until,deadline)).catch(()=>false)) continue;
         }
         if (!result.timedOut) await sleep(10000);
         continue;

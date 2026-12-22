@@ -1,11 +1,16 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { inquiryAnswers, inquiryOffer, validAnswers } from "../../lib/build/chat-inquiry";
+import { settledWork, waitingDelegate } from "./chat-delegation";
 
 type Call = (tool:string, args:Record<string,unknown>)=>Promise<unknown>;
 type Target = {
   thread:string; run:string; model:string; count:number; branch:string;
   checkout:string; projectId:string; turn:string; askOnly?:true;
+};
+type Delegated = {
+  role:"implementation"|"verification"; baseline:string[];
+  binding:NonNullable<Awaited<ReturnType<typeof waitingDelegate>>>;
 };
 
 const key = z.string().regex(/^[^\s\x00-\x1f]{1,500}$/);
@@ -13,12 +18,22 @@ const detail = z.object({
   thread:z.object({
     threadId:key, projectId:key, activeRunId:key, latestRunId:key, model:key,
     runtimeMode:z.literal("approval-required"), interactionMode:z.enum(["default","plan"]),
-    providerInstanceId:z.literal("codex"), parentThreadId:z.null(), status:z.literal("waiting"),
+    providerInstanceId:z.literal("codex"), parentThreadId:key.nullable(), status:z.literal("waiting"),
     archived:z.literal(false), settled:z.literal(false), snoozed:z.literal(false),
     worktreePath:z.string(), branch:z.string(), runCount:z.number().int(),
     pendingRequestCount:z.number().int().positive(), pendingQuestionRequestIds:z.array(key).min(1).max(256),
     readOnly:z.never().nullish(),
   }),
+});
+const childDetail=z.object({
+  thread:detail.shape.thread.extend({
+    ...settledWork,relationshipToParent:z.literal("subagent"),createdBy:z.literal("agent"),
+    createdAt:z.string().datetime({offset:true}).transform(s=>Date.parse(s)),runCount:z.literal(1),
+  }),
+  recentRuns:z.tuple([z.object({
+    runId:key,model:key,executedModel:key.nullish(),providerInstanceId:z.literal("codex"),
+    status:z.literal("waiting"),completedAt:z.null(),requestedAt:z.string().datetime({offset:true}).transform(s=>Date.parse(s)),
+  })]),
 });
 const inquiry = z.object({
   requestId:key,
@@ -33,14 +48,21 @@ const answerReceipt = z.object({ok:z.literal(true),ref:z.string(),answers:inquir
 
 // Only user_input is available through t3_pending_request. Never render
 // native command permissions, private prompts, previews or credential forms.
-async function observe(target:Target, call:Call) {
-  const threadId=target.thread;
-  const {thread:t}=detail.parse(await call("t3_thread_read",{
+async function observe(target:Target, call:Call, child?:Delegated) {
+  const threadId=child?.binding.thread ?? target.thread;
+  const result=await call("t3_thread_read",{
     threadId, view:"messages", limit:1, runLimit:1, maxCharsPerItem:1,
-  }));
-  if (t.interactionMode!==(target.askOnly ? "plan" : "default") || t.threadId!==threadId || t.projectId!==target.projectId || t.activeRunId!==target.run ||
-      t.latestRunId!==target.run || t.model!==target.model || t.runCount!==target.count ||
+  });
+  const {thread:t}=detail.parse(result);
+  const run=child?.binding.run ?? target.run;
+  if (t.interactionMode!==(target.askOnly ? "plan" : "default") || t.threadId!==threadId || t.projectId!==target.projectId || t.activeRunId!==run ||
+      t.latestRunId!==run || t.model!==target.model || t.parentThreadId!==(child?target.thread:null) || t.runCount!==(child?1:target.count) ||
       t.worktreePath!==target.checkout || t.branch!==target.branch) return;
+  if(child) {
+    const {thread,recentRuns:[span]}=childDetail.parse(result);
+    if(target.askOnly || thread.createdAt!==child.binding.createdAt || span.requestedAt<thread.createdAt ||
+      span.runId!==run || span.model!==target.model || (span.executedModel!=null && span.executedModel!==target.model)) return;
+  }
   // The pending list can be reordered between heartbeats. Keep one stable
   // request until it clears. Do not mix in permissions or skip a form that
   // may already have received an answer. The receipt binds to this ID only.
@@ -53,29 +75,47 @@ async function observe(target:Target, call:Call) {
     const values=q.options.map(o=>o.value ?? o.label.trim());
     if (values.some(v=>!v.trim()) || new Set(values).size!==values.length) return;
   }
+  const source=child ? (child.role==="implementation"?"Implementation subagent":"Independent reviewer")+" asks\n" : "";
   const fields=entry.questions.map(q=>({
-    title:q.header, question:q.question, multiple:q.multiSelect===true, custom:q.allowCustomAnswer!==false,
+    title:q.header, question:source+q.question, multiple:q.multiSelect===true, custom:q.allowCustomAnswer!==false,
     options:q.options.map(({label,description})=>({label,description})),
   }));
   const text=JSON.stringify(fields);
   if (Buffer.byteLength(text)>14000 ||
       /password|passphrase|api[ _-]?key|private[ _-]?key|secret|access token|one.time code|allow once|approve (?:this )?command|authorization:|bearer |\/Users\//i.test(text)) return;
-  const ref=createHash("sha256").update(JSON.stringify([target,entry])).digest("hex");
+  const ref=createHash("sha256").update(JSON.stringify(child?
+    [target,entry,child.role,child.binding]:[target,entry])).digest("hex");
   return {entry,offer:inquiryOffer.parse({ref,fields})};
 }
 
 export async function inspectInquiry(target:Target,call:Call) {
-  const item=await observe(target,call).catch(()=>undefined);
+  return inspect(target,call);
+}
+
+export async function inspectDelegatedInquiry(target:Target,call:Call,baseline:string[],role:Delegated["role"]) {
+  if(target.askOnly) return;
+  const binding=await waitingDelegate(target,call,baseline).catch(()=>undefined);
+  if(!binding) return;
+  // A native permission or unsupported question must stay in T3.
+  return {question:binding.readOnly?undefined:await inspect(target,call,{role,baseline,binding})};
+}
+
+async function inspect(target:Target,call:Call,child?:Delegated) {
+  const item=await observe(target,call,child).catch(()=>undefined);
   if (!item) return;
   const {offer,entry}=item;
   let consumed=false;
-  return {offer,async respond(receipt:unknown) {
+  return {offer,async respond(receipt:unknown,until=Infinity) {
     if (consumed) return false;
     const released=answerReceipt.safeParse(receipt);
     if (!released.success || released.data.ref!==offer.ref || !validAnswers(offer.fields,released.data.answers)) return false;
     consumed=true;
-    const fresh=await observe(target,call).catch(()=>undefined);
-    if (fresh?.offer.ref!==offer.ref) return false;
+    if(child) {
+      const current=await waitingDelegate(target,call,child.baseline).catch(()=>undefined);
+      if(!current || JSON.stringify(current)!==JSON.stringify(child.binding)) return false;
+    }
+    const fresh=await observe(target,call,child).catch(()=>undefined);
+    if (fresh?.offer.ref!==offer.ref || Date.now()>=until) return false;
     const answers=Object.fromEntries(entry.questions.map((q,i)=>{
       const answer=released.data.answers[i];
       if (typeof answer==="string") return [q.id,answer.trim()];
@@ -83,7 +123,7 @@ export async function inspectInquiry(target:Target,call:Call) {
       return [q.id,q.multiSelect?selected:selected[0]];
     }));
     // A lost response is ambiguous. Never retry a write to T3.
-    const result=await call("t3_pending_request",{threadId:target.thread,requestId:entry.requestId,action:"respond",answers});
+    const result=await call("t3_pending_request",{threadId:child?.binding.thread ?? target.thread,requestId:entry.requestId,action:"respond",answers});
     z.object({sequence:z.number().int().nonnegative()}).parse(result);
     return true;
   }};
