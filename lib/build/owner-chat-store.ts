@@ -8,11 +8,12 @@ import { z } from "zod";
 import db from "../db";
 import { adminProject, BuildForbidden, ownerMode, projectIdOf, validBuildCredential, type BuildAdmin } from "./project-access";
 import { talkSubject } from "./talk-subject";
+import { briefingLimits } from "./briefing-query";
 import { currentAgentWork, readAgentBriefing } from "./agent-briefing";
 import { currentLibraryCheck, checkedBriefing } from "./library-check";
 import { confirmedProductSubject } from "./product-identity-store";
 import { reviewScopes } from "./owner-scope-review";
-import { type TaskAccess, taskAccessHeader, needsProduct, revisionMessage, updateProductMessage, selectionMessage, scopeMessage, scopeReviewHeader, linkedCommits, linkedCommitsHeader, inclusionHeader, activityHeader, relatedCounts, relatedWorkHeader, existingTask, taskWording, researchExcerpt, taskDefaults, chatGuidance, chatModel, chatSnapshot, type ChatRequest, type ExistingTask, type ContextChange } from "./owner-chat-api";
+import { type TaskAccess, fullRequestHeader, taskAccessHeader, needsProduct, revisionMessage, updateProductMessage, selectionMessage, scopeMessage, scopeReviewHeader, linkedCommits, linkedCommitsHeader, inclusionHeader, activityHeader, relatedCounts, relatedWorkHeader, existingTask, taskWording, researchExcerpt, taskDefaults, chatGuidance, chatModel, chatSnapshot, type ChatRequest, type ExistingTask, type ContextChange } from "./owner-chat-api";
 import { chatPrompt, chatAssignment, type PreflightRequest, type RelayRequest } from "./owner-chat-protocol";
 import { mayInterrupt, separatePublicationHead, delayedTaskLabel, failedReleaseHead, unconfirmedReleaseHead, releaseCheck, missingChildEvidence, needsChild, requiresSubagents, advance, conversationLimit, revisionRequest, turnsNeeded, canAutomate, requiredRoutes, validatePlan, nextCommand, reportText, routes, taskText, workflow, type Workflow, type Route } from "./chat-task";
 import { taskPrompt, changes, publishedLookup, readPublicationStatus } from "./chat-task-server";
@@ -146,6 +147,14 @@ function savedCommits(evidence: string) {
 function savedCounts(evidence: string) {
   const line = evidence.replace(researchStamp,"").replace(chatStamp,"").split("\n",1)[0];
   return line.startsWith(workPrefix) ? relatedCounts.parse(JSON.parse(line.slice(workPrefix.length))) : null;
+}
+function identityHold(evidence: string) {
+  const block = /\n<dearbuild-evidence>\n([^\n]+)\n<\/dearbuild-evidence>$/.exec(evidence);
+  if (!block) return false;
+  try {
+    const data = JSON.parse(block[1]);
+    return data.status==="review" && data.reason==="identity" && data.match==="none" && !data.subject;
+  } catch { return false; }
 }
 function displayedGuidance(evidence: string, app: Turn["app"], project: string, showWork: boolean, showCommits: boolean) {
   const block = /\n<dearbuild-evidence>\n([^\n]+)\n<\/dearbuild-evidence>$/.exec(evidence);
@@ -732,9 +741,9 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
         (prior?.workflow?.guidance?.match === "none" && prior?.workflow?.result?.question);
       const question = clarification ? input.question : anchor?.question ?? input.question;
       const read = await readAgentBriefing({
-        app: input.app, question: selected && question.length > 512 ? "Selected feature" : question,
+        app: input.app, question,
         ...(selected ? { selection: { id:selected.id, revision:selected.revision, app: input.app } } : {})
-      }, actor);
+      }, actor, "owner-chat");
       if (read.status === "denied") throw new BuildForbidden();
       if (selected) requireCurrent("subject" in read && read.subject.id === selected.id &&
         read.subject.revision === selected.revision && read.match === "explicit");
@@ -972,6 +981,15 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
         } : undefined))
         latest.guidanceChanged = true;
     }
+    // Older planners held unlinked requests over the preview limit before
+    // searching. Offer a fresh owner-requested plan only for the first turn.
+    // Never retry ambiguous matches, answered questions or later revisions.
+    const retryFullRequest = follow && config.tasks && request?.headers.get(fullRequestHeader)==="v1" &&
+      turns.length===1 && item?.productId===null && newest?.status==="answered" &&
+      newest.question.length>briefingLimits.questionCodeUnits && latest?.stage==="plan" &&
+      latest.result?.ok && latest.guidance?.match==="none" && latest.guidance.review &&
+      !latest.guidanceChanged && !latest.declined && !latest.cancelled &&
+      identityHold(newest.evidence);
     const offer = scopesEnabled && newest && item?.productId && !productOutdated &&
       reviewScopes(project,{productId:item.productId,revision:item.productRevision},newest);
     const scopeReview = offer && item && !await currentLibraryCheck(item.app,item.productId) ? offer : undefined;
@@ -1028,6 +1046,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
         ...(showAccess && recorded.size===1 ? {taskAccess:[...recorded][0]} : {}),
         productOutdated:productOutdated ? true : undefined,
         publication: recent?.publication, turns: turns.map(({evidence,app,askInput,taskAccess: _access,...t}) => ({ ...t,
+        retryFullRequest: retryFullRequest ? true : undefined,
         scopeReview: t.id === newest?.id ? scopeReview : undefined,
         change: t.id === newest?.id ? change : undefined,
         ...(releaseRead==="v2" && askInput ? {askInput} : {}),

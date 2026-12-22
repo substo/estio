@@ -5,6 +5,7 @@ import { z } from "zod";
 import { libraryCheck, matchesLibraryRule } from "./library-check-api";
 import { separatePublicationHead, failedReleaseHead, unconfirmedReleaseHead, preferences, taskCommand, route, workflow, revision } from "./chat-task";
 import { id, productName } from "./contract";
+import { briefingLimits, chatBriefingQuery } from "./briefing-query";
 
 const uuid = z.string().uuid().regex(/^[a-f0-9-]+$/);
 const edition = z.enum(["estio", "substo"]);
@@ -14,6 +15,7 @@ export function askLaunchTitle(conversation:string) { return "DearBuild · " + c
 export const taskAccess = z.enum(["approval-required", "full-access"]);
 export type TaskAccess = z.infer<typeof taskAccess>;
 export const taskAccessHeader = "x-dearbuild-task-access";
+export const fullRequestHeader = "x-dearbuild-full-request";
 export const chatModel = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$/);
 export const chatProduct = z.object({ id, revision: z.number().int().positive().max(2147483647) }).strict();
 // A conflict can point to an existing owner task. It is never a send receipt.
@@ -27,7 +29,7 @@ export function taskWording(text: string) {
   return text.replace(/\r\n/g, "\n").replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, "");
 }
 const prose = (limit: number) => z.string().max(limit).refine(s => !!s.trim() && !/[\0\uD800-\uDFFF]/u.test(s));
-const question = prose(8000);
+const question = chatBriefingQuery.shape.question;
 // The dashboard must still be watching when the Mac receives a late question.
 export const chatRunWindow = (task:boolean) => (task ? 90 : 12) * 60_000;
 export const chatAnswerLimit = 32000;
@@ -152,6 +154,7 @@ export const chatGuidance = z.object({
     value.rules.filter(rule => matchesLibraryRule(value.check!,rule)).length===1)));
 const askInput = z.object({ waiting:z.literal(true), inquiry:inquiryView.optional() }).strict();
 const turn = z.object({
+  retryFullRequest:z.literal(true).optional(),
   scopeReview:z.object({
     version:z.string().regex(/^[0-9a-f]{64}$/), reasons:z.array(prose(8192)).min(2).max(16),
   }).strict().optional(),
@@ -168,7 +171,10 @@ const turn = z.object({
     t.guidance.rules.length===t.scopeReview.reasons.length && t.guidance.rules.length===t.workflow.guidance.count &&
     t.guidance.rules.some(r=>r.app==="both") && t.guidance.rules.some(r=>r.app===t.guidance?.app))) &&
   (!t.change || (t.status === "answered" && t.workflow?.guidanceChanged && !!t.workflow.result && t.workflow.stage !== "ship")) &&
-  (!t.askInput || (!t.workflow && t.status === "sending")));
+  (!t.askInput || (!t.workflow && t.status === "sending")) &&
+  (!t.retryFullRequest || (t.question.length > briefingLimits.questionCodeUnits && t.status === "answered" &&
+    t.workflow?.stage==="plan" && t.workflow.result?.ok && t.workflow.guidance?.match==="none" &&
+    t.workflow.guidance.review && !t.workflow.declined && !t.workflow.cancelled && !t.workflow.guidanceChanged)));
 const summary = z.object({
   pending: z.enum(["active", "delayed"]).optional(),
   productRevision: chatProduct.shape.revision.optional(),
@@ -218,6 +224,7 @@ export const chatSnapshot = z.object({
       .refine(p => !p.inclusion || (p.included !== "unknown" &&
         validInclusion(p.inclusion,p.head,p.at,p.included === "yes"))).optional(),
   }).strict().refine(value => {
+    if (value.turns.length !== 1 && value.turns.some(t => t.retryFullRequest)) return false;
     if (value.taskAccess && value.turns.some(turn => !turn.workflow)) return false;
     if (value.turns.slice(0,-1).some(turn => turn.change)) return false;
     if (!value.publication) return true;

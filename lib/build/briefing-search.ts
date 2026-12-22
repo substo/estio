@@ -1,7 +1,7 @@
 import "server-only";
 import type { BuildMemoryEvent, Prisma } from "@prisma/client";
 import type { z } from "zod";
-import { briefingQuery as query } from "./briefing-query";
+import { briefingQuery as query, chatBriefingQuery } from "./briefing-query";
 import type { BuildAdmin } from "./project-access";
 import { edgeSpec, nodeSpec } from "./contract";
 import { resolveProductIdentity, type ProductSubject } from "./product-identity";
@@ -123,6 +123,10 @@ function words(text: string) {
 // across journals, decisions or links. A link cannot introduce a subject.
 async function rank(tx: Tx, question: string, docs: Document[]) {
   const tokens = words(question);
+  // PostgreSQL would drop an oversized lexeme and might then suggest a
+  // product using only the other words. Keep that request on hold.
+  if (tokens.some(word => Buffer.byteLength(word) >= 2047))
+    return { status: "unavailable", reason: "search-limit" } as const;
   // Keep the entire condition. Request words such as "change" can be the
   // action after "if" or "when". Keep "happen" outside this opening.
   const text = tokens.join(" ").match(condition)?.[1] ?? tokens.filter(word => !filler.has(word)).join(" ");
@@ -160,9 +164,9 @@ async function rank(tx: Tx, question: string, docs: Document[]) {
   return { status: "match", id: first.id } as const;
 }
 
-function search(input: BriefingSearchQuery) {
+function search(input: BriefingSearchQuery, schema = query) {
   return async (tx: Tx, projectId: string, direct: DirectBriefing) => {
-    const parsed = query.safeParse(input);
+    const parsed = schema.safeParse(input);
     if (!parsed.success) return review;
     const { app, selection, question } = parsed.data;
     if (selection) return selection.app === app ? direct(selection) : review;
@@ -201,9 +205,10 @@ function search(input: BriefingSearchQuery) {
 /** Internal composition only. Finish all reads before the original account recheck. */
 export function withBriefingSearch<T>(input: BriefingSearchQuery, compose: (
   tx: Tx, projectId: string, result: Awaited<ReturnType<ReturnType<typeof search>>>,
-) => Promise<T>, issued?: BuildAdmin) {
+) => Promise<T>, issued?: BuildAdmin, source?: "owner-chat") {
+  const schema = issued && source === "owner-chat" ? chatBriefingQuery : query;
   return withBriefingSnapshot(async (tx, projectId, direct) =>
-    compose(tx, projectId, await search(input)(tx, projectId, direct)), issued);
+    compose(tx, projectId, await search(input, schema)(tx, projectId, direct)), issued);
 }
 
 /** Advisory evidence only. A question never selects a Talk subject or authorizes work. */

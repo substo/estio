@@ -1116,7 +1116,7 @@ function Turn({ turn, conversation, progress, products, refresh, stepRef, outdat
             check <strong>{title}</strong> in T3 Code before starting more work.
           </p>}
         </div>
-          : turn.workflow ? <TaskReport comparison={comparison} w={turn.workflow} change={turn.change} outdated={outdated} /> : <p className="whitespace-pre-wrap text-sm leading-relaxed text-form-body">{turn.answer}</p>}
+          : turn.workflow ? <TaskReport comparison={comparison} w={turn.workflow} change={turn.change} outdated={outdated} retryFullRequest={turn.retryFullRequest} /> : <p className="whitespace-pre-wrap text-sm leading-relaxed text-form-body">{turn.answer}</p>}
       </div>
     </div>
   </article>;

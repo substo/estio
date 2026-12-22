@@ -265,6 +265,18 @@ The [Chrome test](../../app/%28main%29/dearbuild/owner-scope-review.browser.test
 
 At `29b604091`, 85 checks passed in 26 files with zero skips. They used five isolated Prisma clients, private PostgreSQL, Chrome, simulated sign-in and a simulated relay. The checks cover task controls, related work, release holds, stale confirmations, repeated requests and permission loss. This change requires no new database migration.
 
+## Replan with a long request
+
+Ask AI checks the complete owner message, up to 8,000 UTF-16 code units. The earlier search stopped at 512. The standalone Product preview and new conversation briefing still use 512. A search result remains advisory. Selecting a product still requires an explicit choice.
+
+For an older held plan, open the conversation in **Chats**. Select **Replan with full request** if it appears. This sends the original message to the planner again. DearBuild checks current guidance and work in the same conversation. Review the new plan and models before approving any edits. Automatic push stays off. Opening the conversation alone sends nothing to T3.
+
+The private owner read offers this action only on the first answered planning turn. It requires a long unlinked request and saved evidence of an unresolved identity. A genuine tie, a search limit, a changed context or a question from the planner needs separate review. An older browser does not request the `x-dearbuild-full-request: v1` response field. The action uses the ordinary plan revision command. No existing task receives new permissions.
+
+The [owner journey](../../app/%28main%29/dearbuild/owner-long-request.browser.test.ts) tests the two search boundaries, an oversized word and a product name at the end of the request. The phone test restores a historical hold and verifies one new plan in the original conversation. It stops before approval. A separate local replay reproduced the earlier hold with the 638-character Work investigation. With the new reader, the same wording reached plan review on the disposable catalog. The test used simulated sign-in and T3 replies. It did not resubmit the live request.
+
+The regression run covered 226 checks with zero skips. Strict TypeScript passed for the 13 changed source and test files plus imports. The run covered the 512, 513, 8,000 and 8,001 boundaries, a real tie between Companies and Deals, scope checks, earlier plans, relay permissions and recovery. No database migration or permission change is needed for this correction.
+
 ## Choose a product for an unclear plan
 
 On Home or in Chats, open **Choose a product for this task**. This option appears when an unlinked plan needs product guidance or asks a question without a match. Only planning turns can precede this choice.

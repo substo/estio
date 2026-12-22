@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { webFixture } from "@/lib/build/serving-review-evidence.test.fixture";
 import { reviewFixture, origin } from "@/lib/build/review-authority.test.fixture";
-import { taskAccessHeader, type TaskAccess, scopeReviewHeader, linkedCommitsHeader, inclusionHeader, activityHeader, relatedWorkHeader, releaseReadHeader } from "@/lib/build/owner-chat-api";
+import { fullRequestHeader, taskAccessHeader, type TaskAccess, scopeReviewHeader, linkedCommitsHeader, inclusionHeader, activityHeader, relatedWorkHeader, releaseReadHeader } from "@/lib/build/owner-chat-api";
 import { playbookSourcesHeader } from "@/lib/build/owner-panels-api";
 import { routeIds } from "@/lib/build/chat-task";
 import { open } from "./offline-browser";
@@ -69,6 +69,7 @@ export async function taskHarness(t: TestContext, {request, sql}:Pick<Awaited<Re
       const response = await handler(request({ url: origin + url.pathname + url.search, method: incoming.method(),
         headers:{...headers, [playbookSourcesHeader]:incoming.headers()[playbookSourcesHeader] ?? null,
           "x-dearbuild-routing":incoming.headers()["x-dearbuild-routing"] ?? null,
+          [fullRequestHeader]:incoming.headers()[fullRequestHeader] ?? null,
           [taskAccessHeader]:incoming.headers()[taskAccessHeader] ?? null,
           [scopeReviewHeader]:incoming.headers()[scopeReviewHeader] ?? null,
           [linkedCommitsHeader]:incoming.headers()[linkedCommitsHeader] ?? null,

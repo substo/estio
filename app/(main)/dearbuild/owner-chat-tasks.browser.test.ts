@@ -637,7 +637,7 @@ test("Plan approval, same-thread execution, verification, release gate and autom
   await page.clock.runFor(3500);
   await button("Home").click();
   await combo("Task mode").selectOption("review");
-  await question.fill("Update the layout. " + "Keep these detailed requirements. ".repeat(20));
+  await question.fill("Update the layout of Companies and Deals. " + "Keep these detailed requirements. ".repeat(20));
   await button("Create plan").click();
   await page.getByText("Waiting for the Mac…").waitFor();
   thread = "clarification-fixture";

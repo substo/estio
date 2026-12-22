@@ -68,7 +68,7 @@ function ChangeNotice({change,w}: {change?:ContextChange; w:Workflow}) {
   </div>;
 }
 
-export function TaskReport({ w, change, outdated, comparison }: { comparison?: ReactNode; w: Workflow; change?:ContextChange; outdated?:boolean }) {
+export function TaskReport({ w, change, outdated, comparison, retryFullRequest }: { comparison?: ReactNode; w: Workflow; change?:ContextChange; outdated?:boolean; retryFullRequest?:boolean }) {
   const result = w.result;
   return <div className="space-y-2 text-sm">
     <p className="font-semibold">{labels[w.stage]} · {routeLabel(w.route)}{w.automatic && " · Automatic"}</p>
@@ -84,6 +84,7 @@ export function TaskReport({ w, change, outdated, comparison }: { comparison?: R
       {!w.declined && (result.question ? <div className="rounded-xl bg-form-soft p-3"><strong>{outdated ? "Earlier question" : "AI needs your answer"}</strong>
         <p>{result.question}</p></div> : !result.ok && <strong>Stopped for review</strong>)}
       {!w.declined && (w.guidanceChanged ? !outdated && <ChangeNotice w={w} change={change} />
+        : retryFullRequest ? !outdated && <p role="alert">Product search could not match this long request. You can now recheck the full text in this chat.</p>
         : w.guidance?.review ? !outdated && <p role="alert">{w.guidance.match==="explicit"
           ? "This task is on hold. Check the approved rules and their sources before replanning."
           : "Check product guidance before continuing. Clarify the feature in a revised plan."}</p>
@@ -182,6 +183,12 @@ export function TaskAction({ chooseIn, products, w, choices, disabled, submit, d
   const latest=thread.turns.at(-1);
   if (!editing) return <div className="space-y-2">
     {action}
+    {chooseIn && latest?.retryFullRequest && <>
+      <p className="text-sm">AI will read the original request again. Review the new plan before edits. Automatic push stays off.</p>
+      <FormButton variant="primary" size="sm" disabled={disabled || !available}
+        onClick={() => submit(request,latest.question)}>Replan with full request</FormButton>
+      {!available && <p role="status">The original planning model is unavailable.</p>}
+    </>}
     {chooseIn && products?.length && latest?.status === "answered" && needsProduct(w) &&
       thread.turns.every(t=>t.workflow?.stage==="plan") ?
       <TaskProduct products={products} app={chooseIn} disabled={disabled || !available} question={w.result?.question}

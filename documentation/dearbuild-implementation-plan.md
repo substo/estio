@@ -6,6 +6,8 @@ DearBuild helps a team explain a decision once. A later agent can find the goal,
 
 ## Candidate checkpoint · 22 December 2026
 
+[Long Ask AI requests](2026-12-21-dearbuild/task-questions.md#replan-with-a-long-request) use the complete message for guidance. An owner can request a new plan in the original chat after an earlier length-related hold. This does not start edits or change the task's Mac permissions.
+
 [Longer decision histories](2026-12-19-dearbuild/briefing-search.md#bounds-and-tradeoffs) remain available across feedback and corrections. Ask AI checks up to 512 events per journal and 4,096 across a question search. The prompt size and citation requirements stay unchanged.
 
 The [supervised Library listener](2026-12-21-dearbuild/reported-runtime.md#supervised-review-window--22-december-2026) stops forwarding when its operator disconnects or admission closes. Both local slots passed the interruption and receipt checks. The public edge and production permissions still require separate verification.

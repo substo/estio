@@ -26,7 +26,7 @@ test("Choose a confirmed product for an ambiguous plan, check citations and appr
     reason:"Keep business access consistent across the customer workspace."})).status,200);
   const threadId=randomUUID();
   const first={action:"send",threadId,turnId:randomUUID(),previous:null,model,app:"estio",
-    product:null,question:"Show the active business. "+"Keep the original details. ".repeat(24),
+    product:null,question:"Show the active business. "+"Keep the original details. ".repeat(24)+" Compare Companies and Deals.",
     task:{stage:"plan",planner:true,options:{models:defaults,execution:"adaptive",mode:"auto",push:true}}};
   const submit=(body:unknown)=>post(body,"v3");
   // The planner can return a complete plan while the server still needs
@@ -46,6 +46,7 @@ test("Choose a confirmed product for an ambiguous plan, check citations and appr
     await page.clock.runFor(3500);
     await page.getByText("Choose a product for this task",{exact:true}).press("Enter");
     assert.equal(await button("Approve plan and models").count(),0);
+    assert.equal(await button("Replan with full request").count(),0);
     await page.getByRole("radio",{name:/Account and Location access/}).check();
     const replan=button("Replan with selected product");
     assert.equal(await replan.isEnabled(),true);
