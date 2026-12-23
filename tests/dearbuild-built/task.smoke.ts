@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { defaults } from "../../lib/build/chat-task";
 import test from "node:test";
 import { phoneRelease } from "../../app/(main)/dearbuild/owner-task-relay.test.fixture";
 import { taskWorkspace } from "../../app/(main)/dearbuild/owner-task.test.fixture";
@@ -38,4 +40,22 @@ test("Compiled relay checks the Mac model and access on a phone task through ver
     [1,2,3].map(n=>["private-thread","test-run-"+n,"full-access","answered"]));
   assert.equal(await db.buildJob.count(),0);
   assert.equal(await db.buildTalk.count(),0);
+
+  // Unlike the owner fixture, the compiled listener must supply the actual
+  // graph. Confirm that only the authorized release contains this trail.
+  await relay(workspace.poll);
+  const task = { action:"send", threadId:randomUUID(), turnId:randomUUID(), previous:null,
+    model:workspace.plannerModel, app:"estio", question:"Review the import form.",
+    product:{id:"pilot-20261220-studio-source-import",revision:1},
+    task:{stage:"plan",planner:true,options:{models:defaults,execution:"adaptive",mode:"review",push:false}} };
+  assert.equal((await workspace.post(task,"v3")).status,200);
+  const claim = await relay(workspace.poll);
+  assert.equal(claim.id,task.turnId);
+  assert.doesNotMatch(JSON.stringify(claim),/source-graph|library-import-form/);
+  const ticket = {action:"release", id:claim.id, claim:claim.claim, thread:"compiled-feature"};
+  const { prompt } = await relay(ticket);
+  assert.ok(prompt.includes("node scripts/build/source-graph.cjs " + task.product.id));
+  assert.match(prompt,/library-import-form\.tsx.*fetch.*app\/api\/studio\/library\/import\/route\.ts.*lib\/studio\/library-import\.ts.*sql.*studio\/studio_records/);
+  assert.ok(prompt.endsWith(task.question));
+  await relay(ticket,409);
 });
