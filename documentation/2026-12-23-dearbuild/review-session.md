@@ -27,6 +27,30 @@ Send one lease token and a newline to standard input. Read the readiness line on
 
 The supervisor checks the release before starting the child. It binds the socket before it drops privileges. The child starts with no supplementary groups, an empty environment and no operator input. The first challenge must confirm the same slot and generation as the initial observation. Each later challenge checks the lease and route again.
 
+## Verify the web process with admission closed
+
+Use the private operator under an independently authorized lease. Keep the entry stop in place. The command needs the same private input and output pipes as a session.
+
+```sh
+/usr/bin/python3 -IBS /usr/local/lib/estio/review-session.py "$REVISION" "$WEB_PORT" "$BUNDLE_SHA256" --check-closed
+```
+
+The operator checks closure and the serving files before and after the probe. It reserves the private port without accepting connections. The child receives a disconnected socket instead of that port. The child checks the certificate and keys. It then asks the selected Next process to confirm the same publication and a closed gate. Only a successful exit with the exact reply `checked` confirms the local observation.
+
+A closed result means the reader found no valid open generation. A missing gate row or a restored row from another server start also gives this result. The check cannot prove the gate is ready to open.
+
+The command cannot open admission or authorize a browser. Keep the separate release, role, backup, rollback and private TLS checks. Recheck after any change. An operator must still authorize each opening. Do not reuse a receipt as an opening challenge.
+
+## Private web check
+
+The [supervisor](../../scripts/build/review-supervisor.ts) checks the selected web process before the first private connection and on each renewal. The normal session requires the same open generation. The closed check uses a separate signed message. Neither check can substitute for the other.
+
+The [probe](../../scripts/build/review-check.ts) sends a random challenge and timestamp signed for one local port. It sends no expected publication, database generation, user identity or cookie. The [web process](../../lib/build/review-check.ts) accepts only the exact loopback GET for `/api/version`. It verifies the signer loaded by the Review handler, the current slot, the original build and the private login. It compares current files and the database sample. It uses no browser admission proof.
+
+The normal response body retains its build ID and timestamp. Only a valid check receives the additional response header. The listener compares the receipt with the exact publication and admission state. It refuses redirects, cookies, stale or oversized replies and a different build. An unsuccessful renewal withdraws the route. Ordinary health checks remain available. No owner action or database write runs as part of this check.
+
+The check assumes that the operator controls the loopback destination. It cannot attest to a compromised host, verify a public proxy or prove what a person saw. A separate owner authorization and the existing in-transaction checks remain necessary for each Save.
+
 ## Listener contract
 
 Use an isolated, unprivileged listener account. Keep the operator, database credentials and release lease in a separate process. Give the listener no access to those resources. Use a clean environment without inherited application settings, proxy variables, debug flags or Node preload options. Disable core dumps and request logging.
@@ -49,7 +73,7 @@ The operator must independently verify the route, current web process, credentia
 
 Supply descriptors 5 through 7 as read-only regular files. Each file must belong to the listener account, permit no group or other access and occupy at most 65,536 bytes. Exclude all other inherited descriptors except standard input, output and error. Close duplicate descriptors in the supervisor after launch. Do not copy secrets into arguments or logs.
 
-Pass the independently verified web port as the only argument after `session.cjs`. Use 3001 for blue or 3002 for green. Wait for the single output line `ready`. Any failure before that line requires a new check. The line confirms local startup only. It cannot prove a browser connection, session authorization or a successful Save.
+Pass the independently verified web port as the only argument after `session.cjs`. Use 3001 for blue or 3002 for green. Wait for the single output line `ready`. Any failure before that line requires a new check. The line confirms the local listener and a successful web check. It cannot prove a browser connection, session authorization or a successful Save.
 
 Use only an independently approved private path that preserves the browser's TLS connection to this listener. Keep the browser origin at https://estio.co on port 443. Preserve certificate verification. Serve only the already signed-in owner. Never install a site-wide proxy, replace Caddy, change public DNS or forward ordinary HTTP from another TLS terminator for this session.
 
@@ -84,6 +108,30 @@ node --import tsx --test scripts/build/review-wire.test.ts scripts/build/review-
 python3 -B scripts/deploy-review-route.test.py
 python3 -IB scripts/review-session.test.py
 ```
+
+### Web process verification · 23 December
+
+On test tree `be26ca7318155d14681b42640346b61d79a97579`, both slots reported readiness with a valid signing key that the web process did not recognize. The defect concerned listener startup. The test did not establish an unauthorized Save.
+
+Commit `b5321c262` added the signed web check. Tree `d9a6ce11c13292d6911cfde2b09b4dc5e50ec4d3` passed 215 application checks. The listener refused the unregistered signer, a different generation and a different publication timestamp. Removing the permission to lock access records stopped an idle session on renewal. Ordinary version responses kept their original body. The check consumed no browser request proof.
+
+The [closed check](#verify-the-web-process-with-admission-closed) refused an open gate on both slots. With admission closed, only the enrolled key obtained a receipt. The gate row version stayed unchanged. A browser connection to the reserved port failed. The operator tests also rejected a release change or an opening during the check.
+
+Commit `d853754a8` matches test tree `01fdcf4f97195c1a4107199fbd4a5ba5ab84338b`. A temporary wrapper reused the source archive, private Prisma client and focused strict TypeScript check across the four application suites. It ran the same cases in sequence. All 250 checks passed with zero skips.
+
+| Check | Passed |
+| --- | ---: |
+| Separate session process | 29 |
+| Dashboard and Library | 25 |
+| Guidance | 6 |
+| Database and release regressions | 159 |
+| Intake and forwarding | 12 |
+| Supervisor | 10 |
+| Operator route | 9 |
+
+The tests used local Chrome, production-mode Next fixtures and disposable PostgreSQL. They simulated sign-in and lease ownership. macOS refused the socket option that checks listener state on Linux. The Mac fixture checked connection refusal directly. Linux still requires the socket option. Prisma, protobufjs and Node warnings remain.
+
+These tests did not exercise the Linux account switch, production signer enrollment, public proxy, real owner sign-in or a live Save. The production listener remains off.
 
 ### Private listener and restricted access · 23 December
 

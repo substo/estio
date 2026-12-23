@@ -4,7 +4,7 @@ Updated 2026-11-08. This is the task/status source of truth; [architecture and d
 
 ## DearBuild local checks (23 December 2026)
 
-The [Library session candidate](2026-12-23-dearbuild/review-session.md) separates private TLS from the public listener. The Review login can save a comment without permission to change user, project or Location access. The [chart](2026-12-23-dearbuild/app-architecture.md#keyboard-navigation) also keeps focus during a rapid search. These changes remain local. The production Library listener stays off.
+The [Library session candidate](2026-12-23-dearbuild/review-session.md) separates private TLS from the public listener. The Review login can save a comment without permission to change user, project or Location access. The [closed check](2026-12-23-dearbuild/review-session.md#verify-the-web-process-with-admission-closed) verifies the signer and running release without accepting browser connections. After admission opens, the listener checks the current generation before accepting a connection and at each renewal. The [chart](2026-12-23-dearbuild/app-architecture.md#keyboard-navigation) also keeps focus during a rapid search. These changes remain local. The production Library listener stays off.
 
 ## DearBuild owner workflow (23 December 2026, production)
 
