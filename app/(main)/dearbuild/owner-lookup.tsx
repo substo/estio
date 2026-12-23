@@ -293,6 +293,16 @@ export function OwnerLookupView({ initial, atlas, libraryLinks, pilotSetup, prod
     }} />;
   const linkState = result?.status === "ready" ? result.value.kind : undefined;
   const workView = view === "home" || view === "work" || view === "playbook" || view === "settings" ? view : undefined;
+
+  function filedControl(ideasOnly = false) {
+    if (view !== "product" || !catalog.savedComments || selectionEdition !== "estio" ||
+        product?.kind !== "feature" || product.primaryArea !== "Studio") return null;
+    return <FiledComments node={{ id: product.id, revision: product.revision, spec: product }} app="estio"
+      ideasOnly={ideasOnly} navigation={filedNavigation} delivery={!!catalog.commentRouting}
+      session={{ disabled: false, filedComments, canRequest: () => !isDenied(), request: productMemory,
+        refreshProduct: refresh, targetIsCurrent }} />;
+  }
+
   return <OwnerDashboardShell taskAttention={taskAttention} view={view} setView={navigate} app={app} setApp={filter}>
     <div className={view === "home" ? "grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(21rem,1fr)] lg:gap-6" : "contents"}>
       <div ref={composer} hidden={!chatVisible} className="min-w-0 empty:hidden">
@@ -445,6 +455,7 @@ export function OwnerLookupView({ initial, atlas, libraryLinks, pilotSetup, prod
               }}>Close product</FormButton>
             </div>
             {selectionEdition ? <LookupOverview key={`${product.id}:${product.revision}:${selectionEdition}:${differenceVisit?.version ?? 0}:${ruleVersion}`}
+              savedIdeas={filedControl(true)}
               askWork={view === "product" && mapReady && chatAccess?.snapshot.routes &&
                 <ProductTasks access={chatAccess} product={product} app={selectionEdition} open={initial => {
                   setLinked({ product, app: selectionEdition, initial });
@@ -467,12 +478,7 @@ export function OwnerLookupView({ initial, atlas, libraryLinks, pilotSetup, prod
                 navigate("home");
                 requestAnimationFrame(() => composer.current?.querySelector("textarea")?.focus());
               }}>Ask AI about this</FormButton>
-              {view === "product" && catalog.savedComments && selectionEdition === "estio" &&
-                product.kind === "feature" && product.primaryArea === "Studio" &&
-                <FiledComments node={{ id: product.id, revision: product.revision, spec: product }} app="estio"
-                  navigation={filedNavigation} delivery={!!catalog.commentRouting}
-                  session={{ disabled: false, filedComments, canRequest: () => !isDenied(), request: productMemory,
-                    refreshProduct: refresh, targetIsCurrent }} />}
+              {filedControl()}
               {selectionEdition && chatAvailable && <FormButton size="sm" onClick={() => {
                 setLinked({ product, app: selectionEdition });
                 navigate("chats");

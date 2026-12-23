@@ -2,7 +2,7 @@
 
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { FormButton, FormDialog, ListRowButton } from "@/components/form";
-import { featureCommentPageFor, featureCommentsRequest, type FeatureCommentPage } from "@/lib/build/feature-comments-api";
+import { featureCommentPageFor, featureCommentsRequest, featureIdeasRequest, type FeatureCommentPage } from "@/lib/build/feature-comments-api";
 import { readReviewNoteRequest, reviewNoteDetail, type ReviewNoteDetail } from "@/lib/build/review-history-api";
 import { describeRoutingDelivery, routingStatusFor, routingStatusRequest, type RoutingStatus } from "@/lib/build/routing-owner-status-api";
 import type { SubjectNode } from "./talk-selection";
@@ -35,7 +35,8 @@ function RecordedTime({ at }: { at: string }) {
   return <time dateTime={at}>{dateTime.format(new Date(at))}</time>;
 }
 
-export function FiledComments({ node, app, session, navigation, delivery = true }: {
+export function FiledComments({ node, app, session, navigation, delivery = true, ideasOnly = false }: {
+  ideasOnly?: boolean;
   node: SubjectNode;
   delivery?: boolean;
   app?: "estio" | "substo";
@@ -50,7 +51,7 @@ export function FiledComments({ node, app, session, navigation, delivery = true 
   const input = featureCommentsRequest.safeParse({
     action: "feature-comments", target: { id: node.id, revision: node.revision, app: "estio" }, after: null,
   });
-  const key = eligible ? JSON.stringify([node.id, node.revision, node.spec.name, node.spec.app, app, delivery]) : undefined;
+  const key = eligible ? JSON.stringify([node.id, node.revision, node.spec.name, node.spec.app, app, delivery, ideasOnly]) : undefined;
   const observations = session.filedComments;
   const version = useSyncExternalStore(observations.subscribe, observations.version, observations.version);
   const [opened, setOpened] = useState<{ key: string; navigation: symbol }>();
@@ -106,7 +107,9 @@ export function FiledComments({ node, app, session, navigation, delivery = true 
 
   async function load(after: Boundary = null, newer: Boundary[] = [], reference?: Reference) {
     if (!canRead()) return;
-    const pageRequest = featureCommentsRequest.parse({ ...command, after });
+    const pageRequest = ideasOnly
+      ? featureIdeasRequest.parse({ action: "feature-ideas", target, after })
+      : featureCommentsRequest.parse({ ...command, after });
     const token = Symbol();
     const version = observations.version();
     request.current = token;
@@ -119,8 +122,8 @@ export function FiledComments({ node, app, session, navigation, delivery = true 
     async function readPage(selected?: Reference) {
       const value = await session.request(pageRequest, disableOn404);
       if (!current()) return;
-      const result = featureCommentPageFor(target, after).parse(value);
-      const matches = !!selected && featureCommentPageFor(target, after, selected).safeParse(result).success &&
+      const result = featureCommentPageFor(target, after, undefined, ideasOnly).parse(value);
+      const matches = !!selected && featureCommentPageFor(target, after, selected, ideasOnly).safeParse(result).success &&
         selected.classificationRevision >= observations.minimum(selected.eventId);
       const items = result.items.filter(item => item.classificationRevision >= observations.minimum(item.eventId));
       for (const item of items) observations.remember(item.eventId, item.classificationRevision);
@@ -187,9 +190,11 @@ export function FiledComments({ node, app, session, navigation, delivery = true 
     }
   }
 
+  const title = ideasOnly ? "Saved ideas" : "Filed comments";
+  const label = title.toLowerCase();
   return <div data-filed-comments="">
-    <FormDialog open={open} title="Filed comments" description={node.spec.name + " · Estio"}
-      initialFocus={refresh} trigger={<FormButton ref={opener} size="sm">Filed comments</FormButton>}
+    <FormDialog open={open} title={title} description={node.spec.name + " · Estio"}
+      initialFocus={refresh} trigger={<FormButton ref={opener} size="sm">{title}</FormButton>}
       onOpenChange={next => {
         if (!next) return close();
         if (!session.canRequest()) return;
@@ -203,39 +208,40 @@ export function FiledComments({ node, app, session, navigation, delivery = true 
         returnFocus.current.find(button => button.isConnected)?.focus();
       }}>
       {open && <div className="min-w-0 space-y-3 [overflow-wrap:anywhere]">
-        <section hidden={inComment} aria-label="Filed comment references" className="space-y-3">
+        <section hidden={inComment} aria-label={ideasOnly ? "Idea references" : "Filed comment references"} className="space-y-3">
+          {ideasOnly && <p className="fm-meta">These are your Library comments filed as ideas. Opening one does not start work.</p>}
           {productChanged
             ? <FormButton ref={refresh} size="sm" onClick={close}>Return to Product</FormButton>
             : <FormButton ref={refresh} size="sm" aria-disabled={observations.pending() || view?.kind === "invalid"}
-                onClick={() => { if (view?.kind !== "invalid") void load(); }}>Refresh filed comments</FormButton>}
+                onClick={() => { if (view?.kind !== "invalid") void load(); }}>Refresh {label}</FormButton>}
           {productChanged ? <p role="status">{!selectionChanged && conflict === "refreshing" ? "Product changed. Refreshing Product…" :
-            "Product changed. Return to Product and open Filed comments again."}</p>
+            `Product changed. Return to Product and open ${title} again.`}</p>
             : observations.pending() ? <p role="status">Wait for the filing check to finish, then refresh.</p>
-            : filingChanged ? <p role="status">Refresh filed comments to check for filing changes.</p>
-            : view?.kind === "loading" ? <p role="status">Loading filed comments…</p>
+            : filingChanged ? <p role="status">Refresh {label} to check for filing changes.</p>
+            : view?.kind === "loading" ? <p role="status">Loading {label}…</p>
             : view?.kind === "invalid" ? <p role="alert">DearBuild couldn’t request these comments. Check the Product record and edition before selecting again.</p>
-            : view?.kind === "unavailable" ? <p role="alert">Couldn’t load filed comments. Refresh to try again.</p> : null}
+            : view?.kind === "unavailable" ? <p role="alert">Couldn’t load {label}. Refresh to try again.</p> : null}
           {view?.kind === "list" && view.changed &&
             <p role="status">Couldn’t verify the selected filing. Check this list and choose again.</p>}
-          {!productChanged && <div role="group" aria-label="Filed comment pages" className="flex flex-wrap items-center gap-2">
+          {!productChanged && <div role="group" aria-label={ideasOnly ? "Idea pages" : "Filed comment pages"} className="flex flex-wrap items-center gap-2">
             <FormButton size="sm" aria-disabled={!canGoNewer} onClick={() => {
               if (!canGoNewer) return;
               const { newer } = view.listing;
               void load(newer[newer.length - 1], newer.slice(0, -1));
-            }}>Newer comments</FormButton>
+            }}>{ideasOnly ? "Newer ideas" : "Newer comments"}</FormButton>
             <FormButton size="sm" aria-disabled={!canGoOlder} onClick={() => {
               if (!canGoOlder) return;
               const { page, newer } = view.listing;
               void load(page.next, [...newer, page.after]);
-            }}>Older comments</FormButton>
+            }}>{ideasOnly ? "Older ideas" : "Older comments"}</FormButton>
             {listing && <span className="fm-meta" role="status">Page {listing.newer.length + 1}</span>}
           </div>}
           {listing && <>
             {listing.page.incomplete && <p role="status">Some filings on this page could not be verified.</p>}
-            {listing.page.status === "unknown" && <p role="status">No filed comments could be verified. Other comments may exist.</p>}
+            {listing.page.status === "unknown" && <p role="status">No {label} could be verified. Other comments may exist.</p>}
             {!!listing.page.items.length && <ul className="fm-list">
               {listing.page.items.map((item, position) => <li key={item.eventId}>
-                <ListRowButton title={<>Comment {position + 1} · <RecordedTime at={item.recordedAt} /></>}
+                <ListRowButton title={<>{ideasOnly ? "Idea" : "Comment"} {position + 1} · <RecordedTime at={item.recordedAt} /></>}
                   sub={<>{disposition[item.disposition]} · Saved feature revision {item.featureRevision}<br />{reviewLabel(item)}</>}
                   onClick={event => {
                     if (view?.kind !== "list") return;
@@ -250,7 +256,7 @@ export function FiledComments({ node, app, session, navigation, delivery = true 
           <FormButton ref={back} size="sm" onClick={() => {
             request.current = undefined;
             setRead({ version, view: { kind: "list", listing: view.listing } });
-          }}>Back to filed comments</FormButton>
+          }}>Back to {label}</FormButton>
           {view.kind === "checking" ? <p role="status">Checking the filing and original comment…</p>
             : <CommentDetail {...view.comment} />}
         </section>}

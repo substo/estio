@@ -273,6 +273,17 @@ test("find the original Library observations filed under a Product feature", { s
     assert.deepEqual([first, second, last].map(p => [p.items.length, p.incomplete]), [[20, false], [20, false], [5, false]]);
     assert.deepEqual([first, second, last].flatMap(p => p.items.map(i => i.eventId)), ids);
     assert.deepEqual((await read(search)).items, first.items);
+    const ideas = (after: string | null) => ({ action: "feature-ideas", target: search, after } as const);
+    const readIdeas = async (after: string | null) =>
+      featureCommentPageFor(search, after, undefined, true).parse(await post(ideas(after)));
+    const ideaPage = await readIdeas(null);
+    assert.ok(ideaPage.next);
+    assert.deepEqual(ideaPage.items, first.items);
+    assert.deepEqual((await readIdeas(ideaPage.next)).items, second.items);
+    await expect({ action: "feature-ideas", target: search }, 400);
+    await expect({ ...ideas(null), target: { ...search, app: "substo" } }, 400);
+    await expect(ideas(first.next), 409);
+    await expect(command(ideaPage.next), 409);
     const selected = second.items[8];
     const check = featureCommentPageFor(search, first.next, selected);
     check.parse(await post(command(first.next)));
@@ -309,6 +320,7 @@ test("find the original Library observations filed under a Product feature", { s
         await tx.$executeRaw`UPDATE "BuildProjectMember" SET "revokedAt"=now() WHERE "userId"='private-admin'`;
       });
     await expect(command(after), 403);
+    await expect(ideas(null), 403);
     run(`UPDATE "BuildProjectMember" SET "revokedAt"=NULL WHERE "userId"='private-admin'`);
 
     // Withhold a whole middle window including its boundary. Its opaque
@@ -340,6 +352,7 @@ test("find the original Library observations filed under a Product feature", { s
     await db.buildReviewNote.create({ data: { ...note(newer), recordedAt: new Date("2026-12-20T01:02:03.457Z") } });
     await change(newer, search, "request");
     assert.equal((await load(null)).items[0].eventId, newer);
+    assert.deepEqual((await readIdeas(null)).items, first.items);
     await change(ids[19], null, "undecided");
     assert.deepEqual(check.parse(await post(command(after))).items, second.items);
     await change(ids[23], renamed, "request");
@@ -356,6 +369,13 @@ test("find the original Library observations filed under a Product feature", { s
     assert.deepEqual(current, { ...selected, classificationRevision: 3 });
     await change(selected.eventId, null, "undecided");
     assert.ok(!featureCommentPageFor(search, after, current).safeParse(await load(after)).success);
+    await change(ids[1], search, "request");
+    const remaining = await readIdeas(null);
+    assert.ok(remaining.next);
+    const rest = await readIdeas(remaining.next);
+    assert.ok(rest.next);
+    assert.deepEqual([remaining, rest, await readIdeas(rest.next)].flatMap(p => p.items.map(i => i.eventId)),
+      ids.filter(id => ![ids[1], ids[19], ids[23], selected.eventId].includes(id)));
   });
 
   await t.test("a busy writer conflicts and authorization loss during a blocked lookup suppresses all rows", async () => {

@@ -13,8 +13,9 @@ import { OverviewSections } from "./product-overview";
 import { PreviewEvidence } from "./talk-preview";
 import { editionName } from "./talk-selection";
 
-export function LookupOverview({ product, askWork, app, refresh, openCitation, clearPreview, reviewingDifference }: {
+export function LookupOverview({ product, askWork, savedIdeas, app, refresh, openCitation, clearPreview, reviewingDifference }: {
   askWork?: ReactNode;
+  savedIdeas?: ReactNode;
   reviewingDifference?: boolean;
   clearPreview: () => void;
   product: LookupProduct; app: LookupEdition; refresh: () => void; openCitation: (citation: OverviewCitation) => void;
@@ -47,7 +48,7 @@ export function LookupOverview({ product, askWork, app, refresh, openCitation, c
     {reviewingDifference && result?.status === "ready" &&
       (!result.value.check || !differences(result.value.check).length) &&
       <p role="status">The latest check does not confirm the earlier difference.</p>}
-    {result?.status === "ready" && <OverviewSections askWork={askWork} overview={result.value.guidance} check={result.value.check} openCitation={openCitation} />}
+    {result?.status === "ready" && <OverviewSections savedIdeas={savedIdeas} askWork={askWork} overview={result.value.guidance} check={result.value.check} openCitation={openCitation} />}
   </section>;
 }
 

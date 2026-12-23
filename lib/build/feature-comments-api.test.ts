@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { build } from "esbuild";
-import { featureCommentLimit, featureCommentPageFor, featureCommentsFor, featureCommentsRequest } from "./feature-comments-api";
+import { featureCommentLimit, featureCommentPageFor, featureCommentsFor, featureCommentsRequest, featureIdeasRequest } from "./feature-comments-api";
 import type { OwnerMemoryRequest } from "./product-memory-api";
 
 const target = { id: "feature-add", revision: 5, app: "estio" } as const;
@@ -11,6 +11,19 @@ const item = { eventId: "abcdef01-2345-4678-9abc-000000000002", recordedAt: "202
 const prior = { ...item, eventId: item.eventId.slice(0, -1) + "1", featureRevision: 3, relation: "historical" };
 const result = { target, items: [item, prior], partial: false, status: "filed" };
 const schema = featureCommentsFor(target);
+
+test("an ideas page requires its own request and contains only ideas", () => {
+  const input = { action: "feature-ideas", target, after: null } satisfies OwnerMemoryRequest;
+  assert.deepEqual(featureIdeasRequest.parse(input), input);
+  assert.ok(!featureIdeasRequest.safeParse({ ...input, after: undefined }).success);
+  const page = { target, after: null, next: null, incomplete: false, status: "filed", items: [{ ...item, disposition: "idea" }] };
+  const expected = featureCommentPageFor(target, null, undefined, true);
+  assert.ok(!expected.safeParse(page).success);
+  assert.ok(!featureCommentPageFor(target, null).safeParse({ ...page, ideasOnly: true }).success);
+  assert.ok(expected.safeParse({ ...page, ideasOnly: true }).success);
+  for (const disposition of ["request", "undecided"])
+    assert.ok(!expected.safeParse({ ...page, ideasOnly: true, items: [...page.items, { ...prior, disposition }] }).success);
+});
 
 test("only the exact Estio feature selection can request and receive a list", () => {
   assert.deepEqual(featureCommentsRequest.parse(request), request);

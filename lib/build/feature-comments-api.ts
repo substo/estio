@@ -12,6 +12,9 @@ export const featureCommentsRequest = z.object({
 }).strict();
 export type FeatureCommentsRequest = z.infer<typeof featureCommentsRequest>;
 
+export const featureIdeasRequest = featureCommentsRequest.extend({ action: z.literal("feature-ideas"), after: cursor });
+export type FeatureIdeasRequest = z.infer<typeof featureIdeasRequest>;
+
 export const featureCommentLimit = 20;
 export const featureCommentReference = z.object({
   eventId: readReviewNoteRequest.shape.eventId, recordedAt: z.string().datetime({ precision: 3 }),
@@ -48,7 +51,9 @@ export function featureCommentsFor(selection: FeatureCommentsRequest["target"]) 
   return index.refine(matches(selection));
 }
 
-const page = list.extend({ after: cursor, next: cursor, incomplete: z.boolean() }).refine(ordered)
+const page = list.extend({ after: cursor, next: cursor, incomplete: z.boolean(), ideasOnly: z.literal(true).optional() })
+  .refine(ordered)
+  .refine(({ ideasOnly, items }) => !ideasOnly || items.every(item => item.disposition === "idea"))
   .refine(({ items, incomplete, after, next }) =>
     (!incomplete || items.length < featureCommentLimit) &&
     (next === null || (next !== after && (incomplete || items.length === featureCommentLimit))));
@@ -57,10 +62,10 @@ export type FeatureCommentPage = z.infer<typeof page>;
 // Replay the same incoming cursor on selection. A changed or displaced row
 // requires a fresh choice, even if it is still filed under this feature.
 export function featureCommentPageFor(selection: FeatureCommentsRequest["target"], after: string | null,
-  selected?: FeatureComments["items"][number]) {
+  selected?: FeatureComments["items"][number], ideasOnly = false) {
   const expected = cursor.parse(after);
   const row = selected && featureCommentReference.parse(selected);
-  return page.refine(matches(selection)).refine(value => value.after === expected && (!row ||
+  return page.refine(matches(selection)).refine(value => !!value.ideasOnly === ideasOnly && value.after === expected && (!row ||
     value.items.some(item => item.eventId === row.eventId && item.recordedAt === row.recordedAt &&
       item.classificationRevision === row.classificationRevision && item.featureRevision === row.featureRevision &&
       item.disposition === row.disposition && item.relation === row.relation)));

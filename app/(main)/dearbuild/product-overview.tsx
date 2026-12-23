@@ -182,8 +182,9 @@ export function ProductOverview({ node, app, session, openJob }: {
   </div>;
 }
 
-export function OverviewSections({ overview, askWork, node, openJob, openCitation, check, level = 5 }: {
+export function OverviewSections({ overview, askWork, savedIdeas, node, openJob, openCitation, check, level = 5 }: {
   askWork?: ReactNode;
+  savedIdeas?: ReactNode;
   check?: LibraryCheck;
   overview: OwnerOverview;
   node?: WorkspaceNode;
@@ -230,10 +231,12 @@ export function OverviewSections({ overview, askWork, node, openJob, openCitatio
     </div>
     <div className={section}>
       <Heading className="font-semibold">Ideas</Heading>
+      {savedIdeas}
       {openWork.proposals.length > 0 ? <>
         <p className={muted}>Job proposals awaiting approval.</p>
         <Jobs jobs={openWork.proposals} openJob={openJob} />
-      </> : <p className={muted}>{openWork.status === "unknown" ? "Job proposals are unknown." : "No verified proposal appears in this result."}</p>}
+      </> : <p className={muted}>{openWork.status === "unknown" ? "Job proposals are unknown." :
+        savedIdeas ? "No verified job proposal appears in this result." : "No verified proposal appears in this result."}</p>}
     </div>
   </div>;
 }

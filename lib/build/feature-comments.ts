@@ -39,7 +39,8 @@ async function unseal(cursor: string, additionalData: Buffer<ArrayBuffer>) {
 }
 
 export function readFeatureComments(selection: FeatureCommentsRequest["target"], entry: ReviewHistoryEntry,
-  after?: string | null) {
+  after?: string | null, ideasOnly = false) {
+  if (ideasOnly && after === undefined) throw new Error("Missing idea page boundary");
   const target = featureCommentsRequest.shape.target.parse(selection);
   const cursor = featureCommentsRequest.shape.after.parse(after);
   return withLibraryReviewIndex<FeatureComments | FeatureCommentPage | "conflict">(entry, async (tx, scope) => {
@@ -59,7 +60,7 @@ export function readFeatureComments(selection: FeatureCommentsRequest["target"],
     const history = parsed.data.productIdentity.confirmations;
     if (history.at(-1)!.revision > target.revision) return "conflict";
 
-    const binding = Buffer.from(JSON.stringify(["feature-comments-v1", scope.projectId, scope.reviewerId,
+    const binding = Buffer.from(JSON.stringify([ideasOnly ? "feature-ideas-v1" : "feature-comments-v1", scope.projectId, scope.reviewerId,
       entry.actor.clerkUserId, entry.sessionId, scope.origin, scope.environment, scope.routeTemplate, scope.editionKey,
       target.id, target.revision, target.app]));
     const boundary = cursor && await unseal(cursor, binding);
@@ -88,7 +89,7 @@ export function readFeatureComments(selection: FeatureCommentsRequest["target"],
         FROM public."BuildReviewNoteAssociation"
         WHERE "projectId" = n."projectId" AND "eventId" = n."eventId"
         ORDER BY revision DESC, ("featureId" = ${target.id} AND "authorId" = n."reviewerId"
-          AND "editionKey" = n."editionKey") DESC NULLS LAST LIMIT 1
+          AND "editionKey" = n."editionKey" ${ideasOnly ? Prisma.sql`AND disposition = 'idea'` : Prisma.empty}) DESC NULLS LAST LIMIT 1
       ) h
       WHERE n."projectId" = ${scope.projectId} AND n."reviewerId" = ${scope.reviewerId}
         AND n."editionKey" = ${scope.editionKey} AND n.origin = ${scope.origin}
@@ -96,6 +97,7 @@ export function readFeatureComments(selection: FeatureCommentsRequest["target"],
         ${boundary ? Prisma.sql`AND (n."recordedAt", n."eventId" COLLATE "C") <
           (${boundary.recordedAt}, ${boundary.eventId})` : Prisma.empty}
         AND h."authorId" = n."reviewerId" AND h."editionKey" = n."editionKey" AND h."featureId" = ${target.id}
+        ${ideasOnly ? Prisma.sql`AND h.disposition = 'idea'` : Prisma.empty}
       ORDER BY n."recordedAt" DESC, n."eventId" COLLATE "C" DESC LIMIT ${featureCommentLimit + 1}`;
 
     const window = rows.slice(0, featureCommentLimit);
@@ -113,6 +115,6 @@ export function readFeatureComments(selection: FeatureCommentsRequest["target"],
     // Advance over the entire checked window, even if every head was invalid.
     // The extra row is only a lookahead and belongs to the next read.
     const next = rows.length > window.length ? await seal(window.at(-1)!, binding) : null;
-    return { target, items, status, after: cursor, next, incomplete: items.length < window.length };
+    return { ...(ideasOnly && { ideasOnly: true as const }), target, items, status, after: cursor, next, incomplete: items.length < window.length };
   });
 }

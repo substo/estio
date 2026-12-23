@@ -31,6 +31,20 @@ A pending release request keeps the feature busy for new Library planning. A dif
 
 The [work view](../../app/%28main%29/dearbuild/filed-feature-work.tsx) rechecks the filing after each page and before navigation. A correction can invalidate the results. Use **Refresh filing** to see the new selection. A late access denial closes the private workspace. Idle results remain snapshots. The owner can return to Product from linked chats. Drafts remain in memory in this tab while moving between these views.
 
+### Find saved ideas in Product
+
+Select **Estio** in **Product**. Open a confirmed Studio feature. Under **Ideas**, choose **Saved ideas**. Open an idea to read the original comment and goal. Press Escape to return to the button. **Filed comments** still includes every classification.
+
+The action requires owner history access. Opening Product does not fetch private ideas. The list retrieves only references, with up to 20 per page. **Older ideas** and **Newer ideas** use the original observation order. The server checks each comment's latest filing before it limits the page. A correction, move or removal can change the list. Refresh to see later changes.
+
+The private Product memory request uses `feature-ideas`, the exact feature ID, revision, Estio edition and a page boundary. Use `after: null` for the first page. Cursors cannot cross between ideas and the full list. The browser checks the selected filing before and after reading the original. If the filing changes, select again from the refreshed list. A denial closes the private view.
+
+Ideas stay separate from Build job proposals. Reading one creates no task, sends no prompt and changes no decision.
+
+The [owner journey](../../app/%28main%29/dearbuild/owner-ideas.browser.test.ts) verified the original, keyboard return and unchanged data at 390 and 1440 pixels. The phone test also changed an idea to a request between listing and opening. It verified that the browser withheld the original, hid the action in Substo and closed the workspace after access loss. The [database cases](../../lib/build/feature-comments.db.test.ts) covered three pages, cross-list cursor rejection, corrections and removal.
+
+On 23 December, 18 focused checks passed on the candidate. A temporary copy with the separate Home shortcut from `a2b2652f4` passed 128 overlapping checks and focused strict TypeScript. Both runs used offline Chrome, simulated sign-in and disposable PostgreSQL. Neither run skipped any tests. Live owner access remains untested for this action.
+
 ### Find the plan started from a filing
 
 Open **Saved comments**. Select the original request, then **Review filing → Check work and releases → Find latest plan from this filing**. The shortcut opens the most recent task submitted from this revision of the request. The list below still shows related work for the whole feature. **Check delivery** reports discussion delivery separately.

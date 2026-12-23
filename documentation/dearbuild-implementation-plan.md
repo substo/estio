@@ -6,6 +6,8 @@ DearBuild helps a team explain a decision once. A later agent can find the goal,
 
 ## Candidate checkpoint · 23 December 2026
 
+[Saved ideas](2026-12-22-dearbuild/library-feature-work.md#find-saved-ideas-in-product) opens the owner's current Library ideas for one Estio Studio feature in Product. The local candidate separates these comments from Build job proposals. It rechecks the filing before showing the original.
+
 [Finish locally](2026-12-21-dearbuild/release-follow-up.md#finish-locally) closes a verified task on Home or in Chats without a push. The local candidate keeps the commit and verification history. It removes the request from active work. The separate live Home shortcut task remains open.
 
 [Recover an unreadable edit report](2026-12-23-dearbuild/plan-checks.md#recover-an-unreadable-edit-report) in the same DearBuild chat. The local candidate keeps the checked commit and stops automatic work. The next plan needs owner approval. Push stays separate.

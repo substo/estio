@@ -5,7 +5,7 @@ import { readBriefingPreview } from "@/lib/build/briefing-preview";
 import { ownerBriefingPreviewRequest } from "@/lib/build/briefing-preview-api";
 import { readProductOverview } from "@/lib/build/briefing-work";
 import { readFeatureComments } from "@/lib/build/feature-comments";
-import { featureCommentPageFor, featureCommentsFor, featureCommentsRequest } from "@/lib/build/feature-comments-api";
+import { featureCommentPageFor, featureCommentsFor, featureCommentsRequest, featureIdeasRequest } from "@/lib/build/feature-comments-api";
 import { ownerOverview, ownerOverviewRequest } from "@/lib/build/product-overview-api";
 import { ownerRequestActor, readOwnerRequest } from "@/lib/build/owner-request";
 import { readPendingDecisions } from "@/lib/build/pending-decisions";
@@ -34,7 +34,7 @@ const headers = { "Cache-Control": "private, no-store" };
 const ownerMemoryRequest = z.discriminatedUnion("action", [
   ownerOverviewRequest, ownerDiscussionsRequest, ownerBriefingPreviewRequest, pendingDecisionsRequest,
   unfiledNotesRequest, recentReviewNotesRequest, readReviewNoteRequest, reviewNotePageRequest, reviewNoteFeaturesRequest, routingStatusRequest, routingPreviewRequest,
-  featureCommentsRequest, publicationOwnerRequest,
+  featureCommentsRequest, featureIdeasRequest, publicationOwnerRequest,
   z.object({ action: z.literal("read"), target: ownerMemoryTarget,
     afterPosition: z.number().int().nonnegative().safe().optional() }).strict(),
   z.object({ action: z.literal("write"), target: ownerMemoryTarget,
@@ -84,11 +84,12 @@ async function historyResponse(input: ReviewHistoryRequest, entry: ReviewHistory
   return Response.json(result, { headers });
 }
 
-async function featureIndex(input: Extract<OwnerMemoryRequest, {action:"feature-comments"}>,
+async function featureIndex(input: Extract<OwnerMemoryRequest, {action:"feature-comments" | "feature-ideas"}>,
   entry: Parameters<typeof readFeatureComments>[1]) {
-  const result = await readFeatureComments(input.target, entry, input.after);
+  const ideasOnly = input.action === "feature-ideas";
+  const result = await readFeatureComments(input.target, entry, input.after, ideasOnly);
   if (result === "conflict") return failure(409, "Product memory conflict");
-  const schema = input.after === undefined ? featureCommentsFor(input.target) : featureCommentPageFor(input.target, input.after);
+  const schema = input.after === undefined ? featureCommentsFor(input.target) : featureCommentPageFor(input.target, input.after, undefined, ideasOnly);
   return Response.json(schema.parse(result), { headers });
 }
 
@@ -128,11 +129,11 @@ export async function POST(request: Request) {
           return response;
         }
         if (input.action === "unfiled-review-notes" || input.action === "recent-review-notes" || input.action === "read-review-note" ||
-            input.action === "page-review-notes" || input.action === "feature-comments") {
+            input.action === "page-review-notes" || input.action === "feature-comments" || input.action === "feature-ideas") {
           if (!await lookupHistoryAvailable(actor)) throw new BuildForbidden();
           const entry = {request, actor, sessionId:(await activeOwnerSession()).sessionId};
           await check();
-          if (input.action === "feature-comments") {
+          if (input.action === "feature-comments" || input.action === "feature-ideas") {
             const response = await featureIndex(input, entry);
             await check();
             return response;
@@ -162,7 +163,7 @@ export async function POST(request: Request) {
       const summary = await comparison?.(input.edition);
       return summary ? Response.json(summary, { headers }) : failure(503, "Product memory unavailable");
     }
-    if (input.action === "feature-comments") return await featureIndex(input, entry);
+    if (input.action === "feature-comments" || input.action === "feature-ideas") return await featureIndex(input, entry);
     if (input.action === "preview-review-note-routing" || input.action === "read-review-note-routing")
       return await routing(input,entry);
     if (input.action === "suggest-review-note-features") {

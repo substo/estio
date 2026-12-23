@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { featureId, id, processId } from "./contract";
 import type { OwnerBriefingPreviewRequest } from "./briefing-preview-api";
-import type { FeatureCommentsRequest } from "./feature-comments-api";
+import type { FeatureCommentsRequest, FeatureIdeasRequest } from "./feature-comments-api";
 import type { PendingDecisionsRequest } from "./pending-decisions-api";
 import type { OwnerDiscussionsRequest } from "./subject-discussions-api";
 import type { OwnerOverviewRequest } from "./product-overview-api";
@@ -27,6 +27,7 @@ export type OwnerMemoryRequest =
   | z.infer<typeof publicationOwnerRequest>
   | OwnerBriefingPreviewRequest
   | FeatureCommentsRequest
+  | FeatureIdeasRequest
   | OwnerOverviewRequest
   | OwnerDiscussionsRequest
   | PendingDecisionsRequest
