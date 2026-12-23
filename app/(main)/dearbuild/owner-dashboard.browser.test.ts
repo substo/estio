@@ -307,7 +307,7 @@ for (const width of [390,1440]) test("Product traces the real Import video chain
   // A new interaction can start before the next paint. A previous selection
   // must not take keyboard focus back from the search field.
   const selected = dialog.getByRole("button",{name:/^Import video/});
-  assert.equal(await selected.evaluate(async el => {
+  assert.equal(await selected.evaluate(async (el: HTMLButtonElement) => {
     el.click();
     await Promise.resolve();
     const search = document.querySelector<HTMLInputElement>('[aria-label="Find a feature or file"]')!;
