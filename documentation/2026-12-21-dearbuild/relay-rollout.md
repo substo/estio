@@ -106,9 +106,9 @@ A separate temporary combination of `40cc47f32` and `a2b2652f4` passed focused s
 
 ### Completed result compatibility
 
-For the local [recovery change](relay-restart.md#completed-results-after-mac-sleep), upgrade the web handler first. The new Mac preflight requires `lateReceipt: true`. The handler returns this field only to a client that requests it. Earlier clients keep their existing response. No new database migration or permission is required for this change.
+For the local [recovery change](relay-restart.md#completed-results-after-mac-sleep), upgrade the web handler first. The new Mac preflight requires `lateReceipt: true` for saved results and `completedRead: true` for [completed runs without a saved result](relay-restart.md#read-a-completed-run-after-a-disconnect). The handler returns each field only to a client that requests it. Earlier clients keep their existing response. No new database migration or permission is required for this change.
 
-Before any downgrade, resolve pending results on the compatible web and Mac versions. An older Mac can delete a result after 15 minutes. An older web handler cannot check its claim. Do not remove pending files to pass preflight.
+Before any downgrade, resolve active runs and pending results on the compatible web and Mac versions. Older relays cannot read an active record with `completedOnly`. An older Mac can delete a result after 15 minutes. An older web handler cannot check its claim. Do not remove pending files to pass preflight.
 
 ### Model check compatibility · local candidate
 

@@ -259,10 +259,21 @@ async function poll(config:Connection, call:Call, relay:Relay, receiptKey?:strin
       active!.clear();
       throw Error("Expired DearBuild run");
     }
-    const permit=z.object({ok:z.boolean()}).strict().parse(await relay({action:"resume",...ticket,thread}));
-    if (!permit.ok) {
+    const eligible=task.workflow && mayInterrupt(task.workflow) && !pending.interrupt;
+    const permit=z.discriminatedUnion("ok",[
+      z.object({ok:z.literal(true)}).strict(),
+      z.object({ok:z.literal(false),completedOnly:z.object({
+        id:z.literal(task.id),thread:z.literal(thread),run:z.literal(run)
+      }).strict().optional()}).strict()
+    ]).parse(await relay({action:"resume",...ticket,thread,...(eligible ? {run} : {})}));
+    if ((!permit.ok && !(eligible && permit.completedOnly)) || (pending.completedOnly && !eligible)) {
       active!.clear();
       throw Error("DearBuild run no longer authorized");
+    }
+    if (!permit.ok) {
+      // A later clock adjustment or restart cannot restore normal monitoring.
+      pending.completedOnly=true;
+      active!.save(pending);
     }
     if (pending.interrupt==="observed") {
       // Only acknowledge the terminal status. Never call T3 on this path.
@@ -452,6 +463,12 @@ async function followRun(config:Connection,call:Call,relay:Relay,running:ActiveC
       const result = z.object({ timedOut: z.boolean(), runId: key.nullish(), status: z.string().nullish() }).parse(
         await observe(call("t3_thread_wait", { threadId: thread, runId: run, timeoutMs: 10000,
           untilDelegatedWorkSettled: true })));
+      if (running.completedOnly) {
+        // Only a terminal read is allowed. Never offer or answer questions,
+        // interrupt the run, or refresh its expired heartbeat.
+        verify(!result.timedOut && result.runId===run && result.status==="completed" && Date.now()<deadline);
+        break;
+      }
       if (result.timedOut || (result.runId === run && result.status === "waiting")) {
         const waiting=result.status==="waiting" && result.runId===run;
         if (waiting && !w) verify(JSON.stringify(checkoutBinding(project)) === JSON.stringify(start));
@@ -519,11 +536,13 @@ async function followRun(config:Connection,call:Call,relay:Relay,running:ActiveC
     if (w) await verifySelection(finalRead, thread, w.route, false, running.runtimeMode);
     else verify(end.head === start.head);
     const completion = w ? taskResult(w, project.checkout, start.branch, start.head, end.head, text) : undefined;
+    if (running.completedOnly) verify(Date.now()<deadline);
     const answer = completion ? reportText(completion.result) : text;
     writePrivateJson(path.join(config.directory, task.conversation + ".json"), {
       ...completed, binding: JSON.stringify(end), ...(w ? { checkout: project.checkout } : {})
     }, "replace");
     const finish = { action: "finish", ...ticket, thread, run, answer,
+      ...(running.completedOnly ? {receiptOnly:true as const} : {}),
       ...(completion ? { completion:{ ...completion, delegation, ...(executedModel ? {executedModel} : {}) } } : {}) } as const;
     // Only the exact result acknowledgement can be retried, never the T3 send.
     store?.save(finish);

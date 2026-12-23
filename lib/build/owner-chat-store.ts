@@ -1236,7 +1236,7 @@ export async function inspectRelay(input: PreflightRequest, config: Policy) {
     FROM "BuildChatTurn" WHERE "projectId"='estio-pilot' AND status IN ('queued','sending')`;
   requireCurrent(counts?.supportsAskInput);
   return { taskProtocol: 2, taskEvidenceVersion: 2, ...(input.modelCheck ? {modelCheck:true} : {}),
-    ...(input.lateReceipt ? {lateReceipt:true} : {}), models, routes: choices, ...counts };
+    ...(input.lateReceipt ? {lateReceipt:true} : {}), ...(input.completedRead ? {completedRead:true} : {}), models, routes: choices, ...counts };
 }
 
 // Both checks must use the last actual answer. A blocked turn with no
@@ -1314,10 +1314,18 @@ export async function relayChat(input: RelayRequest, config: Policy, access?: Ta
       // Read only. Do not refresh a heartbeat or collect an outstanding answer
       // until the Mac has inspected the acknowledged run again.
       if (!turn || turn.status !== "sending" || turn.t3Thread !== input.thread ||
+          (input.run && turn.t3Run && input.run !== turn.t3Run) ||
           !await authorized(tx, turn, config)) return {ok:false};
-      const [row] = await tx.$queryRaw<{fresh:boolean}[]>`
-        SELECT updated > clock_timestamp()-interval '15 minutes' AS fresh
+      const [row] = await tx.$queryRaw<{fresh:boolean;recent:boolean}[]>`
+        SELECT updated > clock_timestamp()-interval '15 minutes' AS fresh,
+          created > clock_timestamp()-interval '90 minutes' AS recent
         FROM "BuildChatTurn" WHERE id=${turn.id}::uuid`;
+      // A Mac can lose connectivity before the first heartbeat identifies
+      // the run here. It must still match its two local records of the send.
+      const w=turn.workflow;
+      if (!row.fresh && row.recent && input.run && w && mayInterrupt(w) &&
+          (!w.interrupt || w.interrupt==="available") && !w.waiting && !w.inquiry && !("pendingReply" in w))
+        return {ok:false,completedOnly:{id:turn.id,thread:input.thread,run:input.run}};
       return {ok:row.fresh};
     }
     requireCurrent(turn);

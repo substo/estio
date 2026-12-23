@@ -144,7 +144,7 @@ test("Built Estio accepts the planner heartbeat and keeps the owner workspace pr
     buildId,taskProtocol:2,supportsAskInput:true,taskEvidenceVersion:2,models:[],routes:["astra-high"],queued:0,sending:0,expired:0,
   });
   const { root, checkout, directory } = taskRepo(t);
-  // The new Mac must negotiate both capabilities with this exact web build.
+  // The new Mac must negotiate recovery capabilities with this exact web build.
   const models = ["gpt-6.2-sol","gpt-6.3-astra"];
   const negotiated = await checkRelay(buildId,directory,[models[0]],models,
     {models,choices:routeIds},async () => JSON.parse(version.data).buildId,async input => {
@@ -154,7 +154,7 @@ test("Built Estio accepts the planner heartbeat and keeps the owner workspace pr
       return JSON.parse(reply.data);
     });
   assert.deepEqual(negotiated,{
-    ...JSON.parse(readiness.data),models:[models[0]],routes:routeIds,modelCheck:true,lateReceipt:true,
+    ...JSON.parse(readiness.data),models:[models[0]],routes:routeIds,modelCheck:true,lateReceipt:true,completedRead:true,
   });
   const ticket = {id:"00000000-0000-4000-8000-000000000001",claim:"00000000-0000-4000-8000-000000000002",
     thread:"fixture-thread",run:"fixture-run",action:"check-finish"};

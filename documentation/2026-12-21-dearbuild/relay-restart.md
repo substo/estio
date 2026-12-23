@@ -31,12 +31,39 @@ The relay must have the exact T3 response that reports a started run. It stores 
 | During a final result read | Keep the acknowledged run. Recheck the assignment and read the complete result again. Never repeat the original prompt or command. |
 | After attempting a question response | Withhold that question from another automatic response. The owner may need to check T3. |
 | After recording the result locally | Retry only the matching result acknowledgement. Never start a second run. |
-| After 15 minutes without a heartbeat | Refuse resume and new heartbeats. If a valid result is already on its way, keep it and pause any plan, edit or verification. |
+| After 15 minutes without a heartbeat | Keep monitoring off. Check whether a direct task finished. Pause any recovered plan, edit or verification. |
 | After revocation or a changed binding | Withhold recovery. Missing credentials or unreadable files require operator review. |
 
 To resume monitoring, the server checks the claim, project policy, released thread, current owner and product. The last update must be less than 15 minutes old. The check neither updates the heartbeat nor collects an answer. The original observation deadline also applies. Ask only has 12 minutes and a task step has 90 minutes from the original acknowledgement. A restart cannot extend either deadline.
 
 The Mac checks the original project, checkout directories, Git metadata, branch, allowed model, turn receipt and conversation record. An edit may be in progress. Only implementation may advance the commit. The relay rechecks the clean checkout and final result before reporting completion. Delegated work keeps its original child list. Owner pauses, prior approvals and authorization checks still apply to the next step.
+
+## Read a completed run after a disconnect
+
+The local candidate covers a disconnect after T3 acknowledges a run but before the Mac saves its result. Return to the original chat. Select **Refresh task** after the Mac reconnects. A recovered result stays paused even when the owner previously selected automatic push.
+
+After 15 minutes without a heartbeat, the server can permit a single check for a completed plan, edit or verification. The turn must be under 90 minutes old. The original Mac deadline also applies. The server checks the current owner, Product, policy, claim, thread and any recorded run ID. Before the first heartbeat the server can lack a run ID. The Mac requires the same thread and run in its private active record and the original local send receipt.
+
+The Mac records this restriction before it reads T3. It survives another restart and a server clock correction. A failed transport read requires a fresh authorization check. A successful wait must confirm completion of the exact run. The usual model, checkout and result checks still apply. The relay saves the result with `receiptOnly`. It never renews the expired heartbeat, supplies an answer or starts follow-up work.
+
+Ask only, delegated steps, pending questions and interrupt requests cannot use this check. Push and deployment have separate evidence requirements. If the run still needs input or its status is uncertain, check the original conversation before starting more work. This check cannot cancel a running model or recover a missing send receipt.
+
+### Reproduce the missed read
+
+Run the following command on the committed candidate with the local browser and PostgreSQL test dependencies. Each phone case requires a separate Node process and a fresh database client.
+
+```sh
+python3 -B scripts/local-heavy-work.py run typecheck python3 -B scripts/test-dearbuild-combined.py \
+  'app/(main)/dearbuild/owner-task-late-read.browser.test.ts' \
+  'app/(main)/dearbuild/owner-task-late-waiting.browser.test.ts' \
+  'app/(main)/dearbuild/owner-task-late-revoked.browser.test.ts'
+```
+
+The [phone fixture](../../app/%28main%29/dearbuild/owner-task-relay.test.fixture.ts) terminates a disposable relay process after T3 acknowledges verification. It moves the last heartbeat back 16 minutes. The previous reader returned `DearBuild run no longer authorized`. The updated reader survives a second transport failure and a clock correction. The phone shows the original verification paused. The database contains only the plan, edit and verification.
+
+A waiting result produced no answer or heartbeat. Revoking the owner prevented any T3 read. Checks rejected a wrong claim, thread, recorded run and a turn older than 90 minutes. The first combined run shared a database client between cases. Each phone test now runs in its own process.
+
+A temporary combination with the unpublished Home shortcut `a2b2652f4` passed 64 checks with zero skips. Strict TypeScript passed for 139 changed files and their imports. Tests used offline Chrome, disposable PostgreSQL, simulated sign-in and a T3 fixture. The existing Prisma `SetNull` warning remains. No running service changed.
 
 ## Completed results after Mac sleep
 

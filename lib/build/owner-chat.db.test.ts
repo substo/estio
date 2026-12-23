@@ -58,6 +58,7 @@ test("Ask AI with private PostgreSQL, actual handlers and a local T3 protocol fi
   const idle = await relay(probe);
   assert.deepEqual(await relay({...probe,modelCheck:true}),{...idle,modelCheck:true});
   assert.deepEqual(await relay({...probe,modelCheck:true,lateReceipt:true}),{...idle,modelCheck:true,lateReceipt:true});
+  assert.deepEqual(await relay({...probe,modelCheck:true,lateReceipt:true,completedRead:true}),{...idle,modelCheck:true,lateReceipt:true,completedRead:true});
   assert.deepEqual(idle, {buildId:idle.buildId, taskProtocol:2,supportsAskInput:true,taskEvidenceVersion:2,models:[model],routes:[],queued:0,sending:0,expired:0});
   assert.equal(await db.buildChatRelay.count(),0);
   for (const [action, access, key, status] of [
@@ -313,6 +314,8 @@ test("Ask AI with private PostgreSQL, actual handlers and a local T3 protocol fi
   assert.deepEqual(await db.buildChatTurn.findUnique({where:{id}}),original);
   sql("-c", `UPDATE "BuildChatTurn" SET updated=now()-interval '16 minutes' WHERE id='${id}'`);
   assert.deepEqual(await relay(resume),{ok:false});
+  // Adding a run ID cannot turn an ordinary Ask only chat into a task.
+  assert.deepEqual(await relay({...resume,run:check.run}),{ok:false});
   const expired = await db.buildChatTurn.findUniqueOrThrow({where:{id}});
   assert.deepEqual(await relay(check),{receipt:"ready"});
   assert.equal((await worker(relayRequest({action:"heartbeat",id,claim,waiting:true}))).status,409);

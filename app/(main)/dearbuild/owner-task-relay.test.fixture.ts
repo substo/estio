@@ -10,7 +10,7 @@ import { runChatPoll } from "../../../scripts/build/owner-chat-bridge";
 import { offlineTaskRef, taskRepo } from "../../../scripts/build/chat-task-repo.test.fixture";
 import { taskWorkspace } from "./owner-task.test.fixture";
 
-export async function phoneRelease(t: TestContext, bin: string, scenario: "late-result" | "review" | "failed-handoff" | "lost-reply" | "auto" | "recovery" | "model-setup" | "unusable-plan" | "unusable-verification" | "verify-again" | "external" | "queued-publication" | "interrupt" | "late-stop" | "swapped-stop" | "stop-edit" | "stop-verify" | "branch-recovered" | "branch-mismatch" | "branch-outage") {
+export async function phoneRelease(t: TestContext, bin: string, scenario: "late-revoked" | "late-waiting" | "late-read" | "late-result" | "review" | "failed-handoff" | "lost-reply" | "auto" | "recovery" | "model-setup" | "unusable-plan" | "unusable-verification" | "verify-again" | "external" | "queued-publication" | "interrupt" | "late-stop" | "swapped-stop" | "stop-edit" | "stop-verify" | "branch-recovered" | "branch-mismatch" | "branch-outage") {
   const failed = scenario === "failed-handoff";
   const recovery = scenario === "recovery";
   const lostReply = scenario === "lost-reply";
@@ -21,7 +21,8 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "late-
   const recheck = scenario === "verify-again";
   const badVerification = scenario === "unusable-verification" || recheck;
   const checkBranch = scenario.startsWith("branch-");
-  const automatic = checkBranch || scenario === "late-result" || scenario === "auto" || stopMode || unusable || badVerification;
+  const lateRead=scenario==="late-revoked" || scenario==="late-read" || scenario==="late-waiting";
+  const automatic = checkBranch || lateRead || scenario === "late-result" || scenario === "auto" || stopMode || unusable || badVerification;
   let beats=0;
   const stops:string[][]=[];
   const { session, post, relay, secret, db, web, sql } = await taskWorkspace(t, bin);
@@ -35,7 +36,7 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "late-
   const baseline = git("-C", root, "rev-parse", "HEAD");
   const projectId = "test-project", threadId = "private-thread";
   const models = ["gpt-6.2-sol","gpt-6.3-astra"];
-  const full = checkBranch || scenario === "late-result" || scenario === "review" || scenario === "auto" || scenario === "model-setup" || badVerification;
+  const full = checkBranch || lateRead || scenario === "late-result" || scenario === "review" || scenario === "auto" || scenario === "model-setup" || badVerification;
   const runtimeMode = full ? "full-access" : "approval-required";
   const config = {root, checkout, directory, projectId, tasks:true, models, fullAccess:full,
     interrupt:stopMode ? async (...ids:string[]) => {
@@ -460,6 +461,93 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "late-
     assert.doesNotMatch(JSON.stringify({records,sent}),/private-unusable-reply/);
     assert.doesNotMatch(await page.locator("body").innerText(),/private-unusable-reply|private-thread/);
     assert.equal(git("-C",tree,"rev-parse","HEAD"),head);
+    return;
+  }
+  if (lateRead) {
+    await interruptPoll(config,call,relay,secret);
+    const turn=await db.buildChatTurn.findFirstOrThrow({where:{threadId:id,ordinal:3}});
+    assert.equal(turn.status,"sending");
+    sql("-c",`UPDATE "BuildChatTurn" SET updated=clock_timestamp()-interval '16 minutes' WHERE id='${turn.id}'`);
+    await page.clock.runFor(3500);
+    await page.getByText("The Mac could not confirm delivery.").waitFor({timeout:5000});
+    const ticket={id:turn.id,claim:turn.claim};
+    const resume={action:"resume",...ticket,thread:threadId,run:"test-run-3"};
+    const denied={ok:false};
+    const allowed={ok:false,completedOnly:{id:turn.id,thread:threadId,run:resume.run}};
+    assert.deepEqual(await relay({...resume,run:undefined}),denied);
+    assert.deepEqual(await relay({...resume,thread:"other-thread"}),denied);
+    assert.deepEqual(await relay({...resume,claim:randomUUID()}),denied);
+    await relay({action:"heartbeat",...ticket},409);
+    const stale=await db.buildChatTurn.findUniqueOrThrow({where:{id:turn.id}});
+    assert.deepEqual(await relay(resume),allowed);
+    assert.deepEqual(await db.buildChatTurn.findUnique({where:{id:turn.id}}),stale);
+    if (scenario==="late-revoked") {
+      sql("-c",`UPDATE "BuildProjectMember" SET "revokedAt"=now()`);
+      assert.deepEqual(await relay(resume),denied);
+      let reads=0;
+      await assert.rejects(runChatPoll(config,async()=>{reads++; throw Error("Unexpected read");},relay,secret),
+        /no longer authorized/);
+      assert.equal(reads,0);
+      assert.deepEqual(await db.buildChatTurn.findUnique({where:{id:turn.id}}),stale);
+      return;
+    }
+    if (scenario==="late-waiting") {
+      // A heartbeat before the disconnect can also bind the server to the run.
+      sql("-c",`UPDATE "BuildChatTurn" SET "t3Run"='test-run-3',created=clock_timestamp()-interval '91 minutes' WHERE id='${turn.id}'`);
+      assert.deepEqual(await relay(resume),denied);
+      sql("-c",`UPDATE "BuildChatTurn" SET created=clock_timestamp()-interval '20 minutes' WHERE id='${turn.id}'`);
+      assert.deepEqual(await relay({...resume,run:"other-run"}),denied);
+      assert.deepEqual(await relay(resume),allowed);
+    }
+    const seen:string[]=[];
+    let waits=0;
+    async function readResult() {
+      return runChatPoll(config,async(tool,args)=>{
+        if(tool==="t3_thread_wait"){
+          waits++;
+          assert.equal(args.runId,resume.run);
+          assert.equal(args.threadId,threadId);
+          assert.equal(args.untilDelegatedWorkSettled,true);
+          return {runId:resume.run,status:scenario==="late-waiting"?"waiting":"completed",timedOut:false};
+        }
+        assert.ok(["t3_project_list","orchestrator_capabilities","t3_thread_list","t3_thread_read","t3_thread_configure"].includes(tool),tool);
+        if(tool==="t3_thread_configure") assert.deepEqual(args,{threadId});
+        return call(tool,args);
+      },async (request, access)=>{
+        seen.push(request.action);
+        if(request.action==="finish") assert.equal(request.receiptOnly,true);
+        return relay(request, access);
+      },secret);
+    }
+    if (scenario==="late-waiting") {
+      await assert.rejects(readResult(),/Unverified DearBuild connection or result/);
+      assert.deepEqual(seen,["resume","stop"]);
+      assert.equal(waits,1);
+      assert.equal((await db.buildChatTurn.findUniqueOrThrow({where:{id:turn.id}})).status,"uncertain");
+      assert.deepEqual(await relay(resume),denied);
+      assert.equal(await db.buildChatTurn.count(),3);
+      assert.equal(sent.length,3);
+      return;
+    }
+    // A restart and a server clock correction cannot lift the pause.
+    await assert.rejects(runChatPoll(config,async tool=>{
+      assert.equal(tool,"t3_project_list");
+      throw Error("Provider offline");
+    },relay,secret),/Provider offline/);
+    sql("-c",`UPDATE "BuildChatTurn" SET updated=clock_timestamp() WHERE id='${turn.id}'`);
+    assert.equal(await readResult(),true);
+    assert.deepEqual(seen,["resume","finish"]);
+    assert.equal(waits,1);
+    const answered=await db.buildChatTurn.findUniqueOrThrow({where:{id:turn.id}});
+    assert.equal(answered.status,"answered");
+    assert.partialDeepStrictEqual(answered.workflow,{stage:"verify",paused:true,options:{push:true},result:{ok:true}});
+    assert.equal(await db.buildChatTurn.count(),3);
+    assert.equal(sent.length,3);
+    assert.equal(launches,1);
+    await button("Refresh task").click({timeout:5000});
+    await page.getByText("Verified the wrapper",{exact:true}).waitFor({timeout:5000});
+    await page.getByText(/Paused. Request a revised plan/).waitFor({timeout:5000});
+    assert.equal(await button("Push task branch").count(),0);
     return;
   }
   if (scenario==="late-result") {
