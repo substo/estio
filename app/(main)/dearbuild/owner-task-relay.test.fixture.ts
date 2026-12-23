@@ -50,7 +50,7 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
   const settlements:string[]=[];
   let reviewerPinned = closeReview;
   const config = {root, checkout, directory, projectId, tasks:true, models, fullAccess:full,
-    settle:(scenario==="review" || closeReview) && !throughVerification ? async(target:string)=>{
+    settle:(scenario==="review" || closeReview || stopMode) && !throughVerification ? async(target:string)=>{
       settlements.push(target);
       if (target==="reviewer") throw Error("T3 lost the response after settling the reviewer");
     } : undefined,
@@ -118,9 +118,10 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
   async function call(tool:string, args:Record<string,unknown>) {
     const count = sent.length;
     const run = count ? "test-run-" + count : null;
+    const observedStop=stopped && count===stopAt && beats>=4;
     const thread = {threadId, projectId, providerInstanceId:"codex", model:selection.model,
       runtimeMode,interactionMode:"default",parentThreadId:null,settled:settlements.includes(threadId),
-      snoozed:false,latestRunId:run,status:run?"completed":"idle",itemCount:count*2,runCount:count,
+      snoozed:false,latestRunId:run,status:observedStop?"interrupted":run?"completed":"idle",itemCount:count*2,runCount:count,
       archived:false,activeRunId:null,pendingRequestCount:0,worktreePath:tree,branch};
     const at = (seconds:number) => new Date(seconds*1000).toISOString();
     const reviewer = secondReview && count === 4 ? {...thread,parentThreadId:threadId,threadId:"reviewer",
@@ -150,7 +151,7 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
         if (reviewer && args.includeSubagents) return {
           threads:[parent,{...reviewer,...flags,pinned:reviewerPinned}],total:2,nextCursor:null,
         };
-        return {threads:[parent],total:automatic && args.includeSubagents ? 2 : 1,nextCursor:null};
+        return {threads:[parent],total:automatic && !stopMode && args.includeSubagents ? 2 : 1,nextCursor:null};
       }
       case "t3_thread_configure":
         if (reviewer && args.threadId===reviewer.threadId) {
@@ -181,9 +182,9 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
           return {thread:{...thread,status:"running",activeRunId:run,
             pendingRequestCount:1,pendingQuestionRequestIds:["private-scope"]},
             recentRuns:[{runId:run,status:"running",providerInstanceId:"codex",model:selection.model,completedAt:null}]};
-        if (stopMode && count===stopAt && args.maxCharsPerItem===1)
+        if (stopMode && !observedStop && count===stopAt && args.maxCharsPerItem===1)
           return {thread:{...thread,status:"running",activeRunId:scenario==="swapped-stop" ? "unrelated" : run}};
-        return {thread,recentRuns:run?[{runId:run,status:"completed",requestedAt:at(1),completedAt:at(5),model:sent[count-1].model,
+        return {thread,recentRuns:run?[{runId:run,status:thread.status,requestedAt:at(1),completedAt:at(5),model:sent[count-1].model,
           executedModel:lostReply && count===1 ? null : sent[count-1].model,providerInstanceId:"codex"}]:[],
           items:run?[{type:"assistant_message",runId:run,sourceThreadId:threadId,visibility:"local",
             status:"completed",text:(badEdit && count===2) || (unusable && count===1) || (badVerification && count===3)
@@ -392,7 +393,16 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
     const state=turn.workflow as {paused:boolean;interrupt:string};
     assert.equal(state.paused,true);
     assert.equal(state.interrupt,stopped ? "stopped" : "finished");
+    const treeBefore=git("-C",tree,"status","--short");
+    const headBefore=git("-C",tree,"rev-parse","HEAD");
+    assert.deepEqual(settlements,[]);
     assert.equal(await poll(),false);
+    assert.deepEqual(settlements,stopped?[threadId]:[],"Only the exact interrupted run is eligible");
+    assert.equal(await poll(),false);
+    assert.deepEqual(settlements,stopped?[threadId]:[],"Idle polls must not repeat settlement");
+    assert.equal(git("-C",tree,"rev-parse","HEAD"),headBefore);
+    assert.equal(git("-C",tree,"status","--short"),treeBefore);
+    if (stopAt===2) assert.match(readFileSync(tree+"/"+file,"utf8"),/unsaved local edits/);
     assert.equal(await db.buildChatTurn.count(),stopAt);
     assert.equal(sent.length,stopAt);
     const copy=stopped ? /T3 stopped this run/ : /finished before|finished despite|completed before/;
