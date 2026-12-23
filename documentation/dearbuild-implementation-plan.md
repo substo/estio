@@ -12,6 +12,8 @@ The [independent project preview](2026-12-21-dearbuild/project-service.md#page-c
 
 The private project console has a local [registration check](2026-12-21-dearbuild/project-service.md#check-a-work-receipt-after-a-restore) for 5.3 through 5.5. Owners can check one receipt while both connections remain paused after recovery.
 
+The local [T3 follow-up list](2026-12-24-dearbuild/thread-follow-up.md) checks pending receipts for 4.2. The owner can see which closed tasks settled without opening each chat. A list read cannot request settlement.
+
 ## Release checkpoint · 23 December 2026
 
 The [forward architecture lookup](2026-12-23-dearbuild/app-architecture.md#find-a-route-or-table) reached production at `cb677e73f` for 2.2 and 2.4. From one feature, owners and agents can trace indirect connections to API routes and tables. The agent can also ask for a path to any exact source file.

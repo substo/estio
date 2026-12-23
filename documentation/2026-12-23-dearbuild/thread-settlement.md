@@ -32,6 +32,8 @@ The list uses saved DearBuild receipts. A closed task can have an open thread. A
 
 The filter requires the current account, membership, task policy and a recorded T3 destination. It omits ordinary chats, open work, unconfirmed releases and confirmed settlements. A saved result is a snapshot. The server checks the full task again when you open it and before any settlement request. The list returns no T3 thread IDs, run IDs or claim tokens. It grants no permissions and performs no bulk settlement.
 
+The [local follow-up check](../2026-12-24-dearbuild/thread-follow-up.md) refreshes pending rows while the owner views the list. The released version requires a fresh read.
+
 ### Task closure from two devices
 
 The [closure test](../../app/%28main%29/dearbuild/owner-task-close-failed.browser.test.ts) reproduced a conflict between **Verify again** and **Close failed task**. A retry locked the first turn and waited for the latest turn. Closure held the latest turn and waited for the plan. One request returned HTTP 503.

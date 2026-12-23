@@ -49,6 +49,7 @@ export function useChatPages(
   app?: Row["app"],
   allowOlder = true,
   product?: BrowseChats["product"],
+  followReceipts?: (rows: Row[]) => void,
 ) {
   // An unfiltered snapshot cannot establish a Product link, even when short.
   const settlement = kind === "settlement";
@@ -105,6 +106,41 @@ export function useChatPages(
   const label = kind === "chats" ? "chats" : settlement ? "closed tasks" : "tasks";
   const page = (kind === "product-tasks" || settlement) && pending ? undefined : current?.data;
   const rows = page?.threads ?? (before || product || settlement ? [] : (snapshot?.threads ?? []));
+  // Check only the visible follow-up page. Never repeat an organization
+  // request. Stop after the two-minute claim window and one final check.
+  const follow = settlement && rows.some(row => row.t3Status === "pending") ? followReceipts : undefined;
+  useEffect(() => {
+    if (!follow || !snapshot) return;
+    const controller = new AbortController();
+    const input: BrowseChats = { action: "browse", kind: "settlement", app: app ?? null, before };
+    const identity = { scope, before, snapshot };
+    const until = Date.now() + 135_000;
+    const tick = async () => {
+      if (controller.signal.aborted || Date.now() >= until) return;
+      if (!document.hidden) {
+        try {
+          const data = await read(input, controller.signal);
+          if (controller.signal.aborted) return;
+          checkPage(data, input);
+          follow(data.threads);
+          setResult({ ...identity, data });
+          if (!data.threads.some(row => row.t3Status === "pending")) return;
+        } catch {
+          if (controller.signal.aborted) return;
+          follow([]);
+          setResult({ ...identity, error: true });
+          return;
+        }
+      }
+      timer = window.setTimeout(tick, 12_000);
+    };
+    let timer = window.setTimeout(tick, 12_000);
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [scope, app, before, snapshot, read, follow]);
+
   const go = (stack: Anchor[]) => {
     focus.current = true;
     setNavigation({ scope, stack });

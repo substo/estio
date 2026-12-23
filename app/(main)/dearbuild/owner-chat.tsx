@@ -580,9 +580,14 @@ export function OwnerChat({ attentionHost, ruleRecorded, planning, cancelPlannin
   const canFollowUp = !linked && !!session.snapshot?.routes;
   const settlement = canFollowUp && followUp;
   useEffect(() => { if (view !== "chats" || !canFollowUp) setFollowUp(false); }, [view,canFollowUp]);
+  const preserveFollowUpFocus = useCommittedCallback((rows: ChatSummary[]) => {
+    const focused = chatList.current?.querySelector<HTMLElement>("[data-chat-id]:focus");
+    if (focused && !rows.some(row => row.id === focused.dataset.chatId)) headingRef.current?.focus();
+  });
   const history = useChatPages(session.snapshot, session.request, view === "chats" && visible && !browsingChanges
     ? settlement ? "settlement" : "chats" : undefined,
-    settlement ? app : linked?.app, true, linked?.product);
+    settlement ? app : linked?.app, true, linked?.product,
+    settlement && !selection ? preserveFollowUpFocus : undefined);
   const previousLink = useRef(linked);
   const reading = !!session.busy;
   useEffect(() => {

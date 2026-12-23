@@ -37,7 +37,7 @@ test("Chats pages through owner settlement receipts without changing any T3 or t
       CASE WHEN n=53 THEN gen_random_uuid() ELSE "ownerVersion" END,
       CASE WHEN n=54 THEN 'old' ELSE "accountVersion" END,
       1,CASE WHEN n=52 THEN 'substo' ELSE 'estio' END,model,CASE WHEN n=55 THEN 'older-policy' ELSE policy END,
-      'Closed plan '||n,'',updated-interval '1 minute','answered',workflow || '{"declined":true}',
+      'Closed plan '||n,'',updated-CASE WHEN n=2 THEN interval '2 minutes' ELSE interval '1 minute' END,'answered',workflow || '{"declined":true}',
       'private-thread-'||n,'private-run-'||n,answer,CASE
         WHEN n=1 THEN '{"state":"checking","claim":"${expiredClaim}","at":1}'::jsonb
         WHEN n=2 THEN '{"state":"requested"}'::jsonb
@@ -69,6 +69,21 @@ test("Chats pages through owner settlement receipts without changing any T3 or t
   assert.equal(rows.filter(r=>r.t3Status==="available").length,49);
   assert.equal(chatSnapshot.safeParse({...first,page:undefined}).success,false);
   assert.equal(chatSnapshot.safeParse({...first,threads:[{...rows[0],task:{state:"running",label:"Working"}}]}).success,false);
+  // The pending receipt is on the older page. The background check must
+  // preserve the full cursor. Stop when the automatic check window ends.
+  await page.getByText(/Plan declined.*Waiting for the Mac/).waitFor({timeout:5000});
+  const checks:unknown[]=[];
+  page.on("request",r=>{
+    if(r.url().endsWith("/owner-chat") && r.postDataJSON().kind==="settlement") checks.push(r.postDataJSON());
+  });
+  const next=received();
+  await page.clock.runFor(12_500);
+  const refreshed=chatSnapshot.parse(await (await next).json());
+  assert.deepEqual(refreshed.page,second.page);
+  assert.deepEqual(refreshed.threads,second.threads);
+  await page.clock.fastForward(140_000);
+  await page.clock.runFor(15_000);
+  assert.equal(checks.length,1);
   assert.deepEqual((await read("Newer closed tasks")).threads,first.threads);
   const substo = received();
   await page.getByRole("combobox",{name:"Edition",exact:true}).selectOption("substo");
