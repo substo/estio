@@ -362,3 +362,93 @@ for (const width of [390,1440]) test("Product traces the real Import video chain
   finish();
   await page.getByRole("alert").getByText("DearBuild access denied").waitFor();
 });
+
+const smallGraph = architecture.parse({
+  version:1, app:null, digest:"a".repeat(64), entries:[],
+  nodes:[{ file:"lib/example.ts", layer:"Module", partial:false, edges:[] }],
+});
+
+async function visibility(page: Page, hidden: boolean) {
+  await page.evaluate(value => {
+    Object.defineProperty(document,"hidden",{ configurable:true, value });
+    document.dispatchEvent(new Event("visibilitychange"));
+  },hidden);
+}
+
+test("a phone returning to the chart must regain access before showing the previous search", async t => {
+  let reads = 0;
+  let resume!: () => void;
+  const wait = new Promise<void>(resolve => { resume = resolve; });
+  const {page} = await dashboard(t,390,products,false,false,false,async () => {
+    reads++;
+    if (reads === 2) await wait;
+    return reads <= 2 ? {json:smallGraph} : {status:403};
+  });
+  await button(page,"Product").click();
+  await button(page,"App architecture").click();
+  const dialog = page.getByRole("dialog",{name:"App architecture"});
+  const search = dialog.getByRole("searchbox");
+  await search.fill("example");
+  await dialog.getByText("1 file or data node").waitFor();
+  await visibility(page,true);
+  assert.equal(await search.isVisible(),false);
+  assert.equal(reads,1);
+  await visibility(page,false);
+  await dialog.getByText("Checking access to source links…").waitFor();
+  assert.equal(await search.isVisible(),false);
+  resume();
+  await search.waitFor();
+  assert.equal(await search.inputValue(),"example");
+  assert.ok(await search.evaluate(el=>document.activeElement===el));
+  assert.equal(reads,2);
+  await visibility(page,true);
+  await visibility(page,false);
+  await page.getByRole("alert").getByText("DearBuild access denied").waitFor();
+  assert.equal(await dialog.count(),0);
+  assert.equal(reads,3);
+});
+
+test("restoring a chart discards superseded reads, resets changed sources and honors late denial", async t => {
+  let reads = 0;
+  let finish!: () => void;
+  const wait = new Promise<void>(resolve => { finish = resolve; });
+  const {page} = await dashboard(t,1440,products,false,false,false,async () => {
+    switch (++reads) {
+      case 1: return {json:smallGraph};
+      case 2: return {json:{...smallGraph,digest:"b".repeat(64)}};
+      case 3: return {status:503};
+      case 4: await wait; return {status:401};
+      default: return {json:smallGraph};
+    }
+  });
+  const restore = () => page.evaluate(() => {
+    window.dispatchEvent(new PageTransitionEvent("pagehide",{persisted:true}));
+    window.dispatchEvent(new PageTransitionEvent("pageshow",{persisted:true}));
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await button(page,"Product").click();
+  await restore();
+  assert.equal(reads,0);
+  await button(page,"App architecture").click();
+  const dialog = page.getByRole("dialog",{name:"App architecture"});
+  const search = dialog.getByRole("searchbox");
+  await search.fill("example");
+  await restore();
+  await dialog.getByText(/Build scan bbbbbbbb/).waitFor();
+  await dialog.getByText(/Source links changed/).waitFor();
+  assert.equal(await search.inputValue(),"");
+  assert.equal(reads,2);
+  await restore();
+  await dialog.getByRole("alert").waitFor();
+  assert.equal(await dialog.locator("input").count(),0);
+  assert.equal(reads,3);
+  const started = page.waitForRequest(r=>r.url().includes("view=architecture"));
+  await button(page,"Try again").click();
+  await started;
+  await restore();
+  await dialog.getByText(/Build scan aaaaaaaa/).waitFor();
+  assert.equal(reads,5);
+  finish();
+  await page.getByRole("alert").getByText("DearBuild access denied").waitFor();
+  assert.equal(await dialog.count(),0);
+});

@@ -357,6 +357,18 @@ test("signed browser Review through stock Next", async (t) => {
           await dialog.locator("summary").filter({hasText:/Show path from Import video/}).press("Enter");
           const path = dialog.getByRole("list",{name:"Path from Import video"});
           await path.waitFor();
+          const [refreshed] = await Promise.all([
+            page.waitForResponse(r => r.url() === response.url()),
+            page.evaluate(() => {
+              window.dispatchEvent(new PageTransitionEvent("pagehide",{persisted:true}));
+              const search = document.querySelector<HTMLInputElement>('[role="dialog"] input[type="search"]');
+              if (!search || search.getClientRects().length) throw Error("Source links remained visible");
+              window.dispatchEvent(new PageTransitionEvent("pageshow",{persisted:true}));
+            }),
+          ]);
+          assert.equal(refreshed.status(),200);
+          assert.equal(architecture.parse(await refreshed.json()).digest,graph.digest);
+          await path.waitFor();
           const files = await path.locator("code").allTextContents();
           assert.deepEqual(files,["app/(main)/studio/_components/library-import-form.tsx",
             "app/api/studio/library/import/route.ts","lib/studio/library-import.ts","studio/studio_records"]);

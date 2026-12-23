@@ -98,7 +98,24 @@ The Node server build uses a webpack loader to build the graph in memory. It sca
 
 Layer labels use file conventions, directives and server-only imports. A screen can render on the server. A module can serve either side. Database references are inferred from syntax. The chart selects one short path of at most five nodes. The direct link lists retain alternate paths. Dynamic routing, wrappers, some aliases, implicit Next.js relationships, queue delivery, SQL functions, external services and native clients can be absent. A missing link alone cannot prove isolation.
 
-The existing private owner panel route checks the Estio pilot owner and session before and after each request. Responses use private no-store caching. The graph contains paths and link metadata. It excludes code snippets, credentials, query strings, comments and customer records. A missing build snapshot returns an unavailable result. The application never scans the production filesystem. Close and reopen the chart to recheck access. An idle chart has no continuous revocation feed.
+The existing private owner panel route checks the Estio pilot owner and session before and after each request. Responses use private no-store caching. The graph contains paths and link metadata. It excludes code snippets, credentials, query strings, comments and customer records. A missing build snapshot returns an unavailable result. The application never scans the production filesystem. The published version at `98a65624b` checks access when you open the chart. Close and reopen it for another check.
+
+### Return to an open chart
+
+The local update hides the chart when the tab goes into the background. Returning to the tab or restoring the page triggers a fresh owner check. This also works when chat is unavailable.
+
+- The same source scan restores the search, selected path and expanded links. A new scan resets navigation and shows a notice.
+- A failed read clears the chart. Select **Try again** to request it again.
+- An access denial closes the private workspace. This includes late denials after a successful refresh.
+- The browser retains hidden chart elements during the check. It cannot revoke data already delivered. An idle, continuously visible chart has no revocation feed.
+
+The phone test reproduced the visible chart before the fix. After the fix, 57 dashboard, graph and panel checks passed. Another 25 compiled checks passed on local ports 3001 and 3002. Both runs had zero skips. Focused strict TypeScript passed. Chrome retained the expanded Import video path after a second authorized response. Tests used simulated page lifecycle events and sign-in with disposable PostgreSQL. Real browser cache restoration, iPhone behavior and live sign-in remain unverified.
+
+```sh
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B scripts/test-dearbuild-combined.py \
+  'app/(main)/dearbuild/'{owner-dashboard,owner-lookup,owner-panels}.browser.test.ts scripts/build/source-graph.test.ts lib/build/{owner-panels-api,owner-panels.db}.test.ts
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B tests/dearbuild-review-runtime/run.py --reported-browser
+```
 
 ## Verification
 

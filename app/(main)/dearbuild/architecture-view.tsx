@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowLeft, ArrowRight, Boxes, Braces, Cable, Database, Monitor, Network, Server, Workflow } from "lucide-react";
 import { FormButton, FormDialog } from "@/components/form";
 import { architecture, layers, type Architecture, type Edge, type MapEdition, type SourceNode } from "@/lib/build/architecture-api";
@@ -26,35 +27,86 @@ export function ArchitectureView({ app, product, products }: {
   const [attempt,retry] = useState(0);
   const [data,setData] = useState<Architecture | "error">();
   const { denyAccess,isDenied } = useBuildRequests();
-  useEffect(() => {
+  const [checking,setChecking] = useState(false);
+  const [changed,setChanged] = useState(false);
+  const chart = useRef<HTMLDivElement>(null);
+  const restore = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
     if (!open || isDenied()) return;
-    let active = true;
+    let generation = 0;
+    let suspended = false;
+    let digest: string | undefined;
     const params = new URLSearchParams({ view:"architecture" });
     if (app) params.set("app",app);
-    void (async () => {
+    async function read() {
+      const current = ++generation;
       try {
         const response = await fetch("/api/build/owner-panels?" + params, {
           mode:"same-origin", redirect:"error", cache:"no-store", signal:AbortSignal.timeout(15000),
         });
+        // Even a superseded request can report loss of access.
         if (response.status === 401 || response.status === 403) return denyAccess();
-        if (!active || isDenied()) return;
+        if (current !== generation || isDenied()) return;
         if (response.status !== 200) throw Error();
         const value = architecture.parse(await response.json());
         if (value.app !== (app ?? null)) throw Error();
-        if (active && !isDenied()) setData(value);
+        if (current !== generation || isDenied()) return;
+        setChanged(!!digest && digest !== value.digest);
+        digest = value.digest;
+        setData(value);
       } catch {
-        if (active && !isDenied()) setData("error");
+        if (current === generation && !isDenied()) setData("error");
+      } finally {
+        if (current === generation && !isDenied()) setChecking(false);
       }
-    })();
-    return () => { active = false; };
+    }
+    function suspend() {
+      if (suspended) return;
+      suspended = true;
+      generation++;
+      const focus = document.activeElement;
+      if (focus instanceof HTMLElement && chart.current?.contains(focus)) restore.current = focus;
+      // Hide before the browser freezes a page for back/forward navigation.
+      flushSync(() => setChecking(true));
+    }
+    function resume() {
+      if (!suspended || document.hidden || isDenied()) return;
+      suspended = false;
+      void read();
+    }
+    function visibility() { if (document.hidden) suspend(); else resume(); }
+    document.addEventListener("visibilitychange",visibility);
+    window.addEventListener("pagehide",suspend);
+    window.addEventListener("pageshow",resume);
+    if (document.hidden) {
+      suspended = true;
+      setChecking(true);
+    } else void read();
+    return () => {
+      generation++;
+      document.removeEventListener("visibilitychange",visibility);
+      window.removeEventListener("pagehide",suspend);
+      window.removeEventListener("pageshow",resume);
+      restore.current = null;
+    };
   },[app,open,attempt,isDenied,denyAccess]);
 
-  return <FormDialog wide title="App architecture" open={open} onOpenChange={next => { setOpen(next); setData(undefined); }}
+  useLayoutEffect(() => {
+    if (checking || !restore.current) return;
+    const previous = restore.current;
+    restore.current = null;
+    if (document.activeElement === document.body && chart.current?.contains(previous)) previous.focus();
+  },[checking]);
+
+  return <FormDialog wide title="App architecture" open={open} onOpenChange={next => { setOpen(next); setData(undefined); setChecking(false); }}
     description={app ? "Sources reachable from " + (app === "estio" ? "Estio" : "Substo") + " and shared features." : "Both editions · Web app and Build workers"}
     trigger={<FormButton size="sm" icon={<Network aria-hidden="true" />}>App architecture</FormButton>}>
-    {!data ? <p role="status">Loading source links…</p> : data === "error" ?
-      <div role="alert">Source links are unavailable. <FormButton size="sm" onClick={() => {setData(undefined); retry(n => n+1);}}>Try again</FormButton></div> :
-      <Explorer data={data} product={product} products={products}/>}
+    {checking ? <p role="status">Checking access to source links…</p> : !data ? <p role="status">Loading source links…</p> : data === "error" ?
+      <div role="alert">Source links are unavailable. <FormButton size="sm" onClick={() => {setData(undefined); retry(n => n+1);}}>Try again</FormButton></div> : null}
+    {data && data !== "error" && <div ref={chart} hidden={checking}>
+      {changed && <p role="status">Source links changed while you were away. The chart has reset.</p>}
+      <Explorer key={data.digest} data={data} product={product} products={products}/>
+    </div>}
   </FormDialog>;
 }
 
@@ -119,7 +171,7 @@ function Explorer({ data,product,products }: { data:Architecture; product?:Looku
         <Network className="size-4 shrink-0 text-form-accent"/><span className="flex-1">{e.name}</span>
         <span className="text-xs capitalize text-form-muted">{e.app === "both" ? "Shared" : e.app}</span>
       </button>)}
-      {browsing && <div role="status" className="text-form-muted">{results.length} files and data nodes</div>}
+      {browsing && <div role="status" className="text-form-muted">{results.length === 1 ? "1 file or data node" : results.length + " files and data nodes"}</div>}
       {browsing && <SourceRows key={layer+":"+query} nodes={results} follow={follow}/>}
     </div>}
     {!browsing && entry && !source && <p>The source entry is missing in this build.</p>}
