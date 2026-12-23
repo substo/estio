@@ -32,6 +32,16 @@ Apply the nullable migration with the approved web release. Verify the serving b
 
 ## Verification
 
+### Mac inventory check
+
+In the installed T3 client, the project inventory reported pins, input waits, thread waits and pending background tasks. The individual read omitted all four fields on four completed parent threads. The individual read did include the pending request count. Neither view alone establishes that the thread is idle.
+
+The Mac guard requires explicit idle signals in the complete project inventory. It checks the current run, parent and settlement against each thread read. It fetches the inventory again before each write and after the last operation. Missing signals or an intervening pin require review. The browser contract and database stay unchanged.
+
+Twelve regression cases failed with the earlier relay. All 88 focused relay checks passed with the updated guard. A read-only rehearsal used the Mac client and two nine-page passes over 845 project threads. A local stub replaced both the web service and the organization action. The relay reported an unconfirmed result when the read still showed the thread open. No live task ran and no thread changed.
+
+### Web and relay workflow
+
 The staged code passed focused strict TypeScript and 190 tests across 29 files with zero skips. The phone journey verified that publication must precede settlement. The desktop and phone closure tests exercised a concurrent claim, manual settlement for an older task, a failed response and a successful receipt. A lost T3 reply required a read of the original thread. No second write ran.
 
 The checks used disposable PostgreSQL, Chrome, local Git and simulated T3. Read-only discovery confirmed that the installed Mac connection advertises the settle action. No test changed a live thread.

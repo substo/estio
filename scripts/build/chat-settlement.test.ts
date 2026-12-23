@@ -18,6 +18,8 @@ function fixture(t:TestContext) {
   const writes:string[]=[],settled=new Set<string>(),reports:boolean[]=[];
   const controls={extra:false,child:false,lost:false,noChange:false,changed:false};
   const patch:Record<string,unknown>={};
+  const listed:Record<string,unknown>={},listedChild:Record<string,unknown>={};
+  const afterChild:Record<string,unknown>={};
   async function run() {
     writePrivateJson(directory+"/"+(job.stopped?id+".stopped":conversation)+".json",local,"replace");
     if(controls.child) {
@@ -26,8 +28,16 @@ function fixture(t:TestContext) {
         {parent:"root",thread:"reviewer",run:"review",model:job.model},"create");
     }
     await settleClosedTask(config,async(tool,args)=>{
-      if(tool==="t3_thread_list") return {threads:[{threadId:"root",projectId:"project",parentThreadId:null},
-        ...((controls.child || controls.extra)?[{threadId:"reviewer",projectId:"project",parentThreadId:"root"}]:[])],nextCursor:null};
+      if(tool==="t3_thread_list") {
+        const common={projectId:"project",pinned:false,pendingBackgroundTasks:[],blockedOnThreadWait:false,
+          waitingForInput:false,snoozed:false};
+        return {threads:[
+          {...common,threadId:"root",parentThreadId:null,latestRunId:"done",status:job.stopped?"interrupted":"completed",
+            settled:settled.has("root"),...listed,...(settled.has("reviewer")?afterChild:{})},
+          ...((controls.child || controls.extra)?[{...common,threadId:"reviewer",parentThreadId:"root",
+            latestRunId:"review",status:"completed",settled:settled.has("reviewer"),...listedChild}]:[])
+        ],nextCursor:null};
+      }
       assert.equal(tool,"t3_thread_read");
       const child=args.threadId==="reviewer",status=job.stopped?"interrupted":"completed";
       const runId=child?"review":"done";
@@ -48,8 +58,33 @@ function fixture(t:TestContext) {
       if(controls.lost) throw Error("lost reply");
     });
   }
-  return {run,job,local,controls,patch,settled,reports,writes};
+  return {run,job,local,controls,patch,listed,listedChild,afterChild,settled,reports,writes};
 }
+
+// T3 can expose these signals in the project inventory only. A normal
+// thread read still reports a completed run with no pending requests.
+for (const flag of [{pinned:true},{waitingForInput:true},{blockedOnThreadWait:true},{pendingBackgroundTasks:[{}]},
+  {pinned:undefined},{pendingBackgroundTasks:null},{snoozed:true},{latestRunId:"changed"},{status:"running"},
+  {parentThreadId:"another"},{settled:true}]) {
+  test("Check parent and child inventory for "+Object.keys(flag)[0]+" = "+String(Object.values(flag)[0]),async t=>{
+    for (const role of ["listed","listedChild"] as const) {
+      const f=fixture(t);
+      f.controls.child=true;
+      Object.assign(f[role],flag);
+      await f.run();
+      assert.deepEqual(f.writes,[],role);
+      assert.deepEqual(f.reports,[false]);
+    }
+  });
+}
+test("A parent pinned during child settlement stays open",async t=>{
+  const f=fixture(t);
+  f.controls.child=true;
+  f.afterChild.pinned=true;
+  await f.run();
+  assert.deepEqual(f.writes,["reviewer"]);
+  assert.deepEqual(f.reports,[false]);
+});
 
 test("A lost organization reply is verified by reading the child and then the original task",async t=>{
   const f=fixture(t);

@@ -53,6 +53,7 @@ async function children(target:Target, call:Call) {
   let cursor:number|null=0;
   let total:number|undefined;
   const found=new Map<string,unknown>();
+  let parent:unknown;
   const parents=new Set<string>();
   const seen=new Set<string>();
   for (let i=0; i<20 && cursor!==null; i++) {
@@ -64,6 +65,7 @@ async function children(target:Target, call:Call) {
     for (const row of data.threads) {
       if(seen.has(row.threadId) || row.projectId!==target.projectId) throw Error();
       seen.add(row.threadId);
+      if(row.threadId===target.thread) parent=row;
       if(row.parentThreadId) parents.add(row.parentThreadId);
       if(row.parentThreadId===target.thread) found.set(row.threadId,row);
     }
@@ -71,7 +73,7 @@ async function children(target:Target, call:Call) {
     cursor=data.nextCursor;
   }
   if(cursor!==null || (total!==undefined && seen.size!==total) || !seen.has(target.thread)) throw Error();
-  return {found,parents};
+  return {found,parents,parent};
 }
 
 export async function delegationBaseline(target:Target,call:Call) {
