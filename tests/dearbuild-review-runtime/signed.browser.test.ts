@@ -16,6 +16,7 @@ import { wireHeader } from "../../lib/auth/review-wire";
 import { relayReviewResponse } from "../../scripts/build/review-forward";
 import { supervisedReview } from "../../scripts/build/review-supervisor";
 import { verifyGuidance } from "./signed-guidance.fixture";
+import { verifySession } from "./session.fixture";
 import { setup } from "./database.fixture";
 import { startReported } from "./reported.fixture";
 import { connectBrowser } from "./tunnel.fixture";
@@ -25,10 +26,7 @@ const home = "https://estio.co/dearbuild";
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 type Runtime = Awaited<ReturnType<typeof setup>>;
 
-async function startBrowser(t: TestContext, runtime: Runtime, slot: Slot) {
-  const { fixture } = runtime;
-  const { publication, privateKey, close } = await startReported(t, runtime, slot);
-  const { cwd, env } = fixture;
+function issueCertificate({cwd, env}: Runtime["fixture"]) {
   execFileSync(
     "/opt/homebrew/opt/openssl/bin/openssl",
     [
@@ -50,6 +48,13 @@ async function startBrowser(t: TestContext, runtime: Runtime, slot: Slot) {
     ],
     { cwd, env, stdio: "ignore" },
   );
+}
+
+async function startBrowser(t: TestContext, runtime: Runtime, slot: Slot) {
+  const { fixture } = runtime;
+  const { publication, privateKey, close } = await startReported(t, runtime, slot);
+  const { cwd } = fixture;
+  issueCertificate(fixture);
   // The two processes communicate over an inherited Unix socket pair. The
   // fixture supplies the lease and Caddy check. Each read samples the real
   // disposable gate using the separate Review database login.
@@ -304,6 +309,11 @@ test("signed browser Review through stock Next", async (t) => {
   );
   for (const slot of [3001, 3002] as const)
     await t.test("listener " + slot, async (t) => {
+      if (process.env.REVIEW_SESSION_SIGNED === "1") {
+        await verifySession(t, runtime, slot, issueCertificate, begin);
+        assert.equal(snapshot(), initial);
+        return;
+      }
       const { context, forwards, events, close, publication, holdNote, fingerprints, lose, restart, withdrawn } = await startBrowser(
         t,
         runtime,

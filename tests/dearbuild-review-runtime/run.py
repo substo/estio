@@ -13,7 +13,8 @@ node = shutil.which("node")
 deps = (Path.home() / "Projects/Estio-release/node_modules").resolve(strict=True)
 caddy = os.environ.get("CADDY_BIN", "")
 signed_guidance = sys.argv[1:] == ["--reported-guidance"]
-signed_browser = signed_guidance or sys.argv[1:] == ["--reported-browser"]
+session = sys.argv[1:] == ["--reported-session"]
+signed_browser = signed_guidance or session or sys.argv[1:] == ["--reported-browser"]
 reported = signed_browser or sys.argv[1:] in (["--reported"], ["--reported-proxy"])
 listener = signed_browser or sys.argv[1:] == ["--reported"] or sys.argv[1:] == ["--listener-only"]
 browser = sys.argv[1:] == ["--browser"]
@@ -24,7 +25,7 @@ story = sys.argv[1:] == ["--library-story"]
 journey = story or sys.argv[1:] == ["--lookup-journey"]
 combined = sys.argv[1:] == ["--all"]
 if sys.argv[1:] and not (reported or listener or browser or regressions or guidance or lookup or journey or combined):
-    sys.exit("Use --reported-browser, --reported-guidance, --reported, --reported-proxy, --listener-only, --browser, --regressions, --guidance, --lookup, --lookup-journey, --library-story, --all, or no arguments")
+    sys.exit("Use --reported-session, --reported-browser, --reported-guidance, --reported, --reported-proxy, --listener-only, --browser, --regressions, --guidance, --lookup, --lookup-journey, --library-story, --all, or no arguments")
 if not node or (not listener and not regressions and not journey and not (Path(caddy).is_absolute() and os.access(caddy, os.X_OK))):
     sys.exit("Supply Node and an absolute verified CADDY_BIN. Use --listener-only for the direct Next probe.")
 
@@ -37,17 +38,10 @@ with tempfile.TemporaryDirectory(prefix="dearbuild-suite.", dir="/tmp") as direc
                                        "tests/dearbuild-ingress/delivery", "tests/dearbuild-picker/review-page-bundle.ts",
                                        "tsconfig.json", "package.json", "Caddyfile", "scripts/deploy-server-guard.py", "scripts/deploy-review-admission.py",
                                        "scripts/build/review-wire.ts", "scripts/build/review-supervisor.ts", "scripts/build/review-listener.ts",
+                                       "scripts/build/review-session.ts",
                                        "scripts/build/guidance-access.sql", "scripts/build/review-forward.ts", "scripts/build/review-forward.test.ts"])
     subprocess.run(["tar", "-xf", "-", "-C", root], input=archive, check=True)
     os.chdir(root)
-    if signed_browser:
-        # Keep the TLS listener private. The CONNECT tunnel presents public port 443.
-        signer = root / "scripts/build/review-wire.ts"
-        original = signer.read_text()
-        if original.count("socket.localPort!==443") != 1:
-            sys.exit("Review the TLS listener port check")
-        signer.write_text(original.replace("socket.localPort!==443",
-                          "socket.localPort!==Number(process.env.REVIEW_TEST_TLS_PORT)"))
     mods = root / "node_modules"
     mods.mkdir()
     for src in deps.iterdir():
@@ -113,6 +107,7 @@ with tempfile.TemporaryDirectory(prefix="dearbuild-suite.", dir="/tmp") as direc
       "incremental":false,"noEmit":true},"include":["tests/dearbuild-review-runtime/*.ts",
       "lib/build/serving-review-evidence.db.test.ts","lib/build/review-publication-admission.db.test.ts",
       "middleware.ts","app/api/build/review/route.ts","app/api/build/product-memory/route.ts","scripts/build/review-forward.test.ts",
+      "scripts/build/review-session.ts",
       "tests/dearbuild-ingress/delivery/reserved*.fixture.ts*","lib/ops/process-diagnostics.ts"]}''')
     run("node_modules/typescript/bin/tsc", "-p", "focused.json", "--pretty", "false")
     def check(entry):
@@ -120,6 +115,27 @@ with tempfile.TemporaryDirectory(prefix="dearbuild-suite.", dir="/tmp") as direc
 
     if signed_browser:
         env["REVIEW_BROWSER_SIGNED"] = "1"
+        def bundle(output):
+            subprocess.run(["node_modules/.bin/esbuild", "scripts/build/review-session.ts", "--platform=node",
+                            "--bundle", "--format=cjs", "--outfile=" + output], env=env, check=True)
+        if session:
+            bundle("strict.cjs")
+        # Typecheck the original sources before changing either test port.
+        signer = root / "scripts/build/review-wire.ts"
+        original = signer.read_text()
+        if original.count("socket.localPort!==443") != 1:
+            sys.exit("Review the TLS listener port check")
+        signer.write_text(original.replace("socket.localPort!==443",
+                          "socket.localPort!==Number(process.env.REVIEW_TEST_TLS_PORT)"))
+        if session:
+            # Only the disposable copy can use a nonprivileged local port.
+            entry = Path("scripts/build/review-session.ts")
+            source = entry.read_text()
+            if source.count("bound.port === 443") != 1:
+                sys.exit("Review the private listener check")
+            entry.write_text(source.replace("bound.port === 443", "bound.port === Number(process.env.REVIEW_TEST_TLS_PORT)"))
+            bundle("session.cjs")
+            env["REVIEW_SESSION_SIGNED"] = "1"
         if signed_guidance:
             env["REVIEW_GUIDANCE_SIGNED"] = "1"
         check("/signed.browser.test.ts")

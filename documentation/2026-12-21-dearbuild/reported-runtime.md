@@ -51,6 +51,8 @@ The observation describes one instant. It cannot certify continued visibility or
 
 ### Direct HTTPS listener
 
+The [private session process](../2026-12-23-dearbuild/review-session.md) connects this listener to a separate operator. It accepts a prebound loopback socket. It has no production installation or runtime grant.
+
 The [listener factory](../../scripts/build/review-listener.ts) creates an unbound server. Importing it starts no service. The same supervised route handles the three signed requests and the ordinary dashboard requests.
 
 1. Use the supervised session below. Wait for a successful `route.ready`. Keep the TLS private key separate from the signing key.
