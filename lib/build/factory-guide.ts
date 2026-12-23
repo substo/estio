@@ -4,10 +4,12 @@
  */
 export const ownerGuide = [
   { title: "Start a task", text: "Describe the result in Ask AI on Home. Review plan lets you change the plan before you approve the steps and models. Autonomous can start edits without waiting." },
-  { title: "Find a plan", text: "Open Needs you on Home. Select Review plan and models for your request. Check the edition and steps in the original chat. Only Approve plan and models starts the approved work." },
+  { title: "Find a plan", text: "Open Needs you on Home. Select Review plan and models for your request. Check the edition, steps and checks before you approve." },
+  { title: "Change one model", text: "Open Change models for this plan. Select a model for a step or verification. Approve the plan to start work. Your saved preferences stay the same." },
   { title: "Find a repeated task", text: "If the same request is open, choose Open existing task. Changing the mode or model cannot approve an earlier plan. Describe a different outcome to start separate work." },
   { title: "Answer a question", text: "Answer task questions in Home or Chats. If the Mac disconnects, wait for an update in the same chat. Only T3 Code can accept command permissions." },
   { title: "Review a result", text: "An external report in Work describes work done elsewhere. Opening it starts no work. Product rules guide future tasks. Approving a rule does not approve an implementation plan." },
+  { title: "Get a second opinion", text: "Leave automatic push off. After verification passes, choose Get a second opinion before push. A fresh reviewer checks the same commit. A failed review blocks push." },
   { title: "Release a change", text: "Review plan requires approval to push. Autonomous can push if you opt in. Both modes require separate approval to request deployment." },
   { title: "Find work for a feature", text: "Open the feature in Product. Choose an edition and open Linked chats and changes. Earlier names keep their history. Only conversations started with that product selected appear here." },
   { title: "Check what shipped", text: "Open Recent changes in Work. Use Older changes for earlier releases. Open task returns to the original conversation when available. A release request alone does not confirm publication." },

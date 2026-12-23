@@ -671,6 +671,16 @@ test("task publication survives two newer releases and distinguishes merged task
   assert.equal(outcome([[1,failure],[2,{...original,head:edit.base}]]),"failed");
   assert.equal(outcome([[1,failure],[2,{...original,stage:"plan"}],[3,original]]),"failed");
   assert.equal(outcome([[1,original],[2,failure]]),"passed");
+  const firstReview = task.workflow.parse({...original,candidates:["sol-high","astra-low"]});
+  const command = task.secondReviewRequest(firstReview,"astra-low");
+  const additionalReview = task.advance(command,firstReview);
+  const request = task.taskText(additionalReview,command);
+  const initial = [1,firstReview,"answered","Verify"];
+  const followup = {...additionalReview,result:original.result};
+  assert.equal(outcome([initial,[2,additionalReview,"blocked",request]]),undefined);
+  assert.equal(outcome([initial,[2,followup,"answered",request]]),"unconfirmed");
+  assert.equal(outcome([initial,[2,{...followup,delegation:"confirmed"},"answered",request]]),"passed");
+  assert.equal(outcome([initial,[2,{...followup,result:failure.result,delegation:"confirmed"},"answered",request]]),"failed");
   const previous = api.projectChanges(rows,{releases:[other,green,blue],parents:new Map([[other.revision,[]]]),
     historical:new Map([[blue.revision,[branch]],[branch,[]]]),partial:false}).find(c=>c.revision===branch)!;
   assert.equal(previous.state,"published");

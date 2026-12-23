@@ -10,7 +10,7 @@ import { runChatPoll } from "../../../scripts/build/owner-chat-bridge";
 import { offlineTaskRef, taskRepo } from "../../../scripts/build/chat-task-repo.test.fixture";
 import { taskWorkspace } from "./owner-task.test.fixture";
 
-export async function phoneRelease(t: TestContext, bin: string, scenario: "select-models" | "reverted-edits" | "late-revoked" | "late-waiting" | "late-read" | "late-result" | "review" | "failed-handoff" | "lost-reply" | "auto" | "recovery" | "model-setup" | "verify-setup" | "unusable-edit" | "unusable-plan" | "unusable-verification" | "verify-again" | "external" | "queued-publication" | "interrupt" | "late-stop" | "swapped-stop" | "stop-edit" | "stop-verify" | "branch-recovered" | "branch-mismatch" | "branch-outage",
+export async function phoneRelease(t: TestContext, bin: string, scenario: "review-finding" | "second-review" | "select-models" | "reverted-edits" | "late-revoked" | "late-waiting" | "late-read" | "late-result" | "review" | "failed-handoff" | "lost-reply" | "auto" | "recovery" | "model-setup" | "verify-setup" | "unusable-edit" | "unusable-plan" | "unusable-verification" | "verify-again" | "external" | "queued-publication" | "interrupt" | "late-stop" | "swapped-stop" | "stop-edit" | "stop-verify" | "branch-recovered" | "branch-mismatch" | "branch-outage",
   throughVerification?: Awaited<ReturnType<typeof taskWorkspace>>) {
   if (throughVerification) assert.equal(scenario,"review");
   const failed = scenario === "failed-handoff";
@@ -41,7 +41,9 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "selec
   const projectId = "test-project", threadId = "private-thread";
   const models = ["gpt-6.2-sol","gpt-6.3-astra"];
   const selectModels = scenario === "select-models";
-  const full = selectModels || reverted || badEdit || scenario === "verify-setup" || checkBranch || lateRead || scenario === "late-result" || scenario === "review" || scenario === "auto" || scenario === "model-setup" || badVerification;
+  const finding = scenario === "review-finding";
+  const secondReview = finding || scenario === "second-review";
+  const full = secondReview || selectModels || reverted || badEdit || scenario === "verify-setup" || checkBranch || lateRead || scenario === "late-result" || scenario === "review" || scenario === "auto" || scenario === "model-setup" || badVerification;
   const runtimeMode = full ? "full-access" : "approval-required";
   const config = {root, checkout, directory, projectId, tasks:true, models, fullAccess:full,
     interrupt:stopMode ? async (...ids:string[]) => {
@@ -110,6 +112,9 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "selec
       runtimeMode,interactionMode:"default",parentThreadId:null,settled:false,
       snoozed:false,latestRunId:run,status:run?"completed":"idle",itemCount:count*2,runCount:count,
       archived:false,activeRunId:null,pendingRequestCount:0,pendingBackgroundTasks:[],worktreePath:tree,branch};
+    const at = (seconds:number) => new Date(seconds*1000).toISOString();
+    const reviewer = secondReview && count === 4 ? {...thread,parentThreadId:threadId,threadId:"reviewer",
+      createdBy:"agent",createdAt:at(2),relationshipToParent:"subagent",runCount:1,latestRunId:"review-run"} : undefined;
     switch (tool) {
       case "t3_project_list": return {projects:[{id:projectId, workspaceRoot:root}],nextCursor:null};
       case "orchestrator_capabilities": return {features:{appOwnedSubagents:true},providers:[{providerInstanceId:"codex",canRunChildTask:true,models:models.map(id =>
@@ -126,16 +131,25 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "selec
         return {threadId,projectId,runId:null};
       // T3 advertises delegation, but its child inventory is incomplete in
       // the autonomous case. This task must still finish without a child.
-      case "t3_thread_list": return {threads:[thread],total:automatic && args.includeSubagents ? 2 : 1,nextCursor:null};
+      case "t3_thread_list":
+        if (reviewer && args.includeSubagents) return {threads:[thread,reviewer],total:2,nextCursor:null};
+        return {threads:[thread],total:automatic && args.includeSubagents ? 2 : 1,nextCursor:null};
       case "t3_thread_configure":
+        if (reviewer && args.threadId===reviewer.threadId) {
+          assert.deepEqual(args,{threadId:reviewer.threadId});
+          return {...reviewer,modelSelection:selection};
+        }
         assert.equal(args.threadId,threadId);
         if (args.modelSelection) selection=args.modelSelection as typeof selection;
         return {...thread,modelSelection:selection};
       case "t3_thread_read":
+        if (reviewer && args.threadId===reviewer.threadId)
+          return {thread:reviewer,recentRuns:[{runId:"review-run",requestedAt:at(3),completedAt:at(4),status:"completed",
+            model:selection.model,executedModel:selection.model,providerInstanceId:"codex"}]};
         assert.equal(args.threadId,threadId);
         if (stopMode && count===stopAt && args.maxCharsPerItem===1)
           return {thread:{...thread,status:"running",activeRunId:scenario==="swapped-stop" ? "unrelated" : run}};
-        return {thread,recentRuns:run?[{runId:run,status:"completed",model:sent[count-1].model,
+        return {thread,recentRuns:run?[{runId:run,status:"completed",requestedAt:at(1),completedAt:at(5),model:sent[count-1].model,
           executedModel:lostReply && count===1 ? null : sent[count-1].model,providerInstanceId:"codex"}]:[],
           items:run?[{type:"assistant_message",runId:run,sourceThreadId:threadId,visibility:"local",
             status:"completed",text:(badEdit && count===2) || (unusable && count===1) || (badVerification && count===3)
@@ -908,6 +922,66 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "selec
     assert.equal(await db.buildChatTurn.count(),3);
     return;
   }
+  if (secondReview) {
+    await page.getByText("Get a second opinion before push",{exact:true}).press("Enter");
+    await page.getByRole("combobox",{name:"Second reviewer"}).selectOption("astra-high");
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
+    assert.equal(await db.buildChatTurn.count(),3);
+    const original = turns[2];
+    const task = {stage:"verify",route:"astra-high",head:changed,secondReview:true};
+    const input = {action:"send",threadId:id,turnId:randomUUID(),previous:original.id,
+      app:"estio",model:models[1],product:null,task,question:original.question};
+    assert.equal((await post(input,"v3")).status,409);
+    assert.equal(await db.buildChatTurn.count(),3);
+    results.push({...results[2],ok:!finding,what:"Fresh review complete",
+      checks:finding ? "The keyboard cannot reach the end of the table." : "Independently checked the responsive layout."});
+    stages.splice(3,0,"verify");
+    const request = page.waitForRequest(r=>r.url().endsWith("/api/build/owner-chat") &&
+      r.postDataJSON()?.task?.secondReview===true,{timeout:5000});
+    await button("Request second review").press("Enter");
+    await page.getByText("Waiting for the Mac…").waitFor({timeout:5000});
+    const body = (await request).postDataJSON();
+    assert.deepEqual(body.task,task);
+    assert.equal((await post(body,"v3")).status,200);
+    assert.equal((await post({...body,turnId:randomUUID()},"v3")).status,409);
+    assert.equal(await button("Push task branch").count(),0);
+    assert.equal(await poll(),true);
+    assert.equal(await poll(),false);
+    assert.equal(sent.length,4);
+    assert.equal(sent[3].model,models[1]);
+    assert.equal(sent[3].effort,"high");
+    assert.match(sent[3].message,/Use a fresh review subagent/);
+    assert.doesNotMatch(sent[3].message,/Inspected the committed component/);
+    assert.equal(git("-C",tree,"rev-parse","HEAD"),changed);
+    assert.equal(launches,1);
+    const checked = chatSnapshot.parse(await (await post({action:"read", threadId:id},"v2")).json());
+    const latest = checked.thread!.turns.at(-1)!;
+    assert.equal(latest.workflow?.delegation,"confirmed");
+    assert.equal(latest.workflow?.options.push,false);
+    assert.equal(latest.workflow?.head,changed);
+    assert.equal(await db.buildChatTurn.count(),4);
+    const snapshot=chatSnapshot.parse(await (await post({action:"list"},"v2")).json());
+    assert.deepEqual(snapshot.changes!.find(c=>c.thread===id)?.verification,
+      {outcome:finding?"failed":"passed",checks:results[3].checks});
+    await page.clock.runFor(3500);
+    if (finding) {
+      await button("Verify again").waitFor({timeout:5000});
+      await page.getByText(results[3].checks,{exact:true}).waitFor({timeout:5000});
+      assert.equal(await button("Push task branch").count(),0);
+      assert.equal(await button("Request deployment").count(),0);
+      for (const previous of [original.id,latest.id]) {
+        const push = {...input,previous,task:{stage:"push",head:changed},question:"Push branch · "+changed.slice(0,9)};
+        assert.equal((await post(push,"v3")).status,409);
+      }
+      assert.equal(await db.buildChatTurn.count(),4);
+      assert.equal(await poll(),false);
+      return;
+    }
+    const review = page.getByRole("region",{name:"Push review"});
+    await review.getByText(results[3].checks,{exact:true}).waitFor({timeout:5000});
+    await review.getByText("Earlier passing checks on this commit (1)").press("Enter");
+    await review.getByText(/Inspected the committed component/).waitFor({timeout:5000});
+  }
   origin=offlineTaskRef(t,directory,branch);
   results.push({...base,what:"Recorded branch",checks:"Check the exact ref.",steps:[]});
   if (!automatic || recheck) {
@@ -1044,6 +1118,14 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "selec
   const release = button("Request deployment");
   await release.waitFor();
   assert.ok(await release.isDisabled());
+  if (secondReview) {
+    const review = page.getByRole("region",{name:"Release review"});
+    await review.getByText("Earlier passing checks on this commit (1)").waitFor({timeout:5000});
+    await review.getByText(results[3].checks,{exact:true}).waitFor({timeout:5000});
+    assert.equal(sent.length,5);
+    assert.equal(await poll(),false);
+    return;
+  }
   if (recheck) {
     const review=page.getByRole("region",{name:"Release review"});
     await review.getByText("Earlier failed checks on this commit (1)").waitFor({timeout:5000});

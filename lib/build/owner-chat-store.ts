@@ -217,7 +217,7 @@ function changeRows(tx: Tx, o: Identity, includeChecks: boolean, history?: { app
     SELECT "threadId", updated, app, workflow
       ${history?.product ? Prisma.sql`, jsonb_build_object('id',"productId",'revision',revision) AS product` : Prisma.empty}
       ${includeChecks ? Prisma.sql`, CASE WHEN edit.workflow->>'stage'='implement' THEN (
-        SELECT jsonb_agg(jsonb_build_array(v.ordinal-edit.ordinal,v.workflow,v.status) ORDER BY v.ordinal)
+        SELECT jsonb_agg(jsonb_build_array(v.ordinal-edit.ordinal,v.workflow,v.status,v.question) ORDER BY v.ordinal)
         FROM "BuildChatTurn" v
         WHERE v."threadId"=edit."threadId" AND v.ordinal>edit.ordinal AND v.ordinal<=${conversationLimit}
           AND ${scope(o)} AND v."accountVersion"=edit."accountVersion" AND v.app=edit.app
@@ -690,6 +690,7 @@ async function enqueue(tx: Tx, o: Identity, config: Policy, input: Send, evidenc
   // Retire an expired reservation under the same row lock as the relay.
   // Never recover a released or uncertain turn, even if its heartbeat expired.
   const recheck = input.task?.stage==="verify" && input.task.recheck;
+  const secondReview = input.task?.stage==="verify" && input.task.secondReview;
   if (last?.status === "queued" && ((input.task?.stage === "plan" && input.task.reviseFrom) || recheck || reapproval(input))) {
     const retired = await tx.$executeRaw`UPDATE "BuildChatTurn" SET status='blocked'
       WHERE id=${last.id}::uuid AND claim IS NULL AND "t3Thread" IS NULL
@@ -707,14 +708,15 @@ async function enqueue(tx: Tx, o: Identity, config: Policy, input: Send, evidenc
       isDeepStrictEqual(taskDefaults.parse(saved.record.settings).models,task.options.models));
   }
   if (task) requireCurrent(subagents || !requiresSubagents(task));
-  if (task && recheck) {
+  if (task && (recheck || secondReview)) {
     requireCurrent(last && last.accountVersion === o.accountVersion);
+    if (secondReview) requireCurrent(last.status === "answered" && last.t3Run && last.t3Thread);
     const [bound]=last.status==="blocked" ? await tx.$queryRaw<Pick<Turn,"t3Thread"|"taskAccess">[]>`
       SELECT "t3Thread","taskAccess" FROM "BuildChatTurn"
       WHERE ${scope(o)} AND "threadId"=${input.threadId}::uuid AND status='answered'
       ORDER BY ordinal DESC LIMIT 1 FOR SHARE` : [last];
     requireCurrent(bound?.t3Thread);
-    await readExecutionChecks(tx,{...last,ordinal:last.ordinal+1,workflow:task},bound.t3Thread,bound.taskAccess ?? undefined);
+    await readExecutionChecks(tx,{...last,ordinal:last.ordinal+1,workflow:task,question:input.question},bound.t3Thread,bound.taskAccess ?? undefined);
   }
   if (task?.stage === "push" || task?.stage === "ship") {
     const matches = await matchesHandoff(tx, o, input.threadId, last.ordinal, config.policy, input.app, task);

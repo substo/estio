@@ -101,13 +101,15 @@ function verificationFor(edit: Workflow, value: unknown) {
   let prior:Workflow|undefined, v:Workflow|undefined;
   let unsent=false;
   for (const [i,pair] of attempts.entries()) {
-    if (!Array.isArray(pair) || (pair.length !== 2 && pair.length !== 3) || pair[0] !== i+1) break;
+    if (!Array.isArray(pair) || pair.length < 2 || pair.length > 4 || pair[0] !== i+1) break;
     const status=pair.length===2 ? "answered" : pair[2];
     const next=workflow.safeParse(pair[1]).data;
     if (next?.stage !== "verify" || !edit.base || next.base !== edit.base ||
-        next.head !== edit.head || (prior && !matchesVerificationRetry(prior,next,unsent))) break;
+        next.head !== edit.head) break;
+    if (prior && !matchesVerificationRetry(prior,next,unsent,pair[3])) break;
     if (status==="answered" && next.result) v=next;
     else if (status!=="blocked" || next.result) break;
+    else if (prior?.result?.ok) v=undefined;
     prior=next;
     unsent=status==="blocked";
   }

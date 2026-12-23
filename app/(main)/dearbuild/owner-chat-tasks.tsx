@@ -7,7 +7,7 @@ import { FormButton } from "@/components/form";
 import { TaskProduct } from "./owner-task-product";
 import type { LookupProduct, LookupEdition } from "./owner-lookup-read";
 import { needsProduct, type ChatSnapshot, type ContextChange } from "@/lib/build/owner-chat-api";
-import { plannedRoutes, handoffRequest, executionChecks, verificationRequest, taskLaunchTitle, failedReleaseHead, unconfirmedPushHead, unconfirmedReleaseHead, pushCheck, releaseCheck, taskBranch, missingChildEvidence, requiresSubagents, advance, conversationLimit, turnsNeeded, labels, nextCommand, revisionRequest, requiredRoutes, routeLabel, type Command, type Preferences, type Route, type Workflow } from "@/lib/build/chat-task";
+import { secondReviewRequest, plannedRoutes, handoffRequest, executionChecks, verificationRequest, taskLaunchTitle, failedReleaseHead, unconfirmedPushHead, unconfirmedReleaseHead, pushCheck, releaseCheck, taskBranch, missingChildEvidence, requiresSubagents, advance, conversationLimit, turnsNeeded, labels, nextCommand, revisionRequest, requiredRoutes, routeLabel, type Command, type Preferences, type Route, type Workflow } from "@/lib/build/chat-task";
 
 function Model({ title, choices, value, select }: { title: string; choices: Route[]; value: Route; select: (v: Route) => void }) {
   return <label className="fm-label min-w-0">
@@ -144,7 +144,7 @@ export function TaskAction({ chooseIn, products, w, choices, profile, disabled, 
   const latest=thread.turns.at(-1);
   const unsent = stopped && latest?.canReplan && latest.status==="blocked";
   const plannedChecks = w.stage==="verify" && (unsent || (w.result?.ok===false && latest?.status==="answered"))
-    ? executionChecks(thread.turns.slice(0,-1), w) : undefined;
+    ? executionChecks(thread.turns.slice(0,-1), w,latest.question) : undefined;
   const retry = plannedChecks && !(directOnly && w.options.independent) ? verificationRequest(w,unsent) : undefined;
   const action = stopped ? null : next && !hasRoom(next) ? limit : <NextAction {...{w, choices, disabled, submit, decline, thread, directOnly}} />;
   const review = plannedChecks && <details className="text-sm [overflow-wrap:anywhere]">
@@ -292,6 +292,11 @@ function HandoffSummary({ thread, proof, deploying }: {
     </div>}
     <p><strong>{proof.fresh ? "Fresh reviewer" : "Verification"} · {routeLabel(proof.route)}</strong></p>
     <p className="whitespace-pre-wrap">{proof.checks}</p>
+    {proof.reviews && <details>
+      <summary className="cursor-pointer">Earlier passing checks on this commit ({proof.reviews.length})</summary>
+      <ul className="list-disc space-y-1 pl-4">{proof.reviews.map((review,i) =>
+        <li key={i}>{routeLabel(review.route)} · {review.checks}</li>)}</ul>
+    </details>}
     {proof.failures && <details>
       <summary className="cursor-pointer">Earlier failed checks on this commit ({proof.failures.length})</summary>
       <ul className="list-disc space-y-1 pl-4">{proof.failures.map((failed,i) =>
@@ -316,6 +321,25 @@ function HandoffSummary({ thread, proof, deploying }: {
       </div>
     </details>}
   </section>;
+}
+
+function SecondReview({w,choices,disabled,submit}: {
+  w:Workflow; choices:Route[]; disabled:boolean; submit:(command:Command)=>void;
+}) {
+  const [picked, pick] = useState<Route>();
+  const eligible = choices.filter(r => w.candidates?.includes(r));
+  const selected = picked ?? w.route;
+  const request = secondReviewRequest(w,selected);
+  if (!request) return null;
+  return <details>
+    <summary className="cursor-pointer">Get a second opinion before push</summary>
+    <fieldset disabled={disabled} className="mt-2 grid min-w-0 gap-2">
+      <p>A fresh reviewer will check the same commit against the plan. No edits. Push waits for a pass and your approval.</p>
+      <Model title="Second reviewer" choices={eligible} value={selected} select={pick}/>
+      <FormButton size="sm" disabled={!eligible.includes(selected)}
+        onClick={() => submit(request)}>Request second review</FormButton>
+    </fieldset>
+  </details>;
 }
 
 function NextAction({ w, choices, disabled, submit, decline, thread, directOnly }: {
@@ -375,6 +399,9 @@ function NextAction({ w, choices, disabled, submit, decline, thread, directOnly 
     {next.stage === "verify" && <p>Review the complete change with {routeLabel(model)} in this conversation.</p>}
     {renewal && <p>Review the same commit again. The earlier approval has expired.</p>}
     {proof && <HandoffSummary thread={thread} proof={proof} deploying={deploying} />}
+    {next.stage === "push" && proof?.planned && !renewal && !directOnly && choices.length > 0 && !thread.publication &&
+      thread.turns.length + 3 <= conversationLimit &&
+      <SecondReview {...{w,choices,disabled,submit}}/>}
     {deploying && <label className="flex items-start gap-2"><input type="checkbox" checked={approved}
       onChange={e => approve(e.target.checked)} />
       <span className="min-w-0 [overflow-wrap:anywhere]">I approve one guarded production release request for <code>{next.head}</code>.</span>

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { advance, defaults, executionChecks, failedExecutionChecks, heldEditReport, nextCommand, pushCheck, releaseCheck, verificationRequest, canAutomate,
-  handoffRequest, separatePublicationHead, unconfirmedPushHead, unconfirmedReleaseHead,
+  secondReviewRequest, handoffRequest, separatePublicationHead, unconfirmedPushHead, unconfirmedReleaseHead,
   routeIds, workflow, taskCommand, taskText, plannedRoutes, type Report, type Workflow } from "./chat-task";
 
 const first = "a".repeat(40);
@@ -152,6 +152,58 @@ test("Only an owner can renew an unsent push or deployment on the verified branc
   assert.equal(pushCheck(expired)?.head,verified.head);
   assert.equal(pushCheck([...expired,held(autoPush)]),undefined);
   assert.equal(pushCheck([...expired,held(renewed)])?.retries,2);
+});
+
+test("A second opinion binds a fresh reviewer to the same commit, checks and owner request",()=>{
+  const command = secondReviewRequest(verified,"astra-high")!;
+  const extra = workflow.parse(advance(command,verified));
+  const question = taskText(extra,command);
+  const before = [...sequence,receipt(verified)];
+  assert.equal(extra.route,"astra-high");
+  assert.equal(extra.options.independent,true);
+  assert.equal(extra.options.push,false);
+  assert.equal(extra.options.mode,"review");
+  assert.equal(extra.delegation,undefined);
+  assert.equal(extra.result,undefined);
+  assert.equal(canAutomate(verified,command),false);
+  assert.equal(executionChecks(before,extra,question),tests);
+  assert.equal(executionChecks([receipt({...task,candidates:["sol-low","astra-low","sol-high"]}),
+    ...before.slice(1)],extra,question),undefined);
+  assert.equal(executionChecks(before,extra),undefined);
+  assert.equal(executionChecks(before,extra,taskText(verify)),undefined);
+  assert.equal(verificationRequest(verified),undefined);
+  for (const bad of [{...extra,automatic:true},{...extra,options:verified.options},
+    {...extra,route:"sol-low" as const},{...extra,head:first},{...extra,base:extra.head},
+    {...extra,steps:extra.steps.slice(1)},{...extra,modelPlan:verified.modelPlan}])
+    assert.equal(executionChecks(before,bad,question),undefined);
+  const done:Workflow = {...extra,delegation:"confirmed",result:{...verified.result!,checks:"Checked again."}};
+  const ready = [...before,{...receipt(done),question}];
+  assert.equal(pushCheck(ready)?.checks,"Checked again.");
+  assert.deepEqual(pushCheck(ready)?.reviews,[{route:"sol-high",checks:verified.result!.checks}]);
+  assert.equal(pushCheck([...before,receipt(done)]),undefined);
+  assert.equal(pushCheck([...before,{...receipt({...done,delegation:"unconfirmed"}),question}]),undefined);
+  assert.equal(pushCheck([...sequence,{...receipt(done),question}]),undefined);
+  const push = complete(advance(nextCommand(done)!,done),done.head!);
+  assert.equal(releaseCheck([...ready,receipt(push)])?.planned,tests);
+  assert.equal(releaseCheck([...ready,receipt({...push,automatic:true})]),undefined);
+  assert.throws(()=>advance(command,verified,true));
+  assert.throws(()=>advance({...command,recheck:true},verified));
+  assert.throws(()=>advance({...command,head:first},verified));
+  assert.throws(()=>advance(command,verify,true));
+  const stale:Workflow[] = [changed,verify,push,{...verified,candidates:[]},{...verified,paused:true},
+    {...verified,options:{...verified.options,push:true}},{...verified,guidanceChanged:true},
+    {...verified,result:{...verified.result!,ok:false}},{...done,delegation:"unconfirmed"}];
+  for (const w of stale) assert.equal(secondReviewRequest(w,"astra-high"),undefined);
+  const failed = {...done,result:{...done.result!,ok:false}};
+  const failures = [...before,{...receipt(failed),question}];
+  assert.equal(pushCheck(failures),undefined);
+  assert.equal(failedExecutionChecks(before,failed,question),tests);
+  const retry=advance(verificationRequest(failed)!,failed);
+  assert.equal(retry.route,"astra-high");
+  assert.equal(retry.options.independent,true);
+  assert.equal(executionChecks(failures,retry),tests);
+  assert.equal(pushCheck([...failures,receipt(done)])?.failures?.length,1);
+  assert.equal(pushCheck([...failures,receipt(done)])?.reviews?.length,1);
 });
 
 test("Only an owner can repeat a completed failed check on the approved model and commit",()=>{

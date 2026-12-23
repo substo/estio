@@ -204,6 +204,8 @@ for (const width of [390, 1440]) test(`Home groups confirmed records and keeps a
   await guide.press("Enter");
   await explanation.waitFor();
   await page.getByText(/Open Needs you on Home/).waitFor();
+  await page.getByText(/Open Change models for this plan/).waitFor();
+  await page.getByText(/A fresh reviewer checks the same commit/).waitFor();
   await page.getByText(/choose Open existing task/).waitFor();
   await page.getByText(/Only T3 Code can accept command permissions/).waitFor();
   await page.getByText(/Choose an edition and open Linked chats and changes/).waitFor();
