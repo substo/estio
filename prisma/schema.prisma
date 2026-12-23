@@ -4888,6 +4888,7 @@ model BuildReviewPlanLink {
 }
 
 model BuildChatTurn {
+  t3Settlement   Json?
   sourceLink     BuildReviewPlanLink?
   taskAccess     String?
   askInput       Json?

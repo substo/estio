@@ -48,6 +48,7 @@ const child=z.object({
 // Use an exhaustive project list. Never interpret a partial or unstable page
 // as evidence that the reviewer was fresh. A nested thread may appear on
 // an earlier page than its parent. Never fetch its messages.
+export { children as taskChildren };
 async function children(target:Target, call:Call) {
   let cursor:number|null=0;
   let total:number|undefined;
@@ -140,7 +141,8 @@ export async function waitingDelegate(target:Target & {run:string;count:number},
     ...(noticeOnly?{noticeOnly:true}:{})};
 }
 
-export async function watchDelegation(target:Target & {route:Route},call:Call,baseline?:string[]|null) {
+export async function watchDelegation(target:Target & {route:Route},call:Call,baseline?:string[]|null,
+  record?:(child:{thread:string;run:string;model:string;parent:string})=>void) {
   const ids = baseline === undefined ? await delegationBaseline(target,call) : baseline;
   const prior = ids && new Set(ids);
   return async (run:string):Promise<"confirmed"|"unconfirmed">=>{
@@ -170,6 +172,7 @@ export async function watchDelegation(target:Target & {route:Route},call:Call,ba
         span.runId!==run || span.model!==target.model ||
         !(span.requestedAt<=t.createdAt && t.createdAt<=r.requestedAt &&
           r.requestedAt<=r.completedAt && r.completedAt<=span.completedAt)) return "unconfirmed";
+      record?.({thread:t.threadId,run:r.runId,model:t.model,parent:target.thread});
       return "confirmed";
     } catch { return "unconfirmed"; }
   };

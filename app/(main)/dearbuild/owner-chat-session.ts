@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { failedReleaseHead, unconfirmedReleaseHead } from "@/lib/build/chat-task";
-import { fullRequestHeader, taskAccessHeader, needsProduct, selectionMessage, scopeReviewHeader, linkedCommitsHeader, releaseGapsHeader, pushPublicationHeader, handoffReviewHeader, inclusionHeader, reviewedEditHeader, activityHeader, relatedWorkHeader, releaseReadHeader, chatRunWindow, chatSnapshot, existingTask, taskWording, type ExistingTask, type ChatRequest, type ChatSnapshot } from "@/lib/build/owner-chat-api";
+import { settlementHeader, fullRequestHeader, taskAccessHeader, needsProduct, selectionMessage, scopeReviewHeader, linkedCommitsHeader, releaseGapsHeader, pushPublicationHeader, handoffReviewHeader, inclusionHeader, reviewedEditHeader, activityHeader, relatedWorkHeader, releaseReadHeader, chatRunWindow, chatSnapshot, existingTask, taskWording, type ExistingTask, type ChatRequest, type ChatSnapshot } from "@/lib/build/owner-chat-api";
 import { useCommittedCallback } from "./use-committed-callback";
 import { useBuildRequests } from "./access-boundary";
 
@@ -76,7 +76,7 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
     try {
       const response = await fetch("/api/build/owner-chat", {
         method: "POST", cache: "no-store", mode: "same-origin", redirect: "error",
-        headers: { "content-type": "application/json", [releaseReadHeader]:"v3", [taskAccessHeader]:"v1", [fullRequestHeader]:"v1", [scopeReviewHeader]:"v1", [inclusionHeader]:"v1", [pushPublicationHeader]:"v1", [handoffReviewHeader]:"v1", [reviewedEditHeader]:"v1", [releaseGapsHeader]:"v1", [linkedCommitsHeader]:"v1", [relatedWorkHeader]:"v2", [activityHeader]:activityCheck ? "check-v1" : "v1" },
+        headers: { "content-type": "application/json", [releaseReadHeader]:"v3", [taskAccessHeader]:"v1", [settlementHeader]:"v1", [fullRequestHeader]:"v1", [scopeReviewHeader]:"v1", [inclusionHeader]:"v1", [pushPublicationHeader]:"v1", [handoffReviewHeader]:"v1", [reviewedEditHeader]:"v1", [releaseGapsHeader]:"v1", [linkedCommitsHeader]:"v1", [relatedWorkHeader]:"v2", [activityHeader]:activityCheck ? "check-v1" : "v1" },
         body: JSON.stringify(input),
         signal: AbortSignal.any([signal, deadline.signal]),
       });
@@ -363,6 +363,21 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
 
   function closeRequest(threadId:string, turnId:string, head:string|null) {
     return endTask({action:"close-request",threadId,turnId,head});
+  }
+
+  function settleTask(threadId:string,turnId:string) {
+    return run("settle-task",async signal=>{
+      setNotice("");
+      try {
+        const data=await request({action:"settle-task",threadId,turnId},signal);
+        if(data.thread?.id!==threadId || data.thread.turns.at(-1)?.id!==turnId || data.thread.settlement!=="pending")
+          throw Error("Missing settlement receipt");
+        apply(data,threadId);
+      } catch(error) {
+        if(signal.aborted || isDenied() || disabled(error)) return;
+        setNotice("Could not confirm the T3 request. Refresh this chat to check. Your task result stays saved.");
+      }
+    },threadId);
   }
 
   function finishLocal(threadId:string, turnId:string, head:string) {
@@ -658,5 +673,5 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
 
   return { snapshot, request, failedFiling, interrupted, releaseNotice, defaults, saveDefaults, availability, threads, busy, recovery: !!recovery, notice,
     taskRecovery: !!recovery?.input.task,
-    watching: watch?.id, refresh, read, send, decline, closeRequest, finishLocal, closeFailed, pause, answer, checkSend, duplicate, openExisting };
+    watching: watch?.id, refresh, read, send, decline, closeRequest, settleTask, finishLocal, closeFailed, pause, answer, checkSend, duplicate, openExisting };
 }

@@ -24,7 +24,7 @@ test("Finish locally preserves the checked commit and rules out a later push fro
     const thread=randomUUID();
     let turnId="";
     for(const [stage,result] of [["plan",plan],["implement",{...answer,what:"Stacked controls"}],["verify",answer]] as const) {
-      const job=await relay(poll);
+      const job=await relay(width===1440?{...poll,settleTasks:true}:poll);
       assert.equal(job.workflow.stage,stage);
       turnId=job.id;
       const ticket={id:job.id,claim:job.claim,thread};
@@ -39,6 +39,9 @@ test("Finish locally preserves the checked commit and rules out a later push fro
     const before=await row();
     const {threadId}=before;
     const command={action:"finish-local",turnId,threadId,head};
+    const next=()=>relay({action:"settle-next"});
+    assert.equal(await next(),null,"Verification alone cannot close a task");
+    assert.equal(await button("Settle in T3").count(),0);
     const push={action:"send",turnId:randomUUID(),threadId,previous:turnId,app:"estio",model,question:"Push branch",product:null,task:{stage:"push",head}};
     const history=()=>db.buildChatTurn.findMany({where:{threadId},orderBy:{ordinal:"asc"}});
     const prior=await history();
@@ -101,6 +104,27 @@ test("Finish locally preserves the checked commit and rules out a later push fro
     const read=await (await post({action:"read",threadId},"v3")).json();
     assert.deepEqual(read.threads.find((r:{id:string})=>r.id===threadId).task,{state:"done",label:"Finished locally"});
     assert.equal(read.changes.find((r:{thread:string})=>r.thread===threadId).verification.outcome,"passed");
+    if(width===390) {
+      assert.equal(await next(),null,"No automatic backlog");
+      await button("Settle in T3").press("Enter");
+    }
+    await button("Check status").waitFor({timeout:5000});
+    const requests=await Promise.all([next(),next()]);
+    assert.equal(requests.filter(Boolean).length,1);
+    const target=requests.find(Boolean);
+    assert.equal(target.thread,thread);
+    assert.equal(target.id,turnId);
+    const ticket={id:target.id,claim:target.claim,conversation:target.conversation};
+    await relay({...ticket,action:"settle-check",id:randomUUID()},409);
+    assert.deepEqual(await relay({...ticket,action:"settle-check"}),target);
+    await relay({...ticket,action:"settle-result",settled:width===1440});
+    await relay({...ticket,action:"settle-result",settled:true},409);
+    assert.equal(await next(),null);
+    await button("Check status").press("Enter");
+    await page.getByText(width===390?/T3 settlement unconfirmed/:/T3 thread settled/).waitFor({timeout:5000});
+    assert.equal(await button("Check and settle in T3").count(),width===390?1:0);
+    assert.deepEqual(await row(),saved);
+    assert.equal((await active()).length,0);
     if(width===1440) await button("Home").click();
     assert.equal(await draft.inputValue(),"Another idea");
     assert.equal(await relay(poll),null);

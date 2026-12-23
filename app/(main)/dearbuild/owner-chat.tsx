@@ -416,6 +416,25 @@ export function OwnerChat({ attentionHost, ruleRecorded, planning, cancelPlannin
       submit={(command,message)=>proceed(command,chat.id,message,current)} />;
   }
 
+  function settlementControl(id:string,latest:ChatTurn) {
+    const thread=session.threads[id];
+    if(!latest.workflow || !thread?.settlement || staleDetail || thread.turns.at(-1)?.id!==latest.id) return null;
+    return <div className="flex flex-wrap items-center gap-2 text-sm text-form-muted">
+          <span role="status">{({
+            available:"Task closed. Keep this chat and settle its thread in T3.",
+            pending:"Waiting for the Mac to settle this T3 thread.",
+            settled:"T3 thread settled. This chat stays available.",
+            review:"T3 settlement unconfirmed. The task result stays saved.",
+          })[thread.settlement]}</span>
+          {thread.settlement==="pending" ?
+            <FormButton size="sm" disabled={!!session.busy} onClick={()=>void session.read(id)}>Check status</FormButton> :
+            thread.settlement!=="settled" && <FormButton size="sm" disabled={!!session.busy || session.recovery}
+              onClick={()=>void session.settleTask(id,latest.id)}>
+              {thread.settlement==="review"?"Check and settle in T3":"Settle in T3"}
+            </FormButton>}
+        </div>;
+  }
+
   function endTaskControl(id:string, turn:ChatTurn, outdated?:boolean) {
     const w=turn.workflow;
     if (!w || w.cancelled || w.declined) return null;
@@ -753,6 +772,7 @@ export function OwnerChat({ attentionHost, ruleRecorded, planning, cancelPlannin
         <TaskAction profile={profile} products={products} chooseIn={homeSummary?.productId === null ? homeSummary.app : undefined} directOnly={directOnly} releaseNotice={session.releaseNotice} thread={session.threads[homeThread]!} stopped={homeLatest.canReplan} key={homeLatest.id} w={homeLatest.workflow} choices={choices} disabled={staleDetail || !canSend}
           decline={head => void session.decline(homeThread, homeLatest.id, head)} submit={(command, note, choice) => proceed(command, homeThread, note, choice)} />}
       {endTaskControl(homeThread,homeLatest,homeOutdated)}
+      {settlementControl(homeThread,homeLatest)}
       {!homeOutdated && planRuleEditor(homeSummary,homeLatest)}
       {homeLatest.workflow && ((homeLatest.status === "uncertain" && homeLatest.workflow.interrupt!=="stopped") ||
         (homeLatest.workflow.stage === "push" && (homeLatest.workflow.result?.ok || homeLatest.status==="blocked")) ||
@@ -883,6 +903,7 @@ export function OwnerChat({ attentionHost, ruleRecorded, planning, cancelPlannin
       {notices}
       {earlier &&
         <p className="text-sm text-form-muted">This conversation used Product revision {originalRevision}. The current revision is {record.revision}.</p>}
+      {latest && !readingSelection && settlementControl(summary.id,latest)}
       {outdated && changedProduct}
       {thread && !readingSelection && !staleDetail && currentRecord && openProduct && <div className="flex flex-wrap items-center gap-2">
         <FormButton size="sm" disabled={!!session.busy} onClick={() => openProduct(currentRecord, summary.app)}>

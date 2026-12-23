@@ -299,11 +299,17 @@ test("MCP initializes, returns structured JSON or SSE results, and closes the se
       const field={type:"string"};
       json(res,reply({tools:[{name:"t3_thread_interrupt",inputSchema:{type:"object",properties:{
         threadId:field,clientRequestId:field,...(interruptSchema ? {runId:field} : {})
+      }}},{name:"t3_thread_organize",inputSchema:{type:"object",properties:{
+        threadId:field,action:{type:"string",enum:interruptSchema?["settle","archive"]:["archive"]}
       }}}]}));
       return;
     }
     assert.equal(message.method, "tools/call");
     calls.push(message.params);
+    if(message.params.name==="t3_thread_organize") {
+      json(res,reply({content:[]}));
+      return;
+    }
     if(message.params.name==="t3_thread_interrupt") {
       json(res,reply({content:[],structuredContent:{threadId:"private",runId:"current",status:"interrupt_requested"}}));
       return;
@@ -362,7 +368,14 @@ test("MCP initializes, returns structured JSON or SSE results, and closes the se
   assert.deepEqual(calls.at(-1),{name:"t3_thread_interrupt",arguments:{
     threadId:"private",runId:"current",clientRequestId:"dearbuild-stop-turn"}});
   await assert.rejects(interrupt("private","wrong","turn2"),/matching stop receipt/);
+  await assert.rejects(mcp.call("t3_thread_organize",{action:"archive"}),/allowlist/);
+  const settle=await mcp.settleCapability();
+  assert.ok(settle);
+  await assert.rejects(settle(""),/Invalid T3 settlement/);
+  await settle("private");
+  assert.deepEqual(calls.at(-1),{name:"t3_thread_organize",arguments:{action:"settle",threadId:"private"}});
   interruptSchema=false;
+  assert.equal(await mcp.settleCapability(),undefined);
   assert.equal(await mcp.interruptCapability(),undefined);
   authStatus = 401;
   await assert.rejects(mcp.call("t3_thread_list", {}), { message: "T3 Code rejected the local credential. Run Ask AI with --connect to grant local T3 Code access." });
@@ -372,7 +385,7 @@ test("MCP initializes, returns structured JSON or SSE results, and closes the se
   t.mock.method(AbortSignal, "timeout", (milliseconds: number) => timeout(milliseconds === 55_000 ? 50 : milliseconds));
   authStatus = 408;
   await assert.rejects(mcp.call("t3_thread_wait", {}), /timed out during t3_thread_wait/);
-  assert.equal(calls.length, allowed.length + 8);
+  assert.equal(calls.length, allowed.length + 9);
   await Promise.all([mcp.close(), mcp.close(), authorized.close()]);
   assert.equal(deletes, 2);
   await assert.rejects(mcp.call("t3_project_list", {}), /closed/);

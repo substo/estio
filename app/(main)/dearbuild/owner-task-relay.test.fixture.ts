@@ -46,7 +46,9 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
   const lostClaim = scenario === "lost-claim";
   const full = lostClaim || secondReview || selectModels || reverted || badEdit || scenario === "verify-setup" || checkBranch || lateRead || scenario === "late-result" || scenario === "review" || scenario === "auto" || scenario === "model-setup" || badVerification;
   const runtimeMode = full ? "full-access" : "approval-required";
+  const settlements:string[]=[];
   const config = {root, checkout, directory, projectId, tasks:true, models, fullAccess:full,
+    settle:scenario==="review" && !throughVerification ? async(target:string)=>{settlements.push(target);} : undefined,
     interrupt:stopMode ? async (...ids:string[]) => {
       stops.push(ids);
       throw Error("T3 lost the stop receipt");
@@ -112,7 +114,7 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
     const count = sent.length;
     const run = count ? "test-run-" + count : null;
     const thread = {threadId, projectId, providerInstanceId:"codex", model:selection.model,
-      runtimeMode,interactionMode:"default",parentThreadId:null,settled:false,
+      runtimeMode,interactionMode:"default",parentThreadId:null,settled:settlements.includes(threadId),
       snoozed:false,latestRunId:run,status:run?"completed":"idle",itemCount:count*2,runCount:count,
       archived:false,activeRunId:null,pendingRequestCount:0,pendingBackgroundTasks:[],worktreePath:tree,branch};
     const at = (seconds:number) => new Date(seconds*1000).toISOString();
@@ -1285,6 +1287,13 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
     question,app:"estio",product:null,model:models[1],
     task:{stage:"plan",planner:true,options:allTurns[0].workflow!.options}},"v2");
   if (scenario==="review") {
+    assert.deepEqual(settlements,[]);
+    const prior=await db.buildChatTurn.findFirstOrThrow({where:{threadId:id,ordinal:1}});
+    assert.equal((prior.t3Settlement as {state:string}).state,"auto");
+    assert.ok((prior.t3Settlement as {at:number}).at>0,"Release requests stay open until publication");
+    // Only the browser clock advances above. Expire the one-minute server check interval.
+    sql("-c",`UPDATE "BuildChatTurn" SET "t3Settlement"="t3Settlement"-'at'
+      WHERE "threadId"='${id}'::uuid AND ordinal=1`);
     const duplicate=await repeat();
     assert.equal(duplicate.status,409,"Another window cannot start the same task while publication is pending");
     assert.equal((await duplicate.json()).threadId,id);
@@ -1304,6 +1313,17 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
   await publish();
   await page.clock.runFor(61_000);
   await status.getByText("Published in 777777777777").waitFor();
+  if (scenario==="review") {
+    const before=sent.length;
+    await page.getByText("Waiting for the Mac to settle this T3 thread.").waitFor({timeout:5000});
+    assert.equal(await poll(),false);
+    assert.deepEqual(settlements,[threadId]);
+    await button("Check status").press("Enter");
+    await page.getByText(/T3 thread settled/).waitFor({timeout:5000});
+    assert.equal(await poll(),false);
+    assert.deepEqual(settlements,[threadId]);
+    assert.equal(sent.length,before);
+  }
   await status.getByText("This commit is in the current release history.").waitFor();
   await rollback();
   await button("Refresh task").click();

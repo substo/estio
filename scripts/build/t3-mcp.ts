@@ -271,6 +271,7 @@ export async function connectT3(directory: string, fullProject?: string): Promis
 export type InterruptRun=(threadId:string,runId:string,turnId:string)=>Promise<void>;
 type T3Client = {
   interruptCapability:()=>Promise<InterruptRun | undefined>;
+  settleCapability:()=>Promise<((threadId:string)=>Promise<void>)|undefined>;
   call: (tool: string, args: Record<string, unknown>) => Promise<unknown>;
   close: () => Promise<void>;
 };
@@ -360,6 +361,32 @@ export async function openT3(directory: string, fullProject?: string): Promise<T
   }
   return {
     interruptCapability,
+    // This capability has no general organization action. Omitted thread
+    // IDs would target the caller and must never reach T3.
+    async settleCapability() {
+      let cursor:string|undefined;
+      try {
+        for(let page=0;page<8;page++) {
+          const result=await client.listTools({cursor},{timeout:httpTimeout});
+          const item=result.tools.find(t=>t.name==="t3_thread_organize");
+          if(item) {
+            const props=item.inputSchema.properties as Record<string,{type?:string;enum?:string[]}>|undefined;
+            if(props?.threadId?.type!=="string" || !Array.isArray(props.action?.enum) ||
+              !props.action.enum.includes("settle")) return;
+            return async(threadId:string)=>{
+              if(closing || typeof threadId!=="string" || !/^[^\s\x00-\x1f]{1,500}$/.test(threadId))
+                throw Error("Invalid T3 settlement target");
+              checkExpiry();
+              const result=await client.callTool({name:"t3_thread_organize",arguments:{action:"settle",threadId}},
+                undefined,{timeout:httpTimeout});
+              if(result.isError) throw Error("T3 settlement failed");
+            };
+          }
+          if(!result.nextCursor || result.nextCursor===cursor) return;
+          cursor=result.nextCursor;
+        }
+      } catch { return; }
+    },
     async call(tool, args) {
       if (tool === "t3_thread_launch" && args.runtimeMode === "full-access" &&
           (!fullProject || args.projectId !== fullProject || args.interactionMode !== "default" ||

@@ -137,6 +137,12 @@ BEGIN
      UPDATE public."BuildChatTurn" SET workflow=workflow-'inquiry'-'pendingReply'-'waiting'
        WHERE status='uncertain' AND workflow IS NOT NULL;
    END IF;
+   -- Never replay an outstanding T3 organization request from a backup.
+   IF EXISTS (SELECT FROM pg_attribute WHERE attrelid='public."BuildChatTurn"'::regclass
+              AND attname='t3Settlement' AND NOT attisdropped) THEN
+     UPDATE public."BuildChatTurn" SET "t3Settlement"='{"state":"review"}'
+       WHERE "t3Settlement"->>'state' IN ('auto','requested','checking');
+   END IF;
    DELETE FROM public."BuildChatRelay";
  END IF;
  DELETE FROM public."BuildReviewTicket";

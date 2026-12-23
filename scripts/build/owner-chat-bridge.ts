@@ -2,6 +2,7 @@ import { boundMode, checkMode, taskMode, type BoundMode, type TaskMode } from ".
 import { activeChat, exclusivePoll, maxBranchRechecks, type ActiveChat } from "./chat-active";
 import { delegationBaseline, settledWork, watchDelegation } from "./chat-delegation";
 import { inspectDelegatedInquiry, inspectInquiry, inspectRunningInput } from "./chat-inquiry";
+import { settleClosedTask } from "./chat-settlement";
 import { chatReceipt } from "./chat-receipt";
 import { setTimeout as sleep } from "node:timers/promises";
 import { lstatSync, realpathSync } from "node:fs";
@@ -20,7 +21,7 @@ import { taskBranch, mayInterrupt, needsChild, requiresSubagents, requiredRoutes
 
 type Call = (tool: string, args: Record<string, unknown>) => Promise<unknown>;
 type Relay = (request: RelayRequest, access?: TaskMode) => Promise<unknown>;
-export type Connection = { chatModels?:string[]; astraInput?:boolean; fullAccess?: boolean; interrupt?:InterruptRun; directory: string; projectId: string; root: string; checkout: string; models: string[]; tasks?: boolean; taskModels?: string[] };
+export type Connection = { chatModels?:string[]; astraInput?:boolean; fullAccess?: boolean; interrupt?:InterruptRun; settle?:(thread:string)=>Promise<void>; directory: string; projectId: string; root: string; checkout: string; models: string[]; tasks?: boolean; taskModels?: string[] };
 const provider = "codex";
 const key = z.string().min(1).max(500).regex(/^[^\s\x00-\x1f]+$/);
 const modes = { runtimeMode: "approval-required", interactionMode: "plan" } as const;
@@ -333,9 +334,13 @@ async function poll(config:Connection, call:Call, relay:Relay, receiptKey?:strin
   const {models,choices,subagents,highInput}=await approvedCatalog(config,call);
   const astraInput = config.astraInput && highInput && choices?.includes("astra-high");
   // An older strict listener must reject this poll before claiming a task.
-  const task = chatAssignment.nullable().parse(await relay({ action: "poll", models, ...(astraInput ? {astraInput:true} : {}), ...(choices ? { routes: choices, planner: true, taskProtocol: 2, modelCheck:true, ...(subagents ? {subagents} : {}) } : {}) },
+  const task = chatAssignment.nullable().parse(await relay({ action: "poll", models, ...(config.settle && choices?.length ? {settleTasks:true as const} : {}), ...(astraInput ? {astraInput:true} : {}), ...(choices ? { routes: choices, planner: true, taskProtocol: 2, modelCheck:true, ...(subagents ? {subagents} : {}) } : {}) },
     choices?.length ? (config.fullAccess ? "full-access" : modes.runtimeMode) : undefined));
-  if (!task) return false;
+  if (!task) {
+    if(config.settle && choices?.length)
+      await settleClosedTask(config,call,relay,config.settle).catch(()=>undefined);
+    return false;
+  }
   const ticket = { id: task.id, claim: task.claim };
   let running:ActiveChat;
   try {
@@ -538,6 +543,10 @@ async function followRun(config:Connection,call:Call,relay:Relay,running:ActiveC
       if(running.interrupt==="attempted" && result.runId===run &&
           (result.status==="interrupted" || result.status==="cancelled")){
         active?.save({...running,attempted:[...attempted],interrupt:"observed"});
+        if(config.settle && w) {
+          try { writePrivateJson(path.join(config.directory,task.id+".stopped.json"),
+            {...completed,checkout:project.checkout},"replace"); } catch { /* Missing receipt prevents cleanup only. */ }
+        }
         await observe(relay({action:"stop",...ticket,interrupted:{thread,run}}));
         active?.clear();
         return true;
@@ -547,7 +556,10 @@ async function followRun(config:Connection,call:Call,relay:Relay,running:ActiveC
     }
     const confirmChild=w && needsChild(w) ? await watchDelegation({
       runtimeMode:running.runtimeMode,projectId:project.projectId,thread,branch:start.branch,checkout:project.checkout,model:task.model,route:w.route,
-    },call,running.children) : undefined;
+    },call,running.children,config.settle ? child=>{
+      try { writePrivateJson(path.join(config.directory,task.id+".child.json"),child,"replace"); }
+      catch { /* Settlement is optional. Keep the verified task result. */ }
+    } : undefined) : undefined;
     const delegation=await confirmChild?.(run);
     const finalRead=resultReader(call,()=>{ preserve=!!active; });
     const observed = await inspect(project, finalRead, completed, true);

@@ -6,6 +6,8 @@ DearBuild helps a team explain a decision once. A later agent can find the goal,
 
 ## Candidate checkpoint · 23 December 2026
 
+The [thread settlement candidate](2026-12-23-dearbuild/thread-settlement.md) keeps the coding conversation open through the last owner decision. After closure, the idle Mac checks the original task and any delegated threads before settling them. Historical work requires an explicit owner action.
+
 The [Mac relay candidate](2026-12-21-dearbuild/task-questions.md#answer-while-the-agent-works) lets the owner answer an ordinary question while the assigned agent or its reviewer still works. Native command permissions stay in T3 Code. The phone journey uses simulated T3 and requires a separate idle relay upgrade for live use.
 
 The [Library measurement collector](2026-12-21-dearbuild/library-check.md#check-one-release-throughout-the-measurement) checks one publication across the original import, second import and retry. A third request invalidates the sample. Production still requires a separate test Location, verified browser requests and independent signers.

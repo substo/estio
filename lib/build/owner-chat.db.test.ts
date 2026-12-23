@@ -55,6 +55,7 @@ test("Ask AI with private PostgreSQL, actual handlers and a local T3 protocol fi
   sql("-f","prisma/migrations/20261221170000_dearbuild_chat_input/migration.sql");
   assert.equal((await worker(relayRequest(probe))).status,409);
   sql("-f","prisma/migrations/20261222120000_dearbuild_task_access/migration.sql");
+  sql("-f","prisma/migrations/20261223040000_dearbuild_thread_settlement/migration.sql");
   const idle = await relay(probe);
   assert.deepEqual(await relay({...probe,modelCheck:true}),{...idle,modelCheck:true});
   assert.deepEqual(await relay({...probe,modelCheck:true,lateReceipt:true}),{...idle,modelCheck:true,lateReceipt:true});

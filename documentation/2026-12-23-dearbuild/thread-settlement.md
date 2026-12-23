@@ -1,0 +1,56 @@
+# Settle T3 threads after task closure
+
+## For the owner
+
+Leave an open task in T3 until you finish it in DearBuild. Settling in T3 changes how T3 organizes the conversation. DearBuild still reads the saved task, approvals and release history. The relay checks that a thread is open before continuing. If you settled an open thread, use **Unsettle** in T3 before the next step. Check delivery before retrying an interrupted action.
+
+The updated Mac relay handles new coding tasks. It uses the original thread for planning, implementation, checks and handoff. The next idle poll can settle the thread after any of these events.
+
+- You decline a plan, close a failed request or choose **Finish locally**.
+- You cancel an unsent step after an earlier completed step, or T3 confirms a stop.
+- A successful release request has independent publication evidence for its commit.
+
+An approved plan, implemented change, passing check, pushed branch or release request alone leaves the task open. An Ask only conversation stays available for replies. A task that never acquired a T3 destination has no linked thread to settle.
+
+Open **Chats** to see a task after closure. Choose **Settle in T3** for an earlier closed task. Check the last result with **Check status**. If the Mac could not verify settlement, check which thread is still open. Choose **Check and settle in T3** to request another check. Already settled threads require no write. Settling never archives the chat, removes a checkout, deletes a branch or approves work.
+
+The separate Mac checkout cleanup can use T3 settlement as one eligibility check. It requires its own enrollment and verifies integration into the pushed release. This relay does not enroll a checkout for removal. A local-only commit still needs protection.
+
+## How it works
+
+The [migration](../../prisma/migrations/20261223040000_dearbuild_thread_settlement/migration.sql) adds one nullable receipt to the first coding turn. It has no default or historical backfill. A capable relay marks new tasks at the first claim. Older tasks require an explicit owner request. A new browser requests the status separately through a version header. The private dashboard never receives a T3 ID, receipt key or checkout path.
+
+The [server](../../lib/build/owner-chat-store.ts) checks the current administrator, membership, account version and complete turn sequence. Only a terminal task can receive a settlement claim. It locks the first row and issues one claim. A release request without publication evidence rotates to the back for at least one minute. Losing the response to a claim or report requires another owner check after two minutes. A filtered restore moves outstanding receipts to review and preserves completed receipts.
+
+The [relay](../../scripts/build/chat-settlement.ts) checks the local task receipt against the project, checkout, task branch, model, access mode, thread, most recent run and run count. Delegated workers need a separate local receipt from the original verified completion. The relay requires a complete child inventory. It checks the children before the parent. Pinned, snoozed, archived, read-only, busy or unfamiliar threads require review. The relay checks the owner and closure again before each operation and reads T3 again afterwards. An unconfirmed write never causes an automatic retry.
+
+The [MCP adapter](../../scripts/build/t3-mcp.ts) exposes only the settle action for an explicit ID. It does not expose general thread organization. T3 accepts a thread ID without an expected run ID. A person could start new work between the last check and the write. A subsequent mismatch leaves the result unconfirmed. DearBuild never reverses a manual action. The receipt records the last verified result. It is not a continuous mirror of T3.
+
+## Rollout
+
+Apply the nullable migration with the approved web release. Verify the serving build and idle queue before switching the Mac relay. An older relay leaves the status absent for new tasks. Restore the earlier relay before rolling the web service back. Keep the column for the previous client. Do not start a live task or settle existing threads as part of installation.
+
+## Verification
+
+The staged code passed focused strict TypeScript and 190 tests across 29 files with zero skips. The phone journey verified that publication must precede settlement. The desktop and phone closure tests exercised a concurrent claim, manual settlement for an older task, a failed response and a successful receipt. A lost T3 reply required a read of the original thread. No second write ran.
+
+The checks used disposable PostgreSQL, Chrome, local Git and simulated T3. Read-only discovery confirmed that the installed Mac connection advertises the settle action. No test changed a live thread.
+
+Run the combined suite on the committed candidate in zsh.
+
+```zsh
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 10 python3 -B scripts/test-dearbuild-combined.py \
+  'app/(main)/dearbuild/owner-task-relay.browser.test.ts' \
+  lib/build/owner-chat.db.test.ts \
+  scripts/build/{chat-inquiry,t3-mcp}.test.ts \
+  scripts/build/chat-settlement.test.ts \
+  'app/(main)/dearbuild/'{owner-task-close,owner-task-finish-local,owner-task-close-failed,owner-task-interrupt,owner-dashboard}.browser.test.ts \
+  'app/(main)/dearbuild/'{owner-dashboard,owner-task-relay,owner-chat-tasks,owner-chat-journey,owner-task-autonomous,owner-task-interrupt,owner-task-lost-reply,owner-task-second-review}.browser.test.ts \
+  scripts/build/{chat-inquiry,chat-task-bridge,chat-delegation,chat-active,chat-preflight,t3-mcp}.test.ts \
+  'app/(main)/dearbuild/owner-library-substo.browser.test.ts' \
+  lib/build/{library-check.db,release-evidence,review-guidance-http.db,review-guidance-owner.db,review-guidance-service.db,watch-research.db}.test.ts \
+  scripts/build/{library-proof,projects/desktop.browser}.test.ts \
+  scripts/build/chat-result.test.ts
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 node scripts/test-dearbuild-project-migration.cjs
+python3 -B scripts/test-dearbuild-built.py
+```

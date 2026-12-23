@@ -110,9 +110,10 @@ async function main() {
     }
     phase = "T3 permission check";
     const interrupt=tasks ? await local.interruptCapability() : undefined;
+    const settle=tasks ? await local.settleCapability() : undefined;
     phase = "local task processing";
     do {
-      const handled = await runChatPoll({ ...config, chatModels:allowed, astraInput, tasks, taskModels, fullAccess, interrupt }, call, relay, key);
+      const handled = await runChatPoll({ ...config, chatModels:allowed, astraInput, tasks, taskModels, fullAccess, interrupt, settle }, call, relay, key);
       if (mode === "--once") return;
       await sleep(handled ? 1000 : 12000);
     } while (true);

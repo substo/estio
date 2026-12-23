@@ -26,6 +26,7 @@ export async function taskHarness(t: TestContext, {request, sql}:Pick<Awaited<Re
   sql("-f", "prisma/migrations/20261220130000_dearbuild_chat_tasks/migration.sql");
   sql("-f","prisma/migrations/20261221170000_dearbuild_chat_input/migration.sql");
   sql("-f","prisma/migrations/20261222120000_dearbuild_task_access/migration.sql");
+  sql("-f","prisma/migrations/20261223040000_dearbuild_thread_settlement/migration.sql");
   sql("-f","prisma/migrations/20261223010000_dearbuild_review_plan_link/migration.sql");
   sql("-f","prisma/migrations/20261221140000_dearbuild_task_preferences/migration.sql");
   const model = "gpt-6.2-sol" as const, secret = randomBytes(32).toString("hex");
@@ -71,6 +72,7 @@ export async function taskHarness(t: TestContext, {request, sql}:Pick<Awaited<Re
         headers:{...headers, [playbookSourcesHeader]:incoming.headers()[playbookSourcesHeader] ?? null,
           "x-dearbuild-routing":incoming.headers()["x-dearbuild-routing"] ?? null,
           [fullRequestHeader]:incoming.headers()[fullRequestHeader] ?? null,
+          "x-dearbuild-thread-settlement":incoming.headers()["x-dearbuild-thread-settlement"] ?? null,
           [taskAccessHeader]:incoming.headers()[taskAccessHeader] ?? null,
           [scopeReviewHeader]:incoming.headers()[scopeReviewHeader] ?? null,
           [linkedCommitsHeader]:incoming.headers()[linkedCommitsHeader] ?? null,

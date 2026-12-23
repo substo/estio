@@ -14,7 +14,8 @@ import { currentLibraryCheck, checkedBriefing } from "./library-check";
 import { confirmedProductSubject } from "./product-identity-store";
 import { reviewScopes } from "./owner-scope-review";
 import { type TaskAccess, handoffReviewHeader, fullRequestHeader, taskAccessHeader, needsProduct, revisionMessage, updateProductMessage, selectionMessage, scopeMessage, scopeReviewHeader, linkedCommits, linkedCommitsHeader, releaseGapsHeader, pushPublicationHeader, inclusionHeader, reviewedEditHeader, activityHeader, relatedCounts, relatedWorkHeader, existingTask, taskWording, researchExcerpt, taskDefaults, chatGuidance, chatModel, chatSnapshot, type ChatRequest, type ExistingTask, type ContextChange } from "./owner-chat-api";
-import { chatPrompt, chatAssignment, type PreflightRequest, type RelayRequest } from "./owner-chat-protocol";
+import { settlementHeader } from "./owner-chat-api";
+import { chatPrompt, settlementJob, chatAssignment, type PreflightRequest, type RelayRequest } from "./owner-chat-protocol";
 import { heldEditReport, handoffRequest, executionChecks, failedExecutionChecks, mayInterrupt, separatePublicationHead, delayedTaskLabel, failedReleaseHead, unconfirmedPushHead, unconfirmedReleaseHead, pushCheck, releaseCheck, missingChildEvidence, needsChild, requiresSubagents, advance, conversationLimit, revisionRequest, turnsNeeded, canAutomate, requiredRoutes, validatePlan, nextCommand, reportText, routes, taskText, workflow, type Workflow, type Route } from "./chat-task";
 import { taskPrompt, changes, publishedLookup, readPublicationStatus } from "./chat-task-server";
 
@@ -1099,6 +1100,30 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
         requireCurrent(updated === 1);
       }
     }
+    let settlement:string|undefined;
+    const supportsSettlement=follow && config.tasks && request?.headers.get(settlementHeader)==="v1";
+    if(input.action==="settle-task") requireCurrent(supportsSettlement);
+    if(supportsSettlement && (input.action==="read" || input.action==="settle-task" || input.action==="finish-local" ||
+      input.action==="close-failed" || input.action==="decline" || input.action==="close-request" || input.action==="cancel")) {
+      const [first]=await tx.$queryRaw<FirstTurn[]>`SELECT ${settlementColumns} FROM "BuildChatTurn" f
+        WHERE ${scope(o)} AND "threadId"=${input.threadId}::uuid AND ordinal=1 AND workflow IS NOT NULL
+          AND EXISTS (SELECT FROM "BuildChatTurn" t WHERE t."threadId"=f."threadId"
+            AND (t.workflow ?| ARRAY['declined','cancelled'] OR t.workflow->>'interrupt'='stopped'
+              OR t.workflow->>'stage'='ship' AND t.status='answered'))
+          AND policy=${config.policy} AND "accountVersion"=${o.accountVersion}
+        ${input.action==="settle-task"? Prisma.sql`FOR UPDATE`:Prisma.empty}`;
+      const target=first && await settlementTarget(tx,first,config);
+      if(target) {
+        const state=settlementState.nullable().parse(first.t3Settlement);
+        settlement=!state?"available":state.state==="settled"?"settled":
+          state.state==="review" || (state.state==="checking" && Date.now()-state.at>=checkWindow)?"review":"pending";
+      }
+      if(input.action==="settle-task") {
+        requireCurrent(target && target.id===input.turnId && (settlement==="available" || settlement==="review"));
+        await saveSettlement(tx,first,{state:"requested"});
+        settlement="pending";
+      }
+    }
     const preferences=await ownerDefaults(tx,o,config,input,choices,models);
     const selected = "threadId" in input ? input.threadId : null;
     // Apply the owner boundary before grouping. A keyset only narrows that
@@ -1264,7 +1289,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
               ? head => completed.has(head) : statusLookup?.wasPublished, follow, inclusion ? statusLookup?.included : undefined) : undefined,
         };
       }),
-      thread: selected ? { id: selected,
+      thread: selected ? { id: selected, ...(settlement ? {settlement} : {}),
         ...(showAccess && recorded.size===1 ? {taskAccess:[...recorded][0]} : {}),
         productOutdated:productOutdated ? true : undefined,
         publication: recent?.publication, turns: turns.map(({evidence,app,askInput,taskAccess: _access,...t}) => ({ ...t,
@@ -1298,6 +1323,82 @@ function admittedCatalog(input: PreflightRequest | Extract<RelayRequest, {action
     (!config.astraInput || m !== routes["astra-high"][0] || high));
   const policy = input.action === "poll" && input.subagents ? config.subagentPolicy : config.taskPolicy;
   return { models, choices, policy: compatible ? policy : config.policy };
+}
+
+
+// T3 organization is independent of task delivery. Only the original task's
+// first row holds the receipt. Never change task status, ordering or evidence.
+const settlementState=z.discriminatedUnion("state",[
+  z.object({state:z.enum(["auto","requested","review","settled"]),at:z.number().optional()}),
+  z.object({state:z.literal("checking"),claim:z.string().uuid(),at:z.number()}),
+]);
+type FirstTurn=Identity & Pick<Turn,"threadId"|"id"|"t3Thread"|"policy"|"taskAccess"> & {t3Settlement:unknown};
+const settlementColumns=Prisma.sql`f.id,f."threadId",f."projectId",f."userId",f."ownerVersion",f."accountVersion",
+  f.policy,f."t3Thread",f."taskAccess",f."t3Settlement"`;
+const checkWindow=120_000;
+async function settlementTarget(tx:Tx, first:FirstTurn, config:Policy) {
+  const who=await owner(tx,first.projectId,first.userId);
+  if (!who || who.ownerVersion!==first.ownerVersion || who.accountVersion!==first.accountVersion ||
+      !first.t3Thread || !config.tasks || first.policy!==config.policy) return;
+  const rows=await tx.$queryRaw<Turn[]>`SELECT id,ordinal,"userId","ownerVersion","accountVersion",policy,
+    "t3Thread","t3Run","taskAccess",status,workflow,model FROM "BuildChatTurn"
+    WHERE "threadId"=${first.threadId}::uuid ORDER BY ordinal`;
+  const last=rows.at(-1), w=last?.workflow;
+  if (!last || !w || w.waiting || w.inquiry || rows.some((row,i)=>row.ordinal!==i+1 ||
+      row.userId!==first.userId || row.ownerVersion!==first.ownerVersion || row.accountVersion!==first.accountVersion ||
+      row.policy!==config.policy || !row.workflow)) return;
+  const stopped=w.interrupt==="stopped" && last.status==="uncertain";
+  if (!(stopped || (last.status==="blocked" && w.cancelled) ||
+    (last.status==="answered" && (w.declined || (w.stage==="ship" && w.result?.ok && w.head && (await publishedLookup())(w.head)))))) return;
+  const sent=rows.filter(t=>!(t.status==="blocked" && !t.t3Thread && !t.t3Run));
+  const bound=sent.at(-1);
+  if (!bound?.t3Run || sent.some(t=>t.t3Thread!==first.t3Thread || !t.t3Run ||
+    t.taskAccess!==first.taskAccess || (t.status!=="answered" && !(t===last && stopped)))) return;
+  return {conversation:first.threadId,id:last.id,thread:first.t3Thread,run:bound.t3Run,
+    count:sent.length,model:bound.model,access:bound.taskAccess??"approval-required",stopped,
+    children:sent.filter(t=>t.workflow?.delegation==="confirmed").map(t=>t.id)};
+}
+
+async function saveSettlement(tx:Tx,first:FirstTurn,value:z.infer<typeof settlementState>) {
+  await tx.$executeRaw`UPDATE "BuildChatTurn" SET "t3Settlement"=${JSON.stringify(value)}::jsonb WHERE id=${first.id}::uuid`;
+}
+
+async function organizeTask(tx:Tx,config:Policy,input:Extract<RelayRequest,{action:"settle-next"|"settle-check"|"settle-result"}>) {
+  requireCurrent(config.tasks);
+  const now=Date.now();
+  if(input.action==="settle-next") {
+    // Older conversations require an explicit owner request. Pending releases
+    // rotate to the back until the server can prove publication.
+    const [first]=await tx.$queryRaw<FirstTurn[]>`SELECT ${settlementColumns} FROM "BuildChatTurn" f
+      CROSS JOIN LATERAL (SELECT status,workflow FROM "BuildChatTurn" t WHERE t."threadId"=f."threadId"
+        ORDER BY ordinal DESC LIMIT 1) last
+      WHERE f."projectId"='estio-pilot' AND f.ordinal=1 AND f.policy=${config.policy}
+        AND f."t3Settlement"->>'state' IN ('auto','requested') AND f."t3Thread" IS NOT NULL
+        AND (last.workflow @> '{"declined":true}' OR last.workflow @> '{"cancelled":true}'
+          OR last.workflow @> '{"interrupt":"stopped"}'
+          OR (last.status='answered' AND last.workflow @> '{"stage":"ship","result":{"ok":true}}'))
+        AND (f."t3Settlement"->>'at' IS NULL OR (f."t3Settlement"->>'at')::bigint < ${now-60_000})
+      ORDER BY f."t3Settlement"->>'at' NULLS FIRST, f.created LIMIT 1 FOR UPDATE OF f SKIP LOCKED`;
+    if(!first) return null;
+    const target=await settlementTarget(tx,first,config);
+    if(!target) {
+      await saveSettlement(tx,first,{state:settlementState.parse(first.t3Settlement).state==="auto"?"auto":"requested",at:now});
+      return null;
+    }
+    const claim=randomUUID();
+    await saveSettlement(tx,first,{state:"checking",claim,at:now});
+    return settlementJob.parse({...target,claim});
+  }
+  const [first]=await tx.$queryRaw<FirstTurn[]>`SELECT ${settlementColumns} FROM "BuildChatTurn" f WHERE "projectId"='estio-pilot'
+    AND "threadId"=${input.conversation}::uuid AND ordinal=1 FOR UPDATE`;
+  const state=settlementState.safeParse(first?.t3Settlement);
+  requireCurrent(state.success && state.data.state==="checking" && state.data.claim===input.claim &&
+    state.data.at<=now && now-state.data.at<checkWindow);
+  const target=await settlementTarget(tx,first,config);
+  requireCurrent(target && target.id===input.id);
+  if(input.action==="settle-check") return settlementJob.parse({...target,claim:input.claim});
+  await saveSettlement(tx,first,{state:input.settled?"settled":"review"});
+  return {ok:true};
 }
 
 // Never enter the polling transaction. Include pending work under earlier
@@ -1341,6 +1442,8 @@ export async function relayChat(input: RelayRequest, config: Policy, access?: Ta
   const project = "estio-pilot";
   return db.$transaction(async tx => {
     requireCurrent(chatPolicy()?.taskPolicy === config.taskPolicy);
+    if(input.action==="settle-next" || input.action==="settle-check" || input.action==="settle-result")
+      return organizeTask(tx,config,input);
     if (input.action === "poll") {
       // Discard stranded replies even if the Mac stopped between collection polls.
       await tx.$executeRaw`UPDATE "BuildChatTurn" SET workflow=workflow - 'inquiry' - 'pendingReply', "askInput"=NULL
@@ -1384,6 +1487,8 @@ export async function relayChat(input: RelayRequest, config: Policy, access?: Ta
         ORDER BY ordinal DESC LIMIT 1`;
       requireCurrent(turn.ordinal > 1 ? prior?.status === "answered" && !!prior.thread && !!prior.run : !prior);
       await tx.$executeRaw`UPDATE "BuildChatTurn" SET status='sending',claim=${claim}::uuid,updated=clock_timestamp(),
+        "t3Settlement"=CASE WHEN ${!!input.settleTasks} AND ordinal=1 AND workflow IS NOT NULL
+          THEN '{"state":"auto"}'::jsonb ELSE "t3Settlement" END,
         workflow=CASE WHEN ${!input.subagents} AND workflow->>'stage'='plan'
           THEN workflow || '{"directOnly":true}'::jsonb ELSE workflow END
         WHERE id=${turn.id}::uuid`;

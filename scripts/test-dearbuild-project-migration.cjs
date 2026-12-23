@@ -613,6 +613,14 @@ function installOwnerWorkflow(db, all) {
     all.push(table);
     assert.equal(sql(db,`SELECT count(*) FROM "${table}"`),"0");
   }
+  const settlement=migration("20261223040000_dearbuild_thread_settlement");
+  if (db==="populated") {
+    const before=snapshot(db,all,false);
+    rejected(db,fs.readFileSync(settlement,"utf8").replace(/^COMMIT;$/m,"SELECT 1/0; COMMIT;"),"division by zero");
+    assert.deepEqual(snapshot(db,all,false),before);
+  }
+  apply(db,settlement);
+  assert.equal(sql(db,'SELECT count(*) FROM "BuildChatTurn" WHERE "t3Settlement" IS NOT NULL'),"0");
   assert.equal(sql(db, reader), identity);
   assert.equal(sql(db, "SELECT xmin, * FROM review_admission.gate"), gate);
   checkGuidanceAdmission(db);
@@ -771,7 +779,7 @@ function recoveryDrill() {
       'model','fixture','question','evidence',state,CASE WHEN state='sending' THEN gen_random_uuid() END
       FROM "BuildProjectMember" CROSS JOIN (VALUES ('queued'),('sending')) AS s(state);
     UPDATE "BuildChatTurn" SET "askInput"='{"waiting":true,"pendingReply":["temporary"]}' WHERE status='sending';
-    UPDATE "BuildChatTurn" SET "productId"='import',revision=1,
+    UPDATE "BuildChatTurn" SET "productId"='import',revision=1,"t3Settlement"='{"state":"auto"}',
       workflow='{"waiting":true,"pendingReply":["temporary"],"stage":"plan","options":{"mode":"review","push":false}}'
       WHERE status='queued';
     INSERT INTO "BuildReviewPlanLink" ("turnId","projectId","eventId","classificationRevision")
@@ -840,6 +848,7 @@ function recoveryDrill() {
   assert.equal(sql("recovery", `SELECT count(*) FROM "BuildChatTurn" t
     JOIN "BuildReviewPlanLink" l ON t.id=l."turnId"
     WHERE t.status='uncertain' AND t.workflow='{"stage":"plan","options":{"mode":"review","push":false}}'`),"1");
+  assert.equal(sql("recovery", `SELECT count(*) FROM "BuildChatTurn" WHERE "t3Settlement"='{"state":"review"}'`),"1");
   expectFailure("already exists");
   console.log("Private restore retained history, closed grants and suppressed replay");
 }

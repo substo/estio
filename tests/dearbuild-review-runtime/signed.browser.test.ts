@@ -293,7 +293,7 @@ test("signed browser Review through stock Next", async (t) => {
   const snapshot = () => sql("-Atc", "SELECT row_to_json(r) FROM studio.studio_records r ORDER BY id").toString();
   const initial = snapshot();
   for (const migration of ["20261220120000_dearbuild_owner_chat", "20261220130000_dearbuild_chat_tasks",
-    "20261221140000_dearbuild_task_preferences", "20261221170000_dearbuild_chat_input","20261222120000_dearbuild_task_access"]) {
+    "20261221140000_dearbuild_task_preferences", "20261221170000_dearbuild_chat_input","20261222120000_dearbuild_task_access","20261223040000_dearbuild_thread_settlement"]) {
     sql("-c", "SET ROLE fixture_owner", "-f", "prisma/migrations/" + migration + "/migration.sql");
   }
   // The owner reads Work without a Mac. FOR SHARE needs a column update grant.

@@ -1,5 +1,7 @@
 # DearBuild software factory
 
+Finish coding tasks in DearBuild. The [Mac relay candidate](2026-12-23-dearbuild/thread-settlement.md) settles the verified T3 threads after closure or confirmed publication. For earlier closed tasks, open **Chats** and select **Settle in T3**. Settling directly in T3 leaves the DearBuild job open and can block its next step.
+
 The owner dashboard puts Ask AI questions and decisions first in **Home → Needs you**. Select **Review plan and models** beside the matching request to open the original chat. Check the edition, steps and models there. Approve the proposal or [change individual models for this plan](2026-12-23-dearbuild/one-plan-models.md) before approving it. Edits require explicit approval in Review plan mode. **Work** lists more tasks. External reports and Product rules stay separate from task approval.
 
 To keep a second review available, leave automatic push off. After verification passes, choose **Get a second opinion before push**. A fresh reviewer checks the same commit. A failed review blocks push. Opening the model selector starts no work. The [23 December release](2026-12-23-dearbuild/plan-release.md) includes both controls.

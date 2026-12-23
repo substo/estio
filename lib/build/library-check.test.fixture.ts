@@ -24,6 +24,7 @@ export async function libraryFixture(t:TestContext, bin:string, measureImport:bo
   sql("-f","prisma/migrations/20261221140000_dearbuild_task_preferences/migration.sql");
   sql("-f","prisma/migrations/20261221170000_dearbuild_chat_input/migration.sql");
   sql("-f","prisma/migrations/20261222120000_dearbuild_task_access/migration.sql");
+  sql("-f","prisma/migrations/20261223040000_dearbuild_thread_settlement/migration.sql");
   sql("-c",`INSERT INTO "BuildProjectMember" VALUES ('estio-pilot','owner','OWNER')`);
   const item=pilotCatalog.features.find(f=>f.name==="Import video")!;
   const spec = pilotNodeSpec(item,"owner",new Date().toISOString());
