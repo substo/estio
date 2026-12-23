@@ -20,6 +20,35 @@ At `4420695e`, the repository [Caddyfile](../../Caddyfile) supplied no explicit 
 
 The observer establishes the exact request received by Node. It cannot establish the original TLS request before Cloudflare or Caddy, recover stripped fields or distinguish a fresh POST after a redirect. Keep `redirect: "error"` on the client. If the original target must be proven across hops, keep filing disabled until a trusted first hop validates it and supplies authenticated request-bound evidence. See [ingress limits](../2026-12-19-dearbuild/review-ingress.md). No live proxy, browser, Clerk, provider, shared database, full application build or deployment was tested.
 
+## Pin corrections and routing feedback
+
+On 23 December the [Next test](../../tests/dearbuild-association/runtime.test.ts) reproduced two 403 responses on the application code from `57dc2ffd0`. The owner could reach the handlers in a direct test. The actual Node observer rejected both operations before the handlers could check the owner.
+
+The [observer](../../lib/auth/association-ingress.ts) binds each request to the listener port, exact path and selected operation. The association POST uses the following values for `x-dearbuild-routing`.
+
+| Value | Owner action |
+| --- | --- |
+| Absent | Review, file or remove an assignment, or check its history |
+| `pin-v1` | [Check or correct a placement](../2026-12-22-dearbuild/pin-correction.md) |
+| `audit-v1` | [Read or save routing feedback](../2026-12-22-dearbuild/routing-feedback.md) |
+| `v1` | Request the separately configured routing service |
+
+The observer rejects unknown and duplicate values. The operation must still match after middleware runs. The two guidance routes reject all these markers. Each service still checks its own switch, the owner and the request body. Recording feedback gives no permission to send work.
+
+To repeat the check from the committed checkout, run the command below. It builds only the two test routes, uses simulated Clerk and creates a disposable PostgreSQL database.
+
+```sh
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 10 python3 -B scripts/test-dearbuild-combined.py lib/auth/association-ingress.test.ts tests/dearbuild-association/runtime.test.ts
+```
+
+The public proxy, live Clerk session and production permissions require separate verification. No switch, grant or migration changed.
+
+The local candidate passed 136 checks across 23 files with zero skips. The production-mode Next fixture read both histories and saved one correction and one assessment. Repeating each request returned the original receipt. No job or routing attempt appeared. The original observation stayed intact. The same fixture rejected a changed or removed operation after simulated Clerk processing, an unknown or duplicate marker, missing port and access loss. It also checked the default-off responses.
+
+The [browser fixture](../../tests/dearbuild-ingress/delivery/capture-reopen.fixture.ts) now expects the exact filing review request with the [comparison field](../2026-12-22-dearbuild/library-feature-work.md#check-a-filing-after-a-library-change). Earlier browser tests for capture expected the old body and stopped before the filing editor opened. The updated test confirmed that an owner can still open the saved placement and return to a draft.
+
+A temporary copy of source tree `88ba024b96d7e3fcafd971597261ec234e9e4acc` also included the three files changed by [the Home shortcut](../2026-12-21-dearbuild/relay-rollout.md#full-access-verification) at `a2b2652f4`. Strict TypeScript passed on 168 inputs and imports. All 107 tests across 17 files passed with zero skips. They covered Home at 390 and 1440 pixels, release history, task approval, simulated relay recovery and the corrected Library pin. The two suites overlap. The branches remain separate.
+
 ## Local verification
 
 Run `python3 scripts/local-heavy-work.py status` first. Use the gated private archive and three guarded Prisma generations from [owner API verification](association-owner-api.md#local-verification). Include `tests/dearbuild-association` in the archive. Include `tests/dearbuild-association/*.ts` and `lib/ops/process-diagnostics.ts` in its strict TypeScript configuration. Run the following in the same disposable archive before the existing regression commands.

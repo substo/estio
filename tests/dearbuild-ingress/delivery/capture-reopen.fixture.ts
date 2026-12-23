@@ -106,7 +106,8 @@ export async function captureReopen(t: TestContext, fixture: Awaited<ReturnType<
       const action = JSON.parse(bytes.toString()).action;
       actions.push(action);
       const allowed = path === filing ? ["review"] : ["recent-review-notes", "read-review-note"];
-      const exact = action === "recent-review-notes" ? { action } : { action, eventId: expected.eventId };
+      const exact = action === "recent-review-notes" ? { action }
+        : { action, eventId: expected.eventId, ...(action === "review" && { compare: true }) };
       const pin = corrections && path === filing && h["x-dearbuild-routing"] === "pin-v1"
         ? pinCommand.parse(JSON.parse(bytes.toString())) : undefined;
       if (h.referer !== origin + workspace || (pin ? pin.eventId !== expected.eventId :

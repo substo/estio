@@ -11,6 +11,8 @@ import { associationCommandFor, associationDisabled, associationHistoryFor, asso
   associationReviewFor } from "../../lib/build/review-note-association-api";
 import { reviewNoteFeaturesFor } from "../../lib/build/review-note-features-api";
 import { routingStatusFor } from "../../lib/build/routing-owner-status-api";
+import { pinResponseFor } from "../../lib/build/review-pin-api";
+import { auditResponseFor } from "../../lib/build/routing-audit-api";
 import { scanSources, sourceFileId } from "../../lib/build/scanner";
 import { buildTestAdmin, buildTestDatabase } from "../../lib/build/test-postgres";
 
@@ -71,9 +73,13 @@ function build(t: TestContext) {
   return { cwd, env };
 }
 
-async function start(t: TestContext, fixture: ReturnType<typeof build>, dbUrl: string, enabled: boolean, observe = true) {
+async function start(t: TestContext, fixture: ReturnType<typeof build>, dbUrl: string, enabled: boolean,
+  { observe = true, lookup = false } = {}) {
   const env = { ...fixture.env, DATABASE_URL: dbUrl, DIRECT_URL: dbUrl, DEARBUILD_REVIEW_ENVIRONMENT: "production",
     PROCESS_ROLE: observe ? "web" : "all", DEARBUILD_OWNER_MEMORY_ENABLED: "1", SUBSTO_APP_HOSTS: "substo.com",
+    ...(lookup && { DEARBUILD_OWNER_LOOKUP_ONLY: "1", DEARBUILD_OWNER_HISTORY_ENABLED: "1",
+      DEARBUILD_OWNER_FILING_ENABLED: "1", DEARBUILD_OWNER_PIN_CORRECTIONS_ENABLED: "1",
+      DEARBUILD_OWNER_ROUTING_READ_ENABLED: "1", DEARBUILD_OWNER_ROUTING_AUDIT_ENABLED: "1" }),
     ...(enabled && { DEARBUILD_ASSOCIATION_REVIEW_KEY: randomBytes(32).toString("hex") }) };
   const server = spawn(process.execPath, [cli, "start", "-H", "localhost", "-p", "0"], {
     cwd: fixture.cwd, env, stdio: ["ignore", "pipe", "inherit"],
@@ -160,7 +166,7 @@ test("owner filing and Saved comments on stock Next production dispatch", async 
   }, admin);
 
   await t.test("the listener URL alone never authorizes a request", async t => {
-    const send = await start(t, fixture, url, true, false);
+    const send = await start(t, fixture, url, true, { observe: false });
     assert.equal((await send(review)).status, 403);
   });
   await t.test("only an authorized owner sees the disabled response", async t => {
@@ -254,6 +260,62 @@ test("owner filing and Saved comments on stock Next production dispatch", async 
         target: { ...command.target, comparison: "matched" } }, delivery: { state: "unknown", reason: "no-evidence" } });
     });
 
+    await t.test("the listener distinguishes pin corrections and routing feedback from filing and delivery", async t => {
+      const request = await start(t, fixture, url, true, { lookup: true });
+      const pin = { "x-dearbuild-routing": "pin-v1" };
+      const audit = { "x-dearbuild-routing": "audit-v1" };
+      const readPin = { action: "read-pin", eventId } as const;
+      const readAudit = { action: "read-routing-feedback", eventId } as const;
+      assert.equal((await send(readPin, pin)).status, 404);
+      assert.equal((await send(readAudit, audit)).status, 404);
+      const [placement, feedback] = await Promise.all([request(readPin, pin), request(readAudit, audit)]);
+      assert.deepEqual([placement.status, feedback.status], [200, 200]);
+      assert.equal(placement.cache, "private, no-store");
+      assert.equal(feedback.cache, "private, no-store");
+      assert.deepEqual(pinResponseFor(readPin).parse(JSON.parse(placement.body)).history, []);
+      assert.deepEqual(auditResponseFor(readAudit).parse(JSON.parse(feedback.body)).history, []);
+      const correction = { action: "correct-pin", eventId, expectedRevision: 0, changeId: randomUUID(),
+        target: "studio.library.search", controlVersion: 1 } as const;
+      const report = { action: "record-routing-feedback", eventId, expectedRevision: 0, changeId: randomUUID(),
+        classificationRevision: 1, comparison: "matched", reportedAdvice: "idea", assessment: "right",
+        sequence: 0, attemptFiling: 0, delivery: "no-evidence" } as const;
+      const rejected: Changes[] = [
+        { "x-forwarded-port": null }, { "user-agent": "anonymous" }, { "user-agent": "second" },
+        { "x-dearbuild-routing": ["pin-v1", "audit-v1"] }, { "x-dearbuild-routing": "unknown" },
+      ];
+      for (const [body, marker, other] of [[correction, pin, audit], [report, audit, pin]] as const) {
+        assert.equal((await request(body, other)).status, 400);
+        assert.equal((await request(body)).status, 400);
+        assert.equal((await request(body, { "x-dearbuild-routing": "v1" })).status, 404);
+        // Even a valid body for the substituted operation cannot cross dispatch.
+        assert.equal((await request(body, { ...other, "user-agent": "replace-operation" })).status, 403);
+        assert.equal((await request(review, { ...marker, "user-agent": "remove-operation" })).status, 403);
+        for (const denied of rejected) {
+          assert.equal((await request(body, { ...marker, ...denied })).status, 403);
+        }
+      }
+      assert.equal(await db.buildReviewPinCorrection.count(), 0);
+      assert.equal(await db.buildRoutingAudit.count(), 0);
+      const save = async () => {
+        const placed = await request(correction, pin);
+        const rated = await request(report, audit);
+        assert.deepEqual([placed.status, rated.status], [200, 200]);
+        const first = pinResponseFor(correction).parse(JSON.parse(placed.body));
+        const second = auditResponseFor(report).parse(JSON.parse(rated.body));
+        assert.equal(first.receipt?.target, correction.target);
+        assert.equal(second.receipt?.assessment, report.assessment);
+        return [first, second];
+      };
+      const results = await save();
+      assert.deepEqual(await save(), results);
+      assert.deepEqual(pinResponseFor(readPin).parse(JSON.parse((await request(readPin, pin)).body)).history, results[0].history);
+      assert.deepEqual(auditResponseFor(readAudit).parse(JSON.parse((await request(readAudit, audit)).body)).history, results[1].history);
+      assert.equal(await db.buildReviewPinCorrection.count(), 1);
+      assert.equal(await db.buildRoutingAudit.count(), 1);
+      assert.equal(await db.buildRoutingAttempt.count(), 0);
+      assert.equal(await db.buildJob.count(), 0);
+      assert.deepEqual(await db.buildReviewNote.findMany(), [note]);
+    });
     sql("-c", `UPDATE "BuildProjectMember" SET "revokedAt"=now() WHERE "userId"='owner'`);
     assert.equal((await send({ action: "read-review-note-routing", eventId }, {}, memoryPath)).status, 403);
     assert.equal((await send(command)).status, 403);

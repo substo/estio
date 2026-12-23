@@ -12,6 +12,12 @@ export function clerkMiddleware(callback: (auth: object, req: NextRequest) => Pr
       case "redirect": return NextResponse.redirect(new URL("/other", req.url));
       case "changed": return NextResponse.rewrite(req.url + "?other=1");
       case "identical": return NextResponse.rewrite(req.url, { request: { headers } });
+      case "remove-operation":
+        headers.delete("x-dearbuild-routing");
+        return NextResponse.next({ request: { headers } });
+      case "replace-operation":
+        headers.set("x-dearbuild-routing", headers.get("x-dearbuild-routing") === "pin-v1" ? "audit-v1" : "pin-v1");
+        return NextResponse.next({ request: { headers } });
       default: return NextResponse.next({ request: { headers } });
     }
   };

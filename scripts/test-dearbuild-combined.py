@@ -30,7 +30,7 @@ suites = [
     "app/(main)/dearbuild/*.test.ts", "tests/dearbuild-picker/*.browser.test.ts",
     "tests/dearbuild-capture/*.browser.test.ts", "lib/build/*.test.ts",
     "scripts/build/*.test.ts", "scripts/build/projects/*.test.ts", "scripts/deploy-review-admission.db.test.ts",
-    "lib/auth/dearbuild-product-routing.test.ts", "lib/auth/host-brand.test.ts",
+    "lib/auth/dearbuild-product-routing.test.ts", "lib/auth/host-brand.test.ts", "lib/auth/association-ingress.test.ts",
     "lib/auth/host-routing-policy.test.ts", "lib/auth/estio-public-site-policy.test.ts",
     "lib/website-redirects/editor-path.test.ts", "lib/website-redirects/policy.test.ts",
     "lib/website/action-authority.test.ts", "lib/website/knowledge-publication.test.tsx",
@@ -38,6 +38,10 @@ suites = [
     "lib/studio/library-search-policy.test.ts", "app/(main)/studio/_components/library-browse.test.tsx",
     "app/(main)/studio/_components/library-auto-enrich.test.ts",
 ]
+# The listener fixture compiles its own small Next application. Run it explicitly.
+listener = "tests/dearbuild-association/runtime.test.ts"
+if listener in sys.argv[1:]:
+    suites.append(listener)
 with tempfile.TemporaryDirectory(dir="/tmp", prefix="dearbuild-suite.") as folder:
     root = Path(folder).resolve(strict=True)
     archive = subprocess.check_output([*git, "archive", head, "--", "tests/dearbuild-*", "lib", "app",
