@@ -3,7 +3,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { z } from "zod";
-import { heldEditReport, report, validatePlan, revision, routes, taskBranch, taskLaunchTitle, type Route, type Workflow } from "../../lib/build/chat-task";
+import { heldEditReport, report, unchangedTaskReport, validatePlan, revision, routes, taskBranch, taskLaunchTitle, type Route, type Workflow } from "../../lib/build/chat-task";
 import { localGit } from "../../lib/build/worker-diagnostics";
 import { readPrivateJson, writePrivateJson } from "../../lib/build/worker-storage";
 import type { Assignment } from "../../lib/build/owner-chat-protocol";
@@ -114,6 +114,16 @@ export function verifyRemote(checkout: string, branch: string, head: string) {
   check(!read.error && read.status === 0 && read.stdout === head + "\t" + ref + "\n");
 }
 
+// Replans retain the first base. Compare the complete trees independently
+// of the model's report, diff drivers, rename detection and ignored paths.
+export function taskHasChanges(w: Workflow, checkout: string, head: string) {
+  const start = revision.parse(w.base);
+  check(revision.parse(w.head) === head);
+  localGit(checkout, "merge-base", "--is-ancestor", start, head);
+  const tree = (commit: string) => revision.parse(localGit(checkout, "rev-parse", "--verify", commit + "^{tree}").trim());
+  return tree(start) !== tree(head);
+}
+
 export function taskResult(w: Workflow, checkout: string, branch: string, before: string, after: string, text: string) {
   let value: unknown;
   try { value = JSON.parse(text.trim().replace(/^```(?:json)?\s*|\s*```$/g, "")); }
@@ -158,6 +168,8 @@ export function taskResult(w: Workflow, checkout: string, branch: string, before
   const result = parsed.data;
   const head = revision.parse(after);
   check(head === before);
+  if (w.stage === "verify" && result.ok && !taskHasChanges(w, checkout, head))
+    return { head, result: unchangedTaskReport };
   if (w.stage === "push" && result.ok) verifyRemote(checkout, branch, head);
   return { head, result };
 }

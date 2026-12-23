@@ -144,6 +144,17 @@ export function revisionRequest(w: Workflow, stopped = false, saved?: {version:s
     options: { ...w.options, models:saved?.models ?? w.options.models, mode: "review", execution: "adaptive", push: false } };
 }
 
+// The relay records this instead of a passing model report when all the edits
+// together leave the original Git tree intact. More tests on the same pair of
+// immutable commits cannot recover a missing change.
+export const unchangedTaskReport: Report = {
+  ok:false, steps:[],
+  what:"The final files match the start of this task.",
+  why:"The edits left no change to publish.",
+  how:"Explain the missing change and request a revised plan in this chat.",
+  checks:"The Mac compared the original and final Git trees. Push is blocked.",
+};
+
 // A retry is an explicit owner action, never a continuation of automatic work.
 // A stopped check requires separate proof that the server released no prompt.
 export function verificationRequest(w: Workflow, stopped = false) {
@@ -154,6 +165,7 @@ export function verificationRequest(w: Workflow, stopped = false) {
   if (stopped) {
     if (w.result || w.modelReported || w.delegation) return;
   } else if (w.result?.ok !== false || w.result.question || !validatePlan(w,w.result) ||
+      (w.result.what === unchangedTaskReport.what && w.result.checks === unchangedTaskReport.checks) ||
       (needsChild(w) && w.delegation !== "confirmed")) return;
   return {stage:"verify", recheck:true, head:w.head, route:w.route} as const;
 }

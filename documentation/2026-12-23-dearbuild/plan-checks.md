@@ -9,6 +9,33 @@
 
 Autonomous tasks use the same checks. A successful first verification can proceed to an authorized automatic push. A failed verification ends automatic progress. A deployment request still needs separate approval.
 
+## When edits cancel each other
+
+The Mac checks the original task commit and the final commit, even after a revised plan. Two successful steps can cancel each other. When the final files match the starting files, a passing model report becomes a failed check. Work keeps the commits and reports the failure. Automatic push stops.
+
+Open the task in **Chats**. Choose **Explain and replan**. Describe the missing change. Review the revised steps and models before further edits. The task keeps the same conversation, checkout and original base. The new plan needs a fresh approval. Automatic push stays off. Repeating the checks on those same commits cannot restore the change.
+
+The [Mac check](../../scripts/build/chat-task-bridge.ts) verifies the exact head, ancestry and both Git tree IDs. File content and tracked modes count. A change to the commit message alone cannot pass. A difference alone cannot establish that the feature works. The normal verification, model, approval and release checks still apply.
+
+The relay repeats the comparison before requesting any push or deployment prompt. This also covers earlier passing receipts on the new relay. Missing commits or invalid ancestry stop the handoff. The check cannot withdraw a prompt already delivered. An earlier relay lacks this check. Replace only an idle relay following the [rollout procedure](../2026-12-21-dearbuild/relay-rollout.md).
+
+### Complete task comparison checks · 23 December 2026
+
+Before the fix, the [phone test](../../app/%28main%29/dearbuild/owner-task-net-change.browser.test.ts) recorded four answered turns and a fifth queued push. Two commits restored the original tracked files. The simulated model reported a pass. With the fix, the four answered turns remained, verification failed and no push entered the queue. The owner revised the plan in the original conversation with automatic push disabled.
+
+The [relay cases](../../scripts/build/chat-task-bridge.test.ts) also covered a real change, a missing commit, invalid ancestry, a different head and a stale approval. Both Mac permission modes withheld the publication prompt. Tests used local Git repositories, simulated T3 and remote responses, offline Chrome and disposable PostgreSQL.
+
+The isolated combination of tree `590129feb6a26a66075bd8857d1b0af44e7ad701` and shortcut `a2b2652f4` passed 99 tests in 30 files with zero skips. Focused strict TypeScript passed for 181 inputs and imports. The relay bundle passed the Node syntax check. No live relay update or deployment ran.
+
+Run the same selection from a checkout containing both changes.
+
+```sh
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 10 python3 -B scripts/test-dearbuild-combined.py \
+  scripts/build/{chat-task-bridge,chat-preflight,chat-result,chat-active,chat-delegation,chat-inquiry}.test.ts \
+  lib/build/{chat-task-checks,owner-chat.db}.test.ts \
+  'app/(main)/dearbuild/'{owner-change-history,owner-chat,owner-dashboard,owner-chat-tasks,owner-task-relay,owner-task-net-change,owner-task-recovery,owner-task-recheck,owner-task-autonomous,owner-task-finish-local,owner-task-invalid-edit,owner-task-invalid-verification,owner-task-verify-setup,owner-task-branch-check,owner-task-branch-mismatch,owner-task-branch-outage,owner-task-lost-reply,owner-task-late-result,owner-task-late-read,owner-task-publication,owner-task-queued-publication,owner-task-failed-handoff}.browser.test.ts
+```
+
 ## Recover an unreadable edit report
 
 If a direct edit finishes without a usable report, DearBuild stops the task. It shows the local commit or states that the commit did not change. Choose **Request a new plan** on Home or in Chats. The planner must inspect the full local change and propose the remaining steps. Check the revised plan and models before approving. Verification covers the full change from the original base. Review earlier edits before a separate push or release request.

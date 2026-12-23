@@ -14,7 +14,7 @@ import { planningContext } from "./plan-context";
 import { isPilotRepository, localGit } from "../../lib/build/worker-diagnostics";
 import { privateDirectory, readPrivateJson, writePrivateJson } from "../../lib/build/worker-storage";
 
-import { prepareTask, RemoteReadUnavailable, taskResult, verifyRemote, verifySelection } from "./chat-task-bridge";
+import { prepareTask, RemoteReadUnavailable, taskHasChanges, taskResult, verifyRemote, verifySelection } from "./chat-task-bridge";
 import type { InterruptRun } from "./t3-mcp";
 import { taskBranch, mayInterrupt, needsChild, requiresSubagents, requiredRoutes, reportText, routeIds, routes } from "../../lib/build/chat-task";
 
@@ -348,6 +348,9 @@ async function poll(config:Connection, call:Call, relay:Relay, receiptKey?:strin
       dest = { thread: prepared.thread, branch: prepared.branch, run: prepared.run, count: prepared.count,
         model: prepared.model, runtimeMode: prepared.runtimeMode, task: true };
       await inspect(project, call, dest, false, "binding" in prepared ? prepared.setup : undefined);
+      // Older relays accepted a successful model report even if the edits
+      // cancelled each other. Check before releasing any publication prompt.
+      if (w.stage === "push" || w.stage === "ship") verify(taskHasChanges(w, project.checkout, start.head));
       if (w.stage === "ship") verifyRemote(project.checkout, dest.branch, start.head);
     } else dest = await destination(config, call, task, binding);
     await inspect(project, call, dest);

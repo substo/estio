@@ -239,6 +239,39 @@ test("only direct approved edits can hold an unreadable or contradictory result 
   assert.throws(()=>run("bad"));
 });
 
+test("verification checks the whole task against its original tree after revisions", t => {
+  const {checkout, git, commit} = taskRepo(t);
+  const head = () => git("-C",checkout,"rev-parse","HEAD");
+  const base = head();
+  const w: Workflow = {...planned(), stage:"verify", base, head:base,
+    steps:response.steps, index:1, modelPlan:response.modelPlan, route:"astra-low"};
+  const success = JSON.stringify({...response,steps:[],modelPlan:undefined,checks:"Tests passed"});
+  const verify = (start=base) => taskResult({...w, base:start, head:head()}, checkout, "", head(), head(), success);
+  writeFileSync(checkout+"/first.txt","temporary change\n");
+  git("-C",checkout,"add","first.txt");
+  commit(checkout);
+  const middle = head();
+  assert.equal(verify().result.ok,true);
+  git("-C",checkout,"rm","first.txt");
+  commit(checkout);
+  assert.notEqual(head(),base);
+  assert.equal(verify(middle).result.ok,true);
+  assert.throws(() => verify("f".repeat(40)));
+  assert.throws(() => taskResult({...w,base:head(),head:middle},checkout,"",middle,middle,success));
+  assert.throws(() => taskResult({...w,head:middle},checkout,"",head(),head(),success));
+  const outcome = verify();
+  assert.equal(outcome.result.ok,false);
+  const stopped = {...w,...outcome};
+  assert.equal(nextCommand(stopped),undefined);
+  assert.throws(() => advance({stage:"push",head:head()},stopped,true));
+  assert.throws(() => advance({stage:"verify",head:head(),route:w.route,recheck:true},stopped));
+  const revised = advance(revisionRequest(stopped)!,stopped);
+  assert.equal(revised.base,base);
+  assert.equal(revised.head,head());
+  assert.equal(revised.options.push,false);
+  assert.equal(revised.options.mode,"review");
+});
+
 test("an unreadable verification on the expected commit blocks push and requires fresh owner review", () => {
   const head = "a".repeat(40), other = "b".repeat(40);
   const w: Workflow = {...planned(), stage:"verify", head, base:other,
@@ -265,7 +298,7 @@ test("an unreadable verification on the expected commit blocks push and requires
     assert.throws(() => taskResult(w, "", "", head, other, text));
     assert.throws(() => taskResult(w, "", "", other, other, text));
   }
-  assert.equal(taskResult(w, "", "", head, head, JSON.stringify(valid)).result.ok, true);
+  assert.throws(() => taskResult(w, "", "", head, head, JSON.stringify(valid)));
 });
 
 test("an unusable planning reply permits only a new owner-reviewed plan on the same clean head", () => {
@@ -459,7 +492,7 @@ test("One isolated task across models, delegated work and restart in " + runtime
       assert.equal(input.completion.executedModel,undefined);
       assert.equal(input.completion.delegation,count===3 ? "confirmed":undefined);
       const {head,result}=input.completion;
-      const done={...current,head,result,delegation:input.completion.delegation,modelPlan:result.modelPlan??current.modelPlan,steps:current.stage==="plan"?result.steps:current.steps};
+      const done={...current,head,base:current.base??head,result,delegation:input.completion.delegation,modelPlan:result.modelPlan??current.modelPlan,steps:current.stage==="plan"?result.steps:current.steps};
       if (current.stage!=="ship") current=advance(nextCommand(done)!,done,current.stage!=="push");
     }
     return {ok:true};
@@ -612,6 +645,12 @@ test("One isolated task across models, delegated work and restart in " + runtime
   assert.equal(childSettings,3,"check before reading, answering and accepting delegated work");
   assert.equal(opens,1);
   assert.equal(git("-C",checkout,"rev-parse","HEAD"),git("-C",root,"rev-parse","HEAD"));
+  // A stale passing receipt must not obtain a push or release prompt.
+  for (const stage of ["push","ship"] as const) {
+    await assert.rejects(poll({...current,stage,base:current.head}),/Unverified DearBuild connection or result/);
+    assert.equal(released,4);
+    assert.equal(count,4);
+  }
   // A prior run can report completion while background work is still active.
   for (const source of ["t3_thread_list", "t3_thread_read"]) {
     const busy = async (tool: string, args: Record<string,unknown>) => {
