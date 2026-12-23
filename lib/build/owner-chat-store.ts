@@ -17,7 +17,7 @@ import { reviewScopes } from "./owner-scope-review";
 import { type TaskAccess, handoffReviewHeader, fullRequestHeader, taskAccessHeader, needsProduct, revisionMessage, updateProductMessage, selectionMessage, scopeMessage, scopeReviewHeader, linkedCommits, linkedCommitsHeader, releaseGapsHeader, pushPublicationHeader, inclusionHeader, reviewedEditHeader, activityHeader, relatedCounts, relatedWorkHeader, existingTask, taskWording, researchExcerpt, taskDefaults, chatGuidance, chatModel, chatSnapshot, type ChatRequest, type ExistingTask, type ContextChange } from "./owner-chat-api";
 import { reopenHeader, settlementDetailHeader, settlementHeader, settlementHold, type SettlementHold } from "./owner-chat-api";
 import { chatPrompt, reopenJob, settlementJob, chatAssignment, type PreflightRequest, type RelayRequest } from "./owner-chat-protocol";
-import { heldEditReport, handoffRequest, executionChecks, failedExecutionChecks, mayInterrupt, separatePublicationHead, delayedTaskLabel, failedReleaseHead, unconfirmedPushHead, unconfirmedReleaseHead, pushCheck, releaseCheck, missingChildEvidence, needsChild, requiresSubagents, advance, conversationLimit, revisionRequest, turnsNeeded, canAutomate, requiredRoutes, validatePlan, nextCommand, reportText, routes, taskText, workflow, type Workflow, type Route } from "./chat-task";
+import { heldEditReport, handoffRequest, executionChecks, failedExecutionChecks, mayInterrupt, separatePublicationHead, delayedTaskLabel, failedReleaseHead, unconfirmedPushHead, unconfirmedReleaseHead, pushCheck, releaseCheck, completedPush, missingChildEvidence, needsChild, requiresSubagents, advance, conversationLimit, revisionRequest, turnsNeeded, canAutomate, requiredRoutes, validatePlan, nextCommand, reportText, routes, taskText, workflow, type Workflow, type Route } from "./chat-task";
 import { taskPrompt, changes, publishedLookup, readPublicationStatus } from "./chat-task-server";
 
 type Tx = Prisma.TransactionClient;
@@ -105,6 +105,8 @@ function taskStatus(value: Turn["workflow"], status: string, wasPublished?: (com
     return status==="sending" ? {state:"running",label:"Waiting for T3 to stop"} : attention("Stop unconfirmed");
   if (w.interrupt==="expired" && status==="sending") return attention("Stop expired · Further steps paused");
   if (w.cancelled) return {state:"done", label:"Cancelled before delivery"};
+  if (status==="answered" && w.stage==="push" && w.declined && w.result?.ok)
+    return {state:"done", label:"Finished after push"};
   if (w.head && ((status === "answered" && w.stage === "push" && w.result?.ok) ||
       (status === "blocked" && (w.stage === "ship" || w.stage==="push"))) && wasPublished?.(w.head))
     return attention("Review published change");
@@ -465,18 +467,21 @@ function unsentPrerequisite(includeHandoffs=false) {
 // Recheck the uninterrupted edit sequence both when queuing a handoff and
 // before releasing the prompt. A missing receipt must not undo verification.
 async function matchesHandoff(tx: Tx, owner: Identity, threadId: string, last: number,
-  policy: string, app: Turn["app"], task: Workflow, remote?: string) {
-  const minimum = task.steps.length + (task.stage === "ship" ? 2 : 1) + Number(!!task.modelPlan);
+  policy: string, app: Turn["app"], task: Workflow, context?: {remote:string} | {closeBranch:true}) {
+  const closingPush = context && "closeBranch" in context;
+  const afterPush = task.stage === "ship" || closingPush;
+  const minimum = task.steps.length + (afterPush ? 2 : 1) + Number(!!task.modelPlan);
   const count = task.modelPlan ? await planSpan(tx,owner,threadId,last) : minimum;
   if (!task.head || !task.base || !task.steps.length || count < minimum || count > conversationLimit) return false;
-  const rows = await tx.$queryRaw<(Pick<Turn,"ordinal"|"t3Thread"|"t3Run"|"status"|"workflow"|"question"|"answer"|"productId"|"revision"> & {unsent:boolean})[]>`
-    SELECT ordinal,"t3Thread","t3Run",status,workflow,question,answer,"productId",revision,${unsentPrerequisite(true)} AS unsent FROM "BuildChatTurn" v
+  const rows = await tx.$queryRaw<(Pick<Turn,"ordinal"|"t3Thread"|"t3Run"|"status"|"workflow"|"question"|"answer"|"productId"|"revision"|"taskAccess"> & {unsent:boolean})[]>`
+    SELECT ordinal,"t3Thread","t3Run",status,workflow,question,answer,"productId",revision,"taskAccess",${unsentPrerequisite(true)} AS unsent FROM "BuildChatTurn" v
     WHERE ${scope(owner)} AND "threadId"=${threadId}::uuid AND "accountVersion"=${owner.accountVersion}
       AND app=${app} AND policy=${policy} AND ordinal<=${last}
     ORDER BY ordinal DESC LIMIT ${count} FOR SHARE`;
   const delivered=rows.filter(row=>!row.unsent);
-  const thread = remote ?? delivered[0]?.t3Thread;
+  const thread = context && "remote" in context ? context.remote : delivered[0]?.t3Thread;
   const repeated=rows[0]?.unsent;
+  if (closingPush && (task.stage!=="push" || repeated || delivered.some(row=>row.taskAccess!==rows[0].taskAccess))) return false;
   if (repeated && task.automatic) return false;
   if (!thread || rows.length !== count || delivered.length < minimum ||
       rows.some((row,i) => row.ordinal !== last-i || (!row.unsent && (row.t3Thread !== thread || !row.t3Run)) ||
@@ -491,10 +496,10 @@ async function matchesHandoff(tx: Tx, owner: Identity, threadId: string, last: n
   }
   if (task.modelPlan && receipts.some(({workflow:w},i) => !w ||
       (!rows[i].unsent && (!w.result || reportText(w.result)!==rows[i].answer)))) return false;
-  const proof = task.stage === "ship" ? releaseCheck(receipts) : pushCheck(receipts);
+  const proof = closingPush ? completedPush(receipts) : afterPush ? releaseCheck(receipts) : pushCheck(receipts);
   if (!proof || proof.head !== task.head || proof.base !== task.base || (task.modelPlan && !proof.planned)) return false;
   // Closing a verified task records the owner's choice without requesting a handoff.
-  if (task.stage === "verify") return true;
+  if (task.stage === "verify" || closingPush) return true;
   // Both enqueue and prompt release pass here. A keeper may have published
   // the exact head since the owner opened the page or since the last poll.
   return (task.stage === "push" && !repeated) || !(await publishedLookup())(task.head);
@@ -992,7 +997,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
           AND policy=${config.policy} AND status='queued' AND claim IS NULL AND workflow IS NOT NULL`;
       requireCurrent(count === 1);
     }
-    if (input.action === "finish-local" || input.action === "close-failed") {
+    if (input.action === "finish-local" || input.action === "finish-branch" || input.action === "close-failed") {
       requireCurrent(follow && config.tasks);
       // Replans and verification retries lock the first turn before the
       // latest. Take our history read lock in the same order. A competing
@@ -1010,15 +1015,19 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
       if (input.action==="close-failed") {
         requireCurrent(w.stage===input.stage && !w.result.ok && !last.askInput);
         await readExecutionChecks(tx,last,last.t3Thread,last.taskAccess ?? undefined,true);
+      } else if (input.action==="finish-branch") {
+        requireCurrent(w.stage==="push" && w.result.ok && !last.askInput && validatePlan(w,w.result));
       } else requireCurrent(w.stage==="verify" && w.result.ok);
       const [later] = await tx.$queryRaw<{id:string}[]>`SELECT id FROM "BuildChatTurn"
         WHERE "threadId"=${last.threadId}::uuid AND ordinal>${last.ordinal} LIMIT 1`;
       requireCurrent(!later);
       if (!w.declined) {
-        if (input.action==="finish-local")
-          requireCurrent(await matchesHandoff(tx,o,last.threadId,last.ordinal,config.policy,last.app,w));
+        const pushed=input.action==="finish-branch";
+        if (input.action==="finish-local" || pushed)
+          requireCurrent(await matchesHandoff(tx,o,last.threadId,last.ordinal,config.policy,last.app,w,pushed ? {closeBranch:true} : undefined));
+        // Work uses the push timestamp to order releases. Closing is not another push.
         await tx.$executeRaw`UPDATE "BuildChatTurn" SET workflow=workflow || '{"declined":true}'::jsonb,
-          updated=clock_timestamp() WHERE id=${last.id}::uuid`;
+          updated=CASE WHEN ${pushed} THEN updated ELSE clock_timestamp() END WHERE id=${last.id}::uuid`;
       }
     }
     if (input.action === "close-request") {
@@ -1125,7 +1134,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
     const supportsSettlement=follow && config.tasks && request?.headers.get(settlementHeader)==="v1";
     if(input.action==="settle-task") requireCurrent(supportsSettlement);
     if(supportsSettlement && (input.action==="read" || input.action==="settle-task" || input.action==="finish-local" ||
-      input.action==="close-failed" || input.action==="decline" || input.action==="close-request" || input.action==="cancel")) {
+      input.action==="finish-branch" || input.action==="close-failed" || input.action==="decline" || input.action==="close-request" || input.action==="cancel")) {
       const [first]=await tx.$queryRaw<FirstTurn[]>`SELECT ${settlementColumns} FROM "BuildChatTurn" f
         WHERE ${scope(o)} AND "threadId"=${input.threadId}::uuid AND ordinal=1 AND workflow IS NOT NULL
           AND EXISTS (SELECT FROM "BuildChatTurn" t WHERE t."threadId"=f."threadId"
@@ -1293,7 +1302,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
       (activityCheck && threads.some(pending));
     const recent = config.tasks && !pendingRead && !activeOnly && !settlementOnly && !linked ? await changes(await changeRows(tx, o, releaseRead === "v2"), {
       inclusion, reviewed, head: latest?.stage === "ship" && newest?.status === "answered" && latest.result?.ok ? latest.head :
-        input.action === "read" && releaseRead ? unconfirmedReleaseHead(turns) ??
+        (input.action === "read" || input.action === "finish-branch") && releaseRead ? unconfirmedReleaseHead(turns) ??
           (pushPublication ? unconfirmedPushHead(turns) : undefined) ??
           (follow ? failedReleaseHead(turns) : undefined) ??
           (releaseRead === "v2" && (newest?.status!=="blocked" || latest?.stage!=="push" || retry)
@@ -1764,7 +1773,7 @@ export async function relayChat(input: RelayRequest, config: Policy, access?: Ta
         turn.workflow.directOnly=true;
       }
       if (turn.workflow?.stage === "push" || turn.workflow?.stage === "ship")
-        requireCurrent(await matchesHandoff(tx, turn, turn.threadId, turn.ordinal-1, turn.policy, turn.app, turn.workflow, input.thread));
+        requireCurrent(await matchesHandoff(tx, turn, turn.threadId, turn.ordinal-1, turn.policy, turn.app, turn.workflow, {remote:input.thread}));
       const guidance = turn.workflow?.guidance;
       const expected = turn.workflow ? guidance?.version : chatStamp.exec(turn.evidence)?.[1];
       if (expected) {

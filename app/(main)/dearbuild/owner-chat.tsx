@@ -8,7 +8,7 @@ import type { PlanningOffer } from "@/lib/build/routing-clarification-api";
 import { LibrarySample } from "./library-sample";
 import { matchesLibraryRule } from "@/lib/build/library-check-api";
 import { askLaunchTitle, chatRequest, researchExcerpt, taskWording, type TaskDefaults } from "@/lib/build/owner-chat-api";
-import { advance, pushCheck, failedExecutionChecks, conversationLimit, defaults, delayedTaskLabel, labels, routeLabel, routes, taskLaunchTitle, taskText, type Command, type Preferences } from "@/lib/build/chat-task";
+import { advance, pushCheck, completedPush, taskBranch, failedExecutionChecks, conversationLimit, defaults, delayedTaskLabel, labels, routeLabel, routes, taskLaunchTitle, taskText, type Command, type Preferences } from "@/lib/build/chat-task";
 import { PlanRuleCheck } from "./owner-plan-rules";
 import { UpdatedTaskProduct } from "./owner-task-product";
 import { planRules } from "./plan-rule-comparison";
@@ -467,12 +467,17 @@ export function OwnerChat({ attentionHost, ruleRecorded, planning, cancelPlannin
     if (turn.status==="answered" && turns?.at(-1)?.id===turn.id && w.head &&
         (w.stage==="implement" || w.stage==="verify") && failedExecutionChecks(turns.slice(0,-1),w,turn.question)) {
       const {head,stage}=w;
-      return <FinishLocal key={"close-" + turn.id} failed head={head} disabled={staleDetail || !!session.busy || session.recovery}
+      return <FinishTask key={"close-" + turn.id} failed head={head} disabled={staleDetail || !!session.busy || session.recovery}
         finish={()=>void session.closeFailed(id,turn.id,head,stage)} />;
+    }
+    if (w.stage==="push" && w.head && w.modelPlan && turns?.at(-1)?.id===turn.id && completedPush(turns)?.planned) {
+      const head=w.head;
+      return <FinishTask key={"branch-"+turn.id} branch={taskBranch(id)} head={head} disabled={staleDetail || !!session.busy || session.recovery}
+        finish={()=>void session.finishBranch(id,turn.id,head)} />;
     }
     if (w.stage === "verify" && w.head && w.modelPlan && turns && pushCheck(turns)?.planned) {
       const head=w.head;
-      return <FinishLocal key={"finish-" + turn.id} head={head} disabled={staleDetail || !!session.busy || session.recovery}
+      return <FinishTask key={"finish-" + turn.id} head={head} disabled={staleDetail || !!session.busy || session.recovery}
         finish={()=>void session.finishLocal(id,turn.id,head)} />;
     }
     if (!session.snapshot?.routes || w.stage !== "plan") return null;
@@ -1114,7 +1119,7 @@ const turnStatus: Record<ChatTurn["status"], string> = {
   blocked: "This request stopped before delivery to T3.",
 };
 
-function FinishLocal({head,disabled,finish,failed=false}:{head:string; disabled:boolean; finish:()=>void; failed?:boolean}) {
+function FinishTask({head,disabled,finish,failed=false,branch}:{head:string; disabled:boolean; finish:()=>void; failed?:boolean; branch?:string}) {
   const [confirm,setConfirm]=useState(false);
   const open=useRef<HTMLButtonElement>(null);
   const cancel=useRef<HTMLButtonElement>(null);
@@ -1124,14 +1129,15 @@ function FinishLocal({head,disabled,finish,failed=false}:{head:string; disabled:
     if(confirm && event.key==="Escape"){event.preventDefault();leave();}
   }}>
     <FormButton ref={open} size="sm" disabled={disabled} aria-expanded={confirm}
-      onClick={()=>setConfirm(!confirm)}>{failed ? "Close failed task" : "Finish locally"}</FormButton>
-    {confirm && <div role="group" aria-label={failed ? "Close without continuing" : "Finish without pushing"} className="space-y-2 rounded-lg bg-form-soft p-3 text-sm">
-      <p>{failed ? <>Close this task after the failure at <code>{head.slice(0,12)}</code>? Any local work stays on the Mac.</> :
+      onClick={()=>setConfirm(!confirm)}>{branch ? "Finish after push" : failed ? "Close failed task" : "Finish locally"}</FormButton>
+    {confirm && <div role="group" aria-label={branch ? "Finish without requesting deployment" : failed ? "Close without continuing" : "Finish without pushing"} className="space-y-2 rounded-lg bg-form-soft p-3 text-sm">
+      <p>{branch ? <>Close this task at <code>{head.slice(0,12)}</code> without requesting deployment? The pushed branch <code className="[overflow-wrap:anywhere]">{branch}</code> stays on GitHub.</> :
+        failed ? <>Close this task after the failure at <code>{head.slice(0,12)}</code>? Any local work stays on the Mac.</> :
         <>Keep commit <code>{head.slice(0,12)}</code> on the Mac and close this task without pushing?</>}
         {" "}The conversation stays in Chats. You cannot resume this task.</p>
       <div className="flex flex-wrap gap-2">
         <FormButton ref={cancel} size="sm" disabled={disabled} onClick={leave}>Keep open</FormButton>
-        <FormButton size="sm" disabled={disabled} onClick={()=>{leave();finish();}}>{failed ? "Confirm closure" : "Confirm finish"}</FormButton>
+        <FormButton size="sm" disabled={disabled} onClick={()=>{leave();finish();}}>{failed || branch ? "Confirm closure" : "Confirm finish"}</FormButton>
       </div>
     </div>}
   </div>;

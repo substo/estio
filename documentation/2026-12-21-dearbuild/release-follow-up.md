@@ -27,6 +27,16 @@ The [owner test](../../app/%28main%29/dearbuild/owner-chat-tasks.browser.test.ts
 python3 -B scripts/local-heavy-work.py run typecheck nice -n 10 python3 -B scripts/test-dearbuild-combined.py 'app/(main)/dearbuild/'{owner-chat-tasks,owner-task-recovery,owner-task-relay,owner-task-autonomous,owner-task-availability,owner-task-failed-handoff,owner-task-access,owner-task-lost-reply,owner-task-publication,owner-task-queued-publication,owner-task-model-setup,owner-task-late-result,owner-task-stop-verify}.browser.test.ts lib/build/{owner-chat.db,release-evidence}.test.ts scripts/build/chat-task-bridge.test.ts
 ```
 
+## Finish after push
+
+After a successful push, open the task on **Home** or in **Chats**. Choose **Finish after push**. Check the branch and commit. Choose **Confirm closure** to end the task. Choose **Keep open** if you might request deployment later.
+
+Closure is final. The branch stays on GitHub. **Work** keeps the original push time and verification. A separate publication or rollback remains visible. The task leaves **Needs you**. Eligible threads follow the [T3 settlement rules](../2026-12-23-dearbuild/thread-settlement.md).
+
+The server checks the owner, policy, account, task access, T3 runs and saved results through the successful push. A missing or uncertain push cannot qualify. Closure and deployment compete for the same turn. Only one can succeed. If the reply is lost, the browser checks the saved task. No release request, permission change or branch deletion is part of closure.
+
+The [branch test](../../app/%28main%29/dearbuild/owner-task-finish-branch.browser.test.ts) shares the [owner journey](../../app/%28main%29/dearbuild/owner-task-finish.test.fixture.ts) with the local finish test. Each runs in a separate process with disposable PostgreSQL. At 390 and 1440 pixels, offline Chrome checked keyboard cancellation, lost replies, push time, history and T3 settlement. A third case raced closure against deployment and checked revoked access. The [publication test](../../app/%28main%29/dearbuild/owner-task-publication.browser.test.ts) checked closure after a separate release and rollback. The tests simulated sign-in, GitHub and T3.
+
 ## Finish locally
 
 After verification, open the task on Home or in Chats. Check the commit and reported tests. Leave the task open if you might push it later. To end work on this task, choose **Finish locally** and check the commit again. Select **Confirm finish**. To cancel, press Escape or choose **Keep open**.

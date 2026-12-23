@@ -1249,7 +1249,10 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "reope
     assert.equal(await poll(),false);
     await page.clock.runFor(3500);
     if (scenario==="branch-recovered") await button("Request deployment").waitFor();
-    else assert.equal(await button("Request deployment").count(),0);
+    else {
+      assert.equal(await button("Request deployment").count(),0);
+      assert.equal(await button("Finish after push").count(),0);
+    }
     assert.equal(await button("Push task branch").count(),0);
     assert.deepEqual(origin.reads(),Array(failures+1).fill("refs/heads/"+branch));
     assert.equal(sent.length,4);
@@ -1368,6 +1371,14 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "reope
     // Old clients cannot see the new field. Replaying their original
     // approval must still fail after rollback.
     assert.equal((await post((await response).request().postDataJSON(),"v1")).status,409);
+    await button("Finish after push").click();
+    await button("Confirm closure").click();
+    await page.getByText("Finished after push. This task did not request deployment.",{exact:true}).waitFor({timeout:5000});
+    await status.getByText("Commit excluded in "+baseline.slice(0,12)).waitFor({timeout:5000});
+    const closed=chatSnapshot.parse(await (await post({action:"read",threadId:id},"v3")).json());
+    assert.equal(closed.thread?.publication?.head,changed);
+    assert.deepEqual(closed.threads[0].task,{state:"done",label:"Finished after push"});
+    assert.equal((await post((await response).request().postDataJSON(),"v3")).status,409);
     assert.equal(await poll(),false);
     assert.equal(await db.buildChatTurn.count(),4);
     assert.equal(sent.length,4);

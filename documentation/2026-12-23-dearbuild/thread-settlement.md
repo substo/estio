@@ -7,6 +7,7 @@ Leave an open task in T3 until you finish it in DearBuild. Settling in T3 change
 The updated Mac relay handles new coding tasks. It uses the original thread for planning, implementation, checks and handoff. The next idle poll can settle the thread after any of these events.
 
 - You decline a plan, close a failed request or choose **Finish locally**.
+- You confirm [Finish after push](../2026-12-21-dearbuild/release-follow-up.md#finish-after-push) for a successful branch push.
 - You cancel an unsent step after an earlier completed step, or T3 confirms a stop.
 - A successful release request has independent publication evidence for its commit.
 

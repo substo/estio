@@ -534,12 +534,22 @@ export function releaseCheck(turns: readonly Receipt[]) {
   return handoffCheck(turns, "ship");
 }
 
+// Only for displaying history and closing a task. A later guidance change
+// or closure cannot erase a push. Never use this to authorize deployment.
+export function completedPush(turns: readonly Receipt[]) {
+  const latest = turns.at(-1);
+  const w = latest?.workflow;
+  if (!latest || w?.stage !== "push" || !w.result?.ok || !validatePlan(w,w.result)) return;
+  if (!w.declined && !w.guidanceChanged) return releaseCheck(turns);
+  return releaseCheck([...turns.slice(0,-1), {...latest,workflow:{...w,declined:undefined,guidanceChanged:undefined}}]);
+}
+
 // A release keeper can publish a pushed branch independently. Use the same
 // verified edit sequence, without inventing a deployment request or receipt.
 export function separatePublicationHead(turns: readonly Receipt[]) {
   const latest = turns.at(-1);
   if (latest?.status==="blocked" && latest.workflow?.stage==="push") return pushCheck(turns)?.head;
-  if (latest?.workflow?.stage === "push") return releaseCheck(turns)?.head;
+  if (latest?.workflow?.stage === "push") return completedPush(turns)?.head;
   if (latest?.status === "blocked") return deliveryHead(turns);
 }
 

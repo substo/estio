@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { advance, defaults, executionChecks, failedExecutionChecks, heldEditReport, nextCommand, pushCheck, releaseCheck, verificationRequest, canAutomate,
-  secondReviewRequest, handoffRequest, separatePublicationHead, unconfirmedPushHead, unconfirmedReleaseHead,
+  secondReviewRequest, handoffRequest, completedPush, separatePublicationHead, unconfirmedPushHead, unconfirmedReleaseHead,
   routeIds, workflow, taskCommand, taskText, plannedRoutes, type Report, type Workflow } from "./chat-task";
 
 const first = "a".repeat(40);
@@ -294,6 +294,21 @@ test("Push and release retain every failed verification without borrowing a rece
   assert.equal(held.options.push,false);
   assert.equal(held.options.mode,"review");
   assert.throws(()=>advance({stage:"push",head:held.head!},complete(held,held.head!),true));
+});
+
+test("closing a pushed task preserves evidence without restoring deployment permission",()=>{
+  const prior=[...sequence,receipt(verified)];
+  for (const w of [workflow.parse({...pushed,declined:true}),workflow.parse({...pushed,guidanceChanged:true})]) {
+    const history=[...prior,receipt(w)];
+    assert.equal(completedPush(history)?.planned,tests);
+    assert.equal(separatePublicationHead(history),changed.head);
+    assert.equal(nextCommand(w),undefined);
+    assert.equal(releaseCheck(history),undefined);
+    assert.equal(completedPush([...sequence,receipt(w)]),undefined);
+    assert.equal(completedPush([...prior,{workflow:w,status:"uncertain"}]),undefined);
+    assert.equal(completedPush([...prior,receipt({...w,head:first})]),undefined);
+    assert.equal(completedPush([...prior,receipt({...w,result:{...w.result!,ok:false}})]),undefined);
+  }
 });
 
 test("the plan supplies checks through two edits, verification and both owner reviews",()=>{

@@ -44,6 +44,8 @@ The [complete task comparison](2026-12-23-dearbuild/plan-checks.md#when-edits-ca
 
 [Saved ideas](2026-12-22-dearbuild/library-feature-work.md#find-saved-ideas-in-product) opens the owner's current Library ideas for one Estio Studio feature in Product. The local candidate separates these comments from Build job proposals. It rechecks the filing before showing the original.
 
+[Finish after push](2026-12-21-dearbuild/release-follow-up.md#finish-after-push) closes a task after a confirmed push without requesting deployment. Work retains the push and any independent publication history.
+
 [Finish locally](2026-12-21-dearbuild/release-follow-up.md#finish-locally) closes a verified task on Home or in Chats without a push. The local candidate keeps the commit and verification history. It removes the request from active work. The separate live Home shortcut task remains open.
 
 [Close failed task](2026-12-21-dearbuild/release-follow-up.md#close-a-failed-task) removes a completed failure from active work in the local candidate. The owner can start a new task with the same request. The old report stays in Chats.

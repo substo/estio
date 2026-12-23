@@ -93,6 +93,7 @@ export const chatRequest = z.discriminatedUnion("action", [
   z.object({ action: z.literal("decline"), threadId: uuid, turnId: uuid, head: revision }).strict(),
   z.object({ action: z.literal("close-request"), threadId: uuid, turnId: uuid, head: revision.nullable() }).strict(),
   z.object({ action: z.literal("finish-local"), threadId: uuid, turnId: uuid, head: revision }).strict(),
+  z.object({ action: z.literal("finish-branch"), threadId: uuid, turnId: uuid, head: revision }).strict(),
   z.object({ action: z.literal("close-failed"), threadId: uuid, turnId: uuid, head: revision,
     stage: z.enum(["implement","verify"]) }).strict(),
   z.object({
