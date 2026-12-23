@@ -353,6 +353,18 @@ test("signed browser Review through stock Next", async (t) => {
           await dialog.locator("code").getByText("app/api/studio/library/import/route.ts",{exact:true}).waitFor();
           await dialog.getByRole("region",{name:"Used by"}).getByRole("button",{name:/Request.*library-import-form/}).press("Enter");
           await dialog.locator("code").getByText(/library-import-form/).waitFor();
+          await dialog.getByRole("searchbox").fill("Watched channels");
+          await dialog.getByRole("button",{name:/^Watched channels/}).press("Enter");
+          assert.match(await trail.innerText(), /trends-monitor[\s\S]*API[\s\S]*monitor-service[\s\S]*studio_trends_monitor_consents/);
+          await trail.getByRole("button",{name:/API/}).press("Enter");
+          await dialog.locator("code").getByText("app/api/studio/trends/monitors/route.ts",{exact:true}).waitFor();
+          await dialog.getByRole("region",{name:"Used by"}).getByRole("button",{name:/Request.*trends-monitor/}).press("Enter");
+          await dialog.locator("code").getByText(/trends-monitor\.tsx/).waitFor();
+          await dialog.getByRole("searchbox").fill("studio-upload-form.tsx");
+          await dialog.getByRole("button",{name:/studio-upload-form\.tsx/}).press("Enter");
+          await trail.getByRole("button",{name:/API.*uploads/}).press("Enter");
+          await dialog.getByRole("heading",{name:"uploads",exact:true}).waitFor();
+          await dialog.locator("code").getByText("app/(main)/studio/(tenant)/uploads/api/route.ts",{exact:true}).waitFor();
           await page.keyboard.press("Escape");
           await dialog.waitFor({state:"hidden"});
           assert.equal(await db.buildReviewNote.count(),before);

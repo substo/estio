@@ -312,6 +312,15 @@ for (const width of [390,1440]) test("Product traces the real Import video chain
   await dialog.locator("code").getByText("app/api/studio/library/import/route.ts",{exact:true}).waitFor();
   await dialog.getByRole("region",{name:"Used by"}).getByRole("button",{name:/Request.*library-import-form/}).click();
   await dialog.locator("code").getByText(/library-import-form/).waitFor();
+  await dialog.getByRole("searchbox").fill("Watched channels");
+  await dialog.getByRole("button",{name:/^Watched channels/}).press("Enter");
+  assert.match(await chain.innerText(),/trends-monitor[\s\S]*monitors[\s\S]*studio_trends_monitor_consents/);
+  assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth));
+  await dialog.getByRole("searchbox").fill("studio-upload-form.tsx");
+  await dialog.getByRole("button",{name:/studio-upload-form\.tsx/}).press("Enter");
+  await chain.getByRole("button",{name:/API.*uploads/}).press("Enter");
+  await dialog.getByRole("heading",{name:"uploads",exact:true}).waitFor();
+  assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth));
   await dialog.getByRole("searchbox").fill("no-such-source-file");
   await dialog.getByText("0 files and data nodes").waitFor();
   await dialog.getByRole("searchbox").fill("studio/studio_records");

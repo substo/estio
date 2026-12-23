@@ -11,7 +11,13 @@ import type { LookupProduct } from "./owner-lookup-read";
 const icons = { Screen:Monitor, UI:Boxes, API:Cable, Server:Server, Module:Braces, Worker:Workflow, Data:Database };
 const verbs = { type:"Type", import:"Import", lazy:"Load", fetch:"Request", model:"Prisma", sql:"SQL" };
 const row = "flex min-h-11 w-full items-center gap-2 rounded-form-chip px-2 py-1.5 text-left text-sm hover:bg-form-soft focus-visible:outline-form-accent";
-const compact = (file:string) => file.replace(/\/(page\.tsx|route\.ts)$/, "").split("/").at(-1)!.replace(/\.tsx?$/, "");
+function compact(file:string) {
+  const parts=file.replace(/\/(page\.tsx|route\.ts)$/, "").split("/");
+  // Studio places route handlers under e.g. uploads/api. Keep the action
+  // visible instead of repeating the API layer label for every handler.
+  if (file.endsWith("/api/route.ts") && parts.length>2) parts.pop();
+  return parts.at(-1)!.replace(/\.tsx?$/, "");
+}
 
 export function ArchitectureView({ app, product, products }: {
   app?: MapEdition; product?: LookupProduct; products: LookupProduct[];

@@ -50,6 +50,85 @@ const starts = {
   "studio-source-summary": "lib/studio/library-summary.ts",
 };
 
+// Read just the pathname. An encoded substitution can stand for one complete
+// segment. Never evaluate an expression or retain IDs and query values.
+function requestPath(ts, arg) {
+  if (!arg) return;
+  if (ts.isParenthesizedExpression(arg)) return requestPath(ts,arg.expression);
+  if (ts.isConditionalExpression(arg)) {
+    const yes=requestPath(ts,arg.whenTrue);
+    if (yes && yes===requestPath(ts,arg.whenFalse)) return yes;
+    return;
+  }
+  if (ts.isBinaryExpression(arg) && arg.operatorToken.kind===ts.SyntaxKind.PlusToken &&
+      ts.isStringLiteralLike(arg.left) && /[?#]/.test(arg.left.text))
+    return requestPath(ts,arg.left);
+  if (ts.isStringLiteralLike(arg)) {
+    const literal=arg.text.split(/[?#]/,1)[0];
+    return literal.includes("[]") ? undefined : literal;
+  }
+  if (!ts.isTemplateExpression(arg)) return;
+  let value=arg.head.text;
+  if (value.includes("[]")) return;
+  for (const {expression,literal} of arg.templateSpans) {
+    if (/[?#]/.test(value)) break;
+    if (!value.endsWith("/") || !/^(?:[/?#]|$)/.test(literal.text) ||
+        !ts.isCallExpression(expression) || !ts.isIdentifier(expression.expression) ||
+        expression.expression.text!=="encodeURIComponent" || expression.arguments.length!==1) return;
+    if (literal.text.includes("[]")) return;
+    value+="[]"+literal.text;
+  }
+  return value.split(/[?#]/,1)[0];
+}
+
+function requestTarget(paths) {
+  const routes=[];
+  for (const file of paths) {
+    if (!file.startsWith("app/") || !file.endsWith("/route.ts")) continue;
+    const url=file.slice(3,-9).replace(/\/\([^/]+\)/g,"");
+    const parts=url.split("/").map(part=>/^\[[\w-]+\]$/.test(part) ? null : part);
+    routes.push({file,parts,priority:parts.map(p=>p===null ? "0" : "1").join("")});
+  }
+  return value=>{
+    if (!value) return;
+    const url=value.replace(/^https:\/\/(?:estio\.co|substo\.com)(?=\/)/,"").replace(/\/$/,"");
+    if (!url.startsWith("/") || url.startsWith("//")) return;
+    const parts=url.split("/");
+    if (parts.slice(1).some(part=>!part || part==="." || part===".." ||
+        (part!=="[]" && !/^[\w.+~-]+$/.test(part)))) return;
+    // At the first differing segment, a literal takes priority over a parameter.
+    // If that literal depends on an unknown value, the winner is uncertain.
+    const matches=routes.filter(route=>route.parts.length===parts.length &&
+      route.parts.every((part,i)=>part===null || parts[i]==="[]" || parts[i]===part));
+    const [best,other]=matches.sort((a,b)=>a.priority===b.priority ? 0 : a.priority>b.priority ? -1 : 1);
+    if (best && best.priority!==other?.priority && best.parts.every((part,i)=>parts[i]!=="[]" || part===null))
+      return best.file;
+  };
+}
+
+// A direct exported helper can forward one parameter after a fixed prefix.
+// Only accept a single use of that parameter, with no reassignment or alias.
+function forwardedRequest(ts,fn) {
+  if (!fn.body || !fn.name || !fn.modifiers?.some(m=>m.kind===ts.SyntaxKind.ExportKeyword) ||
+      fn.modifiers.some(m=>m.kind===ts.SyntaxKind.DefaultKeyword)) return;
+  const refs=new Map();
+  let template;
+  function inspect(node) {
+    if (ts.isFunctionLike(node)) return;
+    if (ts.isIdentifier(node)) refs.set(node.text,(refs.get(node.text)??0)+1);
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text==="fetch")
+      template=node.arguments[0];
+    ts.forEachChild(node,inspect);
+  }
+  inspect(fn.body);
+  if (refs.get("fetch")!==1 || !template || !ts.isTemplateExpression(template) ||
+      !/^\/api\/(?:[\w-]+\/)*$/.test(template.head.text) || template.templateSpans.length!==1) return;
+  const {expression,literal}=template.templateSpans[0];
+  if (!ts.isIdentifier(expression) || literal.text || refs.get(expression.text)!==1) return;
+  const index=fn.parameters.findIndex(p=>ts.isIdentifier(p.name) && p.name.text===expression.text && !p.dotDotDotToken);
+  if (index!==-1) return {index,prefix:template.head.text};
+}
+
 function graph(root, watch) {
   const ts = compiler(root);
   const paths = [];
@@ -81,15 +160,13 @@ function graph(root, watch) {
     ([,model])=>[model[0].toLowerCase()+model.slice(1),model]));
   const features = JSON.parse(read("lib/build/pilot/features.json"));
   const files = new Set(paths);
-  const routes = new Map();
-  for (const file of paths) {
-    if (!file.startsWith("app/") || !file.endsWith("/route.ts")) continue;
-    const url = file.slice(3,-9).replace(/\/\([^/]+\)/g,"");
-    routes.set(url, routes.has(url) ? null : file);
-  }
+  const target = requestTarget(paths);
   const database = new Set();
+  const helpers = new Map();
+  const calls = [];
   const nodes = paths.map(file=>{
     const source = ts.createSourceFile(file,read(file),ts.ScriptTarget.Latest,false);
+    const imports = new Map(), shadowed = new Set();
     const edges = new Map();
     let partial = !!source.parseDiagnostics.length;
     const link = (to,kind,node)=>{
@@ -102,15 +179,22 @@ function graph(root, watch) {
       if (!ref.startsWith(".") && !ref.startsWith("@/")) return;
       const base = ref.startsWith("@/") ? ref.slice(2) : path.posix.join(path.posix.dirname(file),ref);
       if (/\.(css|svg|json|png)$/.test(base)) return;
-      link(["",".ts",".tsx","/index.ts","/index.tsx"].map(ext=>base+ext).find(p=>files.has(p)),kind,node);
+      const resolved=["",".ts",".tsx","/index.ts","/index.tsx"].map(ext=>base+ext).find(p=>files.has(p));
+      link(resolved,kind,node);
+      return resolved;
     }
     function visit(node) {
+      if (node.name && ts.isIdentifier(node.name) && !ts.isImportSpecifier(node)) shadowed.add(node.name.text);
       if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier) {
         const clause = node.importClause;
         const names = clause?.namedBindings ?? node.exportClause;
         const types = clause?.isTypeOnly || node.isTypeOnly ||
           (!clause?.name && names?.elements?.length && names.elements.every(e=>e.isTypeOnly));
-        resolve(node.moduleSpecifier.text,types ? "type" : "import",node);
+        const from=resolve(node.moduleSpecifier.text,types ? "type" : "import",node);
+        if (from && !types && clause && names && ts.isNamedImports(names)) {
+          for (const spec of names.elements) if (!spec.isTypeOnly)
+            imports.set(spec.name.text,from+"#"+(spec.propertyName ?? spec.name).text);
+        }
       }
       if (ts.isCallExpression(node)) {
         const arg = node.arguments[0];
@@ -120,13 +204,13 @@ function graph(root, watch) {
           else partial = true;
         }
         if (ts.isIdentifier(call) && call.text==="fetch") {
-          const value = arg && ts.isStringLiteralLike(arg) ? arg.text :
-            arg && ts.isTemplateExpression(arg) && arg.head.text.includes("?") ? arg.head.text : null;
-          if (!value) partial=true;
-          else {
-            const local = value.replace(/^https:\/\/(?:estio\.co|substo\.com)(?=\/api\/)/,"");
-            if (local.startsWith("/api/")) link(routes.get(local.split(/[?#]/)[0].replace(/\/$/,"")),"fetch",node);
-          }
+          const value = requestPath(ts,arg);
+          if (!value || value.startsWith("/") || /^https:\/\/(?:estio\.co|substo\.com)\//.test(value))
+            link(target(value),"fetch",node);
+        } else if (ts.isIdentifier(call) && imports.has(call.text)) {
+          calls.push({file,shadowed,name:call.text,helper:imports.get(call.text),
+            line:source.getLineAndCharacterOfPosition(node.getStart(source)).line+1,
+            args:node.arguments.some(ts.isSpreadElement) ? [] : node.arguments.map(a=>requestPath(ts,a))});
         }
       }
       if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression) &&
@@ -146,6 +230,12 @@ function graph(root, watch) {
       ts.forEachChild(node,visit);
     }
     visit(source);
+    if (source.text.includes("fetch") && !source.parseDiagnostics.length && !shadowed.has("fetch") && !imports.has("fetch")) {
+      for (const fn of source.statements) if (ts.isFunctionDeclaration(fn)) {
+        const helper=forwardedRequest(ts,fn);
+        if (helper) helpers.set(file+"#"+fn.name.text,helper);
+      }
+    }
     const directive = source.statements[0]?.expression?.text;
     const layer = file.endsWith("/page.tsx") ? "Screen" : file.endsWith("/route.ts") ? "API" :
       file.startsWith("scripts/") ? "Worker" : directive==="use server" ? "Server" :
@@ -153,6 +243,18 @@ function graph(root, watch) {
       source.statements.some(s=>s.moduleSpecifier?.text==="server-only") ? "Server" : "Module";
     return {file,layer,partial,edges:[...edges.values()]};
   });
+  // Keep the edge at the caller. Adding all destinations to the shared client
+  // would incorrectly connect unrelated features that use the same helper.
+  const callers=new Map(nodes.map(node=>[node.file,node]));
+  for (const call of calls) {
+    const helper=helpers.get(call.helper);
+    if (!helper) continue;
+    const node=callers.get(call.file);
+    const path=call.args[helper.index];
+    const route=path && !call.shadowed.has(call.name) && target(helper.prefix+path);
+    if (!route) { node.partial=true; continue; }
+    if (!node.edges.some(([to,kind])=>to===route && kind==="fetch")) node.edges.push([route,"fetch",call.line]);
+  }
   for (const file of [...database].sort()) nodes.push({file,layer:"Data",partial:false,edges:[]});
   const entries = features.map(({id,name,app,area,source})=>({
     id:"pilot-20261220-"+id, name, app, area,

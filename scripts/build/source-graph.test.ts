@@ -97,14 +97,106 @@ test("Local map keeps type, lazy, HTTP, Prisma and SQL evidence separate without
   assert.notEqual(graph(root).digest,original.digest);
 });
 
+test("Requests follow route groups and encoded parameters without publishing arguments or guessing ambiguous paths", t => {
+  const root = mkdtempSync("/tmp/graph-requests-");
+  t.after(() => rmSync(root,{recursive:true,force:true}));
+  function put(file:string, body = "export {}") {
+    mkdirSync(dirname(join(root,file)),{recursive:true});
+    writeFileSync(join(root,file),body);
+  }
+  put("prisma/schema.prisma","");
+  put("lib/build/pilot/features.json","[]");
+  const service = "app/(main)/studio/(tenant)/uploads/api/route.ts";
+  const message = "app/api/sessions/[id]/messages/route.ts";
+  put(service);
+  put(message);
+  put("app/api/sessions/[id]/items/[item]/route.ts");
+  put("app/api/sessions/status/route.ts");
+  put("app/api/sessions/[id]/route.ts");
+  put("app/api/(a)/double/route.ts");
+  put("app/api/(b)/double/route.ts");
+  put("app/api/optional/[[...parts]]/route.ts");
+  put("app/example.ts",[
+    "fetch('/studio/uploads/api?' + secret)",
+    "fetch(`/api/sessions/${encodeURIComponent(privateId)}/messages?search=${secret}`)",
+    "fetch('/api/sessions/status')",
+    "fetch('https://substo.com/api/sessions/privateId/items/otherId')",
+  ].join("\n"));
+  put("app/switch.ts","fetch(on ? '/studio/uploads/api?choice=one' : '/studio/uploads/api?choice=two')");
+  put("app/unknown.ts",[
+    "fetch(`/api/sessions/${privateId}/messages`)",
+    "fetch(`/api/sessions/${encodeURIComponent(privateId)}`)",
+    "fetch('/api/double')",
+    "fetch('/api/optional/branch')",
+    "fetch('https://estio.co.other.example/studio/uploads/api')",
+    "fetch('//substo.com/studio/uploads/api')",
+    "fetch('/studio/uploads/api' + suffix)",
+    "fetch('/api/sessions/../messages')",
+  ].join("\n"));
+  const scan=architecture.parse({...graph(root),app:null});
+  const links=sourceLinks(scan);
+  assert.deepEqual(links.sources.get("app/example.ts")!.edges,[
+    [service,"fetch",1],[message,"fetch",2],["app/api/sessions/status/route.ts","fetch",3],
+    ["app/api/sessions/[id]/items/[item]/route.ts","fetch",4],
+  ]);
+  assert.deepEqual(links.consumers.get(service),[["app/example.ts","fetch",1],["app/switch.ts","fetch",1]]);
+  assert.deepEqual(links.sources.get("app/unknown.ts")!.edges,[]);
+  assert.ok(links.sources.get("app/unknown.ts")!.partial);
+  assert.doesNotMatch(JSON.stringify(scan),/privateId|otherId|secret|choice=|other\.example/);
+});
+
+test("A shared HTTP helper links only the caller that supplies a known route", t => {
+  const root = mkdtempSync("/tmp/graph-helper-");
+  t.after(() => rmSync(root,{recursive:true,force:true}));
+  function put(file:string, body:string) {
+    mkdirSync(dirname(join(root,file)),{recursive:true});
+    writeFileSync(join(root,file),body);
+  }
+  put("prisma/schema.prisma","");
+  put("lib/build/pilot/features.json","[]");
+  const helper = "export async function call(tenant:string, path:string) { return fetch(`/api/v1/${path}`); }";
+  put("lib/client.ts",helper);
+  put("app/api/v1/items/route.ts","export {}");
+  put("app/api/v1/jobs/route.ts","export {}");
+  put("app/jobs.ts","import {call as send} from '@/lib/client';\nsend(tenant, 'jobs?token=redacted')");
+  put("app/items.ts","import {call} from '../lib/client'; call(tenant,'items'); call(tenant,unknownPath)");
+  put("app/other.ts","import {call} from '../lib/client'; function unrelated(call) {call(tenant,'jobs')}");
+  put("app/local.ts","function call(){}; call(tenant,'jobs')");
+  const scan=()=>architecture.parse({...graph(root),app:null});
+  const initial=scan();
+  const links=sourceLinks(initial);
+  assert.deepEqual(links.consumers.get("app/api/v1/jobs/route.ts"),[["app/jobs.ts","fetch",2]]);
+  assert.deepEqual(links.consumers.get("app/api/v1/items/route.ts"),[["app/items.ts","fetch",1]]);
+  assert.ok(links.sources.get("app/items.ts")!.partial);
+  assert.doesNotMatch(JSON.stringify(initial),/token|redacted/);
+  put("lib/client.ts",helper.replace("return fetch","path='jobs'; return fetch"));
+  assert.equal(scan().nodes.some(n=>n.edges.some(e=>e[1]==="fetch")),false);
+  put("lib/client.ts",helper.replace("v1/","v2/"));
+  assert.equal(scan().nodes.some(n=>n.edges.some(e=>e[1]==="fetch")),false);
+});
+
 test("Every catalog entry resolves and the Studio import chain reaches the records table", () => {
   const snapshot = architecture.parse({...graph(process.cwd()),app:null});
   assert.ok(snapshot.entries.length >= 40);
   assert.ok(snapshot.entries.every(e=>e.files.length));
   const links = sourceLinks(snapshot);
+  for (const [caller,route] of [
+    ["studio/_components/studio-upload-form.tsx","(main)/studio/(tenant)/uploads/api"],
+    ["studio/_components/source-assistant.tsx","(main)/studio/(tenant)/assistant/api"],
+    ["studio/_components/text-provider-choice.tsx","(main)/studio/(tenant)/ai-capabilities/api"],
+    ["studio/_components/trends-monitor.tsx","api/studio/trends/monitors"],
+    ["admin/conversations/_components/chat-window.tsx","api/admin/conversations/scheduled-messages/[id]"],
+    ["dearbuild/architecture-view.tsx","api/build/owner-panels"],
+  ]) {
+    assert.ok(links.consumers.get("app/"+route+"/route.ts")?.some(([file,kind]) =>
+      file==="app/(main)/"+caller && kind==="fetch"),caller);
+  }
   assert.ok(links.consumers.get("app/api/build/chat-relay/route.ts")?.some(([file,kind]) =>
     file === "scripts/build/owner-chat.ts" && kind === "fetch"));
   const form = snapshot.entries.find(e=>e.id==="pilot-20261220-studio-source-import")!.files[0];
+  const monitor = snapshot.entries.find(e=>e.id==="pilot-20261220-studio-watch-channel")!.files[0];
+  assert.equal(links.trail(monitor)[1].source.file,"app/api/studio/trends/monitors/route.ts");
+  assert.ok(links.related("app/api/studio/trends/monitors/route.ts").some(e=>e.name==="Watched channels"));
   assert.deepEqual(links.trail(form).map(step=>step.source.file),[
     "app/(main)/studio/_components/library-import-form.tsx","app/api/studio/library/import/route.ts",
     "lib/studio/library-import.ts","studio/studio_records",

@@ -84,6 +84,11 @@ test("owner panels read the pilot ledger without expanding lookup authority", { 
     assert.ok(graph.entries.some(e=>e.name==="Import video"));
     assert.ok(graph.entries.every(e=>e.app!=="estio"));
     assert.match(planningTrail(projectId,"substo",selected)!, /library-import-form\.tsx.*studio\/studio_records/);
+    for (const app of ["estio","substo"] as const) {
+      const trail=planningTrail(projectId,app,"pilot-20261220-studio-watch-channel")!;
+      assert.match(trail,/trends-monitor\.tsx.*"via":"fetch".*app\/api\/studio\/trends\/monitors\/route\.ts.*studio\/studio_trends_monitor_consents/);
+      assert.doesNotMatch(trail,/\?token|locationId|X-Studio-Tenant/);
+    }
     assert.equal(planningTrail("other","estio",selected), undefined);
     assert.equal(planningTrail(projectId,"estio",null), undefined);
     assert.equal(planningTrail(projectId,"estio",selected+"; echo x"), undefined);
