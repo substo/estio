@@ -429,6 +429,53 @@ function taskFeed(trail?:ReleaseTrail) {
   return api;
 }
 
+test("Work matches every documented release to its exact build and revision",()=>{
+  const record=readFileSync("documentation/2026-12-21-dearbuild/change-history.md","utf8");
+  const rows=Array.from(record.matchAll(/^\| `([\da-f]{40})` \| `([\w-]+)` \|/gm));
+  assert.ok(rows.length>=17,"Missing reviewed release records");
+  const api=taskFeed();
+  const seen=new Set<string>();
+  for (const [,revision,buildId] of rows) {
+    const pair=revision+"/"+buildId;
+    assert.ok(!seen.has(pair),pair);
+    seen.add(pair);
+    const release={...green,revision,buildId};
+    const identify=(r:typeof release)=>{
+      const entries=api.projectChanges([],{releases:[r,blue],parents:new Map(),partial:true});
+      const entry=entries.find(e=>e.revision===r.revision);
+      assert.ok(entry,pair);
+      return entry;
+    };
+    const exact=identify(release);
+    assert.notEqual(exact.app,"platform",pair);
+    assert.equal(exact.thread,null);
+    assert.ok("publishedIn" in exact);
+    assert.equal(exact.publishedIn,revision);
+    for(const text of [exact.what,exact.why,exact.how,exact.checks]) assert.ok(text.trim().length>0 && text.length<=500);
+    assert.equal(identify({...release,buildId:"other"}).app,"platform");
+    assert.equal(identify({...release,revision:"9".repeat(40)}).app,"platform");
+  }
+});
+
+test("Finish after push appears as an edit only with evidence of a new inclusion",()=>{
+  const revision="2ce7182a755d9bf6df6d49e7c5538d12c9d3ea66";
+  const api=taskFeed();
+  const trail={releases:[green,blue],parents:new Map([[blue.revision,[] as string[]],
+    [revision,[blue.revision]],[green.revision,[revision]]]),partial:false};
+  const shown=api.projectChanges([],trail,true).filter(row=>row.revision===revision);
+  assert.equal(shown.length,1);
+  assert.equal(shown[0].what,"Finish a task after a branch push");
+  assert.equal(shown[0].thread,null);
+  assert.ok("publishedIn" in shown[0]);
+  assert.equal(shown[0].publishedIn,green.revision);
+  assert.equal(shown[0].state,"published");
+  for (const parents of [new Map([[green.revision,[revision]]]),
+    new Map([[blue.revision,[] as string[]],[green.revision,[blue.revision]]])]) {
+    const missing=api.projectChanges([],{...trail,parents,partial:true},true);
+    assert.ok(!missing.some(row=>row.revision===revision));
+  }
+});
+
 test("Work ties the Astra default to the exact Estio release and separates it from live AI use", async()=>{
   const release={...green,revision:"2730d79e15c89e7eb16000ff83c1d8c81f565df4",buildId:"9qUOJC4zP_FRsKys32Xg1"};
   const trail={releases:[release,blue],parents:new Map([[blue.revision,[]],[release.revision,[blue.revision]]]),partial:false};

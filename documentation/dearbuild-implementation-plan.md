@@ -6,7 +6,7 @@ DearBuild helps a team explain a decision once. A later agent can find the goal,
 
 ## Release checkpoint · 23 December 2026
 
-The [forward architecture lookup](2026-12-23-dearbuild/app-architecture.md#find-a-route-or-table) extends 2.2 and 2.4 locally. From one feature, owners and agents can trace indirect connections to API routes and tables. The agent can also ask for a path to any exact source file.
+The [forward architecture lookup](2026-12-23-dearbuild/app-architecture.md#find-a-route-or-table) reached production at `cb677e73f` for 2.2 and 2.4. From one feature, owners and agents can trace indirect connections to API routes and tables. The agent can also ask for a path to any exact source file.
 
 The [linked architecture paths and thread recovery](2026-12-23-dearbuild/architecture-release.md#linked-paths-and-thread-recovery) reached green and the Mac at `98a65624b`. The owner can inspect a linked source, see why a closed thread stayed open and reopen an eligible task after early settlement. A separate owner action resumes the blocked step.
 
@@ -168,7 +168,7 @@ The [duplicate task checks](2026-12-21-dearbuild/task-questions.md#repeated-task
 
 The [combined local rehearsal](2026-12-21-dearbuild/full-application.md#latest-release-and-full-access--22-december-2026) verified the Home shortcut and relay changes together. The verified task remains on its own unpublished branch.
 
-The [web release](2026-12-23-dearbuild/architecture-release.md#closed-tasks-and-chart-access) uses `8403676ea`. The Mac relay uses `98a65624b` with the existing Full access grant. The table separates local checks from remaining production tests. Keep each optional capability closed until it passes its own acceptance.
+The [web release](2026-12-23-dearbuild/architecture-release.md#api-routes-and-data) uses `cb677e73f`. The Mac relay uses `98a65624b` with the existing Full access grant. The table separates local checks from remaining production tests. Keep each optional capability closed until it passes its own acceptance.
 
 | Owner outcome | Candidate evidence | Next proof |
 | --- | --- | --- |

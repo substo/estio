@@ -17,6 +17,14 @@ type Note = {
 // only. The server independently verifies when the commit reached a build.
 export const reviewedEdits: readonly Omit<Note, "buildId">[] = [
   {
+    revision: "2ce7182a755d9bf6df6d49e7c5538d12c9d3ea66",
+    app: "estio",
+    what: "Finish a task after a branch push",
+    why: "A successful push left the task asking for deployment even when the owner wanted to stop there.",
+    how: "Choose Finish after push on Home or in Chats. Confirm closure to keep the branch and its original push time in Work.",
+    checks: "Local phone and desktop checks covered lost replies, revoked access and a competing deployment request. No live task ran.",
+  },
+  {
     revision: "4a2f6df1ae3b038a71c44859d7ba196b031a5628",
     app: "estio",
     what: "Trace more Studio and CRM requests in App architecture",
@@ -171,6 +179,51 @@ export const reviewedEdits: readonly Omit<Note, "buildId">[] = [
 ];
 
 const notes: readonly Note[] = [
+  {
+    revision: "cb677e73f11d7bbc453a17338f9d0be5f3edfaeb",
+    buildId: "3sL2GRcQsuV8q93CXGe1U",
+    app: "estio",
+    what: "Find API routes and tables from a feature",
+    why: "A screen can reach data through several files. The first link rarely shows the complete path.",
+    how: "Open Product → App architecture. Choose a feature, expand API routes and data, then select a destination to see the source lines.",
+    checks: "Local tests traced Import video to studio/studio_records. The live dashboard file matched the build. Source links alone cannot prove runtime behavior.",
+  },
+  {
+    revision: "8403676ea8db9e504c4f7e6af5c431d4e872823e",
+    buildId: "OXVZLzjMtJpQWt6bly8BV",
+    app: "estio",
+    what: "Find closed tasks that need T3 follow-up",
+    why: "A task can close before the Mac confirms that its thread has settled.",
+    how: "Open Chats and select T3 follow-up. Open a task to see what still needs attention.",
+    checks: "Local tests covered competing closure and verification requests. The live dashboard file matched the build. No live thread changed.",
+  },
+  {
+    revision: "98a65624b8dd66886f81794cc6aaf9889b471200",
+    buildId: "b8mFas6bvYkDZNawoi7WW",
+    app: "estio",
+    what: "Reopen a T3 thread from its task",
+    why: "Settling a thread early could block the next step without explaining how to continue.",
+    how: "Chats explains the hold. Reopen in T3 can restore an eligible thread. You choose the next step separately.",
+    checks: "The Mac relay reported ready. Local tests covered reopening and protected threads. The release checks did not change live threads.",
+  },
+  {
+    revision: "c74fc44e751d0df1627a540a2444013880bf2534",
+    buildId: "XOKV8KUWlRzmgIm7dZoOQ",
+    app: "estio",
+    what: "Keep typing in App architecture search",
+    why: "An earlier navigation could move focus away from the search field.",
+    how: "The chart keeps focus in search if you start typing before navigation finishes.",
+    checks: "Local keyboard checks passed. Both production health samples passed. Library saves stayed off.",
+  },
+  {
+    revision: "474cb9ad6e299b77740b18e98c84e028f4240e36",
+    buildId: "wuHy3c215nH39btZ2BYEj",
+    app: "estio",
+    what: "Work explains earlier releases",
+    why: "Older entries showed only a revision, which made it hard to tell what changed.",
+    how: "Work adds three release summaries. App architecture also traces more Studio and CRM requests.",
+    checks: "The production dashboard file matched the release. Both health samples passed. Local tests covered the extra links.",
+  },
   {
     revision: "2da871a370e945a4ac2d5c6d630f5321cd61ed31",
     buildId: "yDIM6zj7eoMGAwJ11sX8r",

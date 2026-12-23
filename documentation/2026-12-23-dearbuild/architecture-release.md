@@ -6,9 +6,17 @@ Open [DearBuild](https://estio.co/dearbuild) and select **Product → App archit
 
 Keep active coding threads open. Closing a task in DearBuild can settle the verified T3 threads automatically. Use **Chats → Settle in T3** for an eligible older task. Settling in T3 alone does not close the DearBuild task. For a step blocked before delivery, use **Reopen in T3** in DearBuild when available. Older tasks may need **Unsettle** in T3. The [settlement guide](thread-settlement.md) explains the checks.
 
+## API routes and data
+
+Green served `cb677e73f11d7bbc453a17338f9d0be5f3edfaeb`, build `3sL2GRcQsuV8q93CXGe1U`. The [forward lookup](app-architecture.md#find-a-route-or-table) shows routes, tables and the files that connect them. The canonical checkout traced Import video through lines 45, 6 and 20 to `studio/studio_records`. The scan marked the graph partial. A source path alone cannot confirm runtime behavior.
+
+The deployed dashboard script matched the canonical file byte for byte. Public health returned 200. Anonymous architecture and chat calls returned 403. The private Review request returned 404. Chrome could not connect for a signed-in production check. Local browser checks used simulated sign-in.
+
+The keeper confirmed the backup and both post-drain samples. Blue retired at 20:54 UTC. All required PM2 services were online. The ledger had no pending or unfinished migrations. The Mac relay had a fresh heartbeat and no queued or sending requests, active claims or expired reservations. Companion 115 was ready. No new DearBuild runtime grants applied. Library saves stayed off. The log is `/tmp/estio-deploy-20261223-224232.log`.
+
 ## Closed tasks and chart access
 
-The canonical web release at `8403676ea8db9e504c4f7e6af5c431d4e872823e` serves blue build `OXVZLzjMtJpQWt6bly8BV`. The [T3 follow-up filter](thread-settlement.md#find-closed-tasks-in-chats) finds closed tasks with outstanding receipts. Returning to the [architecture chart](app-architecture.md#return-to-an-open-chart) requires a fresh owner read. The separate Mac relay stays at `98a65624b`.
+The canonical web release at `8403676ea8db9e504c4f7e6af5c431d4e872823e` served blue build `OXVZLzjMtJpQWt6bly8BV`. The [T3 follow-up filter](thread-settlement.md#find-closed-tasks-in-chats) finds closed tasks with outstanding receipts. Returning to the [architecture chart](app-architecture.md#return-to-an-open-chart) requires a fresh owner read. The separate Mac relay stays at `98a65624b`.
 
 At 20:26 UTC, public health returned 200. The public DearBuild page file matched the canonical file byte for byte. Anonymous chart access and the first page of closed tasks returned 403. The private Review request returned 404. The Chrome connection timed out before the signed-in check. No thread or permission changed. The 98 focused checks and both compiled tests passed with no skips. The isolated build skipped the repository-wide type check. Focused strict TypeScript passed.
 

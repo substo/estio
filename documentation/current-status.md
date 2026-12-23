@@ -4,7 +4,9 @@ Updated 2026-11-08. This is the task/status source of truth; [architecture and d
 
 ## DearBuild web release (23 December 2026)
 
-[The web release at `8403676ea`](2026-12-23-dearbuild/architecture-release.md#closed-tasks-and-chart-access) adds **Chats → T3 follow-up**. The filter finds closed tasks still awaiting confirmation from T3. The architecture chart now rechecks access after returning to the tab.
+[The architecture update at `cb677e73f`](2026-12-23-dearbuild/architecture-release.md#api-routes-and-data) reached green. Open **Product → App architecture** and select a feature. Expand **API routes and data** to find an indirect connection and its source lines. Private Library saves remain off.
+
+[The previous web release at `8403676ea`](2026-12-23-dearbuild/architecture-release.md#closed-tasks-and-chart-access) adds **Chats → T3 follow-up**. The filter finds closed tasks still awaiting confirmation from T3. The architecture chart now rechecks access after returning to the tab.
 
 [The Mac relay stays at `98a65624b`](2026-12-23-dearbuild/architecture-release.md#linked-paths-and-thread-recovery). Open **Product → App architecture → Linked features → Show path** to trace a feature to a selected file or table. **Chats** explains [why a T3 thread stayed open](2026-12-23-dearbuild/thread-settlement.md#why-a-thread-stayed-open). For an eligible step blocked before delivery, choose [Reopen in T3](2026-12-23-dearbuild/thread-settlement.md#reopen-a-thread-from-dearbuild) in DearBuild. The owner selects the next step separately.
 

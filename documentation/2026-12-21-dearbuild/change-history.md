@@ -32,8 +32,27 @@ The release keeper reported these historical production results in the owner thr
 | `79178d22d26f583e2eb766d7680c8fa5fcc61165` | `1QNkdojuVnCqwAg8o2OZO` | [Model changes and second review](../2026-12-23-dearbuild/plan-release.md). Both health samples passed. |
 | `7318669e3c2d2b3aa5ac6aef3b1aa19a0643f935` | `U8_X2WXUDmKoIzTm3t5Oa` | [Architecture and thread settlement](../2026-12-23-dearbuild/architecture-release.md). The migration applied once. |
 | `2da871a370e945a4ac2d5c6d630f5321cd61ed31` | `yDIM6zj7eoMGAwJ11sX8r` | [Selected feature paths and restart recovery](../2026-12-23-dearbuild/architecture-release.md). The matching relay passed three idle checks. |
+| `474cb9ad6e299b77740b18e98c84e028f4240e36` | `wuHy3c215nH39btZ2BYEj` | Work explains earlier releases. |
+| `c74fc44e751d0df1627a540a2444013880bf2534` | `XOKV8KUWlRzmgIm7dZoOQ` | Keep typing in App architecture search. |
+| `98a65624b8dd66886f81794cc6aaf9889b471200` | `b8mFas6bvYkDZNawoi7WW` | Reopen a T3 thread from its task. |
+| `8403676ea8db9e504c4f7e6af5c431d4e872823e` | `OXVZLzjMtJpQWt6bly8BV` | Find closed tasks that need T3 follow-up. |
+| `cb677e73f11d7bbc453a17338f9d0be5f3edfaeb` | `3sL2GRcQsuV8q93CXGe1U` | Find API routes and tables from a feature. |
+
+The [23 December acceptance record](../2026-12-23-dearbuild/architecture-release.md) covers the last five builds. The [catalog journey](../../app/%28main%29/dearbuild/owner-release-catalog.browser.test.ts) uses those revision and build pairs with local times, fingerprints and ancestry. The paired entries describe the original releases only. The older shared Studio release stays visible in both editions.
 
 See [Ask AI tasks](../2026-12-20-dearbuild/ask-ai-tasks.md) and [Mac connections](../2026-12-20-dearbuild/mac-connections.md). The fourth release affected both editions. The others changed DearBuild on Estio. None of these checks ran an AI task. The two older [dashboard acceptance records](../2026-12-20-dearbuild/owner-dashboard-chat.md) remain available independently of this catalog.
+
+### Five missing descriptions · 23 December
+
+The first local replay showed only the two older acceptance records under Estio. All five later builds lacked a matching description. After adding the reviewed descriptions, the same history showed all five in publication order. At 390 and 1440 pixels the owner could open each row with the keyboard. Switching to Substo removed the Estio rows. Another build of the last revision retained a separate entry without its original checks. No chat or relay work started.
+
+The focused suite passed 83 tests without skips using offline Chrome, simulated authentication and disposable PostgreSQL. [Release evidence tests](../../lib/build/release-evidence.test.ts) check the 17 documented pairs, mismatched revisions, mismatched builds and the separate branch closure edit. Only verified ancestry can associate that edit with a future release. These checks do not authorize deployment or change an existing task.
+
+Run from the candidate checkout.
+
+```sh
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B scripts/test-dearbuild-combined.py 'app/(main)/dearbuild/'{owner-release-catalog,owner-reviewed-release,owner-release-inclusion,owner-release-window,owner-change-history,owner-task-finish-branch,owner-task-finish-local,owner-task-publication,owner-task-queued-publication,owner-chat-pages,owner-chat}.browser.test.ts lib/build/{release-evidence,release-ancestry,chat-task-checks,owner-chat.db}.test.ts
+```
 
 ## Prebuilt release evidence on 22 December
 
