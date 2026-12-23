@@ -30,7 +30,7 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "reope
   const automatic = earlySettlement || reverted || badEdit || scenario === "verify-setup" || checkBranch || lateRead || scenario === "late-result" || scenario === "auto" || stopMode || unusable || badVerification;
   let beats=0;
   const stops:string[][]=[];
-  const { session, post, legacySettlement, reopenRequest, relay, secret, db, web, sql } = throughVerification ?? await taskWorkspace(t, bin);
+  const { session, post, settlementPage, legacySettlement, reopenRequest, relay, secret, db, web, sql } = throughVerification ?? await taskWorkspace(t, bin);
   const { root, checkout, tree, directory, git, commit } = taskRepo(t);
   const file = "app/(main)/admin/platform/page.tsx";
   mkdirSync(root + "/app/(main)/admin/platform", {recursive: true});
@@ -1153,6 +1153,15 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "reope
       await button("Check status").press("Enter");
       await page.getByText(/The Mac found a pinned T3 thread.*unpin it in T3 first/).waitFor({timeout:5000});
       assert.equal(await page.getByText(/T3 settlement unconfirmed/).count(),0);
+      await button("Chats").click();
+      if (await button("Back to chats").isVisible()) await button("Back to chats").click();
+      await button("T3 follow-up").press("Enter",{timeout:3500});
+      const held = page.locator('[data-chat-id="' + id + '"]');
+      await held.getByText(/Finished locally.*Pinned in T3/).waitFor({timeout:5000});
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
+      await held.press("Enter");
+      await page.getByText(/The Mac found a pinned T3 thread/).waitFor({timeout:5000});
+      assert.deepEqual(await receipt(),{state:"review",hold:"pinned"});
       reviewerPinned=false;
       assert.equal(await poll(),false);
       assert.deepEqual(settlements,[],"Removing a pin cannot itself authorize a retry");
@@ -1163,6 +1172,11 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "reope
       assert.deepEqual(await receipt(),{state:"settled"});
       await button("Check status").press("Enter");
       await page.getByText(/T3 thread settled/).waitFor({timeout:5000});
+      await button("Back to chats").press("Enter");
+      await page.getByText("No closed tasks need T3 follow-up.").waitFor({timeout:5000});
+      assert.equal(await held.count(),0);
+      await button("All chats").press("Enter");
+      await held.waitFor({timeout:5000});
       assert.equal(await button("Push task branch").count(),0);
       assert.equal(await poll(),false);
       assert.deepEqual(settlements,["reviewer",threadId]);
@@ -1420,6 +1434,7 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "reope
     const prior=await db.buildChatTurn.findFirstOrThrow({where:{threadId:id,ordinal:1}});
     assert.equal((prior.t3Settlement as {state:string}).state,"auto");
     assert.ok((prior.t3Settlement as {at:number}).at>0,"Release requests stay open until publication");
+    assert.deepEqual(chatSnapshot.parse(await (await settlementPage()).json()).threads,[]);
     // Only the browser clock advances above. Expire the one-minute server check interval.
     sql("-c",`UPDATE "BuildChatTurn" SET "t3Settlement"="t3Settlement"-'at'
       WHERE "threadId"='${id}'::uuid AND ordinal=1`);
@@ -1444,6 +1459,8 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "reope
   await status.getByText("Published in 777777777777").waitFor();
   if (scenario==="review") {
     const before=sent.length;
+    const closed = chatSnapshot.parse(await (await settlementPage()).json()).threads;
+    assert.deepEqual(closed.map(row=>[row.id,row.task?.label,row.t3Status]),[[id,"Published","pending"]]);
     await page.getByText("Waiting for the Mac to settle this T3 thread.").waitFor({timeout:5000});
     assert.equal(await poll(),false);
     assert.deepEqual(settlements,[threadId]);
@@ -1451,6 +1468,7 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "reope
     await page.getByText(/T3 thread settled/).waitFor({timeout:5000});
     assert.equal(await poll(),false);
     assert.deepEqual(settlements,[threadId]);
+    assert.deepEqual(chatSnapshot.parse(await (await settlementPage()).json()).threads,[]);
     assert.equal(sent.length,before);
   }
   await status.getByText("This commit is in the current release history.").waitFor();

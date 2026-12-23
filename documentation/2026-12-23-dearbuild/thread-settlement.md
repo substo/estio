@@ -16,6 +16,33 @@ Open **Chats** to see a task after closure. Choose **Settle in T3** for an earli
 
 The separate Mac checkout cleanup can use T3 settlement as one eligibility check. It requires its own enrollment and verifies integration into the pushed release. This relay does not enroll a checkout for removal. A local-only commit still needs protection.
 
+## Find closed tasks in Chats
+
+The local update adds **Chats → T3 follow-up**. The filter uses the selected edition. Choose **All editions** to include both. Choose **Older closed tasks** for the next 50 results. Choose **All chats** to leave the filter.
+
+The list uses saved DearBuild receipts. A closed task can have an open thread. A thread you settled in T3 can appear here until DearBuild confirms settlement. Opening the list never asks T3 to change a thread.
+
+| Saved result | Next step |
+| --- | --- |
+| No settlement recorded | Open the older task. Choose **Settle in T3** if you want to settle it. |
+| Waiting for the Mac | Open the task and choose **Check status**. |
+| Pinned, snoozed, awaiting input or other work | Check the reason in the original task. Keep intentional pins. |
+| Settlement unconfirmed | Check the last result before requesting another attempt. |
+
+The filter requires the current account, membership, task policy and a recorded T3 destination. It omits ordinary chats, open work, unconfirmed releases and confirmed settlements. A saved result is a snapshot. The server checks the full task again when you open it and before any settlement request. The list returns no T3 thread IDs, run IDs or claim tokens. It grants no permissions and performs no bulk settlement.
+
+### Task closure from two devices
+
+The [closure test](../../app/%28main%29/dearbuild/owner-task-close-failed.browser.test.ts) reproduced a conflict between **Verify again** and **Close failed task**. A retry locked the first turn and waited for the latest turn. Closure held the latest turn and waited for the plan. One request returned HTTP 503.
+
+Closure now reads and locks the first turn before locking the selected turn. **Finish locally** uses the same order. The test queues both actions against the original plan in each order. The winner returns HTTP 200. The other request returns HTTP 409. A successful retry keeps the original result. A successful closure creates no new turn.
+
+### List checks
+
+The [desktop test](../../app/%28main%29/dearbuild/owner-chat-settlement-pages.browser.test.ts) read 52 closed tasks with identical timestamps across two pages. It verified edition filtering, revoked access, an expired claim and unchanged database rows. The [phone test](../../app/%28main%29/dearbuild/owner-task-settlement.browser.test.ts) found a pinned reviewer. A separate, explicit retry settled the child and parent once. The task left the filter and remained in Chats.
+
+The [release test](../../app/%28main%29/dearbuild/owner-task-relay.browser.test.ts) excluded an unpublished request. The task appeared after publication and left the filter after confirmed settlement. These tests use disposable PostgreSQL, Chrome and simulated identity and T3. They change no live threads.
+
 ## Reopen a thread from DearBuild
 
 The [web and Mac release](architecture-release.md#linked-paths-and-thread-recovery) includes this control for eligible tasks. The recovery tests used simulated T3.

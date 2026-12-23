@@ -6,14 +6,14 @@ import { taskWorkspace } from "./owner-task.test.fixture";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
 test("An owner can leave an unsuccessful task without losing the result or granting more work", {skip:!bin}, async t=>{
-  const {session,relay,poll,db,post,plannerModel,model,sql}=await taskWorkspace(t,bin!);
+  const {session,relay,poll,db,post,plannerModel,model,sql,blocked}=await taskWorkspace(t,bin!);
   const base="a".repeat(40), head="b".repeat(40);
   const edit:Report={ok:true,what:"Stacked controls",why:"Use full width",how:"Changed the layout",checks:"Checked CSS",steps:[]};
   const failed:Report={...edit,ok:false,what:"Labels overflow",checks:"The label check failed at 390px."};
   const plan:Report={...edit,what:"Plan the layout",checks:"Check at 390px",steps:[{title:"Stack controls",difficulty:"easy"}],
     modelPlan:{steps:[{route:"sol-low",reason:"CSS only",delegate:false}],verify:{route:"sol-high",reason:"Check layout"}}};
   const active=async()=> (await (await post({action:"browse",kind:"active",app:null,before:null},"v3")).json()).threads;
-  for (const width of [390,1440,768]) await t.test("Close at "+width,async()=>{
+  for (const width of [390,1440,768,820]) await t.test("Close at "+width,async()=>{
     const stage=width===1440 ? "implement" : "verify";
     const prompt="https://estio.co/admin/platform\nCheck the platform layout at "+width+" pixels.";
     assert.equal(await relay(poll),null);
@@ -56,17 +56,36 @@ test("An owner can leave an unsuccessful task without losing the result or grant
     assert.equal((await post(command,"v2")).status,409);
     assert.equal((await post({...command,push:true},"v3")).status,400);
     assert.equal((await post({...command,action:"finish-local",stage:undefined},"v3")).status,409);
-    if(width===768) {
-      const [continued,closed]=await Promise.all([post(retry,"v3"),post(command,"v3")]);
-      assert.deepEqual([continued.status,closed.status].sort(),[200,409]);
-      const won=continued.status===200;
-      assert.equal((await post(won?command:retry,"v3")).status,409);
-      if(won) {
+    if(width===768 || width===820) {
+      // Queue both requests behind the original plan. A closure taking the
+      // latest turn first can deadlock with Verify again in the other tab.
+      const retryFirst=width===768;
+      const [winner,loser]=retryFirst?[retry,command]:[command,retry];
+      let second!: ReturnType<typeof post>;
+      const first=await blocked(
+        tx=>tx.$queryRaw`SELECT id FROM "BuildChatTurn" WHERE "threadId"=${threadId}::uuid AND ordinal=1 FOR UPDATE`.then(()=>{}),
+        ()=>post(winner,"v3"),
+        async tx=>{
+          second=post(loser,"v3");
+          for(let i=0;i<200;i++) {
+            const waiting=await tx.$queryRaw<unknown[]>`SELECT DISTINCT pid FROM pg_locks WHERE NOT granted
+              AND cardinality(pg_blocking_pids(pid))>0`;
+            if(waiting.length>=2) return;
+            await new Promise(resolve=>setTimeout(resolve,10));
+          }
+          assert.fail("Both owner requests must be waiting");
+        });
+      assert.deepEqual([first.status,(await second).status],[200,409]);
+      assert.equal((await post(loser,"v3")).status,409);
+      if(retryFirst) {
         assert.deepEqual(await row(),before);
         assert.equal((await post({action:"cancel",threadId,turnId:retry.turnId},"v3")).status,200);
+      } else {
+        assert.equal((await history()).length,prior.length);
+        assert.deepEqual((await row()).workflow,{...before.workflow as object,declined:true});
+        sql("-c",`UPDATE "BuildProjectMember" SET "revokedAt"=clock_timestamp() WHERE "userId"='private-admin'`);
+        assert.equal((await post(command,"v3")).status,403);
       }
-      sql("-c",`UPDATE "BuildProjectMember" SET "revokedAt"=clock_timestamp() WHERE "userId"='private-admin'`);
-      assert.equal((await post(command,"v3")).status,403);
       await page.close();
       return;
     }

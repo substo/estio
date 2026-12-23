@@ -51,6 +51,10 @@ type OwnerChatProps = {
 
 const editionName = { estio: "Estio", substo: "Substo" };
 function chatStatus(chat: ChatSummary) {
+  if (chat.task && chat.t3Status) return chat.task.label + " · " + ({
+    pinned:"Pinned in T3", snoozed:"Snoozed in T3", waiting:"T3 needs input", busy:"Other work in progress",
+    pending:"Waiting for the Mac", available:"No settlement recorded", review:"Settlement unconfirmed",
+  })[chat.t3Status];
   if (chat.task) return chat.task.label;
   if (chat.askWaiting === "answer") return "Answer in DearBuild";
   if (chat.askWaiting === "native") return "Check T3 for input";
@@ -567,8 +571,13 @@ export function OwnerChat({ attentionHost, ruleRecorded, planning, cancelPlannin
   const active = useChatPages(session.snapshot, session.request, "active", app, view === "work");
   // Returning from changes must revalidate the product before showing chats.
   const browsingChanges = linked && showChanges === linked && !!(session.snapshot?.changes || session.snapshot?.routes);
-  const history = useChatPages(session.snapshot, session.request, view === "chats" && visible && !browsingChanges ? "chats" : undefined,
-    linked?.app, true, linked?.product);
+  const [followUp,setFollowUp] = useState(false);
+  const canFollowUp = !linked && !!session.snapshot?.routes;
+  const settlement = canFollowUp && followUp;
+  useEffect(() => { if (view !== "chats" || !canFollowUp) setFollowUp(false); }, [view,canFollowUp]);
+  const history = useChatPages(session.snapshot, session.request, view === "chats" && visible && !browsingChanges
+    ? settlement ? "settlement" : "chats" : undefined,
+    settlement ? app : linked?.app, true, linked?.product);
   const previousLink = useRef(linked);
   const reading = !!session.busy;
   useEffect(() => {
@@ -979,7 +988,15 @@ export function OwnerChat({ attentionHost, ruleRecorded, planning, cancelPlannin
     .sort((a,b) => b.updated.localeCompare(a.updated) || a.id.localeCompare(b.id));
   // Keep the selected changes page and expanded row mounted during a detail read.
   return <>{conversation}<section hidden={!!conversation} aria-label="Chats" className={`${panel} space-y-3`}>
-    <h2 ref={conversation ? undefined : headingRef} tabIndex={-1} className={heading}>{linked ? linked.product.name + " · " + editionName[linked.app] : "Chats"}</h2>
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h2 ref={conversation ? undefined : headingRef} tabIndex={-1} className={heading}>{linked ? linked.product.name + " · " + editionName[linked.app] : "Chats"}</h2>
+      {canFollowUp && <FormButton size="sm" onClick={()=>setFollowUp(!settlement)}>
+        {settlement ? "All chats" : "T3 follow-up"}
+      </FormButton>}
+    </div>
+    {settlement && <p className="text-sm text-form-muted">
+      Closed tasks without confirmed T3 settlement. Open a task to check its last result. Browsing leaves threads unchanged.
+    </p>}
     {linked && <div className="space-y-2">
       <p className="text-sm text-form-muted">Only chats and tasks explicitly linked to this product. Earlier revisions are included.</p>
       <div className="flex flex-wrap gap-2">
@@ -1004,7 +1021,9 @@ export function OwnerChat({ attentionHost, ruleRecorded, planning, cancelPlannin
             void session.read(chat.id);
           }} data-chat-id={chat.id} />
       </li>)}
-    </ul> : pages.error || pages.checking ? null : pages.older ? <p>No older chats.</p>
+    </ul> : pages.error || pages.checking ? null : settlement ?
+      <p role="status">{pages.older ? "No older closed tasks need T3 follow-up." : "No closed tasks need T3 follow-up."}</p> :
+      pages.older ? <p>No older chats.</p>
       : session.availability === "ready" && linked ? <p role="status">No chats or tasks linked to this product in this edition.</p>
       : session.availability === "ready" ? <EmptyState title="No conversations yet">Ask a question on Home to start a conversation.</EmptyState>
       : <p role="status" className="text-sm text-form-muted">{status} {session.availability !== "checking" && "See Settings for connection details."}</p>}

@@ -113,10 +113,13 @@ export async function taskHarness(t: TestContext, {request, sql}:Pick<Awaited<Re
   const reopenRequest = (threadId:string,turnId:string) => chat.POST(request({url:origin + "/api/build/owner-chat",
     headers:{...headers,[releaseReadHeader]:"v3","x-dearbuild-thread-settlement":"v1",[reopenHeader]:"v1"},
     body:JSON.stringify({action:"reopen-thread",threadId,turnId})}));
+  const settlementPage = () => chat.POST(request({url:origin + "/api/build/owner-chat",
+    headers:{...headers,[releaseReadHeader]:"v3","x-dearbuild-thread-settlement":"v1",[settlementDetailHeader]:"v1"},
+    body:JSON.stringify({action:"browse",kind:"settlement",app:"estio",before:null})}));
   const legacySettlement = (threadId:string) => chat.POST(request({url:origin + "/api/build/owner-chat",
     headers:{...headers,[releaseReadHeader]:"v3","x-dearbuild-thread-settlement":"v1"},
     body:JSON.stringify({action:"read", threadId})}));
   const post = (body: unknown, capability?: string, activity?: string, inclusion?: string, scopes?: string, gaps?: string, pushPublication=false) => chat.POST(request({ url: origin + "/api/build/owner-chat",
     headers:{...headers, [pushPublicationHeader]:pushPublication?"v1":null, [releaseGapsHeader]:gaps ?? null, [scopeReviewHeader]:scopes ?? null, [inclusionHeader]:inclusion ?? null, [releaseReadHeader]:capability ?? null, [activityHeader]:activity ?? null}, body: JSON.stringify(body) }));
-  return { attempts, session, post, legacySettlement, reopenRequest, relay, poll, model, plannerModel:taskRoutes[defaults.plan][0], secret, prepare };
+  return { attempts, session, post, settlementPage, legacySettlement, reopenRequest, relay, poll, model, plannerModel:taskRoutes[defaults.plan][0], secret, prepare };
 }

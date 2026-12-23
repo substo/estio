@@ -55,7 +55,7 @@ const settingsVersion = z.string().regex(/^[a-f0-9]{64}$/);
 export type TaskDefaults = z.infer<typeof taskDefaults>;
 const browse = z.object({
   product: chatProduct.optional(),
-  action: z.literal("browse"), kind: z.enum(["active", "chats", "product-tasks"]), app: edition.nullable(),
+  action: z.literal("browse"), kind: z.enum(["active", "chats", "product-tasks", "settlement"]), app: edition.nullable(),
   before: z.object({ updated: z.string().datetime({precision:3}), id: uuid }).strict().nullable(),
 }).strict();
 export type BrowseChats = z.infer<typeof browse>;
@@ -101,7 +101,7 @@ export const chatRequest = z.discriminatedUnion("action", [
     chooseProduct: lookupProduct.optional(), question, app: edition, product: chatProduct.nullable(), model: chatModel, fromChat:fromChat.optional(), fromFiling:uuid.optional(),
   }).strict(),
 ]).refine(input => !(input.action === "changes" || input.action === "browse") || !input.product ||
-  (!!input.app && (input.action !== "browse" || input.kind !== "active")))
+  (!!input.app && (input.action !== "browse" || (input.kind !== "active" && input.kind !== "settlement"))))
 .refine(input => input.action !== "browse" || input.kind !== "product-tasks" || !!input.product)
 .refine(input=>input.action !== "changes" || (input.index === 0) === (input.version === null))
 .refine(input => input.action !== "send" || !input.defaultsVersion ||
@@ -207,6 +207,7 @@ const turn = z.object({
     t.workflow?.stage==="plan" && t.workflow.result?.ok && t.workflow.guidance?.match==="none" &&
     t.workflow.guidance.review && !t.workflow.declined && !t.workflow.cancelled && !t.workflow.guidanceChanged)));
 const summary = z.object({
+  t3Status: z.union([settlementHold,z.enum(["pending","review","available"])]).optional(),
   pending: z.enum(["active", "delayed"]).optional(),
   productRevision: chatProduct.shape.revision.optional(),
   askWaiting:z.enum(["answer","native","submitted"]).optional(),
@@ -292,6 +293,11 @@ export const chatSnapshot = z.object({
   data.changes.every(row=>!data.history!.app || row.app==="both" || row.app===data.history!.app)))
 .refine(data => {
   const request = data.page?.request;
+  if (request?.kind === "settlement") {
+    if (request.product || data.thread || data.changes || !data.routes ||
+        data.threads.some(row => !row.t3Status || row.task?.state !== "done" || row.pending || row.askWaiting ||
+          (request.app && row.app !== request.app))) return false;
+  } else if (data.threads.some(row => row.t3Status)) return false;
   if (request?.kind === "product-tasks" && (!request.product || !data.routes ||
       data.threads.some(row => !row.task || row.task.state === "done"))) return false;
   if (request?.product && (!request.app || request.kind === "active" || data.thread || data.changes ||

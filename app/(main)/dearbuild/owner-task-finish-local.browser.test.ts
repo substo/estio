@@ -6,7 +6,7 @@ import { taskWorkspace } from "./owner-task.test.fixture";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
 test("Finish locally preserves the checked commit and rules out a later push from a stale tab", {skip:!bin}, async t=>{
-  const {session,relay,poll,db,post,legacySettlement,model,sql}=await taskWorkspace(t,bin!);
+  const {session,relay,poll,db,post,settlementPage,legacySettlement,model,sql}=await taskWorkspace(t,bin!);
   const base="a".repeat(40), head="b".repeat(40);
   const answer:Report={ok:true,what:"Checked the phone layout",why:"Use the full width",how:"Stack the controls",checks:"Checked at 390px",steps:[]};
   const plan:Report={...answer,what:"Plan the layout",checks:"Check at 390px",steps:[{title:"Stack controls",difficulty:"easy"}],
@@ -106,6 +106,11 @@ test("Finish locally preserves the checked commit and rules out a later push fro
     assert.equal(read.changes.find((r:{thread:string})=>r.thread===threadId).verification.outcome,"passed");
     if(width===390) {
       assert.equal(await next(),null,"No automatic backlog");
+      const closed = await (await settlementPage()).json();
+      assert.equal(closed.threads.length,1);
+      assert.equal(closed.threads[0].id,threadId);
+      assert.equal(closed.threads[0].t3Status,"available");
+      assert.equal(await next(),null,"Listing older closed tasks does not request settlement");
       await button("Settle in T3").press("Enter");
     }
     await button("Check status").waitFor({timeout:5000});

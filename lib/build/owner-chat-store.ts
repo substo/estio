@@ -994,7 +994,13 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
     }
     if (input.action === "finish-local" || input.action === "close-failed") {
       requireCurrent(follow && config.tasks);
-      // Serialize with the exact push or revision the other device might approve.
+      // Replans and verification retries lock the first turn before the
+      // latest. Take our history read lock in the same order. A competing
+      // push can still read the plan while it holds the latest turn.
+      const [first] = await tx.$queryRaw<{id:string}[]>`SELECT id FROM "BuildChatTurn"
+        WHERE ${scope(o)} AND "threadId"=${input.threadId}::uuid AND ordinal=1
+          AND policy=${config.policy} AND "accountVersion"=${o.accountVersion} FOR SHARE`;
+      requireCurrent(first && first.id !== input.turnId);
       const [last] = await tx.$queryRaw<Turn[]>`SELECT * FROM "BuildChatTurn"
         WHERE ${scope(o)} AND "threadId"=${input.threadId}::uuid AND id=${input.turnId}::uuid
           AND policy=${config.policy} AND "accountVersion"=${o.accountVersion} FOR UPDATE`;
@@ -1132,8 +1138,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
         const state=settlementState.nullable().parse(first.t3Settlement);
         if(input.action==="read" && request?.headers.get(settlementDetailHeader)==="v1" && state?.state==="review")
           hold=state.hold;
-        settlement=!state?"available":state.state==="settled"?"settled":
-          state.state==="review" || (state.state==="checking" && Date.now()-state.at>=checkWindow)?"review":"pending";
+        settlement=settlementStatus(state);
       }
       if(input.action==="settle-task") {
         requireCurrent(target && target.id===input.turnId && (settlement==="available" || settlement==="review"));
@@ -1147,6 +1152,8 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
     // result. A selected detail can never displace a row in a browse page.
     const browse = input.action === "browse" ? input : undefined;
     const activeOnly = browse?.kind === "active" || browse?.kind === "product-tasks";
+    const settlementOnly = browse?.kind === "settlement";
+    if (settlementOnly) requireCurrent(supportsSettlement && request?.headers.get(settlementDetailHeader)==="v1" && !linked);
     if (browse?.kind === "product-tasks") requireCurrent(follow && linked && browse.app);
     const productFilter = linked && browse
       ? Prisma.sql`AND "productId"=${linked.id} AND revision BETWEEN 1 AND ${linked.revision} AND app=${browse.app}`
@@ -1157,7 +1164,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
     // database only commits from this owner, never the repository graph.
     let activeLookup:Awaited<ReturnType<typeof readPublicationStatus>> | undefined;
     const completed=new Set<string>();
-    if (activeOnly && follow) {
+    if ((activeOnly || settlementOnly) && follow) {
       const heads=await tx.$queryRaw<{head:string}[]>`
         SELECT DISTINCT workflow->>'head' AS head FROM "BuildChatTurn"
         WHERE ${scope(o)} AND status='answered' AND workflow @> '{"stage":"ship","result":{"ok":true}}'
@@ -1169,10 +1176,19 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
         for (const {head} of heads) if (activeLookup.wasPublished(head)) completed.add(head);
       }
     }
-    const threads = await tx.$queryRaw<{ id: string; title: string; app: Turn["app"]; model: string; productRevision?: number | null; productId: string | null; updated: Date; currentTask: Turn["workflow"]; askWaiting:"answer"|"native"|"submitted"|null; delivery: string }[]>`
+    const closed = Prisma.sql`("currentTask" @> '{"interrupt":"stopped"}' OR "currentTask" @> '{"cancelled":true}' OR "currentTask" @> '{"declined":true}'
+      OR (delivery='answered' AND "currentTask" @> '{"stage":"ship","result":{"ok":true}}'
+        ${follow ? Prisma.sql`AND coalesce("currentTask"->>'head','')=ANY(${[...completed]}::text[])` : Prisma.empty}))`;
+    // A summary reports the last receipt only. Opening a task and asking
+    // for settlement each revalidate its complete history independently.
+    const threads = await tx.$queryRaw<{ receipt?:unknown; id: string; title: string; app: Turn["app"]; model: string; productRevision?: number | null; productId: string | null; updated: Date; currentTask: Turn["workflow"]; askWaiting:"answer"|"native"|"submitted"|null; delivery: string }[]>`
       SELECT "threadId" AS id, left(question,90) AS title, app,model,"productId",
+        ${settlementOnly ? Prisma.sql`"t3Settlement" AS receipt,` : Prisma.empty}
         ${linked || releaseRead === "v2" ? Prisma.sql`revision AS "productRevision",` : Prisma.empty} last AS updated, "currentTask", "askWaiting", delivery FROM (
         SELECT "threadId",question,app,model,first_value("productId") OVER latest AS "productId",
+          ${settlementOnly ? Prisma.sql`"t3Settlement","t3Thread","t3Run",
+            bool_and(policy=${config.policy} AND "accountVersion"=${o.accountVersion} AND workflow IS NOT NULL)
+              OVER (PARTITION BY "threadId") AS compatible,` : Prisma.empty}
           first_value(revision) OVER latest AS revision,ordinal,max(updated) OVER (PARTITION BY "threadId") AS last,
           first_value(ordinal=1 AND "t3Thread" IS NULL AND "t3Run" IS NULL
             AND (status='blocked' OR (status='queued' AND claim IS NULL))) OVER latest AS "initialUnsent",
@@ -1197,10 +1213,9 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
         ${browse?.app ? Prisma.sql`AND app=${browse.app}` : Prisma.empty}
         ${before ? Prisma.sql`AND (last < ${new Date(before.updated)} OR
           (last = ${new Date(before.updated)} AND "threadId" > ${before.id}::uuid))` : Prisma.empty}
-        ${activeOnly ? Prisma.sql`AND "currentTask" IS NOT NULL
-          AND NOT ("currentTask" @> '{"interrupt":"stopped"}' OR "currentTask" @> '{"cancelled":true}' OR "currentTask" @> '{"declined":true}'
-            OR (delivery='answered' AND "currentTask" @> '{"stage":"ship","result":{"ok":true}}'
-              ${follow ? Prisma.sql`AND coalesce("currentTask"->>'head','')=ANY(${[...completed]}::text[])` : Prisma.empty}))` : Prisma.empty}
+        ${activeOnly ? Prisma.sql`AND "currentTask" IS NOT NULL AND NOT ${closed}` : Prisma.empty}
+        ${settlementOnly ? Prisma.sql`AND compatible AND "t3Thread" IS NOT NULL AND "t3Run" IS NOT NULL
+          AND ("t3Settlement"->>'state') IS DISTINCT FROM 'settled' AND ${closed}` : Prisma.empty}
         ORDER BY ("threadId"=${selected}::uuid) DESC,last DESC,"threadId" LIMIT 51`;
     const more = threads.length > 50;
     if (more) threads.pop();
@@ -1276,7 +1291,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
       ["queued", "sending", "delayed"].includes(row.delivery);
     const pendingRead = (input.action==="read" && (newest?.status==="queued" || newest?.status==="sending")) ||
       (activityCheck && threads.some(pending));
-    const recent = config.tasks && !pendingRead && !activeOnly && !linked ? await changes(await changeRows(tx, o, releaseRead === "v2"), {
+    const recent = config.tasks && !pendingRead && !activeOnly && !settlementOnly && !linked ? await changes(await changeRows(tx, o, releaseRead === "v2"), {
       inclusion, reviewed, head: latest?.stage === "ship" && newest?.status === "answered" && latest.result?.ok ? latest.head :
         input.action === "read" && releaseRead ? unconfirmedReleaseHead(turns) ??
           (pushPublication ? unconfirmedPushHead(turns) : undefined) ??
@@ -1315,18 +1330,21 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
       page: browse ? {request:browse, more} : undefined,
       preferences, online: models.length > 0 || choices.length > 0, ...(active ? { busy: true } : {}), models, ...(config.tasks ? { routes: choices, changes: recent?.entries, releaseHistoryPartial: recent?.partial ? true : undefined } : {}),
       threads: threads.map(row => {
-        const {currentTask, askWaiting, delivery, productRevision, ...t} = row;
+        const {currentTask, askWaiting, delivery, productRevision, receipt, ...t} = row;
+        const saved = settlementOnly ? settlementState.nullable().parse(receipt) : null;
+        const t3Status = saved?.state === "review" && saved.hold ? saved.hold : settlementStatus(saved);
         // A Mac completion can race the project occupancy read. Use the
         // latest delivery in this owner's summary to schedule the next check.
         const state = activity && pending(row) ? (delivery === "delayed" ? "delayed" : "active") : undefined;
         return {
           ...t,
           ...(state ? { pending: state } : {}),
+          ...(settlementOnly ? { t3Status } : {}),
           ...(productRevision && t.productId ? { productRevision } : {}),
           ...(releaseRead === "v2" && askWaiting ? { askWaiting } : {}),
           updated: t.updated.toISOString(),
           task: config.tasks ? taskStatus(t.id === selected ? latest ?? null : currentTask, delivery,
-            activeOnly && follow && currentTask?.stage === "ship" && currentTask.result?.ok
+            (activeOnly || settlementOnly) && follow && currentTask?.stage === "ship" && currentTask.result?.ok
               ? head => completed.has(head) : statusLookup?.wasPublished, follow, inclusion ? statusLookup?.included : undefined) : undefined,
         };
       }),
@@ -1378,6 +1396,12 @@ type FirstTurn=Identity & Pick<Turn,"threadId"|"id"|"t3Thread"|"policy"|"taskAcc
 const settlementColumns=Prisma.sql`f.id,f."threadId",f."projectId",f."userId",f."ownerVersion",f."accountVersion",
   f.policy,f."t3Thread",f."taskAccess",f."t3Settlement"`;
 const checkWindow=120_000;
+function settlementStatus(state:z.infer<typeof settlementState> | null) {
+  if (!state) return "available";
+  if (state.state === "settled") return "settled";
+  if (state.state === "review" || (state.state === "checking" && Date.now()-state.at >= checkWindow)) return "review";
+  return "pending";
+}
 // Only a blocked continuation whose prompt never left the server is eligible.
 // The optional receipt lives inside an auto-settlement record. A filtered
 // restore already invalidates such records. No older receipt is enrolled.

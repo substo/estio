@@ -32,7 +32,8 @@ function checkPage(data: ChatSnapshot, input: BrowseChats) {
     if (
       (input.app && row.app !== input.app) ||
       (previous && !precedes(previous, row)) ||
-      (input.kind !== "chats" && (!row.task || row.task.state === "done"))
+      (input.kind === "settlement" ? !row.t3Status || row.task?.state !== "done" :
+        input.kind !== "chats" && (!row.task || row.task.state === "done"))
     )
       throw Error("Unexpected chat summary");
     previous = row;
@@ -50,7 +51,8 @@ export function useChatPages(
   product?: BrowseChats["product"],
 ) {
   // An unfiltered snapshot cannot establish a Product link, even when short.
-  const enabled = snapshot && (product || snapshot.threads.length === 50) && kind && (kind === "chats" || !!snapshot.routes);
+  const settlement = kind === "settlement";
+  const enabled = snapshot && (settlement || product || snapshot.threads.length === 50) && kind && (kind === "chats" || !!snapshot.routes);
   const scope = enabled ? [kind, app ?? "all", product?.id, product?.revision].join("/") : "";
   const [navigation, setNavigation] = useState<{ scope: string; stack: Anchor[] }>({ scope: "", stack: [] });
   const stack = navigation.scope === scope ? navigation.stack : [];
@@ -100,9 +102,9 @@ export function useChatPages(
       target.current?.focus();
     }
   }, [current, pending]);
-  const label = kind === "chats" ? "chats" : "tasks";
-  const page = kind === "product-tasks" && pending ? undefined : current?.data;
-  const rows = page?.threads ?? (before || product ? [] : (snapshot?.threads ?? []));
+  const label = kind === "chats" ? "chats" : settlement ? "closed tasks" : "tasks";
+  const page = (kind === "product-tasks" || settlement) && pending ? undefined : current?.data;
+  const rows = page?.threads ?? (before || product || settlement ? [] : (snapshot?.threads ?? []));
   const go = (stack: Anchor[]) => {
     focus.current = true;
     setNavigation({ scope, stack });

@@ -31,6 +31,12 @@ test("Built Estio accepts the planner heartbeat and keeps the owner workspace pr
   const listing = await visit("/api/build/owner-chat",site,{action:"list"},access);
   assert.equal(listing.status,403,"anonymous owner lookup");
   assert.match(listing.cache ?? "",/no-store/);
+  const closed = await visit("/api/build/owner-chat",site,
+    {action:"browse",kind:"settlement",app:null,before:null},
+    {...access,"x-dearbuild-release-read":"v3","x-dearbuild-thread-settlement":"v1","x-dearbuild-settlement-detail":"v1"});
+  assert.equal(closed.status,403,"anonymous settlement list");
+  assert.match(closed.cache ?? "",/no-store/);
+  assert.deepEqual(JSON.parse(closed.data),{error:"Ask AI unavailable"});
   // The new client capability cannot grant a read or a task revision.
   const scopes={...access,"x-dearbuild-release-read":"v3","x-dearbuild-scope-review":"v1"};
   for (const body of [{action:"read",threadId:"00000000-0000-4000-8000-000000000001"},
