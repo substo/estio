@@ -6,6 +6,8 @@ DearBuild helps a team explain a decision once. A later agent can find the goal,
 
 ## Candidate checkpoint · 23 December 2026
 
+[Correct a Library feature link](2026-12-22-dearbuild/library-feature-work.md#correct-a-library-feature-link) in Settings lets an owner remove a mistaken shared link. The local candidate preserves existing filings and records each removal. Re-linking requires a new review. The switch stays off.
+
 [Recovery after a disconnect](2026-12-21-dearbuild/relay-restart.md#read-a-completed-run-after-a-disconnect) can retrieve a completed direct task after the Mac misses its first result read. The local candidate pauses recovered work before follow-up or push. The web handler must support this check before the Mac upgrade.
 
 [Review Atlas history](2026-12-23-dearbuild/atlas-observations.md) in Settings lets the sole owner retain a selected observation from a pinned comparison. It preserves conflicting evidence for review and keeps imported history separate from decisions and work. The optional switch stays off. No live Atlas data has been imported.

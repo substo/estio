@@ -188,7 +188,9 @@ async function clients(db, Old, Current, populated, PreConsent) {
     assert.equal(await current.buildChatTurn.count(), history ? 1 : 0);
     assert.equal(await current.buildRoutingDispatch.count(), 0);
     assert.equal(await current.buildReviewPlanLink.count(), 0);
-    for (const name of ["BuildChatPreference", "BuildChatRelay", "BuildChatTurn", "BuildRoutingDispatch", "BuildRoutingAudit", "BuildReviewPinCorrection", "BuildReviewPlanLink"]) {
+    assert.equal(await current.buildAtlasObservation.count(), 0);
+    assert.equal(await current.buildLibraryLinkRemoval.count(), 0);
+    for (const name of ["BuildChatPreference", "BuildChatRelay", "BuildChatTurn", "BuildRoutingDispatch", "BuildRoutingAudit", "BuildReviewPinCorrection", "BuildReviewPlanLink", "BuildAtlasObservation", "BuildLibraryLinkRemoval"]) {
       await assert.rejects(old.$queryRawUnsafe(`SELECT * FROM "${name}"`), /permission denied/);
     }
     const projectId = pilot;
@@ -596,6 +598,21 @@ function installOwnerWorkflow(db, all) {
   assert.deepEqual(snapshot(db, all, false), beforeLinks);
   all.push("BuildReviewPlanLink");
   assert.equal(sql(db,'SELECT count(*) FROM "BuildReviewPlanLink"'),"0");
+  for (const [name,table] of [
+    ["20261223020000_dearbuild_atlas_observation","BuildAtlasObservation"],
+    ["20261223030000_dearbuild_library_link_removal","BuildLibraryLinkRemoval"],
+  ]) {
+    const file=migration(name);
+    const prior=snapshot(db,all,false);
+    if (db==="populated") {
+      rejected(db, fs.readFileSync(file,"utf8").replace(/^COMMIT;$/m,"SELECT 1/0; COMMIT;"), "division by zero");
+      assert.equal(sql(db, `SELECT to_regclass('"${table}"') IS NULL`),"t");
+    }
+    apply(db,file);
+    assert.deepEqual(snapshot(db,all,false),prior);
+    all.push(table);
+    assert.equal(sql(db,`SELECT count(*) FROM "${table}"`),"0");
+  }
   assert.equal(sql(db, reader), identity);
   assert.equal(sql(db, "SELECT xmin, * FROM review_admission.gate"), gate);
   checkGuidanceAdmission(db);
@@ -761,6 +778,13 @@ function recoveryDrill() {
       SELECT t.id,a."projectId",a."eventId",a.revision FROM "BuildChatTurn" t
       JOIN "BuildReviewNoteAssociation" a ON a."projectId"=t."projectId" AND a."authorId"=t."userId"
       WHERE t.status='queued'`);
+  sql("archived", `
+    INSERT INTO "BuildAtlasObservation" ("projectId","sourceId","batchDigest","ownerId",observation)
+    VALUES ('estio-pilot','fixture',repeat('a',64),'owner','{"sourceId":"fixture","repositoryId":"estio-repository"}');
+    INSERT INTO "BuildLibraryLinkRemoval" ("projectId","featureId",generation,"pageId","edgeId",evidence,"ownerId")
+    VALUES ('estio-pilot','pilot-20261220-studio-source-import',1,'file-1dc3c1c3a8fde3ad8e7516e7',
+      'library-link-pilot-20261220-studio-source-import',jsonb_build_object('coverage','confirmed',
+      'source','Owner described feature','revision','file-1dc3c1c3a8fde3ad8e7516e7:1:'||repeat('a',40)||':'||repeat('b',64)),'owner')`);
   run("pg_dump", "-Fc", "-f", "database.dump", "archived");
   const toc = run("pg_restore", "--list", "database.dump") + "\n";
   const list = path.join(root, "database.toc");
@@ -780,6 +804,10 @@ function recoveryDrill() {
   expectFailure("Missing DearBuild archive data for public.BuildReviewPinCorrection");
   fs.writeFileSync(list, toc.replace(" TABLE DATA public BuildReviewPlanLink ", " missing "));
   expectFailure("Missing DearBuild archive data for public.BuildReviewPlanLink");
+  for (const table of ["BuildAtlasObservation","BuildLibraryLinkRemoval"]) {
+    fs.writeFileSync(list, toc.replace(" TABLE DATA public "+table+" ", " missing "));
+    expectFailure("Missing DearBuild archive data for public."+table);
+  }
   fs.writeFileSync(list, toc.replace(" TABLE DATA guidance_evidence claim ", " missing "));
   expectFailure("Missing DearBuild archive data");
   fs.writeFileSync(list, toc);
@@ -798,7 +826,8 @@ function recoveryDrill() {
   checkGuidanceAdmission("recovery", "review_admission.claim_ingress(text,text,bigint)");
   for (const from of ["publication_history.observation t", "guidance_evidence.issuance t", "guidance_evidence.claim t",
     '"BuildReviewPinCorrection" t', '"BuildRoutingAudit" t', '"BuildReviewNote" t', '"BuildReviewNoteAssociation" t',
-    '"BuildReviewPlanLink" t', '"BuildChatPreference" t', `"BuildChatTurn" t WHERE status='answered'`]) {
+    '"BuildReviewPlanLink" t', '"BuildAtlasObservation" t', '"BuildLibraryLinkRemoval" t',
+    '"BuildChatPreference" t', `"BuildChatTurn" t WHERE status='answered'`]) {
     const read = `SELECT to_jsonb(t) FROM ${from}`;
     assert.ok(sql("archived", read));
     assert.equal(sql("recovery", read), sql("archived", read));

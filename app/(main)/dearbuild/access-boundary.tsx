@@ -130,7 +130,7 @@ export function DearBuildAccess({ current, children, showNavigation = true }: {
     request<unknown>("/product-link", { method: "POST", cache: "no-store", mode: "same-origin", redirect: "error",
       headers: { "content-type": "application/json" }, body: JSON.stringify(query) }, true), [request]);
   const pilotSetup = useCallback((input: SetupRequest | RuleRequest | LibraryLinkRequest | AtlasRequest) =>
-    request<unknown>("/pilot-setup", { ...(("draft" in input || input.action === "review-library-links" || input.action === "confirm-library-link" || input.action.endsWith("-atlas")) && {signal:AbortSignal.timeout(15000)}), method: "POST", cache: "no-store", mode: "same-origin", redirect: "error",
+    request<unknown>("/pilot-setup", { ...(("draft" in input || input.action === "review-library-links" || input.action.endsWith("-library-link") || input.action.endsWith("-atlas")) && {signal:AbortSignal.timeout(15000)}), method: "POST", cache: "no-store", mode: "same-origin", redirect: "error",
       headers: { "content-type": "application/json" }, body: JSON.stringify(input) }, true), [request]);
   const productIdentity = useCallback((input: OwnerIdentityRequest | PageFeatureReviewRequest) =>
     request<unknown>("/product-identity", { method: "POST", cache: "no-store", mode: "same-origin", redirect: "error",

@@ -10,11 +10,13 @@ import { openOwnerVisit, ownerSession } from "./offline-owner.test.fixture";
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
 const setup = "POST /api/build/pilot-setup";
 const filing = "POST /api/build/review-note-association";
-const inspect = { action: "review-library-links" };
+const inspect = { action: "review-library-links", manage:true };
 test("the owner links the imported feature to Library, then checks the exact approved rule from a filing",
   {skip:!bin, timeout:90000}, async t => {
   const owner = await ownerSession(t,()=>libraryFixture(t,bin!));
   const {post, admin, db, project, fixture:{item, session}} = owner;
+  const {sql}=owner.fixture;
+  sql("-f","prisma/migrations/20261223030000_dearbuild_library_link_removal/migration.sql");
   Object.assign(process.env,{
     DEARBUILD_OWNER_HISTORY_ENABLED:"1", DEARBUILD_OWNER_FILING_ENABLED:"1",
     DEARBUILD_REVIEW_ENVIRONMENT:"production", DEARBUILD_OWNER_PILOT_SETUP_ENABLED:"1",
@@ -37,7 +39,7 @@ test("the owner links the imported feature to Library, then checks the exact app
   await scan("b".repeat(40));
   assert.deepEqual((await read())?.choices.candidates,[]);
   const before=libraryLinks.parse(await post(setup,inspect));
-  const command={action:"confirm-library-link",id:item.id,fingerprint:before.fingerprint};
+  const command={action:"confirm-library-link",manage:true,id:item.id,fingerprint:before.fingerprint};
   assert.equal(before.features[0].linked,false);
   await post(setup,{...command,id:"wrong"},409);
   await post(setup,{...command,app:"substo"},400);
@@ -65,6 +67,15 @@ test("the owner links the imported feature to Library, then checks the exact app
   await press("Review Library links");
   assert.deepEqual((await next(setup)).input,inspect);
   await page.getByText("Import video · Linked",{exact:true}).waitFor();
+  assert.equal(await page.getByRole("button",{name:"Remove link to Import video",exact:true}).count(),1,
+    "The owner must be able to correct a mistaken link");
+  const removeName="Remove link to Import video";
+  await press(removeName);
+  const cancel=page.getByRole("button",{name:"Cancel",exact:true});
+  assert.ok(await cancel.evaluate(el=>document.activeElement===el));
+  await cancel.press("Escape");
+  assert.ok(await page.getByRole("button",{name:removeName}).evaluate(el=>document.activeElement===el));
+  assert.equal(await db.buildLibraryLinkRemoval.count(),0);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await noMoreCalls();
   await post(setup,confirm,409);
@@ -139,9 +150,79 @@ test("the owner links the imported feature to Library, then checks the exact app
   assert.equal((await db.buildEdge.findFirstOrThrow()).id,prior.id);
   assert.deepEqual(await db.buildReviewNoteAssociation.findMany(),history);
   assert.equal(await db.buildMemoryEvent.count(),3);
+  const current=await db.buildEdge.findFirstOrThrow();
+  const original=await db.buildReviewNote.findMany();
+  const recorded=await db.buildMemoryEvent.findMany({orderBy:{position:"asc"}});
+  const previouslyOffered=(await read())?.options.find(o=>o.target?.id===item.id);
+  assert.ok(previouslyOffered);
+  const removal={action:"remove-library-link",manage:true,id:item.id,
+    fingerprint:libraryLinks.parse(await post(setup,inspect)).fingerprint};
+  await post(setup,{...removal,manage:undefined},400);
+  await post(setup,{...removal,fingerprint:updated.fingerprint},409);
+  await post(setup,{...removal,edgeId:current.id},400);
+  session.sessionStatus="expired";
+  await post(setup,removal,403);
+  session.sessionStatus="active";
+  sql("-c",'ALTER TABLE "BuildLibraryLinkRemoval" ADD CONSTRAINT simulated_failure CHECK (false)');
+  await post(setup,removal,503);
+  sql("-c",'ALTER TABLE "BuildLibraryLinkRemoval" DROP CONSTRAINT simulated_failure');
+  assert.deepEqual(await db.buildEdge.findFirstOrThrow(),current);
+  assert.equal(await db.buildLibraryLinkRemoval.count(),0);
+  await button(removeName).click();
+  await desktop.page.getByText(/Existing comments, filing history and decisions stay saved/).waitFor();
+  await desktop.noMoreCalls();
+  await button("Confirm removal").click();
+  assert.deepEqual((await desktop.next(setup,{loseReceipt:true})).input,removal);
+  await desktop.page.getByText(/Removal is unconfirmed/).waitFor();
+  await button("Review Library links").click();
+  await desktop.next(setup);
+  await desktop.page.getByText(/Last removed .*1 removal/).waitFor();
+  await button("Link Import video").waitFor();
+  await post(setup,removal,409);
+  const removed=await db.buildLibraryLinkRemoval.findFirstOrThrow();
+  assert.partialDeepStrictEqual(removed,{ownerId:admin.internalUserId,edgeId:current.id,featureId:item.id,
+    pageId:current.fromId,evidence:current.evidence,generation:1});
+  assert.equal(await db.buildEdge.count(),0);
+  assert.deepEqual((await read())?.choices.candidates,[]);
+  assert.equal((await read())?.current?.target?.id,item.id);
+  await button("Link Import video").click();
+  await button("Confirm link to Import video").click();
+  await desktop.next(setup);
+  await desktop.page.getByText("Import video · Linked",{exact:true}).waitFor();
+  const relinked=await db.buildEdge.findFirstOrThrow();
+  assert.notEqual(relinked.id,current.id);
+  await post(setup,removal,409);
+  await post(filing,{...previouslyOffered,eventId:note.eventId,disposition:"idea"},409);
+  assert.equal((await read())?.choices.candidates[0]?.id,item.id);
+  assert.deepEqual(await db.buildReviewNote.findMany(),original);
+  assert.deepEqual(await db.buildReviewNoteAssociation.findMany(),history);
+  assert.deepEqual(await db.buildMemoryEvent.findMany({orderBy:{position:"asc"}}),recorded);
+  assert.equal(await db.buildLibraryLinkRemoval.count(),1);
+  assert.throws(()=>sql("-c",'DELETE FROM "BuildLibraryLinkRemoval"'));
+  assert.throws(()=>sql("-c",'UPDATE "BuildLibraryLinkRemoval" SET generation=2'));
+  assert.throws(()=>sql("-c",'TRUNCATE "BuildLibraryLinkRemoval"'));
+  const second={...removal,fingerprint:libraryLinks.parse(await post(setup,inspect)).fingerprint};
+  delete process.env.DEARBUILD_OWNER_LIBRARY_LINKS_ENABLED;
+  await post(setup,second,404);
+  process.env.DEARBUILD_OWNER_LIBRARY_LINKS_ENABLED="1";
+  await db.buildProjectMember.updateMany({data:{role:"REVIEWER"}});
+  await post(setup,second,403);
+  await db.buildProjectMember.updateMany({data:{role:"OWNER"}});
+  await post(setup,second,409);
+  assert.deepEqual(await db.buildEdge.findFirstOrThrow(),relinked);
+  const latest=libraryLinks.parse(await post(setup,inspect));
+  const twice=libraryLinks.parse(await post(setup,{...second,fingerprint:latest.fingerprint}));
+  assert.equal(twice.features[0].removed?.count,2);
+  assert.equal(await db.buildLibraryLinkRemoval.count(),2);
+  await post(setup,{...command,fingerprint:twice.fingerprint});
+  const third=await db.buildEdge.findFirstOrThrow();
+  assert.equal(new Set([current.id,relinked.id,third.id]).size,3);
+  await db.buildEdge.update({where:{id:third.id},data:{id:"other-link"}});
+  const foreign=libraryLinks.parse(await post(setup,inspect));
+  assert.ok(foreign.features[0].linked && !foreign.features[0].removable);
+  await post(setup,{...removal,fingerprint:foreign.fingerprint},409);
   // A stale link that this workflow did not issue stays outside its write authority.
   await reconcile(project,scanSources("e".repeat(40),[file],()=>"export default function Library(){return 'Again'}"));
-  await db.buildEdge.update({where:{id:prior.id},data:{id:"other-link"}});
   await post(setup,inspect,409);
   assert.equal((await db.buildEdge.findFirstOrThrow()).id,"other-link");
   assert.equal(await db.buildJob.count(),0);

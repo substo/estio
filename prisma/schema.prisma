@@ -4387,6 +4387,7 @@ model BuildProject {
   reviewLaunches BuildReviewLaunch[]
   repositories BuildRepository[]
   atlasObservations BuildAtlasObservation[]
+  libraryLinkRemovals BuildLibraryLinkRemoval[]
   editions     BuildEdition[]
   controls     BuildControl[]
   nodes        BuildNode[]
@@ -4684,6 +4685,20 @@ model BuildAtlasObservation {
   observation  Json
 
   @@id([projectId, sourceId])
+}
+
+model BuildLibraryLinkRemoval {
+  projectId    String
+  project      BuildProject @relation(fields: [projectId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  featureId    String
+  generation   Int
+  pageId       String
+  edgeId       String
+  evidence     Json
+  ownerId      String
+  recordedAt   DateTime @default(now()) @db.Timestamptz(3)
+
+  @@id([projectId, featureId, generation])
 }
 
 model BuildRepository {

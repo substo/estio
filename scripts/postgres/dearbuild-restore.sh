@@ -32,6 +32,8 @@ restore_dearbuild() (
     require_data publication_history observation
     if applied 20261222110000_dearbuild_pin_correction; then require_data public BuildReviewPinCorrection; fi
     if applied 20261223010000_dearbuild_review_plan_link; then require_data public BuildReviewPlanLink; fi
+    if applied 20261223020000_dearbuild_atlas_observation; then require_data public BuildAtlasObservation; fi
+    if applied 20261223030000_dearbuild_library_link_removal; then require_data public BuildLibraryLinkRemoval; fi
     if applied 20261222100000_dearbuild_routing_audit; then require_data public BuildRoutingAudit; fi
     # The optional discussion archive belongs to a separately enrolled host.
     # Recover its signatures only. Do not recover sender grants or the host.

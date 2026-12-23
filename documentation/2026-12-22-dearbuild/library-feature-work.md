@@ -59,13 +59,32 @@ The catalog import confirms product identities. Filing also requires a current, 
 
 The pilot supports the original shared **Studio Library**, **Import video** and **Library search** catalog entries. Each confirmation affects one shared page relationship. It does not create a feature, change an existing comment or decision, or grant access to Substo. The page link is the owner's description. It cannot verify behavior.
 
+## Correct a Library feature link
+
+The local candidate lets the owner remove a mistaken link from the shared Studio Library page. This affects both editions. To correct one comment instead, use **Saved comments → Review filing**.
+
+1. Open **Settings → Review Library links** in Estio or All editions.
+2. Check the feature name, purpose and page revision. Choose **Remove link to Import video** for that feature.
+3. Check the effect on new filing choices. Select **Confirm removal**. Cancel or press Escape to keep the link.
+4. If the reply is lost, reopen **Review Library links**. Check the last removal date and current link status before making another change.
+
+Only links created here have a removal action. An earlier link that still needs review can also be removed. Removing a link leaves the feature, original comments, decisions and filing history intact. It does not reassign any original or start work. Linking the same feature again creates a fresh link. Review old filings against the current link before relying on them.
+
 ## Access and recovery
 
 The [setup handler](../../app/api/build/pilot-setup/route.ts) requires the existing lookup, setup, history and filing gates, the configured filing key and the production Review environment. The additional switch `DEARBUILD_OWNER_LIBRARY_LINKS_ENABLED=1` defaults off. No live switch changed. The handler requires one eligible pilot owner. It checks the account and session before and after each operation.
 
-The [link service](../../lib/build/pilot/library-links.ts) requires a scanned Library page and exact original catalog metadata. Confirmation checks the reviewed inventory, existing links and membership version under the Build ledger lock. Concurrent changes require a fresh review. The reader validates the resulting link before commit. Renewal can replace the evidence on an earlier link from this workflow only. Invalid or unrecognized stale evidence needs operator inspection. The owner cannot remove a mistaken link from this view.
+The [link service](../../lib/build/pilot/library-links.ts) requires a scanned Library page and exact original catalog metadata. Confirmation checks the reviewed inventory, existing links and membership version under the Build ledger lock. Concurrent changes require a fresh review. The reader validates the resulting link before commit. Renewal can replace the evidence on an earlier link from this workflow only. Invalid or unrecognized stale evidence needs operator inspection.
 
-Disable the switch to stop confirmations. Existing links remain in BuildEdge. No migration or new grant is required. Review a mistaken confirmation separately before changing stored records. The feature work reader uses existing chat and filing permissions independently of the link setup switch.
+Apply the [removal migration](../../prisma/migrations/20261223030000_dearbuild_library_link_removal/migration.sql) before enabling this version. Verify SELECT and INSERT on `BuildLibraryLinkRemoval` and the existing BuildEdge permissions, including DELETE. The migration grants no new access. The handler deletes only the reviewed edge and saves its previous evidence, owner and date in one transaction. Each removal advances the link identifier on the next confirmation. A prior removal request cannot apply to the replacement link.
+
+Disable the switch before rolling back to a writer that cannot check this history. Keep both tables. An older writer can reuse an earlier link identifier. Do not reconnect it after removals. Check the current page and filing choices after restoring a backup. The [restore check](../../scripts/postgres/dearbuild-restore.sh) requires both the Atlas observation data and Library removal data when their migrations have run. The feature work reader uses existing chat and filing permissions independently of the link setup switch.
+
+## Correction checks · 23 December 2026
+
+The [phone and desktop test](../../app/%28main%29/dearbuild/owner-library-links.browser.test.ts) reproduced the missing action on `30796923a`. It checked Escape and focus, session expiry, role changes, a failed history insert, a lost removal reply and two removal cycles. Re-linking invalidated a previously offered filing choice. Other links stayed outside the removal permission. The [catalog test](../../app/%28main%29/dearbuild/pilot-setup.browser.test.ts) submitted two simultaneous requests against a stale page link. Exactly one succeeded. The other link and the 40 catalog records stayed intact.
+
+All 117 focused checks passed with zero skips. Strict TypeScript passed for 143 changed files and their imports. The [migration rehearsal](../../scripts/test-dearbuild-project-migration.cjs) covered empty, populated, repeated and restored databases. It checked forced rollback, older clients and a private restore with both histories. Removing either table from the archive list blocked recovery. The tests used offline Chrome, simulated sign-in and disposable PostgreSQL 17.10. Prisma retained the existing SetNull warning. Live permissions and deployment remain unverified.
 
 ## Local acceptance · 22 December 2026
 

@@ -182,6 +182,7 @@ test("enrolled owner reviews and records pilot features and their own decision i
   await reconcile(owner.project,scanSources(proposed.release,[file],()=>"export default function Library(){return null}"));
   const review = {action:"review-library-links"};
   await post(setup,review,404);
+  fixture.sql("-f","prisma/migrations/20261223030000_dearbuild_library_link_removal/migration.sql");
   process.env.DEARBUILD_OWNER_LIBRARY_LINKS_ENABLED="1";
   let links=libraryLinks.parse(await post(setup,review));
   assert.deepEqual(links.features.map(f=>f.name),["Studio Library","Import video","Library search"]);
@@ -201,6 +202,20 @@ test("enrolled owner reviews and records pilot features and their own decision i
   links=libraryLinks.parse(await post(setup,command("Library search")));
   assert.deepEqual(links.features.filter(f=>f.linked).map(f=>f.name),["Import video","Library search"]);
   assert.equal(await db.buildEdge.count(),2);
+  assert.ok(links.features.every(f=>!("removable" in f) && !("removed" in f)));
+  await reconcile(owner.project,scanSources("d".repeat(40),[file],()=>"export default function Library(){return 'change'}"));
+  const stale=libraryLinks.parse(await post(setup,{...review,manage:true}));
+  const earlier=stale.features.find(f=>f.name==="Library search");
+  assert.ok(earlier?.renew && earlier.removable);
+  const remove={action:"remove-library-link",manage:true,fingerprint:stale.fingerprint,id:earlier.id};
+  const replies=await Promise.all([1,2].map(()=>owner.dispatch(setup,{
+    method:"POST",url:"/api/build/pilot-setup",headers:{"content-type":"application/json"},
+    body:JSON.stringify(remove),
+  },[200,409])));
+  assert.deepEqual(replies.map(r=>r.status).sort(),[200,409]);
+  assert.equal(await db.buildLibraryLinkRemoval.count(),1);
+  assert.equal(await db.buildEdge.count(),1);
+  assert.equal((await db.buildEdge.findFirstOrThrow()).toId,add.id);
   assert.equal(setupPreview.parse(await post(setup,{action:"preview"})).status,"confirmed");
   assert.deepEqual(await db.buildNode.findMany({where:{id:{in:stored.map(row=>row.id)}},orderBy:{id:"asc"}}),stored);
   assert.deepEqual(await db.buildMemoryEvent.findMany({orderBy:{position:"asc"}}),events);

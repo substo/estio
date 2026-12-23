@@ -27,7 +27,7 @@ export async function POST(request: Request) {
         const { reviewAtlas } = await import("@/lib/build/pilot/atlas-store");
         return Response.json(await reviewAtlas(input, actor, check), { headers });
       }
-      if (input.action === "review-library-links" || input.action === "confirm-library-link") {
+      if (input.action === "review-library-links" || input.action === "confirm-library-link" || input.action === "remove-library-link") {
         if (!libraryLinksEnabled()) return failure(404, "Library links unavailable");
         const { runLibraryLinks } = await import("@/lib/build/pilot/library-links");
         return Response.json(await runLibraryLinks(input, actor, check), { headers });
