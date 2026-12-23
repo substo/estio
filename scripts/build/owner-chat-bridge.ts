@@ -21,7 +21,7 @@ import { taskBranch, mayInterrupt, needsChild, requiresSubagents, requiredRoutes
 
 type Call = (tool: string, args: Record<string, unknown>) => Promise<unknown>;
 type Relay = (request: RelayRequest, access?: TaskMode) => Promise<unknown>;
-export type Connection = { chatModels?:string[]; astraInput?:boolean; fullAccess?: boolean; interrupt?:InterruptRun; settle?:(thread:string)=>Promise<void>; directory: string; projectId: string; root: string; checkout: string; models: string[]; tasks?: boolean; taskModels?: string[] };
+export type Connection = { chatModels?:string[]; astraInput?:boolean; fullAccess?: boolean; interrupt?:InterruptRun; settle?:(thread:string)=>Promise<void>; reopen?:(thread:string)=>Promise<void>; directory: string; projectId: string; root: string; checkout: string; models: string[]; tasks?: boolean; taskModels?: string[] };
 const provider = "codex";
 const key = z.string().min(1).max(500).regex(/^[^\s\x00-\x1f]+$/);
 const modes = { runtimeMode: "approval-required", interactionMode: "plan" } as const;
@@ -123,6 +123,12 @@ const summary = z.object({
   waitingForInput: z.literal(false).nullish(), readOnly: z.never().nullish(),
   latestRunId: key.nullable(), status: z.enum(["idle", "completed"]), itemCount: z.number().int().nonnegative(),
 });
+const settledDestination=summary.extend({settled:z.literal(true),status:z.literal("completed")});
+class SettledDestination extends Error {
+  constructor(readonly access:TaskMode) {
+    super("The previous T3 thread was settled before delivery");
+  }
+}
 const detail = summary.extend({
   archived: z.literal(false), activeRunId: z.null(), pendingRequestCount: z.literal(0),
   worktreePath: z.string(), branch: z.string(), runCount: z.number().int(),
@@ -132,7 +138,7 @@ type Destination = BoundMode & { task?: boolean; priorModel?: string; thread: st
 
 // Check scoped metadata first. Never use thread show or import arbitrary history.
 async function inspect(config: Connection, call: Call, dest: Destination, answer = false,
-  setup?: {before:string; after:string}) {
+  setup?: {before:string; after:string}, detectSettlement=false) {
   checkMode(dest, config.fullAccess, !!dest.task);
   const interaction = dest.task ? "default" : "plan";
   let cursor: number | null = 0, matched = false;
@@ -141,6 +147,12 @@ async function inspect(config: Connection, call: Call, dest: Destination, answer
     const result: z.infer<typeof list> = list.parse(await call("t3_thread_list", { projectId: config.projectId, limit: 100, cursor }));
     const found = result.threads.find(t => t.threadId === dest.thread);
     if (found) {
+      if(detectSettlement && dest.task && dest.run && found.settled===true) {
+        const prior=settledDestination.parse(found);
+        verify(prior.runtimeMode===boundMode(dest) && prior.interactionMode===interaction &&
+          prior.projectId===config.projectId && prior.latestRunId===dest.run && prior.model===dest.model);
+        throw new SettledDestination(boundMode(dest));
+      }
       const row = summary.parse(found);
       if (setup) {
         // Only the first inspection of an interrupted model change can
@@ -358,7 +370,10 @@ async function poll(config:Connection, call:Call, relay:Relay, receiptKey?:strin
     choices?.length ? (config.fullAccess ? "full-access" : modes.runtimeMode) : undefined));
   if (!task) {
     if(config.settle && choices?.length)
-      await settleClosedTask(config,call,relay,config.settle).catch(()=>undefined);
+      await settleClosedTask(config,call,relay,config.settle,config.reopen && {
+        open:config.reopen,
+        binding:(checkout,branch)=>JSON.stringify(checkoutBinding({...config,checkout},branch)),
+      }).catch(()=>undefined);
     return false;
   }
   const ticket = { id: task.id, claim: task.claim };
@@ -381,7 +396,8 @@ async function poll(config:Connection, call:Call, relay:Relay, receiptKey?:strin
       verify("binding" in prepared ? prepared.binding === JSON.stringify(start) && start.head === w.head : start.head === prepared.start);
       dest = { thread: prepared.thread, branch: prepared.branch, run: prepared.run, count: prepared.count,
         model: prepared.model, runtimeMode: prepared.runtimeMode, task: true };
-      await inspect(project, call, dest, false, "binding" in prepared ? prepared.setup : undefined);
+      await inspect(project, call, dest, false, "binding" in prepared ? prepared.setup : undefined,
+        !!config.reopen && !!config.settle && "binding" in prepared && !prepared.setup);
       // Older relays accepted a successful model report even if the edits
       // cancelled each other. Check before releasing any publication prompt.
       if (w.stage === "push" || w.stage === "ship") verify(taskHasChanges(w, project.checkout, start.head));
@@ -451,6 +467,14 @@ async function poll(config:Connection, call:Call, relay:Relay, receiptKey?:strin
       active.save(running);
     } else writePrivateJson(receipt,sent,"replace");
   } catch (error) {
+    const settledPrior=error instanceof SettledDestination && task.prior ?
+      {...task.prior,access:error.access} : undefined;
+    if(settledPrior) {
+      // A settled destination is an owner decision, not a relay failure.
+      // Keep polling so the owner can reopen it from this dashboard.
+      z.object({ok:z.literal(true)}).strict().parse(await relay({action:"stop",...ticket,settledPrior}));
+      return true;
+    }
     await relay({ action: "stop", ...ticket }).catch(() => undefined);
     throw error;
   }

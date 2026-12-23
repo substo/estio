@@ -10,9 +10,10 @@ import { runChatPoll } from "../../../scripts/build/owner-chat-bridge";
 import { offlineTaskRef, taskRepo } from "../../../scripts/build/chat-task-repo.test.fixture";
 import { taskWorkspace } from "./owner-task.test.fixture";
 
-export async function phoneRelease(t: TestContext, bin: string, scenario: "review-settlement" | "review-finding" | "second-review" | "select-models" | "reverted-edits" | "late-revoked" | "late-waiting" | "late-read" | "late-result" | "review" | "failed-handoff" | "lost-reply" | "auto" | "recovery" | "lost-claim" | "model-setup" | "verify-setup" | "unusable-edit" | "unusable-plan" | "unusable-verification" | "verify-again" | "external" | "queued-publication" | "interrupt" | "late-stop" | "swapped-stop" | "stop-edit" | "stop-verify" | "branch-recovered" | "branch-mismatch" | "branch-outage",
+export async function phoneRelease(t: TestContext, bin: string, scenario: "reopen-revoked" | "early-settlement" | "review-settlement" | "review-finding" | "second-review" | "select-models" | "reverted-edits" | "late-revoked" | "late-waiting" | "late-read" | "late-result" | "review" | "failed-handoff" | "lost-reply" | "auto" | "recovery" | "lost-claim" | "model-setup" | "verify-setup" | "unusable-edit" | "unusable-plan" | "unusable-verification" | "verify-again" | "external" | "queued-publication" | "interrupt" | "late-stop" | "swapped-stop" | "stop-edit" | "stop-verify" | "branch-recovered" | "branch-mismatch" | "branch-outage",
   throughVerification?: Awaited<ReturnType<typeof taskWorkspace>>) {
   if (throughVerification) assert.equal(scenario,"review");
+  const earlySettlement=scenario==="early-settlement" || scenario==="reopen-revoked";
   const failed = scenario === "failed-handoff";
   const recovery = scenario === "recovery";
   const lostReply = scenario === "lost-reply";
@@ -26,10 +27,10 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
   const badVerification = scenario === "unusable-verification" || recheck;
   const checkBranch = scenario.startsWith("branch-");
   const lateRead=scenario==="late-revoked" || scenario==="late-read" || scenario==="late-waiting";
-  const automatic = reverted || badEdit || scenario === "verify-setup" || checkBranch || lateRead || scenario === "late-result" || scenario === "auto" || stopMode || unusable || badVerification;
+  const automatic = earlySettlement || reverted || badEdit || scenario === "verify-setup" || checkBranch || lateRead || scenario === "late-result" || scenario === "auto" || stopMode || unusable || badVerification;
   let beats=0;
   const stops:string[][]=[];
-  const { session, post, relay, secret, db, web, sql } = throughVerification ?? await taskWorkspace(t, bin);
+  const { session, post, legacySettlement, reopenRequest, relay, secret, db, web, sql } = throughVerification ?? await taskWorkspace(t, bin);
   const { root, checkout, tree, directory, git, commit } = taskRepo(t);
   const file = "app/(main)/admin/platform/page.tsx";
   mkdirSync(root + "/app/(main)/admin/platform", {recursive: true});
@@ -45,12 +46,19 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
   const closeReview = scenario === "review-settlement";
   const secondReview = closeReview || finding || scenario === "second-review";
   const lostClaim = scenario === "lost-claim";
-  const full = lostClaim || secondReview || selectModels || reverted || badEdit || scenario === "verify-setup" || checkBranch || lateRead || scenario === "late-result" || scenario === "review" || scenario === "auto" || scenario === "model-setup" || badVerification;
+  const full = earlySettlement || lostClaim || secondReview || selectModels || reverted || badEdit || scenario === "verify-setup" || checkBranch || lateRead || scenario === "late-result" || scenario === "review" || scenario === "auto" || scenario === "model-setup" || badVerification;
   const runtimeMode = full ? "full-access" : "approval-required";
   const settlements:string[]=[];
+  const reopened:string[]=[];
   let reviewerPinned = closeReview;
   const config = {root, checkout, directory, projectId, tasks:true, models, fullAccess:full,
-    settle:(scenario==="review" || closeReview || stopMode) && !throughVerification ? async(target:string)=>{
+    reopen:earlySettlement ? async(target:string)=>{
+      reopened.push(target);
+      assert.deepEqual(settlements,[target]);
+      settlements.pop();
+      throw Error("T3 lost the response after reopening the exact parent");
+    } : undefined,
+    settle:(earlySettlement || scenario==="review" || closeReview || stopMode) && !throughVerification ? async(target:string)=>{
       settlements.push(target);
       if (target==="reviewer") throw Error("T3 lost the response after settling the reviewer");
     } : undefined,
@@ -153,7 +161,7 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
         };
         // The incomplete inventory at planning must still disable delegation.
         // A later poll can obtain a complete list after the observed stop.
-        return {threads:[parent],total:automatic && !observedStop && args.includeSubagents ? 2 : 1,nextCursor:null};
+        return {threads:[parent],total:automatic && !observedStop && args.includeSubagents && !(earlySettlement && count===2) ? 2 : 1,nextCursor:null};
       }
       case "t3_thread_configure":
         if (reviewer && args.threadId===reviewer.threadId) {
@@ -296,7 +304,14 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
     }
   }
   let checkedAccessConflict = false;
+  let reopenReplayRejected=false;
   const poll = () => runChatPoll(config,call,async (request, access) => {
+    if (earlySettlement && request.action==="reopen-check") {
+      const job=await relay(request);
+      await relay(request,409);
+      reopenReplayRejected=true;
+      return job;
+    }
     if (badEdit && request.action==="finish" && sent.length===2) {
       assert.ok(request.completion);
       const {result}=request.completion;
@@ -639,10 +654,13 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
     assert.doesNotMatch(await page.locator("body").innerText(),/private-unusable-reply|private-thread/);
     return;
   }
-  if (scenario==="verify-setup") {
+  if (scenario==="verify-setup" || earlySettlement) {
     const head=git("-C",tree,"rev-parse","HEAD");
     assert.notEqual(head,baseline);
-    await assert.rejects(runChatPoll(config,async (tool,args)=>{
+    if(earlySettlement) {
+      settlements.push(threadId);
+      assert.equal(await runChatPoll(config,call,relay,secret),true);
+    } else await assert.rejects(runChatPoll(config,async (tool,args)=>{
       const result=await call(tool,args);
       if(tool==="t3_thread_configure" && args.modelSelection) throw Error("Lost verification setup");
       return result;
@@ -653,6 +671,51 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
     assert.equal(await poll(),false);
     assert.equal(sent.length,2);
     await page.clock.runFor(3500);
+    if(earlySettlement) {
+      await page.getByText(/T3 marked this thread as settled/).waitFor({timeout:5000});
+      const old=await (await legacySettlement(id)).json();
+      assert.equal(old.thread.reopen,undefined);
+      assert.equal((await post({action:"reopen-thread",threadId:id,turnId:blocked.id},"v3")).status,409);
+      assert.equal((await reopenRequest(id,randomUUID())).status,409);
+      assert.deepEqual(reopened,[]);
+      assert.equal(await relay({action:"settle-next",allowReopen:true}),null);
+      await button("Reopen in T3").press("Enter");
+      const checkStatus=button("Check thread status");
+      await checkStatus.waitFor({timeout:5000});
+      assert.equal(await button("Run planned checks").isDisabled(),true);
+      assert.equal(await relay({action:"settle-next"}),null);
+      assert.equal((await reopenRequest(id,blocked.id)).status,409,"Another tab cannot reopen twice");
+      assert.equal((await post({action:"send",threadId:id,turnId:randomUUID(),previous:blocked.id,app:"estio",
+        model:models[0],product:null,question:blocked.question,task:{stage:"verify",route:"sol-high",head,recheck:true}},"v3")).status,409);
+      if(scenario==="reopen-revoked") {
+        const job=await relay({action:"settle-next",allowReopen:true});
+        assert.equal(job.reopen,true);
+        const ticket={id:job.id,conversation:id,claim:job.claim};
+        assert.equal(await relay({action:"settle-next",allowReopen:true}),null);
+        await relay({action:"settle-check",...ticket},409);
+        await relay({action:"reopen-check",...ticket,claim:randomUUID()},409);
+        await relay({action:"reopen-result",...ticket,claim:randomUUID(),open:true},409);
+        await relay({action:"reopen-result",...ticket,open:true},409);
+        sql("-c",`UPDATE "BuildProjectMember" SET "revokedAt"=now()`);
+        await relay({action:"reopen-check",...ticket},409);
+        await relay({action:"reopen-result",...ticket,open:true},409);
+        assert.equal((await reopenRequest(id,blocked.id)).status,403);
+        assert.deepEqual(reopened,[]);
+        assert.deepEqual(settlements,[threadId]);
+        assert.equal(sent.length,2);
+        return;
+      }
+      assert.equal(await poll(),false);
+      assert.deepEqual(reopened,[threadId]);
+      assert.equal(reopenReplayRejected,true);
+      assert.equal(await poll(),false);
+      assert.deepEqual(reopened,[threadId]);
+      assert.equal(sent.length,2);
+      assert.equal(await db.buildChatTurn.count(),3);
+      await page.clock.runFor(6500);
+      await page.getByText(/Mac confirmed the original T3 thread is open/).waitFor({timeout:5000});
+      assert.equal((await reopenRequest(id,blocked.id)).status,409);
+    }
     const resume=button("Run planned checks");
     await resume.waitFor({timeout:5000});
     assert.equal(await button("Push task branch").count(),0);
@@ -1319,6 +1382,11 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
     assert.equal(stopped.status,"blocked");
     assert.equal(stopped.t3Run,null);
     assert.equal(stopped.t3Thread,null);
+    // An earlier settlement offer on the same blocked turn cannot supersede
+    // publication by another task, even with an otherwise valid receipt.
+    sql("-c",`UPDATE "BuildChatTurn" SET "t3Settlement"='{"state":"auto","reopen":{"turn":"${stopped.id}","phase":"available"}}'::jsonb
+      WHERE "threadId"='${id}' AND ordinal=1`);
+    assert.equal((await reopenRequest(id,stopped.id)).status,409);
     assert.equal(await poll(),false);
     assert.equal(sent.length,4);
     return;

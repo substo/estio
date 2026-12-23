@@ -3,7 +3,7 @@ import { z } from "zod";
 import { isDeepStrictEqual } from "node:util";
 import { readPrivateJson } from "../../lib/build/worker-storage";
 import { taskBranch } from "../../lib/build/chat-task";
-import { settlementJob, type RelayRequest } from "../../lib/build/owner-chat-protocol";
+import { reopenJob, settlementJob, type RelayRequest } from "../../lib/build/owner-chat-protocol";
 import type { SettlementHold } from "../../lib/build/owner-chat-api";
 import { taskMode } from "./chat-access";
 import { settledWork, taskChildren } from "./chat-delegation";
@@ -14,7 +14,7 @@ type Config={directory:string;projectId:string;checkout:string;root:string;fullA
 const id=z.string().min(1).max(500).regex(/^[^\s\x00-\x1f]+$/);
 const binding=z.object({
   runtimeMode:taskMode.default("approval-required"),task:z.literal(true),thread:id,run:id,branch:id,
-  checkout:z.string(),count:z.number().int().positive(),model:id,setup:z.never().optional(),
+  checkout:z.string(),binding:z.string().optional(),count:z.number().int().positive(),model:id,setup:z.never().optional(),
 });
 const child=z.object({thread:id,run:id,parent:id,model:id});
 // T3 can omit pins, waits and background activity from t3_thread_read.
@@ -52,14 +52,18 @@ function check(value:unknown):asserts value {
 // Only an idle poll can collect this separate one-use instruction. Every
 // destination also needs an independent receipt on this Mac. Never infer
 // ownership from a title, an open tab or the project alone.
-export async function settleClosedTask(config:Config,call:Call,relay:Relay,settle:(threadId:string)=>Promise<void>) {
+type Reopen={open:(threadId:string)=>Promise<void>; binding:(checkout:string,branch:string)=>string};
+export async function settleClosedTask(config:Config,call:Call,relay:Relay,settle:(threadId:string)=>Promise<void>,reopen?:Reopen) {
   const started=Date.now();
-  const job=settlementJob.nullable().parse(await relay({action:"settle-next"}));
+  const job=z.union([settlementJob,reopenJob]).nullable().parse(
+    await relay({action:"settle-next",...(reopen?{allowReopen:true}:{})}));
   if(!job) return;
   const {access,stopped}=job;
   const {conversation,id,claim}=job;
   const ticket={conversation,id,claim};
   let settled=false;
+  const opening="reopen" in job;
+  let open=false;
   let hold: SettlementHold | undefined;
   try {
     const local=binding.parse(readPrivateJson(path.join(config.directory,
@@ -126,22 +130,44 @@ export async function settleClosedTask(config:Config,call:Call,relay:Relay,settl
     }
     const initial=await family();
     for(const item of members) await state(item,initial);
-    // T3 organization takes a thread ID only. Minimize the race and detect
-    // intervening work afterwards. Never send an inverse operation or retry.
-    for(const item of members) {
+    if(opening) {
+      // Only a new, explicit owner request may reopen the original parent.
+      // Never undo a child settlement, start a run or resend a stopped prompt.
+      check(reopen && local.binding && local.binding===reopen.binding(local.checkout,branch));
       const inventory=await family();
-      check(isDeepStrictEqual(job,settlementJob.parse(await relay({action:"settle-check",...ticket}))));
-      if(item!==local) await state(local,inventory);
-      if(!await state(item,inventory)) {
-        check(Date.now()-started<90_000);
-        await settle(item.thread).catch(()=>undefined);
-        check(await state(item));
+      check(isDeepStrictEqual(job,reopenJob.parse(await relay({action:"reopen-check",...ticket}))));
+      if(await state(local,inventory)) {
+        check(Date.now()-started<90_000 && local.binding===reopen.binding(local.checkout,branch));
+        await reopen.open(local.thread).catch(()=>undefined);
       }
-      done.add(item.thread);
+      const final=await family();
+      for(const item of members) {
+        const current=await state(item,final);
+        check(item===local ? !current : current===initial.get(item.thread)?.settled);
+      }
+      open=true;
+    } else {
+      // T3 organization takes a thread ID only. Minimize the race and detect
+      // intervening work afterwards. Never send an inverse operation or retry.
+      for(const item of members) {
+        const inventory=await family();
+        check(isDeepStrictEqual(job,settlementJob.parse(await relay({action:"settle-check",...ticket}))));
+        if(item!==local) await state(local,inventory);
+        if(!await state(item,inventory)) {
+          check(Date.now()-started<90_000);
+          await settle(item.thread).catch(()=>undefined);
+          check(await state(item));
+        }
+        done.add(item.thread);
+      }
+      const final=await family();
+      for(const item of members) check(await state(item,final));
+      settled=true;
     }
-    const final=await family();
-    for(const item of members) check(await state(item,final));
-    settled=true;
   } catch { /* Leave the task result alone and surface a separate review. */ }
+  if(opening) {
+    await relay({action:"reopen-result",...ticket,open});
+    return;
+  }
   await relay({action:"settle-result",...ticket,settled,...(hold && !settled ? {hold} : {})});
 }

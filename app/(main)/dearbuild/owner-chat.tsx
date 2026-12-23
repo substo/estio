@@ -418,7 +418,22 @@ export function OwnerChat({ attentionHost, ruleRecorded, planning, cancelPlannin
 
   function settlementControl(id:string,latest:ChatTurn) {
     const thread=session.threads[id];
-    if(!latest.workflow || !thread?.settlement || staleDetail || thread.turns.at(-1)?.id!==latest.id) return null;
+    if(!latest.workflow || !thread || staleDetail || thread.turns.at(-1)?.id!==latest.id) return null;
+    if(thread.reopen) {
+      return <div className="flex flex-wrap items-center gap-2 text-sm text-form-muted">
+        <span role="status">{({
+          available:"T3 marked this thread as settled. Reopen it here to continue. This sends no prompt and starts no work.",
+          pending:"The Mac will check the original T3 thread. This task stays paused.",
+          open:"The Mac confirmed the original T3 thread is open. Choose the next step when ready.",
+          review:"The Mac could not confirm the thread is open. Check its status in T3 before continuing.",
+        })[thread.reopen]}</span>
+        {thread.reopen==="available" && <FormButton size="sm" disabled={!!session.busy || session.recovery || !session.snapshot?.online}
+          onClick={()=>void session.settleTask(id,latest.id,"reopen-thread")}>Reopen in T3</FormButton>}
+        {thread.reopen==="pending" && <FormButton size="sm" disabled={!!session.busy}
+          onClick={()=>void session.read(id)}>Check thread status</FormButton>}
+      </div>;
+    }
+    if(!thread.settlement) return null;
     const reason = thread.settlementHold && ({
       pinned:"The Mac found a pinned T3 thread. Keep it pinned to leave it open. To settle it, unpin it in T3 first.",
       snoozed:"The Mac found a snoozed T3 thread. Wait for the snooze to end before checking again.",
@@ -774,11 +789,11 @@ export function OwnerChat({ attentionHost, ruleRecorded, planning, cancelPlannin
       {homeOutdated ? changedProduct : planFromAnswer(homeSummary, homeLatest)}
       {homeOutdated && reviewUpdatedProduct(homeSummary,replacement)}
       <PauseTask key={"pause-" + homeLatest.id} turn={homeLatest} disabled={staleDetail || !!session.busy} pause={action => void session.pause(homeThread, homeLatest.id, action)} />
+      {settlementControl(homeThread,homeLatest)}
       {homeLatest.workflow && showTaskAction(homeLatest,homeOutdated,!!session.threads[homeThread]?.publication) &&
-        <TaskAction profile={profile} products={products} chooseIn={homeSummary?.productId === null ? homeSummary.app : undefined} directOnly={directOnly} releaseNotice={session.releaseNotice} thread={session.threads[homeThread]!} stopped={homeLatest.canReplan} key={homeLatest.id} w={homeLatest.workflow} choices={choices} disabled={staleDetail || !canSend}
+        <TaskAction profile={profile} products={products} chooseIn={homeSummary?.productId === null ? homeSummary.app : undefined} directOnly={directOnly} releaseNotice={session.releaseNotice} thread={session.threads[homeThread]!} stopped={homeLatest.canReplan} key={homeLatest.id} w={homeLatest.workflow} choices={choices} disabled={staleDetail || !canSend || session.threads[homeThread]?.reopen==="pending"}
           decline={head => void session.decline(homeThread, homeLatest.id, head)} submit={(command, note, choice) => proceed(command, homeThread, note, choice)} />}
       {endTaskControl(homeThread,homeLatest,homeOutdated)}
-      {settlementControl(homeThread,homeLatest)}
       {!homeOutdated && planRuleEditor(homeSummary,homeLatest)}
       {homeLatest.workflow && ((homeLatest.status === "uncertain" && homeLatest.workflow.interrupt!=="stopped") ||
         (homeLatest.workflow.stage === "push" && (homeLatest.workflow.result?.ok || homeLatest.status==="blocked")) ||
@@ -945,7 +960,7 @@ export function OwnerChat({ attentionHost, ruleRecorded, planning, cancelPlannin
         {!outdated && planFromAnswer(summary, latest)}
         {latest?.workflow ? <>
           <PauseTask key={"pause-" + latest.id} turn={latest} disabled={staleDetail || !!session.busy} pause={action => void session.pause(selection.id, latest.id, action)} />
-          {showTaskAction(latest,!!outdated,!!thread.publication) && <TaskAction profile={profile} products={products} chooseIn={summary.productId === null ? summary.app : undefined} directOnly={directOnly} releaseNotice={session.releaseNotice} thread={thread} stopped={latest.canReplan} key={latest.id} w={latest.workflow} choices={choices} disabled={staleDetail || !canSend}
+          {showTaskAction(latest,!!outdated,!!thread.publication) && <TaskAction profile={profile} products={products} chooseIn={summary.productId === null ? summary.app : undefined} directOnly={directOnly} releaseNotice={session.releaseNotice} thread={thread} stopped={latest.canReplan} key={latest.id} w={latest.workflow} choices={choices} disabled={staleDetail || !canSend || thread.reopen==="pending"}
             decline={head => void session.decline(selection.id, latest.id, head)} submit={(command, note, choice) => proceed(command, selection.id, note, choice)} />}
           {earlier && reviewUpdatedProduct(summary,record)}
           {endTaskControl(selection.id,latest,outdated)}
@@ -1225,7 +1240,7 @@ function Turn({ turn, conversation, progress, products, refresh, stepRef, outdat
                 "Waiting for your answer in this conversation." : "Waiting for T3 to continue.") :
               <NativeRequest key={title} title={title}/>
             : turn.status === "sending" && progress ? progress
-            : turn.canReapprove ? (turn.workflow?.stage==="push" ? "The Mac did not receive the push request." : "The Mac did not receive the deployment request.")
+            : turn.canReapprove ? (turn.workflow?.stage==="push" ? "T3 did not receive the push request." : "T3 did not receive the deployment request.")
             : turn.status==="blocked" && (turn.workflow?.stage==="push" || turn.workflow?.stage==="ship")
               ? "This request stopped before delivery. Check the latest task and release status."
             : turn.canReplan && turn.workflow?.stage==="verify" ? "T3 did not receive the verification request. The recorded edit has no new check result."

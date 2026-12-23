@@ -13,10 +13,13 @@ export const settlementJob=settlementTicket.extend({
   access:z.enum(["approval-required","full-access"]), stopped:z.boolean(),
   children:z.array(uuid).max(50),
 }).strict();
+export const reopenJob=settlementJob.extend({reopen:z.literal(true),stopped:z.literal(false)});
 export type SettlementJob=z.infer<typeof settlementJob>;
 export const chatRelayRequest = z.discriminatedUnion("action", [
   z.object({ action: z.literal("poll"), settleTasks:z.literal(true).optional(), astraInput: z.literal(true).optional(), modelCheck: z.literal(true).optional(), subagents: z.literal(true).optional(), planner: z.literal(true).optional(), taskProtocol: z.literal(2).optional(), routes: z.array(route).max(6).optional(), models: z.array(chatModel).min(1).max(16) }).strict(),
-  z.object({action:z.literal("settle-next")}).strict(),
+  z.object({action:z.literal("settle-next"),allowReopen:z.literal(true).optional()}).strict(),
+  settlementTicket.extend({action:z.literal("reopen-check")}).strict(),
+  settlementTicket.extend({action:z.literal("reopen-result"),open:z.boolean()}).strict(),
   settlementTicket.extend({action:z.literal("settle-check")}).strict(),
   settlementTicket.extend({action:z.literal("settle-result"),settled:z.boolean(),hold:settlementHold.optional()}).strict(),
   z.object({ action: z.literal("resume"), ...ticket, thread: remote, run: remote.optional() }).strict(),
@@ -27,7 +30,7 @@ export const chatRelayRequest = z.discriminatedUnion("action", [
     completion: z.object({ head: revision, result: report, executedModel:chatModel.optional(), delegation:delegation.optional() }).strict().optional(),
     ...ticket, thread: remote, run: remote, answer: chatAnswer }).strict(),
   z.object({ action: z.literal("heartbeat"), active:activeRun.optional(), waiting: z.boolean().optional(), inquiry: inquiryOffer.optional(), ...ticket }).strict(),
-  z.object({ action: z.literal("stop"), interrupted:activeRun.optional(), ...ticket }).strict(),
+  z.object({ action: z.literal("stop"), settledPrior:activeRun.extend({access:z.enum(["full-access","approval-required"])}).optional(), interrupted:activeRun.optional(), ...ticket }).strict(),
 ]);
 export type RelayRequest = z.infer<typeof chatRelayRequest>;
 export const receiptCheck = z.object({receipt:z.enum(["ready","wait","denied"])}).strict();

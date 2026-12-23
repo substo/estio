@@ -16,6 +16,18 @@ Open **Chats** to see a task after closure. Choose **Settle in T3** for an earli
 
 The separate Mac checkout cleanup can use T3 settlement as one eligibility check. It requires its own enrollment and verifies integration into the pushed release. This relay does not enroll a checkout for removal. A local-only commit still needs protection.
 
+## Reopen a thread from DearBuild
+
+This control is a local candidate. Production still requires **Unsettle** in T3.
+
+If you settle a coding thread early, DearBuild keeps the task and its last result. The next step can stop before T3 receives a prompt. When the Mac confirms the same settled parent, **Home** and **Chats** offer **Reopen in T3**. Select it in DearBuild. The Mac checks the original checkout and thread. It can reopen only the parent. It leaves reviewers alone. No prompt, edit, approval, push or release follows.
+
+DearBuild checks the visible task every six seconds for up to 130 seconds. Select **Check thread status** for an immediate check. Once the thread is open, choose the next action. For an undelivered verification, select **Run planned checks**. This checks the same commit and leaves push for a separate decision. If DearBuild cannot confirm reopening, check the exact thread in T3 before continuing.
+
+The control requires a task enrolled in automatic settlement. Earlier tasks, ordinary questions and uncertain deliveries get no reopen permission. The Mac reports a settled parent only during the first inspection of a bound continuation. The server verifies that no prompt left for the blocked turn. It binds the request to that turn and the original owner. A new task step or loss of access invalidates the request. Each request expires after two minutes. The relay can collect the final permission once. It checks the complete family, clean checkout, branch, revision, run, access and model first. Pinned, snoozed and busy threads prevent the action.
+
+The relay reads the state after an uncertain reply. It never repeats the write. A pending request prevents a second browser from submitting that step. The server keeps this separate receipt inside the existing first-turn auto record. A filtered restore moves that record to review. An older Mac cannot collect the request. A new Mac omits the extension when an older server responds. No schema change or new OAuth scope is required.
+
 ## Why a thread stayed open
 
 The local candidate explains four reasons in **Chats** after task closure. The saved task result stays available in every case.
@@ -43,7 +55,7 @@ The [server](../../lib/build/owner-chat-store.ts) checks the current administrat
 
 The [relay](../../scripts/build/chat-settlement.ts) checks the local task receipt against the project, checkout, task branch, model, access mode, thread, most recent run and run count. Delegated workers need a separate local receipt from the original verified completion. The relay requires a complete child inventory. It checks the children before the parent. Pinned, snoozed, archived, read-only, busy or unfamiliar threads require review. The relay checks the owner and closure again before each operation and reads T3 again afterwards. An unconfirmed write never causes an automatic retry.
 
-The [MCP adapter](../../scripts/build/t3-mcp.ts) exposes only the settle action for an explicit ID. It does not expose general thread organization. T3 accepts a thread ID without an expected run ID. A person could start new work between the last check and the write. A subsequent mismatch leaves the result unconfirmed. DearBuild never reverses a manual action. The receipt records the last verified result. It is not a continuous mirror of T3.
+The [MCP adapter](../../scripts/build/t3-mcp.ts) limits organization to settling and explicitly reopening a specific thread ID. It does not expose general thread organization. T3 accepts a thread ID without an expected run ID. A person could start new work between the last check and the write. A subsequent mismatch leaves the result unconfirmed. DearBuild requires a separate owner action to reopen a settled thread. The receipt records the last verified result. It is not a continuous mirror of T3.
 
 ## Rollout
 

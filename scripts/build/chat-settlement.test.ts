@@ -13,11 +13,11 @@ function fixture(t:TestContext) {
   const config={root:"/root",checkout:"/ask",projectId:"project",directory,fullAccess:true};
   const job={conversation,id,claim:randomUUID(),thread:"root",run:"done",model:"gpt-6.3-astra",
     count:3,access:"full-access",stopped:false,children:[] as string[]};
-  const local={runtimeMode:job.access,task:true,branch,checkout:"/task",model:job.model,
+  const local={binding:"checked-tree",runtimeMode:job.access,task:true,branch,checkout:"/task",model:job.model,
     thread:job.thread,run:job.run,count:3};
   const writes:string[]=[],settled=new Set<string>(),reports:boolean[]=[];
   const holds:string[]=[];
-  const controls={extra:false,child:false,lost:false,noChange:false,changed:false};
+  const controls={opening:false,dirty:false,extra:false,child:false,lost:false,noChange:false,changed:false};
   const patch:Record<string,unknown>={};
   const listed:Record<string,unknown>={},listedChild:Record<string,unknown>={};
   const afterChild:Record<string,unknown>={};
@@ -49,6 +49,14 @@ function fixture(t:TestContext) {
         settled:settled.has(String(args.threadId)),...patch},
         recentRuns:[{runId,model:job.model,providerInstanceId:"codex",status}]};
     },async input=>{
+      if (controls.opening) {
+        const grant={...job,reopen:true};
+        if(input.action==="settle-next" && input.allowReopen) return grant;
+        if(input.action==="reopen-check") return controls.changed?{...grant,run:"new"}:grant;
+        assert.equal(input.action,"reopen-result");
+        reports.push(input.open);
+        return;
+      }
       if(input.action==="settle-next") return job;
       if(input.action==="settle-check") return controls.changed?{...job,run:"new"}:job;
       assert.equal(input.action,"settle-result");
@@ -58,7 +66,14 @@ function fixture(t:TestContext) {
       writes.push(thread);
       if(!controls.noChange) settled.add(thread);
       if(controls.lost) throw Error("lost reply");
-    });
+    },controls.opening ? {
+      binding:()=>controls.dirty?"different-checkout":"checked-tree",
+      open:async thread=>{
+        writes.push("open-"+thread);
+        if(!controls.noChange) settled.delete(thread);
+        if(controls.lost) throw Error("lost reply");
+      }
+    }:undefined);
   }
   return {run,job,local,controls,patch,listed,listedChild,afterChild,settled,reports,writes,holds};
 }
@@ -152,3 +167,46 @@ test("A changed release authorization, unrelated child or mismatched local recei
     assert.deepEqual(f.reports,[false]);
   }
 });
+
+test("Only reopen the exact parent, read back a lost reply and leave the reviewer settled",async t=>{
+  const f=fixture(t);
+  f.controls.opening=f.controls.child=f.controls.lost=true;
+  f.settled.add("root").add("reviewer");
+  await f.run();
+  assert.deepEqual(f.writes,["open-root"]);
+  assert.deepEqual([...f.settled],["reviewer"]);
+  assert.deepEqual(f.reports,[true]);
+});
+test("A parent reopened manually needs no write",async t=>{
+  const f=fixture(t);
+  f.controls.opening=true;
+  await f.run();
+  assert.deepEqual(f.writes,[]);
+  assert.deepEqual(f.reports,[true]);
+});
+test("A failed reopen sends one report without repeating the write",async t=>{
+  const f=fixture(t);
+  f.controls.opening=f.controls.noChange=f.controls.lost=true;
+  f.settled.add("root");
+  await f.run();
+  assert.deepEqual(f.writes,["open-root"]);
+  assert.deepEqual(f.reports,[false]);
+});
+for(const kind of ["dirty","changed","extra","pin","child-pin","other-run","snooze","waiting","wrong-parent","other-checkout"] as const) {
+  test("Refuse to reopen a task with "+kind,async t=>{
+    const f=fixture(t);
+    f.controls.opening=true;
+    f.settled.add("root");
+    if(kind==="pin") f.listed.pinned=true;
+    else if(kind==="child-pin") f.controls.child=f.listedChild.pinned=true;
+    else if(kind==="other-run") f.patch.latestRunId="other";
+    else if(kind==="snooze") f.listed.snoozed=true;
+    else if(kind==="waiting") f.listed.waitingForInput=true;
+    else if(kind==="wrong-parent") f.patch.parentThreadId="another";
+    else if(kind==="other-checkout") f.patch.worktreePath="/different";
+    else f.controls[kind]=true;
+    await f.run();
+    assert.deepEqual(f.writes,[]);
+    assert.deepEqual(f.reports,[false]);
+  });
+}

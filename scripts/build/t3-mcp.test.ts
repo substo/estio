@@ -300,7 +300,7 @@ test("MCP initializes, returns structured JSON or SSE results, and closes the se
       json(res,reply({tools:[{name:"t3_thread_interrupt",inputSchema:{type:"object",properties:{
         threadId:field,clientRequestId:field,...(interruptSchema ? {runId:field} : {})
       }}},{name:"t3_thread_organize",inputSchema:{type:"object",properties:{
-        threadId:field,action:{type:"string",enum:interruptSchema?["settle","archive"]:["archive"]}
+        threadId:field,action:{type:"string",enum:interruptSchema?["settle","unsettle","archive"]:["archive"]}
       }}}]}));
       return;
     }
@@ -374,6 +374,10 @@ test("MCP initializes, returns structured JSON or SSE results, and closes the se
   await assert.rejects(settle(""),/Invalid T3 settlement/);
   await settle("private");
   assert.deepEqual(calls.at(-1),{name:"t3_thread_organize",arguments:{action:"settle",threadId:"private"}});
+  assert.ok(settle.reopen);
+  await assert.rejects(settle.reopen(""),/Invalid T3 settlement/);
+  await settle.reopen("private");
+  assert.deepEqual(calls.at(-1),{name:"t3_thread_organize",arguments:{action:"unsettle",threadId:"private"}});
   interruptSchema=false;
   assert.equal(await mcp.settleCapability(),undefined);
   assert.equal(await mcp.interruptCapability(),undefined);
@@ -385,7 +389,7 @@ test("MCP initializes, returns structured JSON or SSE results, and closes the se
   t.mock.method(AbortSignal, "timeout", (milliseconds: number) => timeout(milliseconds === 55_000 ? 50 : milliseconds));
   authStatus = 408;
   await assert.rejects(mcp.call("t3_thread_wait", {}), /timed out during t3_thread_wait/);
-  assert.equal(calls.length, allowed.length + 9);
+  assert.equal(calls.length, allowed.length + 10);
   await Promise.all([mcp.close(), mcp.close(), authorized.close()]);
   assert.equal(deletes, 2);
   await assert.rejects(mcp.call("t3_project_list", {}), /closed/);

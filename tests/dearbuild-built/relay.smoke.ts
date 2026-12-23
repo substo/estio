@@ -121,6 +121,13 @@ test("Built Estio accepts the planner heartbeat and keeps the owner workspace pr
   assert.deepEqual(high,{...negotiated,models});
   const ticket = {id:"00000000-0000-4000-8000-000000000001",claim:"00000000-0000-4000-8000-000000000002",
     thread:"fixture-thread",run:"fixture-run",action:"check-finish"};
+  const reopen={action:"reopen-thread",threadId:ticket.id,turnId:ticket.claim};
+  assert.equal((await visit("/api/build/owner-chat",site,reopen,{...scopes,
+    "x-dearbuild-thread-settlement":"v1","x-dearbuild-reopen-thread":"v1"})).status,403);
+  const authorization={action:"reopen-check",id:ticket.id,claim:ticket.claim,conversation:ticket.id};
+  assert.equal((await visit(relay,site,authorization)).status,404);
+  assert.equal((await visit(relay,site,authorization,bearer)).status,409);
+  assert.equal((await visit(relay,site,{action:"settle-next",allowReopen:true},bearer)).data,"null");
   assert.equal((await visit(relay,site,ticket)).status,404);
   assert.equal((await visit(relay,"substo.com",ticket,bearer)).status,404);
   assert.equal((await visit(relay,site,{...ticket,run:undefined},bearer)).status,400);

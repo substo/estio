@@ -15,8 +15,8 @@ import { currentLibraryCheck, checkedBriefing } from "./library-check";
 import { confirmedProductSubject } from "./product-identity-store";
 import { reviewScopes } from "./owner-scope-review";
 import { type TaskAccess, handoffReviewHeader, fullRequestHeader, taskAccessHeader, needsProduct, revisionMessage, updateProductMessage, selectionMessage, scopeMessage, scopeReviewHeader, linkedCommits, linkedCommitsHeader, releaseGapsHeader, pushPublicationHeader, inclusionHeader, reviewedEditHeader, activityHeader, relatedCounts, relatedWorkHeader, existingTask, taskWording, researchExcerpt, taskDefaults, chatGuidance, chatModel, chatSnapshot, type ChatRequest, type ExistingTask, type ContextChange } from "./owner-chat-api";
-import { settlementDetailHeader, settlementHeader, settlementHold, type SettlementHold } from "./owner-chat-api";
-import { chatPrompt, settlementJob, chatAssignment, type PreflightRequest, type RelayRequest } from "./owner-chat-protocol";
+import { reopenHeader, settlementDetailHeader, settlementHeader, settlementHold, type SettlementHold } from "./owner-chat-api";
+import { chatPrompt, reopenJob, settlementJob, chatAssignment, type PreflightRequest, type RelayRequest } from "./owner-chat-protocol";
 import { heldEditReport, handoffRequest, executionChecks, failedExecutionChecks, mayInterrupt, separatePublicationHead, delayedTaskLabel, failedReleaseHead, unconfirmedPushHead, unconfirmedReleaseHead, pushCheck, releaseCheck, missingChildEvidence, needsChild, requiresSubagents, advance, conversationLimit, revisionRequest, turnsNeeded, canAutomate, requiredRoutes, validatePlan, nextCommand, reportText, routes, taskText, workflow, type Workflow, type Route } from "./chat-task";
 import { taskPrompt, changes, publishedLookup, readPublicationStatus } from "./chat-task-server";
 
@@ -653,9 +653,11 @@ async function enqueue(tx: Tx, o: Identity, config: Policy, input: Send, evidenc
   const match = (input.previous === null || input.chooseProduct) && input.task?.stage === "plan" ? await lockNewTask(tx, o, input) : undefined;
   // Two devices can choose different products, or one can reply by text.
   // Read the latest turn in a fresh statement after the winning insert.
-  if (input.previous && input.task?.stage === "plan") await tx.$queryRaw`
-    SELECT id FROM "BuildChatTurn" WHERE ${scope(o)} AND "threadId"=${input.threadId}::uuid
-      AND ordinal=1 FOR UPDATE`;
+  const lockFirst=input.previous && (input.task?.stage==="plan" || reapproval(input) ||
+    input.task?.stage==="verify" && input.task.recheck);
+  const [firstTask]=lockFirst ? await tx.$queryRaw<{t3Settlement:unknown}[]>`
+    SELECT "t3Settlement" FROM "BuildChatTurn" WHERE ${scope(o)} AND "threadId"=${input.threadId}::uuid
+      AND ordinal=1 FOR UPDATE` : [];
   const [last] = await tx.$queryRaw<Turn[]>`SELECT * FROM "BuildChatTurn"
     WHERE ${scope(o)} AND "threadId" = ${input.threadId}::uuid ORDER BY ordinal DESC LIMIT 1 FOR UPDATE`;
   if (last?.id === input.turnId) {
@@ -689,6 +691,11 @@ async function enqueue(tx: Tx, o: Identity, config: Policy, input: Send, evidenc
     return;
   }
   requireCurrent(input.previous === (last?.id ?? null));
+  if (firstTask && last?.status==="blocked" && last.workflow && last.ordinal>1) {
+    // A second browser cannot deliver a stopped step during an active reopen.
+    const r=reopenReceipt.safeParse(firstTask.t3Settlement).data?.reopen;
+    requireCurrent(!r || r.turn!==last.id || (r.phase!=="requested" && r.phase!=="checking" && r.phase!=="released") || !freshReopen(r.at));
+  }
   if (!last && input.task?.stage === "plan" && input.task.options.mode === "auto") {
     // Exact receipt recovery above and later steps keep their original approval.
     // A client without a settings revision can start only before the first save.
@@ -1212,6 +1219,28 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
     requireCurrent(!selected || turns.length);
     const newest = turns.at(-1);
     const latest = newest?.workflow;
+    let reopen:string|undefined;
+    const supportsReopen=supportsSettlement && request?.headers.get(reopenHeader)==="v1";
+    if (input.action==="reopen-thread") requireCurrent(supportsReopen && input.turnId===newest?.id && choices.length);
+    if (supportsReopen && (input.action==="read" || input.action==="reopen-thread") &&
+        newest?.status==="blocked" && latest && !latest.cancelled && !latest.declined && !settlement) {
+      const [first]=await tx.$queryRaw<FirstTurn[]>`SELECT ${settlementColumns} FROM "BuildChatTurn" f
+        WHERE ${scope(o)} AND "threadId"=${input.threadId}::uuid AND ordinal=1
+          AND "t3Settlement"->'reopen'->>'turn'=${newest.id} AND "accountVersion"=${o.accountVersion}
+        ${input.action==="reopen-thread" ? Prisma.sql`FOR UPDATE` : Prisma.empty}`;
+      const saved=reopenReceipt.safeParse(first?.t3Settlement);
+      if (first && saved.success && await settlementTarget(tx,first,config,newest.id)) {
+        const r=saved.data.reopen;
+        reopen=r.phase==="requested" || r.phase==="checking" || r.phase==="released" ?
+          (freshReopen(r.at) ? "pending" : "review") : r.phase;
+        if (input.action==="reopen-thread") {
+          requireCurrent(reopen==="available");
+          await saveReopen(tx,first,{turn:newest.id,phase:"requested",at:Date.now()});
+          reopen="pending";
+        }
+      }
+    }
+    if (input.action==="reopen-thread") requireCurrent(reopen==="pending");
     const canReplan = newest?.status === "blocked" && latest && revisionRequest(latest, true) &&
       !!(await tx.$queryRaw<unknown[]>`SELECT 1 FROM "BuildChatTurn" WHERE id=${newest.id}::uuid
         AND "t3Thread" IS NULL AND "t3Run" IS NULL AND status IN ('queued','blocked')`).length;
@@ -1255,6 +1284,8 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
           (releaseRead === "v2" && (newest?.status!=="blocked" || latest?.stage!=="push" || retry)
             ? separatePublicationHead(turns) : undefined) : undefined,
     }) : undefined;
+    // A separate release can arrive after the initial thread check.
+    if (reopen && recent?.publication) reopen=undefined;
     const statusLookup = recent ?? activeLookup ?? (releaseRead === "v2" && (activeOnly || linked) &&
       threads.some(t => t.currentTask?.stage === "push" || t.currentTask?.stage === "ship")
       ? await readPublicationStatus() : undefined);
@@ -1299,7 +1330,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
               ? head => completed.has(head) : statusLookup?.wasPublished, follow, inclusion ? statusLookup?.included : undefined) : undefined,
         };
       }),
-      thread: selected ? { id: selected, ...(settlement ? {settlement} : {}), ...(hold ? {settlementHold:hold} : {}),
+      thread: selected ? { id: selected, ...(reopen ? {reopen} : {}), ...(settlement ? {settlement} : {}), ...(hold ? {settlementHold:hold} : {}),
         ...(showAccess && recorded.size===1 ? {taskAccess:[...recorded][0]} : {}),
         productOutdated:productOutdated ? true : undefined,
         publication: recent?.publication, turns: turns.map(({evidence,app,askInput,taskAccess: _access,...t}) => ({ ...t,
@@ -1347,19 +1378,43 @@ type FirstTurn=Identity & Pick<Turn,"threadId"|"id"|"t3Thread"|"policy"|"taskAcc
 const settlementColumns=Prisma.sql`f.id,f."threadId",f."projectId",f."userId",f."ownerVersion",f."accountVersion",
   f.policy,f."t3Thread",f."taskAccess",f."t3Settlement"`;
 const checkWindow=120_000;
-async function settlementTarget(tx:Tx, first:FirstTurn, config:Policy) {
+// Only a blocked continuation whose prompt never left the server is eligible.
+// The optional receipt lives inside an auto-settlement record. A filtered
+// restore already invalidates such records. No older receipt is enrolled.
+const reopenBase=z.object({turn:z.string().uuid()});
+const reopenReceipt=z.object({state:z.literal("auto"),reopen:z.discriminatedUnion("phase",[
+  reopenBase.extend({phase:z.enum(["available","open","review"])}).strict(),
+  reopenBase.extend({phase:z.literal("requested"),at:z.number().int()}).strict(),
+  reopenBase.extend({phase:z.enum(["checking","released"]),at:z.number().int(),claim:z.string().uuid()}).strict(),
+])}).strict();
+function freshReopen(at:number) {
+  const age=Date.now()-at;
+  return age>=0 && age<checkWindow;
+}
+async function saveReopen(tx:Tx, first:Pick<FirstTurn,"id">, reopen:z.infer<typeof reopenReceipt>["reopen"]) {
+  const value=reopenReceipt.parse({state:"auto",reopen});
+  await tx.$executeRaw`UPDATE "BuildChatTurn" SET "t3Settlement"=${JSON.stringify(value)}::jsonb WHERE id=${first.id}::uuid`;
+}
+
+async function settlementTarget(tx:Tx, first:FirstTurn, config:Policy, reopenTurn?:string) {
   const who=await owner(tx,first.projectId,first.userId);
   if (!who || who.ownerVersion!==first.ownerVersion || who.accountVersion!==first.accountVersion ||
       !first.t3Thread || !config.tasks || first.policy!==config.policy) return;
   const rows=await tx.$queryRaw<Turn[]>`SELECT id,ordinal,"userId","ownerVersion","accountVersion",policy,
-    "t3Thread","t3Run","taskAccess",status,workflow,model FROM "BuildChatTurn"
+    "t3Thread","t3Run","taskAccess",status,workflow,model,"productId",revision,app,answer FROM "BuildChatTurn"
     WHERE "threadId"=${first.threadId}::uuid ORDER BY ordinal`;
   const last=rows.at(-1), w=last?.workflow;
   if (!last || !w || w.waiting || w.inquiry || rows.some((row,i)=>row.ordinal!==i+1 ||
       row.userId!==first.userId || row.ownerVersion!==first.ownerVersion || row.accountVersion!==first.accountVersion ||
       row.policy!==config.policy || !row.workflow)) return;
   const stopped=w.interrupt==="stopped" && last.status==="uncertain";
-  if (!(stopped || (last.status==="blocked" && w.cancelled) ||
+  if (reopenTurn) {
+    if (last.id!==reopenTurn || last.status!=="blocked" || last.t3Thread || last.t3Run || last.taskAccess ||
+        last.answer || w.result || w.cancelled || w.declined || w.paused || w.interrupt || !w.head ||
+        rows.some(t=>t.workflow?.cancelled || t.workflow?.declined || t.workflow?.interrupt==="stopped") ||
+        !await productCurrent(tx,{...last,projectId:first.projectId})) return;
+    if ((w.stage==="push" || w.stage==="ship") && (await publishedLookup())(w.head)) return;
+  } else if (!(stopped || (last.status==="blocked" && w.cancelled) ||
     (last.status==="answered" && (w.declined || (w.stage==="ship" && w.result?.ok && w.head && (await publishedLookup())(w.head)))))) return;
   const sent=rows.filter(t=>!(t.status==="blocked" && !t.t3Thread && !t.t3Run));
   const bound=sent.at(-1);
@@ -1374,10 +1429,53 @@ async function saveSettlement(tx:Tx,first:FirstTurn,value:z.infer<typeof settlem
   await tx.$executeRaw`UPDATE "BuildChatTurn" SET "t3Settlement"=${JSON.stringify(value)}::jsonb WHERE id=${first.id}::uuid`;
 }
 
+async function claimReopen(tx:Tx,config:Policy) {
+  const [first]=await tx.$queryRaw<FirstTurn[]>`SELECT ${settlementColumns} FROM "BuildChatTurn" f
+    WHERE f."projectId"='estio-pilot' AND f.ordinal=1 AND f.policy=${config.policy}
+      AND f."t3Settlement" @> '{"state":"auto","reopen":{"phase":"requested"}}'
+    ORDER BY f.created LIMIT 1 FOR UPDATE OF f SKIP LOCKED`;
+  if(!first) return;
+  const {reopen:r}=reopenReceipt.parse(first.t3Settlement);
+  requireCurrent(r.phase==="requested");
+  const target=freshReopen(r.at) && await settlementTarget(tx,first,config,r.turn);
+  if(!target) {
+    await saveReopen(tx,first,{phase:"review",turn:r.turn});
+    return;
+  }
+  const claim=randomUUID();
+  await saveReopen(tx,first,{...r,phase:"checking",claim});
+  return reopenJob.parse({...target,claim,reopen:true});
+}
+
+async function reopenTask(tx:Tx,config:Policy,input:Extract<RelayRequest,{action:"reopen-check"|"reopen-result"}>) {
+  requireCurrent(config.tasks);
+  const [first]=await tx.$queryRaw<FirstTurn[]>`SELECT ${settlementColumns} FROM "BuildChatTurn" f WHERE "projectId"='estio-pilot'
+    AND "threadId"=${input.conversation}::uuid AND ordinal=1 FOR UPDATE`;
+  const saved=reopenReceipt.safeParse(first?.t3Settlement);
+  requireCurrent(first && saved.success);
+  const r=saved.data.reopen;
+  requireCurrent((r.phase==="checking" || r.phase==="released") && r.turn===input.id &&
+    r.claim===input.claim && freshReopen(r.at));
+  const target=await settlementTarget(tx,first,config,r.turn);
+  requireCurrent(target && freshReopen(r.at));
+  if(input.action==="reopen-check") {
+    requireCurrent(r.phase==="checking");
+    await saveReopen(tx,first,{...r,phase:"released"});
+    return reopenJob.parse({...target,claim:r.claim,reopen:true});
+  }
+  requireCurrent(!input.open || r.phase==="released");
+  await saveReopen(tx,first,{phase:input.open?"open":"review",turn:r.turn});
+  return {ok:true};
+}
+
 async function organizeTask(tx:Tx,config:Policy,input:Extract<RelayRequest,{action:"settle-next"|"settle-check"|"settle-result"}>) {
   requireCurrent(config.tasks);
   const now=Date.now();
   if(input.action==="settle-next") {
+    if(input.allowReopen) {
+      const job=await claimReopen(tx,config);
+      if(job) return job;
+    }
     // Older conversations require an explicit owner request. Pending releases
     // rotate to the back until the server can prove publication.
     const [first]=await tx.$queryRaw<FirstTurn[]>`SELECT ${settlementColumns} FROM "BuildChatTurn" f
@@ -1454,6 +1552,7 @@ export async function relayChat(input: RelayRequest, config: Policy, access?: Ta
   const project = "estio-pilot";
   return db.$transaction(async tx => {
     requireCurrent(chatPolicy()?.taskPolicy === config.taskPolicy);
+    if(input.action==="reopen-check" || input.action==="reopen-result") return reopenTask(tx,config,input);
     if(input.action==="settle-next" || input.action==="settle-check" || input.action==="settle-result")
       return organizeTask(tx,config,input);
     if (input.action === "poll") {
@@ -1550,6 +1649,15 @@ export async function relayChat(input: RelayRequest, config: Policy, access?: Ta
     }
     requireCurrent(turn.status === "sending");
     if (input.action === "stop") {
+      if (input.settledPrior) {
+        const prior=input.settledPrior;
+        requireCurrent(!input.interrupted && turn.ordinal>1 && turn.workflow && !turn.t3Thread && !turn.t3Run &&
+          !turn.taskAccess && await authorized(tx,turn,config) && await boundRun(tx,turn,prior.thread,prior.access)===prior.run);
+        await tx.$executeRaw`UPDATE "BuildChatTurn" SET "t3Settlement"=jsonb_set("t3Settlement",'{reopen}',
+          ${JSON.stringify({turn:turn.id,phase:"available"})}::jsonb)
+          WHERE ${scope(turn)} AND "threadId"=${turn.threadId}::uuid AND ordinal=1 AND "t3Thread"=${prior.thread}
+          AND "t3Settlement"->>'state'='auto'`;
+      }
       if(input.interrupted) requireCurrent(turn.workflow?.interrupt==="released" && turn.workflow.paused &&
         input.interrupted.thread===turn.t3Thread && input.interrupted.run===turn.t3Run && await authorized(tx,turn,config));
       await tx.$executeRaw`UPDATE "BuildChatTurn" SET status=${turn.t3Thread ? "uncertain" : "blocked"},

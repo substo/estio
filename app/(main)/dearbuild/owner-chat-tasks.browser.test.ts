@@ -504,7 +504,7 @@ test("Plan approval, same-thread execution, verification, release gate and autom
   assert.equal(held.workflow.stage,"push");
   await relay({action:"stop",id:held.id,claim:held.claim});
   await page.clock.runFor(3500);
-  await page.getByText("The Mac did not receive the push request.",{exact:true}).waitFor({timeout:5000});
+  await page.getByText("T3 did not receive the push request.",{exact:true}).waitFor({timeout:5000});
   await pushReview.getByText(revisedChecks,{exact:true}).waitFor({timeout:5000});
   assert.equal(await relay(poll),null);
   const heldPush={...pushRequest,previous:held.id,task:{...pushRequest.task,reapprove:true}};
@@ -547,7 +547,7 @@ test("Plan approval, same-thread execution, verification, release gate and autom
   sql("-c",`UPDATE "BuildChatTurn" SET created=clock_timestamp()-interval '3 minutes' WHERE id='${expired.id}'`);
   assert.equal(await relay(poll),null);
   await page.clock.runFor(3500);
-  await page.getByText("The Mac did not receive the deployment request.",{exact:true}).waitFor({timeout:5000});
+  await page.getByText("T3 did not receive the deployment request.",{exact:true}).waitFor({timeout:5000});
   await releaseReview.getByText(revisedChecks,{exact:true}).waitFor({timeout:5000});
   assert.equal(await button("Request deployment").isDisabled(),true);
   assert.equal((await post({...deploy,previous:expired.id},"v3")).status,409);

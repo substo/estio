@@ -271,7 +271,7 @@ export async function connectT3(directory: string, fullProject?: string): Promis
 export type InterruptRun=(threadId:string,runId:string,turnId:string)=>Promise<void>;
 type T3Client = {
   interruptCapability:()=>Promise<InterruptRun | undefined>;
-  settleCapability:()=>Promise<((threadId:string)=>Promise<void>)|undefined>;
+  settleCapability:()=>Promise<(((threadId:string)=>Promise<void>) & {reopen?:(threadId:string)=>Promise<void>})|undefined>;
   call: (tool: string, args: Record<string, unknown>) => Promise<unknown>;
   close: () => Promise<void>;
 };
@@ -373,14 +373,16 @@ export async function openT3(directory: string, fullProject?: string): Promise<T
             const props=item.inputSchema.properties as Record<string,{type?:string;enum?:string[]}>|undefined;
             if(props?.threadId?.type!=="string" || !Array.isArray(props.action?.enum) ||
               !props.action.enum.includes("settle")) return;
-            return async(threadId:string)=>{
+            const actionFor=(action:"settle"|"unsettle")=>async(threadId:string)=>{
               if(closing || typeof threadId!=="string" || !/^[^\s\x00-\x1f]{1,500}$/.test(threadId))
                 throw Error("Invalid T3 settlement target");
               checkExpiry();
-              const result=await client.callTool({name:"t3_thread_organize",arguments:{action:"settle",threadId}},
+              const result=await client.callTool({name:"t3_thread_organize",arguments:{action,threadId}},
                 undefined,{timeout:httpTimeout});
               if(result.isError) throw Error("T3 settlement failed");
             };
+            return Object.assign(actionFor("settle"),props.action.enum.includes("unsettle") ?
+              {reopen:actionFor("unsettle")} : {});
           }
           if(!result.nextCursor || result.nextCursor===cursor) return;
           cursor=result.nextCursor;

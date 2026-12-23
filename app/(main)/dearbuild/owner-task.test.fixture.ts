@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { webFixture } from "@/lib/build/serving-review-evidence.test.fixture";
 import { reviewFixture, origin } from "@/lib/build/review-authority.test.fixture";
-import { settlementDetailHeader, fullRequestHeader, taskAccessHeader, type TaskAccess, scopeReviewHeader, linkedCommitsHeader, releaseGapsHeader, pushPublicationHeader, handoffReviewHeader, inclusionHeader, reviewedEditHeader, activityHeader, relatedWorkHeader, releaseReadHeader } from "@/lib/build/owner-chat-api";
+import { reopenHeader, settlementDetailHeader, fullRequestHeader, taskAccessHeader, type TaskAccess, scopeReviewHeader, linkedCommitsHeader, releaseGapsHeader, pushPublicationHeader, handoffReviewHeader, inclusionHeader, reviewedEditHeader, activityHeader, relatedWorkHeader, releaseReadHeader } from "@/lib/build/owner-chat-api";
 import { playbookSourcesHeader } from "@/lib/build/owner-panels-api";
 import { defaults, routeIds, routes as taskRoutes } from "@/lib/build/chat-task";
 import { open } from "./offline-browser";
@@ -55,6 +55,8 @@ export async function taskHarness(t: TestContext, {request, sql}:Pick<Awaited<Re
     assert.equal(response.status, status);
     const settlement = typeof input === "object" && input && "action" in input && input.action === "settle-next";
     assert.equal(response.headers.get(settlementDetailHeader), status === 200 && settlement ? "v1" : null);
+    const polling=typeof input === "object" && input && "action" in input && input.action==="poll";
+    assert.equal(response.headers.get(reopenHeader), status===200 && polling ? "v1":null);
     return response.json();
   }
   const poll = { action: "poll", planner:true, taskProtocol:2, subagents:true, models: [model, "gpt-6.3-astra"], routes: routeIds };
@@ -75,6 +77,7 @@ export async function taskHarness(t: TestContext, {request, sql}:Pick<Awaited<Re
           "x-dearbuild-routing":incoming.headers()["x-dearbuild-routing"] ?? null,
           [fullRequestHeader]:incoming.headers()[fullRequestHeader] ?? null,
           "x-dearbuild-thread-settlement":incoming.headers()["x-dearbuild-thread-settlement"] ?? null,
+          [reopenHeader]:incoming.headers()[reopenHeader] ?? null,
           "x-dearbuild-settlement-detail":incoming.headers()["x-dearbuild-settlement-detail"] ?? null,
           [taskAccessHeader]:incoming.headers()[taskAccessHeader] ?? null,
           [scopeReviewHeader]:incoming.headers()[scopeReviewHeader] ?? null,
@@ -107,10 +110,13 @@ export async function taskHarness(t: TestContext, {request, sql}:Pick<Awaited<Re
       await route.fulfill({ status: response.status, body: await response.text(), contentType: "application/json" });
     }
   });
+  const reopenRequest = (threadId:string,turnId:string) => chat.POST(request({url:origin + "/api/build/owner-chat",
+    headers:{...headers,[releaseReadHeader]:"v3","x-dearbuild-thread-settlement":"v1",[reopenHeader]:"v1"},
+    body:JSON.stringify({action:"reopen-thread",threadId,turnId})}));
   const legacySettlement = (threadId:string) => chat.POST(request({url:origin + "/api/build/owner-chat",
     headers:{...headers,[releaseReadHeader]:"v3","x-dearbuild-thread-settlement":"v1"},
     body:JSON.stringify({action:"read", threadId})}));
   const post = (body: unknown, capability?: string, activity?: string, inclusion?: string, scopes?: string, gaps?: string, pushPublication=false) => chat.POST(request({ url: origin + "/api/build/owner-chat",
     headers:{...headers, [pushPublicationHeader]:pushPublication?"v1":null, [releaseGapsHeader]:gaps ?? null, [scopeReviewHeader]:scopes ?? null, [inclusionHeader]:inclusion ?? null, [releaseReadHeader]:capability ?? null, [activityHeader]:activity ?? null}, body: JSON.stringify(body) }));
-  return { attempts, session, post, legacySettlement, relay, poll, model, plannerModel:taskRoutes[defaults.plan][0], secret, prepare };
+  return { attempts, session, post, legacySettlement, reopenRequest, relay, poll, model, plannerModel:taskRoutes[defaults.plan][0], secret, prepare };
 }

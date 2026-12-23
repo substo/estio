@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { failedReleaseHead, unconfirmedReleaseHead } from "@/lib/build/chat-task";
-import { settlementDetailHeader, settlementHeader, fullRequestHeader, taskAccessHeader, needsProduct, selectionMessage, scopeReviewHeader, linkedCommitsHeader, releaseGapsHeader, pushPublicationHeader, handoffReviewHeader, inclusionHeader, reviewedEditHeader, activityHeader, relatedWorkHeader, releaseReadHeader, chatRunWindow, chatSnapshot, existingTask, taskWording, type ExistingTask, type ChatRequest, type ChatSnapshot } from "@/lib/build/owner-chat-api";
+import { reopenHeader, settlementDetailHeader, settlementHeader, fullRequestHeader, taskAccessHeader, needsProduct, selectionMessage, scopeReviewHeader, linkedCommitsHeader, releaseGapsHeader, pushPublicationHeader, handoffReviewHeader, inclusionHeader, reviewedEditHeader, activityHeader, relatedWorkHeader, releaseReadHeader, chatRunWindow, chatSnapshot, existingTask, taskWording, type ExistingTask, type ChatRequest, type ChatSnapshot } from "@/lib/build/owner-chat-api";
 import { useCommittedCallback } from "./use-committed-callback";
 import { useBuildRequests } from "./access-boundary";
 
@@ -76,7 +76,7 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
     try {
       const response = await fetch("/api/build/owner-chat", {
         method: "POST", cache: "no-store", mode: "same-origin", redirect: "error",
-        headers: { "content-type": "application/json", [releaseReadHeader]:"v3", [taskAccessHeader]:"v1", [settlementHeader]:"v1", [settlementDetailHeader]:"v1", [fullRequestHeader]:"v1", [scopeReviewHeader]:"v1", [inclusionHeader]:"v1", [pushPublicationHeader]:"v1", [handoffReviewHeader]:"v1", [reviewedEditHeader]:"v1", [releaseGapsHeader]:"v1", [linkedCommitsHeader]:"v1", [relatedWorkHeader]:"v2", [activityHeader]:activityCheck ? "check-v1" : "v1" },
+        headers: { "content-type": "application/json", [releaseReadHeader]:"v3", [taskAccessHeader]:"v1", [settlementHeader]:"v1", [settlementDetailHeader]:"v1", [reopenHeader]:"v1", [fullRequestHeader]:"v1", [scopeReviewHeader]:"v1", [inclusionHeader]:"v1", [pushPublicationHeader]:"v1", [handoffReviewHeader]:"v1", [reviewedEditHeader]:"v1", [releaseGapsHeader]:"v1", [linkedCommitsHeader]:"v1", [relatedWorkHeader]:"v2", [activityHeader]:activityCheck ? "check-v1" : "v1" },
         body: JSON.stringify(input),
         signal: AbortSignal.any([signal, deadline.signal]),
       });
@@ -365,12 +365,13 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
     return endTask({action:"close-request",threadId,turnId,head});
   }
 
-  function settleTask(threadId:string,turnId:string) {
-    return run("settle-task",async signal=>{
+  function settleTask(threadId:string,turnId:string,action:"settle-task"|"reopen-thread"="settle-task") {
+    return run(action,async signal=>{
       setNotice("");
       try {
-        const data=await request({action:"settle-task",threadId,turnId},signal);
-        if(data.thread?.id!==threadId || data.thread.turns.at(-1)?.id!==turnId || data.thread.settlement!=="pending")
+        const data=await request({action,threadId,turnId},signal);
+        const status=action==="reopen-thread"?data.thread?.reopen:data.thread?.settlement;
+        if(data.thread?.id!==threadId || data.thread.turns.at(-1)?.id!==turnId || status!=="pending")
           throw Error("Missing settlement receipt");
         apply(data,threadId);
       } catch(error) {
@@ -618,6 +619,43 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
   // Never reuse a send, renewal, approval or deployment command.
   const detail = displayed ? threads[displayed] : undefined;
   const last = detail?.turns.at(-1);
+  // Check only the receipt on screen. Never repeat the owner's request.
+  const checkingThread = !watch && !recovery && releaseView==="task" && availability==="ready" &&
+    (detail?.reopen==="pending" || detail?.settlement==="pending") ? detail.id : undefined;
+  const checkingTurn = checkingThread && last?.id;
+  useEffect(()=>{
+    if(!checkingThread || !checkingTurn) return;
+    const controller=new AbortController();
+    const until=Date.now()+130_000;
+    let timer:number;
+    let failures=0;
+    async function tick(id:string) {
+      if(controller.signal.aborted || Date.now()>until) return;
+      if(!document.hidden) await run("poll",async signal=>{
+        const combined=AbortSignal.any([controller.signal,signal]);
+        try {
+          const data=await request({action:"read",threadId:id},combined);
+          if(combined.aborted) return;
+          if(data.thread?.turns.at(-1)?.id!==checkingTurn) {
+            setInterrupted(id);
+            controller.abort();
+            return;
+          }
+          failures=0;
+          apply(data,id);
+        } catch(error) {
+          if(combined.aborted || isDenied() || disabled(error)) return;
+          if((error instanceof ChatStatus && error.status<500) || ++failures>=3) {
+            setInterrupted(id);
+            controller.abort();
+          }
+        }
+      });
+      if(!controller.signal.aborted) timer=window.setTimeout(()=>void tick(id),6000);
+    }
+    timer=window.setTimeout(()=>void tick(checkingThread),6000);
+    return ()=>{controller.abort();window.clearTimeout(timer);};
+  },[checkingThread,checkingTurn,apply,disabled,isDenied,request,run]);
   const head = detail && !detail.publication ? publicationHead(detail) : undefined;
   const target = releaseView === "task" && detail && last && head
     ? {thread:detail.id, turn:last.id, head, status:last.status} : undefined;

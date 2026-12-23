@@ -15,6 +15,7 @@ export function askLaunchTitle(conversation:string) { return "DearBuild · " + c
 export const taskAccess = z.enum(["approval-required", "full-access"]);
 export type TaskAccess = z.infer<typeof taskAccess>;
 export const settlementHeader="x-dearbuild-thread-settlement";
+export const reopenHeader="x-dearbuild-reopen-thread";
 export const settlementDetailHeader="x-dearbuild-settlement-detail";
 export const settlementHold=z.enum(["pinned","snoozed","waiting","busy"]);
 export type SettlementHold=z.infer<typeof settlementHold>;
@@ -81,6 +82,7 @@ export const chatRequest = z.discriminatedUnion("action", [
   browse, changeRequest,
   z.object({ action: z.literal("list"), preferences:z.literal(true).optional() }).strict(),
   z.object({ action:z.literal("save-preferences"), version:settingsVersion, settings:taskDefaults }).strict(),
+  z.object({ action:z.literal("reopen-thread"),threadId:uuid,turnId:uuid }).strict(),
   z.object({ action:z.literal("settle-task"),threadId:uuid,turnId:uuid }).strict(),
   z.object({ action: z.literal("read"), threadId: uuid }).strict(),
   z.object({ action: z.literal("cancel"), threadId: uuid, turnId: uuid }).strict(),
@@ -252,6 +254,7 @@ export const chatSnapshot = z.object({
   thread: z.object({
     settlement:z.enum(["available","pending","settled","review"]).optional(),
     settlementHold:settlementHold.optional(),
+    reopen:z.enum(["available","pending","open","review"]).optional(),
     taskAccess: taskAccess.optional(),
     productOutdated: z.literal(true).optional(),
     id: uuid, turns: z.array(turn).min(1).max(50),
@@ -260,6 +263,11 @@ export const chatSnapshot = z.object({
       .refine(p => !p.inclusion || (p.included !== "unknown" &&
         validInclusion(p.inclusion,p.head,p.at,p.included === "yes"))).optional(),
   }).strict().refine(value => {
+    if (value.reopen) {
+      const turn=value.turns.at(-1);
+      if (value.settlement || value.publication || value.turns.length<2 || turn?.status!=="blocked" ||
+          !turn.workflow || turn.workflow.cancelled || turn.workflow.declined || turn.workflow.result) return false;
+    }
     if (value.settlementHold && value.settlement!=="review") return false;
     if (value.turns.length !== 1 && value.turns.some(t => t.retryFullRequest)) return false;
     if (value.taskAccess && value.turns.some(turn => !turn.workflow)) return false;

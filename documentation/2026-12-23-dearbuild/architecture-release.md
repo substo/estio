@@ -14,6 +14,8 @@ The deploy found no pending migrations and no DearBuild runtime grants. The [pri
 
 At 18:06 and 18:11 UTC, both public checks confirmed the same build and dashboard checksum. Estio health and the Substo home page returned 200. The private routes retained the same access restrictions.
 
+The release keeper confirmed the backup, retirement of green and both scheduled health samples. All required PM2 services were online. The migration ledger had no pending or unfinished entries. The Mac relay had a fresh heartbeat with no queued or sending requests, active claims or expired claims. Companion 115 was ready. The keeper retained both protected checkouts.
+
 ## More request links and Work summaries
 
 The keeper accepted `474cb9ad6e299b77740b18e98c84e028f4240e36` on green with build `wuHy3c215nH39btZ2BYEj`. Blue retired. The backup receipt matched, all required PM2 services were online and both samples passed. The ledger had no pending or unfinished migrations. No DearBuild runtime grants changed.
