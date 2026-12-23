@@ -6,9 +6,15 @@ Open [DearBuild](https://estio.co/dearbuild) and select **Product → App archit
 
 Keep active coding threads open. Closing a task in DearBuild can settle the verified T3 threads automatically. Use **Chats → Settle in T3** for an eligible older task. Settling in T3 alone does not close the DearBuild task. For a step blocked before delivery, use **Reopen in T3** in DearBuild when available. Older tasks may need **Unsettle** in T3. The [settlement guide](thread-settlement.md) explains the checks.
 
+## Closed tasks and chart access
+
+The canonical web release at `8403676ea8db9e504c4f7e6af5c431d4e872823e` serves blue build `OXVZLzjMtJpQWt6bly8BV`. The [T3 follow-up filter](thread-settlement.md#find-closed-tasks-in-chats) finds closed tasks with outstanding receipts. Returning to the [architecture chart](app-architecture.md#return-to-an-open-chart) requires a fresh owner read. The separate Mac relay stays at `98a65624b`.
+
+At 20:26 UTC, public health returned 200. The public DearBuild page file matched the canonical file byte for byte. Anonymous chart access and the first page of closed tasks returned 403. The private Review request returned 404. The Chrome connection timed out before the signed-in check. No thread or permission changed. The 98 focused checks and both compiled tests passed with no skips. The isolated build skipped the repository-wide type check. Focused strict TypeScript passed.
+
 ## Linked paths and thread recovery
 
-Green serves `98a65624b8dd66886f81794cc6aaf9889b471200` with build `b8mFas6bvYkDZNawoi7WW`. The Mac relay uses the same commit. The deploy log is `/tmp/estio-deploy-20261223-211614.log`. Migrate-only found no pending migrations. The private Library listener and saves remain off.
+Green served `98a65624b8dd66886f81794cc6aaf9889b471200` with build `b8mFas6bvYkDZNawoi7WW`. The Mac relay uses the same commit. The deploy log is `/tmp/estio-deploy-20261223-211614.log`. Migrate-only found no pending migrations. The private Library listener and saves remain off.
 
 The public DearBuild page script matched the canonical file byte for byte. It contained **Show path**, **Reopen in T3** and the pinned thread explanation. The agent command on the release checkout found 15 linked features for `studio/studio_records`. The Import video path went through lines 45, 6 and 20. The graph digest matched one server chunk and no public script. Estio health returned 200. Anonymous owner chat returned 403. The anonymous relay and Review requests each returned 404.
 

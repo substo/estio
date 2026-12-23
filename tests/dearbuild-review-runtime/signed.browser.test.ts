@@ -348,6 +348,17 @@ test("signed browser Review through stock Next", async (t) => {
           await dialog.getByRole("button",{name:/^Import video/}).press("Enter");
           const trail = dialog.getByRole("region",{name:"Source path"});
           assert.match(await trail.innerText(), /library-import-form[\s\S]*API[\s\S]*library-import[\s\S]*studio_records/);
+          const downstream = dialog.locator("summary").filter({hasText:"API routes and data"});
+          await downstream.press("Enter");
+          const destinations = dialog.getByRole("region",{name:"Reachable destinations"});
+          await destinations.getByRole("textbox").fill("studio/studio_records");
+          await destinations.getByRole("button",{name:/Show path.*studio\/studio_records$/}).press("Enter");
+          const observed = destinations.getByRole("list",{name:"Path to studio/studio_records"});
+          await observed.waitFor();
+          const forwardFiles = await observed.locator("code").allTextContents();
+          const forwardLines = await observed.getByRole("listitem").allInnerTexts();
+          await downstream.press("Enter");
+          await destinations.waitFor({state:"detached"});
           await trail.getByRole("button",{name:/API/}).press("Enter");
           await dialog.locator("code").getByText("app/api/studio/library/import/route.ts",{exact:true}).waitFor();
           await dialog.getByRole("region",{name:"Used by"}).getByRole("button",{name:/Request.*library-import-form/}).press("Enter");
@@ -370,6 +381,8 @@ test("signed browser Review through stock Next", async (t) => {
           assert.equal(architecture.parse(await refreshed.json()).digest,graph.digest);
           await path.waitFor();
           const files = await path.locator("code").allTextContents();
+          assert.deepEqual(forwardFiles,files);
+          assert.deepEqual(forwardLines,await path.getByRole("listitem").allInnerTexts());
           assert.deepEqual(files,["app/(main)/studio/_components/library-import-form.tsx",
             "app/api/studio/library/import/route.ts","lib/studio/library-import.ts","studio/studio_records"]);
           for (const [i,file] of files.slice(0,-1).entries()) {

@@ -31,7 +31,7 @@ test("A fresh task checkout uses its own files and the registered release compil
   const locked = JSON.stringify({packages:{"node_modules/typescript":{version:require("typescript").version,integrity:"fixture"}}});
   for (const dir of [release,task]) writeFileSync(join(dir,"package-lock.json"),locked);
   symlinkSync(resolve("node_modules"),join(release,"node_modules"));
-  const run = (query="--json") => spawnSync(process.execPath,[script,query],{cwd:task,env,encoding:"utf8"});
+  const run = (query="--json",...args:string[]) => spawnSync(process.execPath,[script,query,...args],{cwd:task,env,encoding:"utf8"});
   const result=run();
   assert.equal(result.status,0,result.stderr);
   const snapshot = architecture.parse({...JSON.parse(result.stdout),app:null});
@@ -41,6 +41,15 @@ test("A fresh task checkout uses its own files and the registered release compil
   const lookup = JSON.parse(query.stdout);
   assert.equal(lookup.digest,snapshot.digest);
   assert.deepEqual(lookup.reachable,["Prisma/Item"]);
+  const direct = run("example","--to","Prisma/Item");
+  assert.equal(direct.status,0,direct.stderr);
+  const trace = JSON.parse(direct.stdout);
+  assert.equal(trace.digest,snapshot.digest);
+  assert.deepEqual(trace.steps, sourceLinks(snapshot).downstream(snapshot.entries[0].files).pathTo("Prisma/Item"));
+  assert.deepEqual(trace.steps,[{file:"lib/example.ts",link:"model",line:1},{file:"Prisma/Item"}]);
+  assert.deepEqual(JSON.parse(run("Prisma/Item","--to","lib/example.ts").stdout).steps,[]);
+  assert.equal(run("example","--to","Prisma/Unknown").status,1);
+  assert.equal(run("example","--to").status,1);
   const item = JSON.parse(run("Prisma/Item").stdout);
   assert.deepEqual(item.relatedFeatures, ["pilot-20261220-example"]);
   assert.deepEqual(item.relatedPaths, [{
@@ -105,10 +114,24 @@ test("Local map keeps type, lazy, HTTP, Prisma and SQL evidence separate without
     {file:"app/estio/page.tsx",link:"fetch",line:2}, {file:"app/api/add/route.ts",link:"sql",line:2},
     {file:"studio/rows"},
   ]]);
+  const trace = links.downstream([page.file]);
+  assert.deepEqual(trace.destinations.map(n=>n.file),["app/api/add/route.ts","Prisma/Thing","studio/rows"]);
+  assert.equal(trace.partial,true);
+  assert.deepEqual(trace.pathTo("studio/rows"),links.linkedFeatures("studio/rows")[0].steps);
+  assert.deepEqual(trace.pathTo("app/estio/ghost.ts"),[]);
+  assert.deepEqual(trace.pathTo("app/estio/thing.ts"),[{file:page.file,link:"lazy",line:4},{file:"app/estio/thing.ts"}]);
+  const secondary = links.downstream(["app/estio/ghost.ts",page.file]);
+  assert.deepEqual(secondary.pathTo("studio/rows"),trace.pathTo("studio/rows"));
+  assert.deepEqual(links.downstream(["app/substo/page.tsx"]).destinations,[]);
   const shared = scopeArchitecture(original,"substo");
   assert.deepEqual(shared.entries.map(e=>e.app),["substo"]);
   assert.ok(shared.nodes.every(n=>n.layer!=="Data"));
   assert.deepEqual(sourceLinks(shared).linkedFeatures("studio/rows"), []);
+  const scoped = sourceLinks(shared).downstream(shared.entries[0].files);
+  assert.deepEqual(scoped.destinations,[]);
+  assert.deepEqual(scoped.pathTo("studio/rows"),[]);
+  assert.equal(scoped.partial,false);
+  assert.equal(sourceLinks(shared).downstream(["app/estio/page.tsx"]).partial,true);
   assert.equal(architecture.safeParse({...shared,app:"estio"}).success,false);
   assert.equal(architecture.safeParse({...shared,nodes:shared.nodes.slice(0,1)}).success,false);
   put("lib/gate.ts","export {}");
@@ -225,7 +248,17 @@ test("Every catalog entry resolves and the Studio import chain reaches the recor
   assert.deepEqual(imported.steps.map(step=>step.file), [
     form, "app/api/studio/library/import/route.ts", "lib/studio/library-import.ts", "studio/studio_records",
   ]);
+  for (const entry of snapshot.entries) {
+    const downstream = links.downstream(entry.files);
+    assert.equal(new Set(downstream.destinations).size,downstream.destinations.length);
+    for (const target of downstream.destinations) {
+      const steps = downstream.pathTo(target.file);
+      assert.ok(entry.files.includes(steps[0].file),entry.name);
+      assert.equal(steps.at(-1)?.file,target.file);
+    }
+  }
   for (const {entry, steps} of connections) {
+    assert.deepEqual(links.downstream(entry.files).pathTo("studio/studio_records"),steps);
     assert.ok(entry.files.includes(steps[0].file));
     assert.equal(steps.at(-1)?.file,"studio/studio_records");
     assert.equal(new Set(steps.map(step => step.file)).size, steps.length);

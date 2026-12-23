@@ -4,7 +4,9 @@ Updated 2026-11-08. This is the task/status source of truth; [architecture and d
 
 ## DearBuild web release (23 December 2026)
 
-[Green and the Mac relay use `98a65624b`](2026-12-23-dearbuild/architecture-release.md#linked-paths-and-thread-recovery). Open **Product → App architecture → Linked features → Show path** to trace a feature to a selected file or table. **Chats** explains [why a T3 thread stayed open](2026-12-23-dearbuild/thread-settlement.md#why-a-thread-stayed-open). For an eligible step blocked before delivery, choose [Reopen in T3](2026-12-23-dearbuild/thread-settlement.md#reopen-a-thread-from-dearbuild) in DearBuild. The owner selects the next step separately.
+[The web release at `8403676ea`](2026-12-23-dearbuild/architecture-release.md#closed-tasks-and-chart-access) adds **Chats → T3 follow-up**. The filter finds closed tasks still awaiting confirmation from T3. The architecture chart now rechecks access after returning to the tab.
+
+[The Mac relay stays at `98a65624b`](2026-12-23-dearbuild/architecture-release.md#linked-paths-and-thread-recovery). Open **Product → App architecture → Linked features → Show path** to trace a feature to a selected file or table. **Chats** explains [why a T3 thread stayed open](2026-12-23-dearbuild/thread-settlement.md#why-a-thread-stayed-open). For an eligible step blocked before delivery, choose [Reopen in T3](2026-12-23-dearbuild/thread-settlement.md#reopen-a-thread-from-dearbuild) in DearBuild. The owner selects the next step separately.
 
 The public script matched the build. Chrome timed out during signed-in verification. No live T3 conversation changed. Library saves remain off.
 

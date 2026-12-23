@@ -18,7 +18,7 @@ The separate Mac checkout cleanup can use T3 settlement as one eligibility check
 
 ## Find closed tasks in Chats
 
-The local update adds **Chats → T3 follow-up**. The filter uses the selected edition. Choose **All editions** to include both. Choose **Older closed tasks** for the next 50 results. Choose **All chats** to leave the filter.
+The [web release](architecture-release.md#closed-tasks-and-chart-access) adds **Chats → T3 follow-up**. The filter uses the selected edition. Choose **All editions** to include both. Choose **Older closed tasks** for the next 50 results. Choose **All chats** to leave the filter.
 
 The list uses saved DearBuild receipts. A closed task can have an open thread. A thread you settled in T3 can appear here until DearBuild confirms settlement. Opening the list never asks T3 to change a thread.
 

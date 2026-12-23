@@ -198,6 +198,8 @@ function Explorer({ data,product,products }: { data:Architecture; product?:Looku
       <code className="block text-xs">{source.file}</code>
       {source.partial && <p>Some dynamic calls or imports could not be resolved.</p>}
       {!path.length && entry && entry.files.slice(1).map(f => <button key={f} className={row} onClick={() => follow(f)}>Catalog reference · {f}</button>)}
+      <Destinations key={JSON.stringify([id,source.file,!path.length])} graph={graph}
+        starts={!path.length && entry ? entry.files : [source.file]} current={source.file} follow={follow}/>
       <div key={source.file} className="grid min-w-0 gap-3 sm:grid-cols-2">
         <Links title="Uses" graph={graph} edges={source.edges} follow={follow}/>
         <Links title="Used by" graph={graph} edges={graph.consumers.get(source.file) ?? []} follow={follow}/>
@@ -214,6 +216,78 @@ function Explorer({ data,product,products }: { data:Architecture; product?:Looku
 }
 
 type Connection = ReturnType<ReturnType<typeof sourceLinks>["linkedFeatures"]>[number];
+
+function SourceSteps({label, steps, current, follow}: {
+  label: string; steps: Connection["steps"]; current: string; follow: (file: string) => void;
+}) {
+  return <ol aria-label={label} className="space-y-1 rounded-form-block bg-form-soft p-2">
+    {steps.map(({file,link,line}) => {
+      const content = <>
+        <code className="text-xs">{file}</code>
+        {link && <span className="flex items-center gap-1 text-xs text-form-muted">
+          <ArrowDown aria-hidden="true" className="size-3"/>{verbs[link]} · line {line}
+        </span>}
+      </>;
+      return <li key={file}>
+        {file === current ? <div className="rounded-form-field bg-form-tile-blue p-2" aria-current="true">{content}</div> :
+          <button type="button" className="flex min-h-11 w-full flex-col items-start gap-1 rounded-form-field p-2 text-left hover:bg-form-surface focus-visible:outline-form-accent" onClick={() => follow(file)}>{content}</button>}
+      </li>;
+    })}
+  </ol>;
+}
+
+type DestinationProps = {
+  graph: ReturnType<typeof sourceLinks>; starts: string[]; current: string; follow: (file: string) => void;
+};
+
+function Destinations(props: DestinationProps) {
+  const [expanded, expand] = useState(false);
+  return <details onToggle={e => expand(e.currentTarget.open)}>
+    <summary className="min-h-11 cursor-pointer py-3 font-medium">API routes and data</summary>
+    {expanded && <DestinationList {...props}/>}
+  </details>;
+}
+
+function DestinationList({graph, starts, current, follow}: DestinationProps) {
+  const [primary, setPrimary] = useState(false);
+  const [layer, setLayer] = useState("");
+  const {destinations, partial, pathTo} = useMemo(() => graph.downstream(primary ? [current] : starts),[graph,starts,current,primary]);
+  const [query, search] = useState("");
+  const [limit, setLimit] = useState(8);
+  const [target, select] = useState("");
+  const results = destinations.filter(n => n.file !== current);
+  const routes = results.filter(n => n.layer === "API").length;
+  const matches = results.filter(n => (!layer || layer === n.layer) && n.file.toLowerCase().includes(query.trim().toLowerCase()));
+  function resetResults() { setLimit(8); select(""); }
+  const steps = useMemo(() => target ? pathTo(target) : [],[pathTo,target]);
+  return <section aria-label="Reachable destinations" className="space-y-2 pb-2">
+    {starts.length > 1 && <label className="flex min-h-11 cursor-pointer items-center gap-2">
+      <input type="checkbox" checked={primary} onChange={e => {setPrimary(e.target.checked); resetResults();}}/>
+      Main implementation only
+    </label>}
+    <p className="text-form-muted">{results.length ? <>{routes} API {routes === 1 ? "route" : "routes"} · {results.length-routes} data {results.length-routes === 1 ? "reference" : "references"}</> :
+      "No API route or data reference found."} {starts.length > 1 && !primary && "Includes paths from the catalog reference."}</p>
+    {partial && <p className="text-xs text-form-muted">Some links along these paths could not be resolved.</p>}
+    {!!results.length && <>
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-2">
+        <input className="fm-field min-w-0" aria-label="Filter destinations" placeholder="Route or table" value={query}
+          onChange={e => {search(e.target.value); resetResults();}}/>
+        <select className="fm-field" aria-label="Destination layer" value={layer} onChange={e => {setLayer(e.target.value); resetResults();}}>
+          <option value="">All</option><option value="API">API</option><option value="Data">Data</option>
+        </select>
+      </div>
+      {!matches.length && <p role="status">No matching route or data reference.</p>}
+      {matches.slice(0,limit).map(({file,layer}) => <div key={file} className="border-b border-form-line">
+        <button type="button" aria-expanded={file === target} className={row} onClick={() => select(file === target ? "" : file)}>
+          <span className="min-w-0 flex-1"><span className="block text-xs text-form-muted">{layer} · {file === target ? "Hide path" : "Show path"}</span>
+            <code className="text-xs">{file}</code></span><ArrowDown aria-hidden="true" className={"size-4 shrink-0 " + (file === target ? "rotate-180" : "")}/>
+        </button>
+        {target === file && <SourceSteps label={"Path to " + file} steps={steps} current={current} follow={follow}/>}
+      </div>)}
+      {matches.length > limit && <FormButton size="sm" variant="ghost" onClick={() => setLimit(limit+20)}>Show more destinations ({matches.length-limit})</FormButton>}
+    </>}
+  </section>;
+}
 
 function LinkedFeature({connection, name, follow, open}: {
   connection: Connection; name: string; follow: (file: string) => void; open: () => void;
@@ -232,16 +306,7 @@ function LinkedFeature({connection, name, follow, open}: {
         <summary className="min-h-11 cursor-pointer py-3 text-form-accent">
           {expanded ? "Hide path" : "Show path"}<span className="sr-only"> from {name} ({edition})</span> · {steps.length - 1} {steps.length === 2 ? "link" : "links"}
         </summary>
-        {expanded && <ol aria-label={"Path from " + name} className="space-y-1 rounded-form-block bg-form-soft p-2">
-          {steps.map(({file,link,line}) => <li key={file}>
-            {link ? <button className="flex min-h-11 w-full flex-col items-start gap-1 rounded-form-field p-2 text-left hover:bg-form-surface focus-visible:outline-form-accent" onClick={() => follow(file)}>
-              <code className="text-xs">{file}</code>
-              <span className="flex items-center gap-1 text-xs text-form-muted">
-                <ArrowDown aria-hidden="true" className="size-3"/>{verbs[link]} · line {line}
-              </span>
-            </button> : <code className="block rounded-form-field bg-form-tile-blue p-2 text-xs" aria-current="true">{file}</code>}
-          </li>)}
-        </ol>}
+        {expanded && <SourceSteps label={"Path from " + name} steps={steps} current={steps[steps.length-1].file} follow={follow}/>}
       </details>}
   </div>;
 }

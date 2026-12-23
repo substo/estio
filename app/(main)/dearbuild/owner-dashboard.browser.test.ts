@@ -318,6 +318,28 @@ for (const width of [390,1440]) test("Product traces the real Import video chain
   const chain = dialog.getByRole("region",{name:"Source path"});
   assert.match(await chain.innerText(),/library-import-form[\s\S]*API[\s\S]*library-import[\s\S]*studio_records/);
   assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth+1));
+  const forward = dialog.locator("summary").filter({hasText:"API routes and data"});
+  await forward.press("Enter");
+  const results = dialog.getByRole("region",{name:"Reachable destinations"});
+  const filter = results.getByRole("textbox",{name:"Filter destinations"});
+  await filter.fill("no-such-route");
+  await results.getByText("No matching route or data reference.").waitFor();
+  await filter.fill("studio/studio_records");
+  const layer = results.getByRole("combobox",{name:"Destination layer"});
+  await layer.selectOption("API");
+  await results.getByText("No matching route or data reference.").waitFor();
+  await layer.selectOption("Data");
+  await results.getByRole("checkbox",{name:"Main implementation only"}).check();
+  await results.getByRole("button",{name:/Show path.*studio\/studio_records$/}).press("Enter");
+  const toData = results.getByRole("list",{name:"Path to studio/studio_records"});
+  assert.match(await toData.innerText(),/library-import-form[\s\S]*Request · line \d+[\s\S]*import\/route.ts[\s\S]*Import · line \d+[\s\S]*library-import.ts[\s\S]*SQL · line \d+[\s\S]*studio_records/);
+  assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth+1));
+  assert.equal(attempts,2);
+  await toData.getByRole("button",{name:/library-import\.ts/}).press("Enter");
+  await dialog.getByRole("heading",{name:"library-import",exact:true}).waitFor();
+  await dialog.getByRole("button",{name:"Back",exact:true}).press("Enter");
+  await dialog.getByRole("heading",{name:"Import video",exact:true}).waitFor();
+  assert.equal(await toData.isVisible(),false);
   await chain.getByRole("button",{name:/API/}).click();
   await dialog.locator("code").getByText("app/api/studio/library/import/route.ts",{exact:true}).waitFor();
   await dialog.getByRole("region",{name:"Used by"}).getByRole("button",{name:/Request.*library-import-form/}).click();
@@ -338,6 +360,9 @@ for (const width of [390,1440]) test("Product traces the real Import video chain
   await dialog.getByRole("searchbox").fill("studio/studio_records");
   await dialog.getByRole("button",{name:/Data.*studio_records/}).click();
   await dialog.locator("code").getByText("studio/studio_records",{exact:true}).waitFor();
+  await forward.press("Enter");
+  await results.getByText("No API route or data reference found.").waitFor();
+  await forward.press("Enter");
   await dialog.locator("summary").filter({hasText:"Linked features"}).press("Enter");
   const show = dialog.locator("summary").filter({hasText:/Show path from Import video/});
   const route = dialog.getByRole("list",{name:"Path from Import video"});
@@ -361,6 +386,54 @@ for (const width of [390,1440]) test("Product traces the real Import video chain
   await page.keyboard.press("Escape");
   finish();
   await page.getByRole("alert").getByText("DearBuild access denied").waitFor();
+});
+
+test("a phone can inspect a secondary catalog path, page results and retain it only after a fresh owner read", async t => {
+  const sources = Array.from({length:10},(_,i) => "Prisma/Record"+i);
+  const primary = "app/source/page.tsx", secondary = "lib/other.ts";
+  const sample = architecture.parse({
+    version:1, app:null, digest:"c".repeat(64),
+    entries:[{id:"pilot-20261220-example",app:"both",area:"Studio",name:"Example",files:[primary,secondary]}],
+    nodes:[
+      {file:primary,layer:"Screen",partial:false,edges:[[secondary,"type",1]]},
+      {file:secondary,layer:"Server",partial:true,edges:sources.map((file,i)=>[file,"model",i+8])},
+      ...sources.map(file=>({file,layer:"Data",partial:false,edges:[]})),
+    ],
+  });
+  let reads=0;
+  const {page} = await dashboard(t,390,products,false,false,false,async () => ++reads <= 2 ? {json:sample} : {status:403});
+  await button(page,"Product").press("Enter");
+  await button(page,"App architecture").press("Enter");
+  const dialog = page.getByRole("dialog",{name:"App architecture"});
+  await dialog.getByRole("searchbox").fill("Example");
+  await dialog.getByRole("button",{name:/^Example/}).press("Enter");
+  await dialog.locator("summary").filter({hasText:"API routes and data"}).press("Enter");
+  const results = dialog.getByRole("region",{name:"Reachable destinations"});
+  await results.getByText(/10 data references.*catalog reference/).waitFor();
+  await results.getByText(/could not be resolved/).waitFor();
+  const primaryOnly = results.getByRole("checkbox",{name:"Main implementation only"});
+  await primaryOnly.press("Space");
+  await results.getByText("No API route or data reference found.").waitFor();
+  assert.equal(await results.getByText(/could not be resolved/).count(),0);
+  await primaryOnly.press("Space");
+  await results.getByText(/10 data references.*catalog reference/).waitFor();
+  assert.equal(await results.getByRole("button",{name:/Show path/}).count(),8);
+  await results.getByRole("button",{name:"Show more destinations (2)"}).press("Enter");
+  await results.getByRole("button",{name:/Show path.*Record9/}).press("Enter");
+  const path = results.getByRole("list",{name:"Path to Prisma/Record9"});
+  await path.waitFor();
+  assert.deepEqual(await path.locator("code").allTextContents(),[secondary,sources[9]]);
+  assert.match(await path.innerText(),/Prisma · line 17/);
+  assert.equal(reads,1);
+  await visibility(page,true);
+  assert.equal(await path.isVisible(),false);
+  await visibility(page,false);
+  await path.waitFor();
+  assert.equal(reads,2);
+  await visibility(page,true);
+  await visibility(page,false);
+  await page.getByRole("alert").getByText("DearBuild access denied").waitFor();
+  assert.equal(await path.count(),0);
 });
 
 const smallGraph = architecture.parse({

@@ -1,4 +1,4 @@
-import { pathsTo } from "./architecture-paths.cjs";
+import { dependencies, pathsTo } from "./architecture-paths.cjs";
 import type { Architecture, Edge, SourceNode } from "./architecture-api";
 
 export function sourceLinks(graph: Architecture) {
@@ -47,5 +47,12 @@ export function sourceLinks(graph: Architecture) {
     }
     return best;
   }
-  return { sources, consumers, linkedFeatures, related, trail };
+  function downstream(files: string[]) {
+    const starts = files.filter(file => sources.has(file));
+    return {
+      ...dependencies(files, sources),
+      pathTo: (file: string) => sources.has(file) ? pathsTo([file], consumers)(starts) : [],
+    };
+  }
+  return { sources, consumers, linkedFeatures, related, trail, downstream };
 }

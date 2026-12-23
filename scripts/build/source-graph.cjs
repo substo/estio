@@ -273,8 +273,12 @@ module.exports.graph = graph;
 
 if (require.main===module) {
   const query = process.argv[2];
-  if (!query || query==="--help") {
-    console.log("node scripts/build/source-graph.cjs --list | --json | <feature-id> | <repo-path>\nLine numbers are in the importing file. Static evidence only. Check dynamic and runtime links separately.");
+  const destination = process.argv[4];
+  if (process.argv.length > 3 && (process.argv.length !== 5 || process.argv[3] !== "--to" || !destination || query.startsWith("--"))) {
+    console.error("Expected one feature or source followed by --to and an exact destination.");
+    process.exitCode = 1;
+  } else if (!query || query==="--help") {
+    console.log("node scripts/build/source-graph.cjs --list | --json | (<feature-id> | <repo-path>) [--to <exact-file-or-data-node>]\nLine numbers are in the importing file. Static evidence only. Check dynamic and runtime links separately.");
   } else {
     const data = graph(path.resolve(__dirname,"../.."));
     const {entries,nodes,digest} = data;
@@ -286,14 +290,25 @@ if (require.main===module) {
       const files = feature ? feature.files : byFile.has(query) ? [query] : [];
       if (!files.length) {console.error("No source entry. Try --list or an exact repository path."); process.exitCode=1;}
       else {
-        const reached = new Set(files);
-        for (const from of reached) for (const [to,kind] of byFile.get(from).edges) if (kind!=="type") reached.add(to);
+        const {dependencies,pathsTo} = require("../../lib/build/architecture-paths.cjs");
+        const {destinations,partial} = dependencies(files,byFile);
         const reverse = new Map();
         for (const n of nodes) for (const [to,kind,line] of n.edges) {
           if (!reverse.has(to)) reverse.set(to,[]);
           reverse.get(to).push([n.file,kind,line]);
         }
-        const pathFrom = require("../../lib/build/architecture-paths.cjs").pathsTo(files, reverse);
+        if (destination) {
+          if (!byFile.has(destination)) {
+            console.error("No such destination in this source scan.");
+            process.exitCode = 1;
+          } else {
+            const steps = pathsTo([destination],reverse)(files);
+            console.log(JSON.stringify({digest,starts:files,destination,steps,partial,
+              scope:"One static source path. An empty path does not rule out dynamic links."},null,2));
+          }
+          return;
+        }
+        const pathFrom = pathsTo(files, reverse);
         const relatedPaths = entries.flatMap(entry => {
           const steps = pathFrom(entry.files);
           return steps.length ? [{ feature: entry.id, steps }] : [];
@@ -301,8 +316,7 @@ if (require.main===module) {
         console.log(JSON.stringify({digest,feature,scope:"Static source links. Transitive results exclude type-only edges. Verify runtime behavior separately.",
           focus:files.map(f=>({...byFile.get(f),consumers:reverse.get(f)??[]})),
           relatedFeatures:relatedPaths.map(path=>path.feature), relatedPaths,
-          reachable:[...reached].filter(f=>["API","Data"].includes(byFile.get(f).layer)),
-          partial:[...reached].some(f=>byFile.get(f).partial)},null,2));
+          reachable:destinations.map(node=>node.file),partial},null,2));
       }
     }
   }

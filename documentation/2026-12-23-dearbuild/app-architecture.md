@@ -10,6 +10,32 @@ The chart uses the source catalog. A matching confirmed feature can supply its c
 
 All editions includes the web and Build sources. A single edition starts from its own and shared catalog features. It follows their file dependencies. A shared file can import code for both editions. A source link does not grant access to either app.
 
+## Find a route or table
+
+The local candidate adds **API routes and data** to **Product → App architecture**. Open a feature or a source file first. The list includes indirect connections. Search for a route or table. Select its row to see a path with line numbers. Select any other file on that path to inspect it. Use **Back** to return.
+
+For example, select **Studio → Import video**. Filter destinations by `studio/studio_records`. The path leads from the import form to the API route, the service and the table. Each line number belongs to the file directly above it. For the reverse lookup, open the table and select **Linked features**.
+
+The feature view includes the primary implementation and any catalog reference. Choose **Main implementation only** to start from the main file alone. Use **API** or **Data** to narrow the results. A file view starts from that file only. The list excludes the currently displayed node. It shows eight rows initially. It searches all rows within the authorized edition response. Expanding a path sends no network request.
+
+Agents can run these commands in a trusted checkout.
+
+```sh
+node scripts/build/source-graph.cjs studio-source-import
+node scripts/build/source-graph.cjs studio-source-import --to studio/studio_records
+node scripts/build/source-graph.cjs app/api/studio/library/import/route.ts --to lib/studio/library-import.ts
+```
+
+The first command returns `reachable` with API and data nodes. The second and third accept one exact target from the source scan. An unknown target fails. A known target with no path gives an empty `steps` array. The CLI uses the full checkout. The browser uses its selected edition. Compare the digest and starting files before comparing results.
+
+Both tools ignore type-only references and stop at cycles. A direct starting file takes priority. Otherwise the first starting file that reaches the target supplies one shortest path. The `partial` flag reports unresolved evidence anywhere in the reachable files. A path shows a possible dependency. Check the actual code and runtime before drawing conclusions about reads or writes.
+
+### Forward lookup checks · 23 December
+
+The staged source tree `3c555cb61` passed 58 focused checks, strict focused TypeScript and 25 compiled checks. No test was skipped. The [browser checks](../../app/%28main%29/dearbuild/owner-dashboard.browser.test.ts) covered 390 and 1440 CSS pixels. They verified switching the starting file, layer filtering, more than eight results, empty results, access loss and the return to an expanded path. The [signed fixture](../../tests/dearbuild-review-runtime/signed.browser.test.ts) used simulated sign-in, disposable PostgreSQL, Chrome, Next.js and loopback TLS Caddy on both web slots. The forward and reverse paths matched, including the line numbers. No production session or Library save was involved.
+
+The [scanner checks](../../scripts/build/source-graph.test.ts) traced every recorded API and data destination for each catalog entry. The local Import video lookup found 13 API routes and 75 data references across both starts. The main form alone reached 41 destinations. The path to `studio/studio_records` went through the request at line 45, the import at line 6 and the SQL reference at line 20. The scan also reported unresolved links. These counts describe the tested sources. They are not a list of operations performed by one import.
+
 ## Trace a linked feature
 
 **Show path** explains why a file or table appears under **Linked features**. The [web release](architecture-release.md#linked-paths-and-thread-recovery) includes this control.
@@ -98,11 +124,11 @@ The Node server build uses a webpack loader to build the graph in memory. It sca
 
 Layer labels use file conventions, directives and server-only imports. A screen can render on the server. A module can serve either side. Database references are inferred from syntax. The chart selects one short path of at most five nodes. The direct link lists retain alternate paths. Dynamic routing, wrappers, some aliases, implicit Next.js relationships, queue delivery, SQL functions, external services and native clients can be absent. A missing link alone cannot prove isolation.
 
-The existing private owner panel route checks the Estio pilot owner and session before and after each request. Responses use private no-store caching. The graph contains paths and link metadata. It excludes code snippets, credentials, query strings, comments and customer records. A missing build snapshot returns an unavailable result. The application never scans the production filesystem. The published version at `98a65624b` checks access when you open the chart. Close and reopen it for another check.
+The existing private owner panel route checks the Estio pilot owner and session before and after each request. Responses use private no-store caching. The graph contains paths and link metadata. It excludes code snippets, credentials, query strings, comments and customer records. A missing build snapshot returns an unavailable result. The application never scans the production filesystem. The web release checks access when you open the chart and again after you return to its tab.
 
 ### Return to an open chart
 
-The local update hides the chart when the tab goes into the background. Returning to the tab or restoring the page triggers a fresh owner check. This also works when chat is unavailable.
+The [web release](architecture-release.md#closed-tasks-and-chart-access) hides the chart when the tab goes into the background. Returning to the tab or restoring the page triggers a fresh owner check. This also works when chat is unavailable.
 
 - The same source scan restores the search, selected path and expanded links. A new scan resets navigation and shows a notice.
 - A failed read clears the chart. Select **Try again** to request it again.

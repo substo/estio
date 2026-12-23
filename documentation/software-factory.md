@@ -161,7 +161,7 @@ Auto-approved cards carry `approval.actor = "policy"` and `approval.auto = true`
 
 ## App architecture
 
-Open **Product → App architecture** for the [interactive source map](2026-12-23-dearbuild/app-architecture.md). Select a feature or search by path. Follow **Uses** to a dependency. Follow **Used by** to a consumer. Under **Linked features**, select **Show path** to [trace a feature to this file or table](2026-12-23-dearbuild/app-architecture.md#trace-a-linked-feature). The source map identifies possible connections. It cannot confirm which branch ran in production.
+Open **Product → App architecture** for the [interactive source map](2026-12-23-dearbuild/app-architecture.md). Select a feature or search by path. Open **API routes and data** to [trace a path to a route or table](2026-12-23-dearbuild/app-architecture.md#find-a-route-or-table). Follow **Uses** to a dependency. Follow **Used by** to a consumer. Under **Linked features**, select **Show path** to [trace a feature to this file or table](2026-12-23-dearbuild/app-architecture.md#trace-a-linked-feature). The source map identifies possible connections. It cannot confirm which branch ran in production.
 
 ## The experience map
 
