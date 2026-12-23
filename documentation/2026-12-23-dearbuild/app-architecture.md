@@ -10,6 +10,35 @@ The chart uses the source catalog. A matching confirmed feature can supply its c
 
 All editions includes the web and Build sources. A single edition starts from its own and shared catalog features. It follows their file dependencies. A shared file can import code for both editions. A source link does not grant access to either app.
 
+## Trace a linked feature
+
+The local candidate explains why a file or table appears under **Linked features**.
+
+1. Open **Product → App architecture**. Search for `studio/studio_records` and select the table.
+2. Open **Linked features**. Choose **Show path** under **Import video**.
+3. Follow the form, request handler and import service to the table. Each line number belongs to the file directly above its arrow. Select any file to inspect its other connections. Use **Back** to return to the table.
+
+A direct feature entry needs no intermediate steps. For an indirect link, the chart prefers the main implementation if it reaches the selected source. Otherwise it checks the catalog reference. It shows one shortest path from that starting point. A shared table can have many independent consumers.
+
+Agents can run `node scripts/build/source-graph.cjs studio/studio_records`. The output preserves `relatedFeatures`. Each item in `relatedPaths` identifies the feature by its stable ID. Each step gives the source file, link type and line leading to the next file. The last step identifies the target. For a feature query the target can be any of its entry files. Check the digest and edition before comparing results with a running build.
+
+The [shared path search](../../lib/build/architecture-paths.cjs) follows incoming references once, ignores type-only imports and stops at cycles. The chart uses the existing authorized edition response. Expanding a path sends no network request. The command uses only the local checkout. Neither view can establish which code ran for a particular request.
+
+### Linked feature checks · 23 December
+
+The first scan reached the records table from a secondary catalog page. The revised path starts at the main import form. The local command found 15 linked features. A direct source check matched the request at line 45 in the form, the import at line 6 in the route and the table at line 20 in the service. These line numbers apply to this checkout.
+
+Both browser widths initially found duplicate paths inside closed disclosures. The chart now renders the path only after the owner opens it. The focused run passed 26 checks and strict TypeScript. The browser tests covered 390 and 1440 CSS pixels, keyboard disclosure, following a step, Back, no results and a delayed denial. Graph tests covered cycles, multiple starting files, edition isolation, type-only imports and a clean agent checkout.
+
+All 25 compiled browser checks passed on the two local slots combined. The compiled panel test compared each displayed line against the authorized response and confirmed that no work started. Both suites reported zero skips. They used local Chrome, simulated sign-in and disposable PostgreSQL. The compiled suite built a restricted Next application. The full release and signed-in production checks are separate.
+
+```sh
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B scripts/test-dearbuild-combined.py \
+  scripts/build/source-graph.test.ts 'app/(main)/dearbuild/owner-dashboard.browser.test.ts' \
+  lib/build/owner-panels-api.test.ts lib/build/owner-panels.db.test.ts
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B tests/dearbuild-review-runtime/run.py --reported-browser
+```
+
 ## Keyboard navigation
 
 A compiled browser test timed out opening the Uploads API after Watched channels. A separate test at 390 and 1440 CSS pixels reproduced a focus problem. The previous navigation could move focus to its heading after the user entered the search field.

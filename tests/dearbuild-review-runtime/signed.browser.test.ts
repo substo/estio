@@ -352,6 +352,22 @@ test("signed browser Review through stock Next", async (t) => {
           await dialog.locator("code").getByText("app/api/studio/library/import/route.ts",{exact:true}).waitFor();
           await dialog.getByRole("region",{name:"Used by"}).getByRole("button",{name:/Request.*library-import-form/}).press("Enter");
           await dialog.locator("code").getByText(/library-import-form/).waitFor();
+          await trail.getByRole("button",{name:/Data.*studio_records/}).press("Enter");
+          await dialog.locator("summary").filter({hasText:"Linked features"}).press("Enter");
+          await dialog.locator("summary").filter({hasText:/Show path from Import video/}).press("Enter");
+          const path = dialog.getByRole("list",{name:"Path from Import video"});
+          await path.waitFor();
+          const files = await path.locator("code").allTextContents();
+          assert.deepEqual(files,["app/(main)/studio/_components/library-import-form.tsx",
+            "app/api/studio/library/import/route.ts","lib/studio/library-import.ts","studio/studio_records"]);
+          for (const [i,file] of files.slice(0,-1).entries()) {
+            const edge = graph.nodes.find(n=>n.file===file)?.edges.find(([target,kind]) =>
+              target===files[i+1] && kind!=="type");
+            assert.ok(edge);
+            assert.ok((await path.getByRole("listitem").nth(i).innerText()).endsWith("line "+edge[2]));
+          }
+          await path.getByRole("button",{name:/library-import-form/}).press("Enter");
+          await dialog.getByRole("heading",{name:"library-import-form",exact:true}).waitFor();
           await dialog.getByRole("searchbox").fill("Watched channels");
           await dialog.getByRole("button",{name:/^Watched channels/}).press("Enter");
           assert.match(await trail.innerText(), /trends-monitor[\s\S]*API[\s\S]*monitor-service[\s\S]*studio_trends_monitor_consents/);

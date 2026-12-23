@@ -22,6 +22,7 @@ test("A fresh task checkout uses its own files and the registered release compil
   mkdirSync(join(task,"lib/build/pilot"),{recursive:true});
   const script=join(task,"scripts/build/source-graph.cjs");
   copyFileSync("scripts/build/source-graph.cjs",script);
+  copyFileSync("lib/build/architecture-paths.cjs",join(task,"lib/build/architecture-paths.cjs"));
   writeFileSync(join(task,"prisma/schema.prisma"),"model Item {}");
   writeFileSync(join(task,"lib/build/pilot/features.json"),JSON.stringify([{
     id:"example",name:"Example",area:"Studio",app:"both",source:"lib/example.ts",
@@ -40,6 +41,12 @@ test("A fresh task checkout uses its own files and the registered release compil
   const lookup = JSON.parse(query.stdout);
   assert.equal(lookup.digest,snapshot.digest);
   assert.deepEqual(lookup.reachable,["Prisma/Item"]);
+  const item = JSON.parse(run("Prisma/Item").stdout);
+  assert.deepEqual(item.relatedFeatures, ["pilot-20261220-example"]);
+  assert.deepEqual(item.relatedPaths, [{
+    feature: "pilot-20261220-example",
+    steps: [{ file: "lib/example.ts", link: "model", line: 1 }, { file: "Prisma/Item" }],
+  }]);
   assert.deepEqual(lookup.focus[0].edges,[["Prisma/Item","model",1]]);
   writeFileSync(join(task,"package-lock.json"),locked.replace("fixture","changed"));
   const mismatch=run();
@@ -88,9 +95,20 @@ test("Local map keeps type, lazy, HTTP, Prisma and SQL evidence separate without
   assert.deepEqual(links.related("app/estio/thing.ts").map(e=>e.name),["estio"]);
   assert.deepEqual(links.related("studio/rows").map(e=>e.name),["estio"]);
   assert.equal(links.sources.get("app/substo/page.tsx")!.edges[0][1],"type");
+  // The shorter lazy route beats the cyclic import path. A type-only import cannot reach it.
+  assert.deepEqual(links.linkedFeatures("app/estio/thing.ts").map(p=>p.steps), [[
+    {file:"app/estio/page.tsx",link:"lazy",line:4}, {file:"app/estio/thing.ts"},
+  ]]);
+  assert.deepEqual(links.linkedFeatures("app/estio/page.tsx")[0].steps, [{file:"app/estio/page.tsx"}]);
+  assert.deepEqual(links.linkedFeatures("app/estio/ghost.ts"), []);
+  assert.deepEqual(links.linkedFeatures("studio/rows").map(p=>p.steps), [[
+    {file:"app/estio/page.tsx",link:"fetch",line:2}, {file:"app/api/add/route.ts",link:"sql",line:2},
+    {file:"studio/rows"},
+  ]]);
   const shared = scopeArchitecture(original,"substo");
   assert.deepEqual(shared.entries.map(e=>e.app),["substo"]);
   assert.ok(shared.nodes.every(n=>n.layer!=="Data"));
+  assert.deepEqual(sourceLinks(shared).linkedFeatures("studio/rows"), []);
   assert.equal(architecture.safeParse({...shared,app:"estio"}).success,false);
   assert.equal(architecture.safeParse({...shared,nodes:shared.nodes.slice(0,1)}).success,false);
   put("lib/gate.ts","export {}");
@@ -201,6 +219,21 @@ test("Every catalog entry resolves and the Studio import chain reaches the recor
     "app/(main)/studio/_components/library-import-form.tsx","app/api/studio/library/import/route.ts",
     "lib/studio/library-import.ts","studio/studio_records",
   ]);
-  assert.ok(links.related("studio/studio_records").some(e=>e.name==="Import video"));
+  const connections = links.linkedFeatures("studio/studio_records");
+  const imported = connections.find(({entry}) => entry.name === "Import video");
+  assert.ok(imported);
+  assert.deepEqual(imported.steps.map(step=>step.file), [
+    form, "app/api/studio/library/import/route.ts", "lib/studio/library-import.ts", "studio/studio_records",
+  ]);
+  for (const {entry, steps} of connections) {
+    assert.ok(entry.files.includes(steps[0].file));
+    assert.equal(steps.at(-1)?.file,"studio/studio_records");
+    assert.equal(new Set(steps.map(step => step.file)).size, steps.length);
+    for (const [i, step] of steps.slice(0,-1).entries()) {
+      assert.notEqual(step.link,"type");
+      assert.ok(links.sources.get(step.file)?.edges.some(([to,kind,line]) =>
+        to===steps[i+1].file && kind===step.link && line===step.line));
+    }
+  }
   assert.ok(!scopeArchitecture(snapshot,"substo").entries.some(e=>e.app==="estio"));
 });

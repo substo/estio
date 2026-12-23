@@ -293,11 +293,14 @@ if (require.main===module) {
           if (!reverse.has(to)) reverse.set(to,[]);
           reverse.get(to).push([n.file,kind,line]);
         }
-        const used = new Set(files);
-        for (const to of used) for (const [from,kind] of reverse.get(to)??[]) if (kind!=="type") used.add(from);
+        const pathFrom = require("../../lib/build/architecture-paths.cjs").pathsTo(files, reverse);
+        const relatedPaths = entries.flatMap(entry => {
+          const steps = pathFrom(entry.files);
+          return steps.length ? [{ feature: entry.id, steps }] : [];
+        });
         console.log(JSON.stringify({digest,feature,scope:"Static source links. Transitive results exclude type-only edges. Verify runtime behavior separately.",
           focus:files.map(f=>({...byFile.get(f),consumers:reverse.get(f)??[]})),
-          relatedFeatures:entries.filter(e=>e.files.some(f=>used.has(f))).map(e=>e.id),
+          relatedFeatures:relatedPaths.map(path=>path.feature), relatedPaths,
           reachable:[...reached].filter(f=>["API","Data"].includes(byFile.get(f).layer)),
           partial:[...reached].some(f=>byFile.get(f).partial)},null,2));
       }

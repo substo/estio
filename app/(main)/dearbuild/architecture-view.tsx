@@ -88,7 +88,7 @@ function Explorer({ data,product,products }: { data:Architecture; product?:Looku
     else change(id,path);
   }
   const matches = entries.filter(e => !layer && (!area || e.area === area) && e.name.toLowerCase().includes(query.trim().toLowerCase()));
-  const impacted = source && graph.related(source.file);
+  const impacted = useMemo(() => source && graph.linkedFeatures(source.file), [graph,source]);
   const trail = source && graph.trail(source.file);
   return <div className="min-w-0 space-y-3 text-sm [overflow-wrap:anywhere]">
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-2">
@@ -150,13 +150,47 @@ function Explorer({ data,product,products }: { data:Architecture; product?:Looku
         <Links title="Uses" graph={graph} edges={source.edges} follow={follow}/>
         <Links title="Used by" graph={graph} edges={graph.consumers.get(source.file) ?? []} follow={follow}/>
       </div>
-      {!!impacted?.length && <details>
+      {!!impacted?.length && <details key={"linked:"+source.file}>
         <summary className="cursor-pointer py-2 font-medium">Linked features ({impacted.length})</summary>
-        <p className="text-form-muted">Direct and indirect source links. Shared code can serve several features.</p>
-        {entries.filter(e => impacted.some(i => i.id === e.id)).map(e => <button key={e.id} className={row} onClick={() => change(e.id)}>{e.name}</button>)}
+        <p className="text-form-muted">Open a path to see how a feature reaches this source. Each line points to the next file.</p>
+        {impacted.map(connection => <LinkedFeature key={connection.entry.id} connection={connection}
+          name={entries.find(e => e.id === connection.entry.id)!.name} follow={follow} open={() => change(connection.entry.id)}/>)}
       </details>}
     </>}
     <p className="border-t border-form-line pt-2 text-xs text-form-muted">Build scan {data.digest.slice(0,8)} · Static links can miss dynamic calls. They do not prove runtime behavior.</p>
+  </div>;
+}
+
+type Connection = ReturnType<ReturnType<typeof sourceLinks>["linkedFeatures"]>[number];
+
+function LinkedFeature({connection, name, follow, open}: {
+  connection: Connection; name: string; follow: (file: string) => void; open: () => void;
+}) {
+  const {entry, steps} = connection;
+  const [expanded, setExpanded] = useState(false);
+  const edition = entry.app === "both" ? "Shared" : entry.app;
+  return <div className="border-b border-form-line py-1">
+    <button className={row} onClick={open}>
+      <span className="flex-1 font-medium">{name}</span>
+      <span className="text-xs capitalize text-form-muted">{edition}</span>
+      <ArrowRight aria-hidden="true" className="size-4"/>
+    </button>
+    {steps.length === 1 ? <p className="px-2 pb-2 text-xs text-form-muted">This source is a feature entry.</p> :
+      <details className="px-2" onToggle={e => setExpanded(e.currentTarget.open)}>
+        <summary className="min-h-11 cursor-pointer py-3 text-form-accent">
+          {expanded ? "Hide path" : "Show path"}<span className="sr-only"> from {name} ({edition})</span> · {steps.length - 1} {steps.length === 2 ? "link" : "links"}
+        </summary>
+        {expanded && <ol aria-label={"Path from " + name} className="space-y-1 rounded-form-block bg-form-soft p-2">
+          {steps.map(({file,link,line}) => <li key={file}>
+            {link ? <button className="flex min-h-11 w-full flex-col items-start gap-1 rounded-form-field p-2 text-left hover:bg-form-surface focus-visible:outline-form-accent" onClick={() => follow(file)}>
+              <code className="text-xs">{file}</code>
+              <span className="flex items-center gap-1 text-xs text-form-muted">
+                <ArrowDown aria-hidden="true" className="size-3"/>{verbs[link]} · line {line}
+              </span>
+            </button> : <code className="block rounded-form-field bg-form-tile-blue p-2 text-xs" aria-current="true">{file}</code>}
+          </li>)}
+        </ol>}
+      </details>}
   </div>;
 }
 

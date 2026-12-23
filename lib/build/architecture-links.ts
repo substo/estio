@@ -1,3 +1,4 @@
+import { pathsTo } from "./architecture-paths.cjs";
 import type { Architecture, Edge, SourceNode } from "./architecture-api";
 
 export function sourceLinks(graph: Architecture) {
@@ -8,12 +9,16 @@ export function sourceLinks(graph: Architecture) {
     consumers.get(file)!.push([node.file, kind, line]);
   }
 
+  function linkedFeatures(file: string) {
+    const pathFrom = pathsTo([file], consumers);
+    return graph.entries.flatMap(entry => {
+      const steps = pathFrom(entry.files);
+      return steps.length ? [{entry, steps}] : [];
+    });
+  }
+
   function related(file: string) {
-    const seen = new Set([file]);
-    for (const to of seen) for (const [from, kind] of consumers.get(to) ?? []) {
-      if (kind !== "type") seen.add(from);
-    }
-    return graph.entries.filter(entry => entry.files.some(f => seen.has(f)));
+    return linkedFeatures(file).map(({entry}) => entry);
   }
 
   // Show one short, real path. Prefer an explicit HTTP boundary, then a data
@@ -42,5 +47,5 @@ export function sourceLinks(graph: Architecture) {
     }
     return best;
   }
-  return { sources, consumers, related, trail };
+  return { sources, consumers, linkedFeatures, related, trail };
 }
