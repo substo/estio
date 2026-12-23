@@ -29,6 +29,7 @@ import { LookupHistory, type HistoryVisit } from "./owner-lookup-history";
 import { parseLookup, useLookupRead, type LookupEdition, type LookupProduct } from "./owner-lookup-read";
 import { ProductRuleEditor } from "./owner-product-rule";
 import { OwnerLibraryLinks } from "./owner-library-links";
+import { AtlasReviewPanel } from "./atlas-review";
 import { PilotSetup } from "./pilot-setup";
 import { editionName } from "./talk-selection";
 
@@ -57,7 +58,7 @@ function lookupQuery(text: string): ProductLinkQuery | undefined {
   if (productLinkQuery.safeParse(query).success) return query;
 }
 
-export function OwnerLookupView({ initial, libraryLinks, pilotSetup, productRules, review, guidance }: { initial: OwnerLookup; libraryLinks?: boolean; productRules?: boolean; pilotSetup?: boolean; review?: ReactNode; guidance?: GuidanceCapability }) {
+export function OwnerLookupView({ initial, atlas, libraryLinks, pilotSetup, productRules, review, guidance }: { initial: OwnerLookup; atlas?: boolean; libraryLinks?: boolean; productRules?: boolean; pilotSetup?: boolean; review?: ReactNode; guidance?: GuidanceCapability }) {
   const { filedComments, productMemory, readWorkspace, readProductLink, invalidateWorkspace, isDenied, routing } = useBuildRequests();
   const routeComment = useRouteComment();
   const { capability, connect } = usePilotPins({ productMemory, isDenied });
@@ -335,6 +336,7 @@ export function OwnerLookupView({ initial, libraryLinks, pilotSetup, productRule
               comparison: !!catalog.publicationComparison, productRules: !!ruleRecorded,
             }} />}
           </section>
+          {view === "settings" && pilotSetup && atlas && <AtlasReviewPanel/>}
           {pilotSetup && <div role="region" aria-label="Product guidance" hidden={view !== "home" && view !== "settings" && view !== "playbook"}>
             <div className="rounded-form-field border border-form-line bg-form-soft px-3 py-2 has-[section>button:only-child]:flex has-[section>button:only-child]:flex-wrap has-[section>button:only-child]:items-center has-[section>button:only-child]:justify-between has-[section>button:only-child]:gap-2">
               <h3 className="text-sm font-medium">{products.length ? "Product rules" : "Pilot setup"}</h3>

@@ -76,4 +76,4 @@ node --require tsx/cjs --test lib/build/atlas-inventory.test.ts lib/build/atlas-
 ./node_modules/.bin/tsc --noEmit --strict --skipLibCheck --esModuleInterop --module esnext --moduleResolution bundler --target ES2017 --types node lib/build/atlas-inventory.test.ts lib/build/atlas-preview.test.ts scripts/atlas-preview.ts
 ```
 
-These checks use synthetic metadata and supplied scan records. The preview trusts the provenance checks performed by the caller. A separate reviewed process owns any import decision.
+These checks use synthetic metadata and supplied scan records. The preview trusts the provenance checks performed by the caller. The separate [owner review](../2026-12-23-dearbuild/atlas-observations.md) checks an operator-pinned package and accepts one historical observation at a time. The preview command still saves nothing.

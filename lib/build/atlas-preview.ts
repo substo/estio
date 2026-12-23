@@ -37,12 +37,14 @@ const page = z.object({
   active: z.boolean().nullish(),
 }).strict();
 
-const previewSpec = z.object({
+export const atlasSelection = z.object({
+  atlas: z.object({ identity, pages: z.array(page).max(500) }).strict(),
+  selectedSourceIds: z.array(id).min(1).max(100),
+}).strict();
+export const previewSpec = atlasSelection.extend({
   asOf: utcTime,
   expectedRevision: revision,
-  atlas: z.object({ identity, pages: z.array(page).max(500) }).strict(),
   scan: z.object({ identity, snapshot: scanSpec }).strict(),
-  selectedSourceIds: z.array(id).min(1).max(100),
 }).strict();
 
 type PreviewErrorCode = "invalid-metadata" | "scope-mismatch" | "revision-mismatch" | "selection-not-found" | "too-many-matches";

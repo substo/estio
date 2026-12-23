@@ -6,6 +6,8 @@ DearBuild helps a team explain a decision once. A later agent can find the goal,
 
 ## Candidate checkpoint · 23 December 2026
 
+[Review Atlas history](2026-12-23-dearbuild/atlas-observations.md) in Settings lets the sole owner retain a selected observation from a pinned comparison. It preserves conflicting evidence for review and keeps imported history separate from decisions and work. The optional switch stays off. No live Atlas data has been imported.
+
 [Work keeps build checks separate from task results](2026-12-21-dearbuild/change-history.md#task-and-build-checks-in-the-same-release). The candidate includes 14 more reviewed descriptions. They require evidence of publication before they appear. Work can reach the last page when task and release history are both full.
 
 [Revise a plan with saved models](2026-12-21-dearbuild/implementation-progress.md#revise-a-plan-with-saved-models) lets an owner recover an existing chat when its original planner is unavailable. The new plan needs fresh approval. The task retains its original step limit and reviewer requirement.

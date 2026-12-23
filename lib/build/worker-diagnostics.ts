@@ -88,7 +88,8 @@ function verifiedFile(root: string, file: string, blob: string) {
   return text;
 }
 
-function pinnedScan(root: string, head: string) {
+export function pinnedScan(root: string, head: string) {
+  if (!revision.test(head)) throw new Error("Missing inventory revision");
   // Enumerate the commit, never a partial worktree. A missing file must not become a map deletion.
   const tree = localGit(root, "ls-tree", "-rz", head, "--", "app", "components", "lib");
   const blobs = new Map<string, string>();
