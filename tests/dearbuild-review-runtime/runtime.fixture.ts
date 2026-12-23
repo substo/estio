@@ -49,6 +49,7 @@ export function build(t: TestContext, mode: "browser" | "review" | "guidance" | 
   write("review.fixture.ts", readFileSync(join(root, "review.fixture.ts"), "utf8")
     .replace("@/app/api/build/review/route", "./production"));
   if (mode === "reported") {
+    write("app/api/version/route.ts", readFileSync("app/api/version/route.ts"));
     const listener = "lib/build/reported-ingress.ts";
     write(listener,readFileSync(listener,"utf8").replace('"/home/martin/estio-app-"',JSON.stringify(rootDir+"/estio-app-")));
     write("app/api/build/review/route.ts",readFileSync("app/api/build/review/route.ts"));

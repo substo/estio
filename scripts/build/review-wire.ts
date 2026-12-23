@@ -10,7 +10,7 @@ const unsupported = () => Error("Unsupported ingress");
 
 // One private control message from the release operator. It never comes
 // from the request. Reject duplicate JSON names and trailing messages.
-function destination(line: string, port: number) {
+export function destination(line: string, port: number) {
   try {
     if (line.length>1024) throw unsupported();
     const {generation, routed} = observation.parse(JSON.parse(line));

@@ -8,7 +8,7 @@ export const revalidate = 0;
 export async function GET() {
     const buildId = await getRuntimeBuildId();
 
-    return NextResponse.json(
+    const response = NextResponse.json(
         {
             buildId,
             checkedAt: new Date().toISOString(),
@@ -21,4 +21,12 @@ export async function GET() {
             },
         }
     );
+    if (process.env.DEARBUILD_REPORTED_SELECTION_ENABLED === "1") {
+        try {
+            const { reviewCheckReceipt } = await import("@/lib/build/review-check");
+            const receipt = await reviewCheckReceipt(buildId);
+            if (receipt) response.headers.set("x-estio-review-ready", receipt);
+        } catch { /* An unavailable private check must not interrupt health monitoring. */ }
+    }
+    return response;
 }

@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { generateKeyPairSync, randomBytes, sign } from "node:crypto";
+import { get, type IncomingMessage } from "node:http";
+import { checkHeader, checkMessage, checkReceipt, receiptHeader } from "../../lib/auth/review-check";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { chmodSync, readFileSync } from "node:fs";
@@ -10,6 +13,7 @@ import type { Page } from "playwright";
 import type { setup } from "./database.fixture";
 import { startReported } from "./reported.fixture";
 import type { Slot } from "./runtime.fixture";
+import { checkServingWeb } from "../../scripts/build/review-check";
 import { privateReviewPort } from "../../scripts/build/review-wire";
 import { connectBrowser } from "./tunnel.fixture";
 
@@ -18,14 +22,70 @@ type Runtime = Awaited<ReturnType<typeof setup>>;
 export async function verifySession(t: TestContext, runtime: Runtime, slot: Slot,
   issueCertificate: (fixture: Runtime["fixture"]) => void, begin: (page: Page) => Promise<Page>) {
   const { db, fixture } = runtime;
-  const { publication, privateKey, close } = await startReported(t, runtime, slot);
+  const { publication, generation, privateKey, close } = await startReported(t, runtime, slot);
   issueCertificate(fixture);
   const cert = join(fixture.cwd, "test.pem");
   chmodSync(cert, 0o600);
   fixture.write("signer.der", privateKey.export({ format: "der", type: "pkcs8" }));
+  const other = generateKeyPairSync("ed25519").privateKey;
+  fixture.write("other.der", other.export({ format: "der", type: "pkcs8" }));
   const directory = new URL(runtime.url).searchParams.get("host");
   assert.ok(directory && /^\/tmp\/dearbuild-test-[a-zA-Z0-9]+$/.test(directory));
   const before = await db.buildReviewNote.count();
+
+  await t.test("only the exact signed local check gets one receipt and leaves ingress unused", async () => {
+    const count = () => runtime.sql("-Atc","SELECT count(*) FROM review_admission.ingress").toString();
+    const previous = count();
+    function make(port: Slot = slot, time = Date.now()) {
+      const id = time + "." + randomBytes(16).toString("hex");
+      return id + "." + sign(null, checkMessage(port, id), privateKey).toString("base64url");
+    }
+    async function read(token?: string, extra: Record<string,string> = {}, path = "/api/version") {
+      const reply = await new Promise<IncomingMessage>((resolve,reject) => {
+        get({ host: "127.0.0.1", port: slot, agent: false, path, signal: AbortSignal.timeout(8000),
+          headers: { host: "estio.co", connection: "close", "cache-control": "no-store",
+            ...(token && { [checkHeader]: token }), ...extra } }, resolve).on("error", reject);
+      });
+      assert.equal(reply.statusCode, 200);
+      assert.match(reply.headers["cache-control"] ?? "", /no-store/);
+      assert.equal(reply.headers["set-cookie"], undefined);
+      let body = "";
+      for await (const chunk of reply) body += chunk;
+      const parsed = JSON.parse(body);
+      assert.deepEqual(parsed, { buildId: publication.buildId, checkedAt: parsed.checkedAt });
+      assert.equal(new Date(parsed.checkedAt).toISOString(), parsed.checkedAt);
+      assert.ok(!JSON.stringify(reply.headers).includes(generation));
+      return reply.headers[receiptHeader];
+    }
+    assert.equal(await read(), undefined);
+    assert.equal(await read(make(), {"x-forwarded-host":"estio.co"}), undefined);
+    assert.equal(await read(make(), {cookie:"unused=yes"}), undefined);
+    assert.equal(await read(make(), {}, "/api/version?extra=1"), undefined);
+    assert.equal(await read(make(slot === 3001 ? 3002 : 3001)), undefined);
+    assert.equal(await read(make(slot, Date.now() - 15000)), undefined);
+    const valid = make();
+    assert.equal(await read(valid), checkReceipt(valid.slice(0,46), generation, publication));
+    assert.equal(await read(valid), undefined);
+    assert.equal(await read(), undefined);
+    assert.equal(count(), previous);
+  });
+
+  await t.test("the listener checks the exact release and generation without accepting stale credentials", async () => {
+    const {at,buildId,fingerprint,revision,slot: name} = publication;
+    const frame = (current = generation, stamp = at) =>
+      JSON.stringify({generation:current,routed:{at:stamp,buildId,fingerprint,revision,slot:name}}) + "\n";
+    assert.equal(await checkServingWeb(frame(), slot, privateKey), true);
+    assert.equal(await checkServingWeb(frame(randomBytes(16).toString("hex")), slot, privateKey), false);
+    assert.equal(await checkServingWeb(frame(generation,"2026-12-20T13:00:00.123457+00:00"), slot, privateKey), false);
+    const operation = "review_access.lock_authority(text,text,text,boolean)";
+    runtime.sql("-c", "REVOKE EXECUTE ON FUNCTION " + operation + " FROM estio_review_app");
+    try {
+      assert.equal(await checkServingWeb(frame(), slot, privateKey), false);
+    } finally {
+      runtime.sql("-c", "GRANT EXECUTE ON FUNCTION " + operation + " TO estio_review_app");
+    }
+    assert.equal(await checkServingWeb(frame(), slot, privateKey), true);
+  });
 
   async function launch(scenario: string) {
     const operator = spawn("/usr/bin/python3", ["-B", "tests/dearbuild-review-runtime/session.fixture.py",
@@ -43,8 +103,12 @@ export async function verifySession(t: TestContext, runtime: Runtime, slot: Slot
     assert.ok(port > 1024 && port <= 65535);
     assert.equal(port === privateReviewPort, scenario !== "port");
     const status = await lines.next();
-    if (scenario !== "valid" && scenario !== "drain") {
-      assert.equal(status.done, true);
+    if (scenario !== "valid" && scenario !== "drain" && scenario !== "revoke") {
+      if (!status.done) {
+        operator.kill("SIGUSR1");
+        await exit;
+        assert.fail("listener reported ready with " + scenario);
+      }
       assert.deepEqual(await exit, [1, null]);
       assert.equal(errors, 0);
       return;
@@ -59,7 +123,7 @@ export async function verifySession(t: TestContext, runtime: Runtime, slot: Slot
       await assert.rejects(once(socket, "connect"), { code: "ECONNREFUSED" });
     } };
   }
-  for (const scenario of ["port", "slot", "key"]) {
+  for (const scenario of ["port", "slot", "key", "unenrolled signer"]) {
     await t.test("refuse an inconsistent " + scenario + " before readiness", async () => { await launch(scenario); });
   }
   await t.test("refuse a file readable by another account", async () => {
@@ -94,6 +158,19 @@ export async function verifySession(t: TestContext, runtime: Runtime, slot: Slot
     assert.equal(original.buildId, publication.buildId);
   });
   await t.test("loss of the operator closes the port with the browser still open", () => session.withdraw());
+  await t.test("withdrawing lock permission retires the idle listener even while admission is open", async () => {
+    const replacement = await launch("revoke");
+    assert.ok(replacement);
+    const operation = "review_access.lock_authority(text,text,text,boolean)";
+    runtime.sql("-c", "REVOKE EXECUTE ON FUNCTION " + operation + " FROM estio_review_app");
+    try {
+      await replacement.withdraw();
+      const [row] = await db.$queryRaw<{ current: string }[]>`SELECT review_admission.sample(false)->>'generation' AS current`;
+      assert.equal(row.current, generation);
+    } finally {
+      runtime.sql("-c", "GRANT EXECUTE ON FUNCTION " + operation + " TO estio_review_app");
+    }
+  });
   await t.test("a closed database gate retires a replacement listener without any browser requests", async () => {
     const replacement = await launch("drain");
     assert.ok(replacement);

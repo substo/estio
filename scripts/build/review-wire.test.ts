@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { generateKeyPairSync } from "node:crypto";
+import { generateKeyPairSync, sign } from "node:crypto";
 import { IncomingMessage } from "node:http";
 import test from "node:test";
 import { Socket } from "node:net";
 import { TLSSocket } from "node:tls";
 import { digest, publicVerifier, verifyWire, wireHeader } from "../../lib/auth/review-wire";
+import { checkMessage, checkReceipt, verifyCheck } from "../../lib/auth/review-check";
 import { reviewIntake } from "./review-wire";
 
 const {privateKey, publicKey}=generateKeyPairSync("ed25519");
@@ -106,4 +107,23 @@ test("only the private listener accepts the fixed loopback port and the public E
   await assert.rejects(intake.receive(request({}, "estio.co:18443")));
   const { token } = await intake.receive(request());
   assert.ok(verifyWire(verifier, token, ["Host", "estio.co"], "GET https://estio.co/dearbuild", 3001, Date.now()));
+});
+
+test("the private web check has a separate purpose, short lifetime and exact slot", () => {
+  const now = 1798044274000;
+  const challenge = now + "." + "a".repeat(32);
+  const proof = challenge + "." + sign(null, checkMessage(3001, challenge), privateKey).toString("base64url");
+  assert.equal(verifyCheck(verifier, 3001, proof, now), challenge);
+  assert.equal(verifyCheck(verifier, 3001, proof, now + 10000), challenge);
+  assert.equal(verifyCheck(verifier, 3001, proof, now - 1), undefined);
+  assert.equal(verifyCheck(verifier, 3001, proof, now + 10001), undefined);
+  assert.equal(verifyCheck(verifier, 3002, proof, now), undefined);
+  assert.equal(verifyCheck(verifier, 3001, proof + "=", now), undefined);
+  assert.equal(verifyWire(verifier, proof, rawHeaders, "GET https://estio.co/dearbuild", 3001, now), null);
+  const receipt = checkReceipt(challenge, route.generation, route.routed);
+  assert.match(receipt, /^[0-9a-f]{64}$/);
+  assert.notEqual(checkReceipt(challenge, "d".repeat(32), route.routed), receipt);
+  for (const field of Object.keys(route.routed)) {
+    assert.notEqual(checkReceipt(challenge, route.generation, {...route.routed, [field]:"changed"}), receipt);
+  }
 });

@@ -1,0 +1,63 @@
+import "server-only";
+import { AsyncLocalStorage } from "node:async_hooks";
+import type { KeyObject } from "node:crypto";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { ownerReviewEnabled } from "../auth/dearbuild-review-http";
+import { checkHeader, checkReceipt, recentCheck, verifyCheck, type WebPort } from "../auth/review-check";
+import { readLocalReleaseEvidence } from "./release-evidence";
+import type { Publication } from "./release-publication";
+import { reviewDatabase } from "./review-database";
+import { readReviewPublication } from "./review-publication-admission";
+
+type Pending = { challenge: string; valid: (p: Publication) => boolean; used: boolean };
+const name = Symbol.for("estio.review.check.v1");
+const shared = globalThis as typeof globalThis & { [name]?: AsyncLocalStorage<Pending | null> };
+const local = shared[name] ??= new AsyncLocalStorage<Pending | null>();
+
+// Validate the original loopback request before Next adds forwarded fields.
+// No proxy, cookie, request body or extra header belongs in the check.
+export function checkObserver(key: KeyObject, loaded: (p: Publication, port: WebPort) => boolean) {
+  const seen = new Map<string, number>();
+  return (req: IncomingMessage, res: ServerResponse) => {
+    local.enterWith(null);
+    if (req.url !== "/api/version" || req.method !== "GET") return;
+    try {
+      const { socket, rawHeaders } = req;
+      const port = socket.localPort;
+      if (res.req !== req || socket.localAddress !== "127.0.0.1" || socket.remoteAddress !== "127.0.0.1" ||
+          (port !== 3001 && port !== 3002) || rawHeaders.length !== 8 || !ownerReviewEnabled()) return;
+      const fields = new Map<string, string>();
+      for (let i=0; i<rawHeaders.length; i+=2) fields.set(rawHeaders[i].toLowerCase(), rawHeaders[i+1]);
+      if (fields.get("host") !== "estio.co" || fields.get("connection") !== "close" ||
+          fields.get("cache-control") !== "no-store" || !fields.has(checkHeader)) return;
+      const now = Date.now();
+      const challenge = verifyCheck(key, port, fields.get(checkHeader)!, now);
+      if (!challenge) return;
+      for (const [id, expires] of seen) if (now > expires) seen.delete(id);
+      if (seen.has(challenge) || seen.size >= 128) return;
+      seen.set(challenge, now + 10000);
+      delete req.headers[checkHeader];
+      const index = rawHeaders.findIndex((v,i) => !(i%2) && v.toLowerCase() === checkHeader);
+      rawHeaders.splice(index, 2);
+      local.enterWith({ challenge, used: false, valid: p => loaded(p, port) &&
+        !req.aborted && !socket.destroyed && res.socket === socket && !res.headersSent });
+    } catch { /* Ordinary version responses remain available. */ }
+  };
+}
+
+export async function reviewCheckReceipt(buildId: string | null) {
+  const check = local.getStore();
+  if (!check || check.used || !buildId) return;
+  check.used = true;
+  try {
+    const [row] = await reviewDatabase().$queryRaw<{ ready: boolean }[]>`SELECT review_access.ready() AS ready`;
+    if (row?.ready !== true) return;
+    const gate = await readReviewPublication(async () => {
+      const local = await readLocalReleaseEvidence();
+      return local.status === "local-match" ? local.current : null;
+    });
+    if (gate && gate.serving.buildId === buildId && check.valid(gate.serving) &&
+        ownerReviewEnabled() && recentCheck(check.challenge, Date.now()))
+      return checkReceipt(check.challenge, gate.generation, gate.serving);
+  } catch { /* No grant or stale evidence withholds the receipt. */ }
+}

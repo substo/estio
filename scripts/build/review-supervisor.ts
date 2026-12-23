@@ -2,6 +2,7 @@ import { randomBytes, type KeyObject } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Duplex } from "node:stream";
 import type { ReviewTransport } from "./review-wire";
+import { checkServingWeb } from "./review-check";
 import { reviewForwarder } from "./review-forward";
 
 // Only the trusted local supervisor supplies this inherited socket pair.
@@ -58,7 +59,7 @@ export function supervisedReview(control: Duplex, port: 3001 | 3002, key: KeyObj
     } catch { close(); }
   }
 
-  function receive(data: unknown) {
+  async function receive(data: unknown) {
     if (!live() || !pending || !Buffer.isBuffer(data) || data.length + frame.length > maxFrame)
       return close();
     frame += data.toString("latin1");
@@ -69,10 +70,13 @@ export function supervisedReview(control: Duplex, port: 3001 | 3002, key: KeyObj
     pending = undefined;
     frame = "";
     try {
+      if (original !== undefined && line !== original) return close();
+      if (transport === "private" && !(await checkServingWeb(line, port, key))) return close();
+      if (!live()) return;
       if (!forwarder) {
         forwarder = reviewForwarder(line, port, key, live, transport);
         original = line;
-      } else if (line !== original) return close();
+      }
     } catch { return close(); }
     // Each successful check renews the same route. A different generation
     // needs a new supervisor and cannot inherit any prepared submissions.

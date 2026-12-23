@@ -36,6 +36,9 @@ if scenario == "slot":
 if scenario == "key":
     files[-1] = files[-2]
 
+if scenario == "unenrolled signer":
+    files[-1] = Path(root) / "other.der"
+
 # Preload the same offline connection guard without editing the session bundle.
 wrapper = Path(root) / "private-session.cjs"
 bundle = Path("session.cjs").resolve()

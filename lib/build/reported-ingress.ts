@@ -8,7 +8,8 @@ import { reportedReviewMode, reviewEnabled } from "../auth/dearbuild-review-http
 import { observeReviewIngress } from "../auth/review-ingress";
 import { digest, publicVerifier, verifyWire, wireHeader, type Wire } from "../auth/review-wire";
 import { observeReviewListener } from "./serving-review-evidence";
-import { matchesSourceFile } from "./release-publication";
+import { checkObserver } from "./review-check";
+import { matchesSourceFile, type Publication } from "./release-publication";
 
 type ActivePort = 3001 | 3002;
 type Incoming = {
@@ -32,11 +33,14 @@ export function installReportedIngress() {
     const build = readFileSync(".next/BUILD_ID","utf8").replace(/\n$/, "");
     const source = readFileSync(".next/estio-source.sha256","utf8");
     if (process.cwd() !== "/home/martin/estio-app-" + (port === "3001" ? "blue" : "green")) return;
-    const observe = reportedObserver(verify, ({routed}, active) =>
+    const loaded = (routed: Publication, active: ActivePort) =>
       process.env.DEARBUILD_REVIEW_INGRESS_PUBLIC_KEY === key && port === String(active) &&
-      revision === routed.revision && build === routed.buildId && matchesSourceFile(source, routed));
+      revision === routed.revision && build === routed.buildId && matchesSourceFile(source, routed);
+    const check = checkObserver(verify, loaded);
+    const observe = reportedObserver(verify, ({routed}, active) => loaded(routed, active));
     channel("http.server.request.start").subscribe(message => {
       const {request,response} = message as {request: IncomingMessage; response: ServerResponse};
+      check(request,response);
       observe(request,response);
     });
   } catch { /* Missing deployment evidence leaves Review unavailable. */ }
