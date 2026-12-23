@@ -1,6 +1,8 @@
 # DearBuild software factory
 
-The owner dashboard puts Ask AI questions and decisions first in **Home → Needs you**. Select **Review plan and models** beside the matching request to open the original chat. Check the edition, steps and models there. Only **Approve plan and models** authorizes edits in Review plan mode. **Work** lists more tasks. External reports and Product rules stay separate from task approval.
+The owner dashboard puts Ask AI questions and decisions first in **Home → Needs you**. Select **Review plan and models** beside the matching request to open the original chat. Check the edition, steps and models there. Approve the proposal or [change individual models for this plan](2026-12-23-dearbuild/one-plan-models.md) before approving it. Edits require explicit approval in Review plan mode. **Work** lists more tasks. External reports and Product rules stay separate from task approval.
+
+To keep a second review available, leave automatic push off. After verification passes, choose **Get a second opinion before push**. A fresh reviewer checks the same commit. A failed review blocks push. Opening the model selector starts no work. These two optional controls are pending deployment.
 
 The one place to read before working on Estio's software factory. It explains what it is, how it works, what the system decides, and where it is heading. DearBuild shows a short version under Settings › How DearBuild works, from `lib/build/factory-guide.ts`; keep the two in step. Operational setup, safety fences and test evidence are in [Build workspace](build-workspace.md). Current release state is in [current status](current-status.md).
 

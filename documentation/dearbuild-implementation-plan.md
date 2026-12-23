@@ -10,6 +10,8 @@ The [accepted release](2026-12-23-dearbuild/astra-release.md) uses [Astra 6.3 Hi
 
 The [local review controls](2026-12-23-dearbuild/one-plan-models.md) let the owner change the model for any proposed step or verification before approval. This change awaits release.
 
+The [second opinion](2026-12-23-dearbuild/one-plan-models.md#get-a-second-opinion-before-push) lets the owner request another review after verification passes. The local candidate requires a fresh reviewer on the same commit before the owner can push.
+
 The [Astra question check](2026-12-21-dearbuild/full-application.md#astra-questions-and-existing-history--23-december-2026) verified a separate permission for ordinary questions. The web service and Mac must both opt in. The original conversation policy stays unchanged.
 
 The [complete task comparison](2026-12-23-dearbuild/plan-checks.md#when-edits-cancel-each-other) blocks a passing verification if the final Git tree matches the original. The local Mac candidate checks the same range before a push or release request. The owner can revise the plan in DearBuild.

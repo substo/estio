@@ -14,6 +14,16 @@ The original proposal stays visible. The approval records the selected models in
 
 Use **Request changes** for a different scope or sequence. Autonomous tasks still use the planner's choices automatically.
 
+## Get a second opinion before push
+
+After verification passes, open **Get a second opinion before push** in the push review. Choose a model and select **Request second review**. DearBuild asks T3 to start a fresh reviewer in the same task. The reviewer receives the original checks and the exact Git comparison. The previous conclusions stay out of the reviewer instructions.
+
+This option requires a verified plan, a connected relay that supports subagents and space for the review, push and release. It applies before a push. For autonomous tasks, leave automatic push off to keep this choice available.
+
+Check the latest result before pushing. Expand **Earlier passing checks on this commit** to compare the reviews. A new review replaces the earlier pass as the gate for push. A failed check or missing reviewer confirmation stops the task. Push and deployment still need separate approval.
+
+**Verify again** repeats a failed verification with the same model. **Request changes** returns to planning. Neither action lets an earlier pass override the latest review.
+
 ## Validation and recovery
 
 The first implementation request must include the complete original proposal. Optional replacements contain one route per step and one verification route. The server checks the original candidate list and the current relay policy. If a selected model becomes unavailable, restore the proposal or choose an available model.
@@ -31,3 +41,11 @@ The [phone test](../../app/%28main%29/dearbuild/owner-task-select-models.browser
 The [sequence checks](../../lib/build/chat-task-checks.test.ts) covered two steps, delegated work, invalid substitutions, a missing confirmation and a held edit. The initial test run exposed two fixture errors. The new browser case now has its own process. The interrupted edit uses the actual held-edit report.
 
 The tests made no live model request. The signed-in production dashboard remains unverified for the Astra release. Safari redirected to sign-in. The Chrome connection timed out.
+
+## Second review verification
+
+Local commit `2d8d4e900` passed 64 tests across 13 files with zero failures or skips. Strict TypeScript passed for all 11 changed code and test files. Five isolated Prisma clients passed validation and generation. The existing Prisma `SetNull` warning remains.
+
+The [passing review](../../app/%28main%29/dearbuild/owner-task-second-review.browser.test.ts) verified a fresh reviewer in the same task at 390 px. The owner selected the model and checked the same commit before a separate push. The [review finding](../../app/%28main%29/dearbuild/owner-task-review-finding.browser.test.ts) blocked both stale and current push attempts. Work showed the latest result. The tests used real handlers, disposable PostgreSQL and temporary Git repositories. Sign-in, T3 and deployment were simulated. No live task ran.
+
+Keep compatible web code available for tasks with second reviews. Older versions do not recognize the approval sequence. This change requires no new database columns, relay grants or model defaults.
