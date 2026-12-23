@@ -8,6 +8,23 @@ A task requires a recent planner heartbeat for protocol 2 with the current task 
 
 The running relay looks for the T3 interrupt tool with thread, run and request identifiers. An older host can still support pause after a step. Only a fresh heartbeat for an eligible run enables **Stop current run**. Preflight starts no run and cannot certify that the live credential can stop one.
 
+## Astra high for new questions
+
+The pilot Mac lists Sol for ordinary questions. Its task list includes Sol and Astra. A task may already use Astra high for planning. That permission alone cannot authorize an **Ask only** question.
+
+Keep the original `DEARBUILD_CHAT_MODELS` value, order and relay credential. They identify existing conversations. Adding Astra directly to this list changes the history policy and hides earlier records.
+
+For a release that includes the new question option, follow the upgrade procedure below.
+
+1. Keep the existing task model list and task permission mode. Confirm T3 offers Astra 6.3 high.
+2. With release authorization, set `DEARBUILD_CHAT_ASTRA_INPUT=1` on the web service. Apply the same setting to the new Mac preflight and launcher. Leave the setting absent on both sides to retain the previous list.
+3. Check that the upgraded Mac preflight reports both chat models and all six task routes. It must stop on a mismatch. A previous relay can still serve Sol while the new input option awaits a compatible heartbeat.
+4. After the switch, check a new **Ask only** draft and an existing Sol conversation. Saved chat preferences take priority. Verify the planning label independently in **Review plan** and **Autonomous**.
+
+The first request and later replies in the new Astra conversation require high reasoning. The relay checks the thread settings before it collects the text and again before it sends. Ask only stays in supervised plan mode, even when tasks have Full access.
+
+For rollback, drain active work first. Remove the setting on both sides and repeat preflight. The owner can still read earlier conversations. New Astra questions and replies require the permission again. Do not retry an uncertain submission.
+
 ## Upgrade procedure
 
 1. Confirm the authorized web candidate and the reviewed relay bundle. Keep the existing private directory, project checkout and credentials. Retain the previous launcher and its matching bundle. Do not copy secrets into commands or logs.

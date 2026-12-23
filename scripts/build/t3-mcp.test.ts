@@ -442,22 +442,27 @@ test("Bundled Mac preflight reads T3 metadata and checks the web release without
       assert.equal(data.modelCheck,true);
       assert.equal(data.lateReceipt,true);
       assert.equal(data.completedRead,true);
-      return Response.json({buildId:"fixture-release",taskProtocol:2,supportsAskInput:true,modelCheck:true,lateReceipt:true,completedRead:true,taskEvidenceVersion:2,models:["gpt-6.2-sol"],
+      assert.equal(data.astraInput,process.env.DEARBUILD_CHAT_ASTRA_INPUT==="1" ? true : undefined);
+      return Response.json({buildId:"fixture-release",taskProtocol:2,supportsAskInput:true,modelCheck:true,lateReceipt:true,completedRead:true,taskEvidenceVersion:2,models:data.astraInput ? data.models : ["gpt-6.2-sol"],
         routes:data.routes,queued:0,sending:0,expired:0});
     };
   `);
   const secret=randomBytes(32).toString("hex");
-  const {stdout,stderr}=await promisify(childProcess.execFile)(process.execPath,
-    ["--require",stub,bundle,"--preflight","fixture-release"],{
-      cwd:scratch,timeout:20000,encoding:"utf8",env:{
-        NODE_ENV:"test",
-        PATH:process.env.PATH,HOME:home,GIT_ALLOW_PROTOCOL:"",DEARBUILD_CHAT_RELAY_SECRET:secret,
-        DEARBUILD_CHAT_TASKS_ENABLED:"1",DEARBUILD_CHAT_MODELS:"gpt-6.2-sol",
-        DEARBUILD_CHAT_TASK_MODELS:"gpt-6.2-sol,gpt-6.3-astra",DEARBUILD_T3_PROJECT:"fixture",
-        DEARBUILD_T3_ROOT:root,DEARBUILD_CHAT_CHECKOUT:checkout,
-      },
-    });
-  assert.match(stdout,/fixture-release matches/);
-  assert.deepEqual(calls,["t3_project_list","orchestrator_capabilities"]);
-  for(const value of [sampleToken,secret,scratch,origin]) assert.ok(!(stdout+stderr).includes(value));
+  for (const optIn of ["0","1"]) {
+    calls.length=0;
+    const {stdout,stderr}=await promisify(childProcess.execFile)(process.execPath,
+      ["--require",stub,bundle,"--preflight","fixture-release"],{
+        cwd:scratch,timeout:20000,encoding:"utf8",env:{
+          NODE_ENV:"test",
+          PATH:process.env.PATH,HOME:home,GIT_ALLOW_PROTOCOL:"",DEARBUILD_CHAT_RELAY_SECRET:secret,
+          DEARBUILD_CHAT_ASTRA_INPUT:optIn, DEARBUILD_CHAT_TASKS_ENABLED:"1",DEARBUILD_CHAT_MODELS:"gpt-6.2-sol",
+          DEARBUILD_CHAT_TASK_MODELS:"gpt-6.2-sol,gpt-6.3-astra",DEARBUILD_T3_PROJECT:"fixture",
+          DEARBUILD_T3_ROOT:root,DEARBUILD_CHAT_CHECKOUT:checkout,
+        },
+      });
+    assert.match(stdout,/fixture-release matches/);
+    assert.equal(stdout.includes("Chat models gpt-6.2-sol, gpt-6.3-astra"),optIn==="1");
+    assert.deepEqual(calls,["t3_project_list","orchestrator_capabilities"]);
+    for(const value of [sampleToken,secret,scratch,origin]) assert.ok(!(stdout+stderr).includes(value));
+  }
 });

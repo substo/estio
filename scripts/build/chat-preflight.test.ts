@@ -32,6 +32,18 @@ test("Check both builds and all configured routes without advertising a heartbea
   assert.equal((await run({...base,expired:2})).expired,2);
 });
 
+test("Astra questions require explicit high reasoning support and matching web permission", async t=>{
+  const {dir}=fixture(t);
+  const agree = (taskModels:string[], response:unknown)=>checkRelay("new-build",dir,base.models,taskModels,
+    {models,choices:routeIds,astraInput:true},async()=>"new-build",async input=>{
+      assert.equal(input.astraInput,true);
+      return response;
+    });
+  await assert.rejects(agree(base.models,base),/high reasoning task route/);
+  await assert.rejects(agree(models,base),/disagree/);
+  assert.deepEqual(await agree(models,{...base,models}),{...base,models});
+});
+
 test("An old app, partial catalog or busy queue never passes preflight", async t=>{
   const {run,calls}=fixture(t);
   await assert.rejects(run(base,"old-build"),/public version/);

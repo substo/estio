@@ -86,6 +86,8 @@ Saved choices and existing tasks keep their model settings. To replace a saved s
 
 **Ask only** has a separate list of allowed models. New questions prefer Astra when available, unless the owner chose another model. The updated Mac relay requests and verifies high reasoning for a new Astra question when T3 reports support. Other questions use the available chat settings. A reply stays in the original conversation.
 
+The [Astra input option](relay-rollout.md#astra-high-for-new-questions) keeps earlier Sol history available when adding Astra high to **Ask only**. It requires a compatible Mac and explicit web permission.
+
 ### Revise a plan with saved models
 
 The local candidate lets the owner change reasoning preferences when requesting a revised plan. The original task keeps its own preferences until the owner opts in.

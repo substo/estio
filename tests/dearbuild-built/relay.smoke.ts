@@ -21,7 +21,7 @@ test("Built Estio accepts the planner heartbeat and keeps the owner workspace pr
   }
 
   const secret = randomBytes(32).toString("hex");
-  const visit = await builtListener(t,url,secret);
+  const visit = await builtListener(t,url,secret,true);
   const site = "estio.co";
   const relay = "/api/build/chat-relay";
   const bearer = {authorization:"Bearer " + secret};
@@ -96,6 +96,14 @@ test("Built Estio accepts the planner heartbeat and keeps the owner workspace pr
   assert.deepEqual(negotiated,{
     ...JSON.parse(readiness.data),models:[models[0]],routes:routeIds,modelCheck:true,lateReceipt:true,completedRead:true,
   });
+  const high = await checkRelay(buildId,directory,[models[0]],models,
+    {models,choices:routeIds,astraInput:true},async()=>buildId,async input=>{
+      assert.equal(input.astraInput,true);
+      const response=await visit(relay,site,input,bearer);
+      assert.equal(response.status,200);
+      return JSON.parse(response.data);
+    });
+  assert.deepEqual(high,{...negotiated,models});
   const ticket = {id:"00000000-0000-4000-8000-000000000001",claim:"00000000-0000-4000-8000-000000000002",
     thread:"fixture-thread",run:"fixture-run",action:"check-finish"};
   assert.equal((await visit(relay,site,ticket)).status,404);
@@ -107,19 +115,19 @@ test("Built Estio accepts the planner heartbeat and keeps the owner workspace pr
   assert.deepEqual(JSON.parse(denied.data),{receipt:"denied"});
   assert.equal(await db.buildChatRelay.count(),0);
   assert.equal(await db.buildChatTurn.count(),0);
-  // Use the Mac poller with a short catalog. Only a task model is online.
+  // Without mutual opt-in the short catalog offers only a task model.
   const projectId = "fixture";
   const config = {root,checkout,directory,projectId,tasks:true,fullAccess:true,models};
   let requests = 0;
-  const handled = await runChatPoll(config, async tool => {
+  const heartbeat = async (astraInput:boolean)=>runChatPoll({...config,astraInput,chatModels:[models[0]]}, async tool => {
     if (tool === "t3_project_list") return {projects:[{id:projectId,workspaceRoot:root}],nextCursor:null};
     assert.equal(tool,"orchestrator_capabilities");
     return {features:{appOwnedSubagents:true},providers:[{providerInstanceId:"codex",canRunChildTask:true,models:[
       {id:"gpt-6.3-astra",options:[{id:"reasoningEffort",values:["high"]}]}
     ]}]};
   }, async (payload,accessMode) => {
-    assert.equal(++requests,1);
-    assert.deepEqual(payload,{...poll,subagents:true,modelCheck:true});
+    requests++;
+    assert.deepEqual(payload,{...poll,subagents:true,modelCheck:true,...(astraInput ? {astraInput:true} : {})});
     assert.equal(accessMode,"full-access");
     const response = await visit(relay,site,payload,{...bearer,[taskAccessHeader]:accessMode});
     assert.equal(response.status,200,"planner heartbeat");
@@ -128,18 +136,24 @@ test("Built Estio accepts the planner heartbeat and keeps the owner workspace pr
     assert.equal(assignment,null);
     return assignment;
   }, secret);
-  assert.equal(handled,false);
+  assert.equal(await heartbeat(false),false);
   assert.equal(requests,1);
   const row = await db.buildChatRelay.findFirstOrThrow({where:{projectId:"estio-pilot"}});
   assert.deepEqual(row.models,[]);
   assert.equal(row.taskAccess,"full-access");
   assert.deepEqual(row.routes,["astra-high"]);
+  assert.equal(await heartbeat(true),false);
+  assert.equal(requests,2);
+  const extended=await db.buildChatRelay.findFirstOrThrow({where:{projectId:"estio-pilot"}});
+  assert.deepEqual(extended.models,[models[1]]);
+  assert.deepEqual(extended.routes,row.routes);
   const direct = await visit(relay,site,poll,bearer);
   assert.equal(direct.status,200);
   assert.equal(JSON.parse(direct.data),null);
   const updated = await db.buildChatRelay.findFirstOrThrow({where:{projectId:"estio-pilot"}});
   assert.notEqual(updated.policy,row.policy);
   assert.equal(updated.taskAccess,null);
+  assert.deepEqual(updated.models,[]);
   assert.deepEqual(updated.routes,row.routes);
   assert.equal(await db.buildChatTurn.count(),0);
   assert.equal(await db.buildJob.count(),0);

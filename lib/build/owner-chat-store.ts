@@ -37,12 +37,18 @@ export function chatPolicy() {
   // Keep the legacy conversation policy stable when task-only models are enabled.
   const allowed = z.array(chatModel).min(1).max(16).safeParse(process.env.DEARBUILD_CHAT_TASK_MODELS?.split(",") ?? models.data);
   const taskModels = process.env.DEARBUILD_CHAT_TASKS_ENABLED === "1" && allowed.success ? allowed.data : [];
+  // Extend Ask only by mutual opt-in. The original model list still owns history.
+  // Never treat a task route, an older relay or a model ID alone as permission.
+  const astra = routes["astra-high"][0];
+  const astraInput = process.env.DEARBUILD_CHAT_ASTRA_INPUT === "1" &&
+    taskModels.includes(astra) && !models.data.includes(astra) && models.data.length < 16;
+  const chatModels = astraInput ? [...models.data, astra] : models.data;
   // Old releases cached routes against the conversation policy. Only a
   // compatible planner poll can attest to the current task model set.
-  const taskPolicy = createHash("sha256").update(JSON.stringify(["task-relay", 2, policy, taskModels])).digest("hex");
+  const taskPolicy = createHash("sha256").update(JSON.stringify(["task-relay", 2, policy, taskModels, ...(astraInput ? ["astra-input-v1"] : [])])).digest("hex");
   // A positive capability expires with this exact relay catalog. Turn identity stays stable.
   const subagentPolicy = createHash("sha256").update("child-v1/"+taskPolicy).digest("hex");
-  return { policy, taskPolicy, subagentPolicy, models: models.data, key, tasks: taskModels.length > 0, taskModels };
+  return { policy, taskPolicy, subagentPolicy, astraInput, models: chatModels, key, tasks: taskModels.length > 0, taskModels };
 }
 type Policy = NonNullable<ReturnType<typeof chatPolicy>>;
 export function relayAllowed(req: Request, config: Policy) {
@@ -1222,7 +1228,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
         AND ((status='sending' AND updated > clock_timestamp()-interval '45 seconds')
           OR (status='queued' AND created > clock_timestamp()-interval '2 minutes')) LIMIT 1`;
     await check();
-    requireCurrent(chatPolicy()?.policy === config.policy && JSON.stringify(chatPolicy()?.taskModels) === JSON.stringify(config.taskModels));
+    requireCurrent(chatPolicy()?.taskPolicy === config.taskPolicy);
     if (confirmPlan) requireCurrent(confirmPlan());
     if (confirming) requireCurrent(process.env.DEARBUILD_OWNER_SCOPE_REVIEW_ENABLED==="1");
     const recorded = new Set(turns.map(t=>t.taskAccess).filter(Boolean));
@@ -1281,10 +1287,12 @@ async function authorized(tx: Tx, turn: Turn, config: Policy) {
 }
 
 function admittedCatalog(input: PreflightRequest | Extract<RelayRequest, {action:"poll"}>, config: Policy) {
-  const models = config.models.filter(m => input.models.includes(m));
   const compatible = config.tasks && input.planner && input.taskProtocol === 2;
   const choices = compatible ? (input.routes ?? []).filter(r =>
     config.taskModels.includes(routes[r][0]) && input.models.includes(routes[r][0])) : [];
+  const high = input.astraInput && input.modelCheck && choices.includes("astra-high");
+  const models = config.models.filter(m => input.models.includes(m) &&
+    (!config.astraInput || m !== routes["astra-high"][0] || high));
   const policy = input.action === "poll" && input.subagents ? config.subagentPolicy : config.taskPolicy;
   return { models, choices, policy: compatible ? policy : config.policy };
 }
@@ -1329,7 +1337,7 @@ async function boundRun(tx: Tx, turn: Turn, thread: string, access?: TaskAccess)
 export async function relayChat(input: RelayRequest, config: Policy, access?: TaskAccess) {
   const project = "estio-pilot";
   return db.$transaction(async tx => {
-    requireCurrent(chatPolicy()?.policy === config.policy && JSON.stringify(chatPolicy()?.taskModels) === JSON.stringify(config.taskModels));
+    requireCurrent(chatPolicy()?.taskPolicy === config.taskPolicy);
     if (input.action === "poll") {
       // Discard stranded replies even if the Mac stopped between collection polls.
       await tx.$executeRaw`UPDATE "BuildChatTurn" SET workflow=workflow - 'inquiry' - 'pendingReply', "askInput"=NULL

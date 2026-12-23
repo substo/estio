@@ -8,7 +8,7 @@ const remote = z.string().min(1).max(500).regex(/^[^\s\x00-\x1f]+$/);
 const activeRun = z.object({thread:remote,run:remote}).strict();
 const ticket = { id: uuid, claim: uuid };
 export const chatRelayRequest = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("poll"), modelCheck: z.literal(true).optional(), subagents: z.literal(true).optional(), planner: z.literal(true).optional(), taskProtocol: z.literal(2).optional(), routes: z.array(route).max(6).optional(), models: z.array(chatModel).min(1).max(16) }).strict(),
+  z.object({ action: z.literal("poll"), astraInput: z.literal(true).optional(), modelCheck: z.literal(true).optional(), subagents: z.literal(true).optional(), planner: z.literal(true).optional(), taskProtocol: z.literal(2).optional(), routes: z.array(route).max(6).optional(), models: z.array(chatModel).min(1).max(16) }).strict(),
   z.object({ action: z.literal("resume"), ...ticket, thread: remote, run: remote.optional() }).strict(),
   z.object({ action: z.literal("check-finish"), ...ticket, ...activeRun.shape }).strict(),
   z.object({ action: z.literal("check-model"), ...ticket, ...activeRun.shape }).strict(),
@@ -24,7 +24,7 @@ export const receiptCheck = z.object({receipt:z.enum(["ready","wait","denied"])}
 // Separate from RelayRequest so the polling loop never sends a readiness
 // request in place of a claim, heartbeat, or acknowledgement.
 export const preflightRequest = z.object({
-  action: z.literal("preflight"), taskProtocol: z.literal(2), planner: z.literal(true), modelCheck: z.literal(true).optional(),
+  action: z.literal("preflight"), astraInput: z.literal(true).optional(), taskProtocol: z.literal(2), planner: z.literal(true), modelCheck: z.literal(true).optional(),
   lateReceipt: z.literal(true).optional(), completedRead: z.literal(true).optional(),
   models: z.array(chatModel).min(1).max(16), routes: z.array(route).min(1).max(6),
 }).strict();

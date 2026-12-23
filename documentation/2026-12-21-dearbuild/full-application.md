@@ -1,5 +1,13 @@
 # DearBuild full application rehearsal
 
+## Astra questions and existing history · 23 December 2026
+
+The [optional model extension](relay-rollout.md#astra-high-for-new-questions) passed 58 focused tests and two compiled listener checks with zero skips. The isolated production build of code tree `ceaedbfbb9c2d046a2f57ede8d02fca3f49fc2fb` generated all 103 pages. The separate strict check covered 197 TypeScript inputs and their imports, including the browser fixture declarations. Next skipped its internal type validation. The existing protobuf, browser data and Prisma SetNull warnings remain.
+
+The [phone test](<../../app/(main)/dearbuild/owner-astra-input.browser.test.ts>) saved an ordinary Sol answer. After both sides enabled Astra, a new unconfigured phone selected Astra for a question. Turning off the web setting before prompt release withheld the next question. Both earlier answers remained readable, and the original Sol row stayed unchanged.
+
+The [compiled relay check](../../tests/dearbuild-built/relay.smoke.ts) verified the model lists before and after the Mac opted in. A later older poll withdrew Astra from ordinary questions. The private checks created no tasks. The separate phone task passed verification on a simulated T3 service. The rehearsal used local PostgreSQL and simulated sign-in. No production setting changed.
+
 ## Intake and planning · 23 December 2026
 
 The [model preferences](implementation-progress.md#planning-and-implementation-models) passed 102 focused checks and two compiled listener checks with zero skips. The isolated Next build generated all 103 static pages. A separate strict TypeScript check covered 196 input entries and their imports. The bundled relay passed the Node syntax check.

@@ -29,7 +29,10 @@ async function main() {
   }
   const tasks = process.env.DEARBUILD_CHAT_TASKS_ENABLED === "1";
   const allowed = process.env.DEARBUILD_CHAT_MODELS?.split(",") ?? [];
+  const astraInput = process.env.DEARBUILD_CHAT_ASTRA_INPUT === "1";
   const taskModels = tasks ? process.env.DEARBUILD_CHAT_TASK_MODELS?.split(",") ?? allowed : [];
+  if (astraInput && (!allowed.length || allowed.includes("gpt-6.3-astra") || !taskModels.includes("gpt-6.3-astra")))
+    throw new PreflightError("Astra input requires a separate task grant in addition to the existing chat list.");
   const config = z.object({
     projectId: z.string().min(1), directory: z.string(), root: z.string().min(1), checkout: z.string().min(1),
     models: z.array(chatModel).min(1).max(16),
@@ -63,7 +66,7 @@ async function main() {
       return data;
     };
     if (mode === "--preflight") {
-      const result = await checkRelay(extra[0], directory, allowed, taskModels, { models, choices }, async () => {
+      const result = await checkRelay(extra[0], directory, allowed, taskModels, { models, choices, astraInput }, async () => {
         const response = await fetch("https://estio.co/api/version", {
           redirect: "error", cache: "no-store", signal: AbortSignal.timeout(15000),
         });
@@ -77,7 +80,7 @@ async function main() {
     }
     const interrupt=tasks ? await local.interruptCapability() : undefined;
     do {
-      const handled = await runChatPoll({ ...config, tasks, taskModels, fullAccess, interrupt }, local.call, relay, key);
+      const handled = await runChatPoll({ ...config, chatModels:allowed, astraInput, tasks, taskModels, fullAccess, interrupt }, local.call, relay, key);
       if (mode === "--once") return;
       await sleep(handled ? 1000 : 12000);
     } while (true);

@@ -224,7 +224,15 @@ test("Ask AI with private PostgreSQL, actual handlers and a local T3 protocol fi
   const checkpoint = dir + "/pending-chat-finish.json";
   let attempts = 0, responses = 0, offered = false;
   const questionId = "private-phone-choice";
+  let followChecks=0;
   const waitingCall = async (tool:string,args:Record<string,unknown>)=>{
+    if(tool==="t3_thread_configure") {
+      assert.deepEqual(args,{threadId:remote});
+      assert.equal(prompts.length,1);
+      followChecks++;
+      return {threadId:remote,interactionMode:"plan",runtimeMode:"approval-required",
+        modelSelection:{instanceId:"codex",model,options:{reasoningEffort:"high"}}};
+    }
     if(tool==="t3_thread_wait" && !responses) return {timedOut:true,status:"waiting",runId:run};
     if(tool==="t3_thread_read" && prompts.length===2 && !responses) {
       const current = await call(tool,args) as {thread:object};
@@ -245,7 +253,8 @@ test("Ask AI with private PostgreSQL, actual handlers and a local T3 protocol fi
     }
     return call(tool,args);
   };
-  await assert.rejects(runChatPoll(config,waitingCall,async input => {
+  await assert.rejects(runChatPoll({...config,chatModels:["gpt-6.2-sol"],tasks:true,taskModels:[model],astraInput:true},waitingCall,async input => {
+    if(input.action==="poll") assert.equal(input.astraInput,true);
     if(input.action==="heartbeat"){
       assert.ok(input.inquiry);
       assert.doesNotMatch(JSON.stringify(input),/private-/);
@@ -272,6 +281,7 @@ test("Ask AI with private PostgreSQL, actual handlers and a local T3 protocol fi
     throw Error("interrupted");
   },secret),/interrupted/);
   assert.equal(attempts,2);
+  assert.equal(followChecks,2);
   assert.equal(responses,1);
   assert.equal(prompts.length,2);
   assert.equal((await db.buildChatTurn.findUniqueOrThrow({where:{id:follow.turnId}})).askInput,null);

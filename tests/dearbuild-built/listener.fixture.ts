@@ -15,7 +15,7 @@ export function requireBuildArchive() {
 
 // Only the disposable PostgreSQL fixture can supply this socket. The Next
 // listener never receives the test runner's environment or owner identity.
-export async function builtListener(t:TestContext, url:string, secret:string) {
+export async function builtListener(t:TestContext, url:string, secret:string, astraInput=false) {
   requireBuildArchive();
   assert.match(url, /^postgresql:\/\/fixture@127\.0\.0\.1:55439\/postgres\?host=%2Ftmp%2Fdearbuild-test-[a-zA-Z0-9]{6}$/);
   const child = spawn(process.execPath, ["--require","./tests/dearbuild-built/loopback.cjs","node_modules/next/dist/bin/next","start"], {
@@ -30,6 +30,7 @@ export async function builtListener(t:TestContext, url:string, secret:string) {
       DEARBUILD_OWNER_SCOPE_REVIEW_ENABLED:"1",
       DEARBUILD_OWNER_PILOT_SETUP_ENABLED:"1", DEARBUILD_OWNER_PRODUCT_RULES_ENABLED:"1",
       DEARBUILD_CHAT_MODELS:"gpt-6.2-sol", DEARBUILD_CHAT_TASK_MODELS:"gpt-6.2-sol,gpt-6.3-astra",
+      ...(astraInput ? {DEARBUILD_CHAT_ASTRA_INPUT:"1"} : {}),
       DEARBUILD_CHAT_RELAY_SECRET:secret,
     }
   });

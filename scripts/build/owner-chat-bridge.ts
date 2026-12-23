@@ -16,11 +16,11 @@ import { privateDirectory, readPrivateJson, writePrivateJson } from "../../lib/b
 
 import { prepareTask, RemoteReadUnavailable, taskHasChanges, taskResult, verifyRemote, verifySelection, verifyAskSelection } from "./chat-task-bridge";
 import type { InterruptRun } from "./t3-mcp";
-import { defaults, taskBranch, mayInterrupt, needsChild, requiresSubagents, requiredRoutes, reportText, routeIds, routes } from "../../lib/build/chat-task";
+import { taskBranch, mayInterrupt, needsChild, requiresSubagents, requiredRoutes, reportText, routeIds, routes } from "../../lib/build/chat-task";
 
 type Call = (tool: string, args: Record<string, unknown>) => Promise<unknown>;
 type Relay = (request: RelayRequest, access?: TaskMode) => Promise<unknown>;
-export type Connection = { fullAccess?: boolean; interrupt?:InterruptRun; directory: string; projectId: string; root: string; checkout: string; models: string[]; tasks?: boolean; taskModels?: string[] };
+export type Connection = { chatModels?:string[]; astraInput?:boolean; fullAccess?: boolean; interrupt?:InterruptRun; directory: string; projectId: string; root: string; checkout: string; models: string[]; tasks?: boolean; taskModels?: string[] };
 const provider = "codex";
 const key = z.string().min(1).max(500).regex(/^[^\s\x00-\x1f]+$/);
 const modes = { runtimeMode: "approval-required", interactionMode: "plan" } as const;
@@ -104,7 +104,7 @@ export async function approvedCatalog(config:Pick<Connection,"models"|"tasks"|"t
     models.push(id);
     const options=matches[0].options?.filter(option=>option.id==="reasoningEffort");
     if(options?.length!==1) continue;
-    if(id===routes[defaults.plan][0]) highInput=options[0].values.includes(routes[defaults.plan][1]);
+    if(id===routes["astra-high"][0]) highInput=options[0].values.includes(routes["astra-high"][1]);
     if(config.tasks && (!config.taskModels || config.taskModels.includes(id))) efforts.set(id,options[0].values);
   }
   const choices=config.tasks?routeIds.filter(route=>{
@@ -196,7 +196,7 @@ async function destination(config: Connection, call: Call, task: Assignment, bin
     .parse(await call("t3_thread_launch", {
       ...modes, clientRequestId: "dearbuild-open-" + task.conversation, title: askLaunchTitle(task.conversation),
       projectId: config.projectId, modelSelection: { instanceId: provider, model,
-        ...(highInput ? {options:{reasoningEffort:routes[defaults.plan][1]}} : {}) },
+        ...(highInput ? {options:{reasoningEffort:routes["astra-high"][1]}} : {}) },
       workspaceStrategy: { type: "existing_worktree", worktreePath: config.checkout },
     }));
   verify(launch.projectId === config.projectId && launch.modelSelection.model === model);
@@ -331,8 +331,9 @@ async function poll(config:Connection, call:Call, relay:Relay, receiptKey?:strin
   const binding = checkoutBinding(config);
   await inspectProject(config, call);
   const {models,choices,subagents,highInput}=await approvedCatalog(config,call);
+  const astraInput = config.astraInput && highInput && choices?.includes("astra-high");
   // An older strict listener must reject this poll before claiming a task.
-  const task = chatAssignment.nullable().parse(await relay({ action: "poll", models, ...(choices ? { routes: choices, planner: true, taskProtocol: 2, modelCheck:true, ...(subagents ? {subagents} : {}) } : {}) },
+  const task = chatAssignment.nullable().parse(await relay({ action: "poll", models, ...(astraInput ? {astraInput:true} : {}), ...(choices ? { routes: choices, planner: true, taskProtocol: 2, modelCheck:true, ...(subagents ? {subagents} : {}) } : {}) },
     choices?.length ? (config.fullAccess ? "full-access" : modes.runtimeMode) : undefined));
   if (!task) return false;
   const ticket = { id: task.id, claim: task.claim };
@@ -340,13 +341,17 @@ async function poll(config:Connection, call:Call, relay:Relay, receiptKey?:strin
   try {
     verify(models.includes(task.model));
     const w = task.workflow;
+    if (!w && config.chatModels && !config.chatModels.includes(task.model))
+      verify(astraInput && task.model === routes["astra-high"][0]);
     if (w) verify(requiredRoutes(w).every(r => choices?.includes(r)) && (!requiresSubagents(w) || subagents));
     const prepared = w ? await prepareTask(config, call, task) : undefined;
     const project = prepared ? { ...config, checkout: prepared.checkout } : config;
     const expectedBranch = prepared?.branch;
     const start = prepared ? checkoutBinding(project, expectedBranch) : binding;
     let dest: Destination;
-    const highQuestion = !w && !task.prior && task.model===routes[defaults.plan][0] && highInput;
+    // An extension chat was created with high reasoning. Check every reply,
+    // but do not change the settings of a legacy conversation.
+    const highQuestion = !w && task.model===routes["astra-high"][0] && highInput && (!task.prior || config.astraInput===true);
     if (prepared && w) {
       verify("binding" in prepared ? prepared.binding === JSON.stringify(start) && start.head === w.head : start.head === prepared.start);
       dest = { thread: prepared.thread, branch: prepared.branch, run: prepared.run, count: prepared.count,
@@ -383,14 +388,14 @@ async function poll(config:Connection, call:Call, relay:Relay, receiptKey?:strin
       await inspect(project, call, dest);
     }
     if (w) await verifySelection(call, dest.thread, w.route, false, dest.runtimeMode);
-    if (highQuestion) await verifyAskSelection(call,dest.thread,defaults.plan);
+    if (highQuestion) await verifyAskSelection(call,dest.thread,"astra-high");
     const { prompt } = chatPrompt.parse(await relay({ action: "release", ...ticket, thread: dest.thread,
       ...(w?.stage==="plan" && w.directOnly && subagents ? {directOnly:true} : {}) }, w ? boundMode(dest) : undefined));
     const current=await approvedCatalog(config,call);
     verify(current.models.includes(task.model));
     if (highQuestion) {
       verify(current.highInput);
-      await verifyAskSelection(call,dest.thread,defaults.plan);
+      await verifyAskSelection(call,dest.thread,"astra-high");
     }
     await inspectProject(config, call);
     await inspect(project, call, dest);

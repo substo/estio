@@ -21,13 +21,16 @@ function sameMembers(received: string[], expected: string[]) {
 // inspect prompts or reserve a turn. A later start still needs its own checks.
 export async function checkRelay(
   expected: string, directory: string, chatModels: string[], taskModels: string[],
-  catalog: { models: string[]; choices?: Route[] },
+  catalog: { models: string[]; choices?: Route[]; astraInput?: boolean },
   version: () => Promise<unknown>,
   inspect: (input: PreflightRequest) => Promise<unknown>,
 ) {
   buildId.parse(expected);
   assertIdleDirectory(directory);
   const required = routeIds.filter(id => taskModels.includes(routes[id][0]));
+  const expectedChat = catalog.astraInput ? [...chatModels, routes["astra-high"][0]] : chatModels;
+  if (catalog.astraInput && !required.includes("astra-high"))
+    throw new PreflightError("Astra input requires the high reasoning task route.");
   if (!required.length || !taskModels.every(m => required.some(id => routes[id][0] === m)) ||
       !chatModels.length || !chatModels.every(m => catalog.models.includes(m)) ||
       !sameMembers(catalog.choices ?? [], required))
@@ -35,7 +38,7 @@ export async function checkRelay(
   if (await version() !== expected) throw new PreflightError("The public version differs from the intended build.");
   const input = preflightRequest.parse({
     action: "preflight", taskProtocol: 2, planner: true, modelCheck: true, lateReceipt: true, completedRead: true,
-    routes: catalog.choices, models: catalog.models,
+    ...(catalog.astraInput ? {astraInput:true} : {}), routes: catalog.choices, models: catalog.models,
   });
   const result = preflightResult.parse(await inspect(input));
   if (!result.modelCheck)
@@ -46,7 +49,7 @@ export async function checkRelay(
     throw new PreflightError("The web build must support a read of a completed task after heartbeat expiry.");
   if (result.buildId !== expected)
     throw new PreflightError("The private relay endpoint serves a different build.");
-  if (!sameMembers(result.models, chatModels) || !sameMembers(result.routes, required))
+  if (!sameMembers(result.models, expectedChat) || !sameMembers(result.routes, required))
     throw new PreflightError("The server and Mac disagree on the available chat models or task routes.");
   if (result.queued || result.sending)
     throw new PreflightError(`Wait for the current work. Queued ${result.queued}, in progress ${result.sending}.`);
