@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowLeft, ArrowRight, Boxes, Braces, Cable, Database, Monitor, Network, Server, Workflow } from "lucide-react";
 import { FormButton, FormDialog } from "@/components/form";
 import { architecture, layers, type Architecture, type Edge, type MapEdition, type SourceNode } from "@/lib/build/architecture-api";
@@ -72,9 +72,16 @@ function Explorer({ data,product,products }: { data:Architecture; product?:Looku
   const source = focus ? graph.sources.get(focus) : undefined;
   const browsing = !!query.trim() || !!layer;
   const results = browsing ? data.nodes.filter(n => (!layer || layer === n.layer) && n.file.toLowerCase().includes(query.trim().toLowerCase())) : [];
+  const focusTitle = useRef(false);
+  useLayoutEffect(() => {
+    // Move focus when navigation commits, before the next search can start.
+    if (!focusTitle.current) return;
+    focusTitle.current = false;
+    title.current?.focus();
+  }, [path]);
   function change(next:string,files:string[]=[]) {
-    choose(next); setPath(files); search(""); filter(""); group("");
-    requestAnimationFrame(() => { title.current?.focus(); });
+    focusTitle.current = true;
+    choose(next); setPath([...files]); search(""); filter(""); group("");
   }
   function follow(file:string) {
     if (file !== focus) change(id,[...path,file]);

@@ -304,7 +304,17 @@ for (const width of [390,1440]) test("Product traces the real Import video chain
   await dialog.getByText(/files and data nodes/).waitFor();
   await button(page,"All features").click();
   await dialog.getByRole("button",{name:/^Studio\s*\d+ features/}).click();
-  await dialog.getByRole("button",{name:/^Import video/}).click();
+  // A new interaction can start before the next paint. A previous selection
+  // must not take keyboard focus back from the search field.
+  const selected = dialog.getByRole("button",{name:/^Import video/});
+  assert.equal(await selected.evaluate(async el => {
+    el.click();
+    await Promise.resolve();
+    const search = document.querySelector<HTMLInputElement>('[aria-label="Find a feature or file"]')!;
+    search.focus();
+    await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    return document.activeElement === search;
+  }), true, "the search field retained focus after selection");
   const chain = dialog.getByRole("region",{name:"Source path"});
   assert.match(await chain.innerText(),/library-import-form[\s\S]*API[\s\S]*library-import[\s\S]*studio_records/);
   assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth+1));
@@ -314,6 +324,8 @@ for (const width of [390,1440]) test("Product traces the real Import video chain
   await dialog.locator("code").getByText(/library-import-form/).waitFor();
   await dialog.getByRole("searchbox").fill("Watched channels");
   await dialog.getByRole("button",{name:/^Watched channels/}).press("Enter");
+  const heading = dialog.getByRole("heading",{name:"Watched channels",exact:true});
+  assert.ok(await heading.evaluate(el => document.activeElement === el));
   assert.match(await chain.innerText(),/trends-monitor[\s\S]*monitors[\s\S]*studio_trends_monitor_consents/);
   assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth));
   await dialog.getByRole("searchbox").fill("studio-upload-form.tsx");
