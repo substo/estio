@@ -282,16 +282,50 @@ function RecentWork({detail,children}:{detail:Detail;children?:React.ReactNode})
   </section>;
 }
 
+function repeatedLabels(labels:string[]) {
+  const seen=new Set<string>(), repeated=new Set<string>();
+  const key=(value:string)=>value.replace(/\s+/g," ").trim().toLowerCase();
+  for(const label of labels) {
+    const value=key(label);
+    if(seen.has(value)) repeated.add(value);
+    seen.add(value);
+  }
+  return (label:string)=>repeated.has(key(label));
+}
+
+function projectCode(project:string) {
+  return project.slice("project-".length,"project-".length+8);
+}
+
+function ProjectChoices({projects,open}:{
+  projects:Extract<ProjectReply,{kind:"list"}>["projects"];open:(project:string)=>void;
+}) {
+  const ambiguous=repeatedLabels(projects.map(p=>p.name));
+  const sharedCode=repeatedLabels(projects.map(p=>projectCode(p.project)));
+  return projects.map(p=>{
+    const code=projectCode(p.project);
+    const context=p.role==="OWNER" ? p.context : p.context+" · "+(sharedCode(code)?p.project:code);
+    return <FormButton key={p.project} style={{whiteSpace:"normal",minWidth:0}} onClick={()=>open(p.project)}>
+      <span className="min-w-0">{p.name} · {p.role}
+        {ambiguous(p.name) && <span className="block text-sm font-normal">{context}</span>}
+      </span>
+    </FormButton>;
+  });
+}
+
 function ProjectMap({detail,send,focusEditor}:{
   detail:Detail;send:(input:ProjectCommand)=>void;focusEditor:()=>void;
 }) {
   const [query,setQuery]=useState("");
   const [unlinked,setUnlinked]=useState(false);
   const {features,pages,project,selected,controls}=detail;
+  // Use the entire map so a search cannot remove the distinguishing page.
+  const label=(feature:Detail["features"][number])=>feature.name+" · "+feature.purpose;
+  const ambiguous=repeatedLabels(features.map(label));
   const link=(feature:Detail["features"][number])=>
     <a key={feature.id} className="underline" href={featureLink(project,feature.id)}
       onClick={e=>{if(e.currentTarget.hash===location.hash) send({action:"open",project,feature:feature.id});}}>
-      {feature.name} · {feature.purpose}
+      {label(feature)}{ambiguous(label(feature)) && " · "+(feature.route??"No page")}
     </a>;
   if(selected) {
     const matches=features.filter(feature=>feature.route===selected.route);
@@ -362,7 +396,6 @@ function OwnerSettings({controls:c,detail,change,editorId}:{
       <FormButton type="submit">Review feature</FormButton>
     </form>
     <h3 className="text-lg font-semibold">Connections · {c.paused?"Paused":"Active"}</h3>
-    <p>{c.repository}</p>
     <form className={group} onSubmit={event=>{
       event.preventDefault();
       const f=new FormData(event.currentTarget);
@@ -506,13 +539,16 @@ export function ProjectConsole({request}:{request:ProjectClient}) {
   },[view,failed]);
   return <section className="mx-auto grid max-w-2xl min-w-0 gap-4 p-4 [overflow-wrap:anywhere]" aria-busy={busy}>
     <h2 className="text-xl font-semibold" tabIndex={-1} ref={heading}>{view?.kind==="detail"?view.detail.brief.name:"Projects"}</h2>
+    {view?.kind==="detail" && <p className="text-sm text-form-muted">
+      {view.detail.controls?.repository ?? "Project "+projectCode(view.detail.project)}
+    </p>}
     {busy && <p role="status">{asking?"Checking the decision and waiting for Codex…":"Checking access…"}</p>}
     {failed && <p role="alert">{asking?"Cannot confirm the answer. Reopen the feature to check access and the current decision. No automatic retry.":
       "Cannot confirm this request. Check access and reopen the project before trying again."}</p>}
     {!busy && view?.kind!=="list" && <FormButton onClick={()=>{if(location.hash) history.replaceState(null,"",location.pathname); void send({action:"list"});}}>All projects</FormButton>}
     {view?.kind==="list" && <>
       <OpenFeature open={send}/>
-      {view.projects.map(p=><FormButton key={p.project} onClick={()=>send({action:"open",project:p.project})}>{p.name} · {p.role}</FormButton>)}
+      <ProjectChoices projects={view.projects} open={project=>send({action:"open",project})}/>
       {!view.projects.length && <p>No projects available.</p>}
       {!!view.sources.length && <form className={group} onSubmit={e=>{
         e.preventDefault();
@@ -551,8 +587,7 @@ export function ProjectConsole({request}:{request:ProjectClient}) {
       <PageConflicts issues={view.changes.issues} action="updating"/>
       {!!view.changes.linked.length && <p>Review these features before updating. Choose another page or select No page.</p>}
       {view.changes.linked.map(item=><p key={item.id}>
-        <a className="underline" href={featureLink(view.project,item.id)}>{item.name} · {item.purpose}</a>
-        {" · Missing page "}{item.route}
+        <a className="underline" href={featureLink(view.project,item.id)}>{item.name} · {item.purpose} · Missing page {item.route}</a>
       </p>)}
       <FormButton onClick={()=>send({action:"open",project:view.project})}>Back to project</FormButton>
       {view.token && <>

@@ -247,8 +247,11 @@ export async function exchange(db:PrismaClient, value:unknown) {
 // Project links are locators. Opening any link checks the signed-in member
 // again. Reviewers see the proposed map, never the device or work journal.
 export async function listProjects(db: PrismaClient, actor: string) {
-  return db.$queryRaw<{project:string;name:string;role:"OWNER"|"REVIEWER"}[]>`
-    SELECT p.project,b.name,u.role::text AS role FROM build_connection.profile p
+  // Use only context the member can already see when opening this project.
+  return db.$queryRaw<{project:string;name:string;role:"OWNER"|"REVIEWER";context:string}[]>`
+    SELECT p.project,b.name,u.role::text AS role,
+      CASE WHEN u.role='OWNER' THEN p.repository ELSE p.brief->>'audience' END AS context
+    FROM build_connection.profile p
     JOIN "BuildProject" b ON b.id=p.project
     JOIN "BuildProjectMember" u ON u."projectId"=p.project
     WHERE u."userId"=${actor} AND u."revokedAt" IS NULL ORDER BY b.name,p.project`;

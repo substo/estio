@@ -294,6 +294,8 @@ All 50 checks in 12 files passed without skips. Strict TypeScript passed on nine
 
 ## Share a feature in the project console
 
+[Distinguish matching project and feature names](../2026-12-24-dearbuild/project-identity.md) before opening a decision. Check the repository or reviewer reference, then the feature page.
+
 1. Open a confirmed feature. Select **Copy feature link**. If Chrome blocks clipboard access, copy the selected text.
 2. Give the link to a project member. In their own signed-in console, open **All projects → Open a feature link**. Paste the link and select **Open feature**.
 3. Check the current feature name, revision, purpose and decision. Select **Back to project** to browse the other features.
