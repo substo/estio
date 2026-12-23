@@ -6,6 +6,14 @@ Open [DearBuild](https://estio.co/dearbuild) and select **Product → App archit
 
 Keep active coding threads open. Closing a task in DearBuild can settle the verified T3 threads automatically. Use **Chats → Settle in T3** for an eligible older task. Settling in T3 alone does not close the DearBuild task. For a step blocked before delivery, use **Reopen in T3** in DearBuild when available. Older tasks may need **Unsettle** in T3. The [settlement guide](thread-settlement.md) explains the checks.
 
+## Finish after push and Work summaries
+
+Blue served `2847a49595b326357912310f5df874290df357e8`, build `EaUNhypx5ZEPuOnHcs9oV`, on 24 December in Cyprus. [Finish after push](../2026-12-21-dearbuild/release-follow-up.md#finish-after-push) keeps the branch and closes the task. [Work](../2026-12-21-dearbuild/change-history.md) explains five earlier releases when their revision and build match.
+
+Public health returned 200. The public dashboard script matched the canonical file byte for byte. Anonymous architecture and chat calls returned 403. The private Review request returned 404. The compiled server contained the six descriptions and the source scan. None of the 648 public JavaScript files contained those descriptions, their full source revisions, the five historical build IDs or the scan digest.
+
+All 2,295 combined checks passed across 312 files. The two compiled checks and focused TypeScript also passed. The build skips repository-wide type validation. Chrome timed out during signed-in verification. No live task, settlement or Library Save ran.
+
 ## API routes and data
 
 Green served `cb677e73f11d7bbc453a17338f9d0be5f3edfaeb`, build `3sL2GRcQsuV8q93CXGe1U`. The [forward lookup](app-architecture.md#find-a-route-or-table) shows routes, tables and the files that connect them. The canonical checkout traced Import video through lines 45, 6 and 20 to `studio/studio_records`. The scan marked the graph partial. A source path alone cannot confirm runtime behavior.

@@ -2,6 +2,10 @@
 
 Updated 2026-11-08. This is the task/status source of truth; [architecture and decisions](how-the-app-works.md) owns product rules. Historical checkpoints do not override this page.
 
+## DearBuild web release (24 December 2026)
+
+[Finish after push and Work summaries](2026-12-23-dearbuild/architecture-release.md#finish-after-push-and-work-summaries) reached blue at `2847a4959`. The owner can close a pushed task without asking for deployment. Work describes five earlier releases. Private Library saves remain off.
+
 ## DearBuild web release (23 December 2026)
 
 [The architecture update at `cb677e73f`](2026-12-23-dearbuild/architecture-release.md#api-routes-and-data) reached green. Open **Product → App architecture** and select a feature. Expand **API routes and data** to find an indirect connection and its source lines. Private Library saves remain off.

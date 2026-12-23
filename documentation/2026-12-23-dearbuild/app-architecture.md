@@ -12,7 +12,7 @@ All editions includes the web and Build sources. A single edition starts from it
 
 ## Find a route or table
 
-The local candidate adds **API routes and data** to **Product → App architecture**. Open a feature or a source file first. The list includes indirect connections. Search for a route or table. Select its row to see a path with line numbers. Select any other file on that path to inspect it. Use **Back** to return.
+Open **Product → App architecture → API routes and data**. Open a feature or a source file first. The list includes indirect connections. Search for a route or table. Select its row to see a path with line numbers. Select any other file on that path to inspect it. Use **Back** to return.
 
 For example, select **Studio → Import video**. Filter destinations by `studio/studio_records`. The path leads from the import form to the API route, the service and the table. Each line number belongs to the file directly above it. For the reverse lookup, open the table and select **Linked features**.
 
@@ -119,6 +119,8 @@ The [rename test](../../app/%28main%29/dearbuild/owner-product-revision.browser.
 The isolated production build at `9ef507b20` passed both compiled checks. The graph digest matched the CLI and stayed out of browser chunks. Strict TypeScript passed for ten test entries and their imports after setting `NODE_ENV` in the clean checkout fixture. All three scanner checks passed again, including a lookup by permanent ID without local packages. No tests were skipped. Verification used simulated sign-in, a T3 fixture and disposable PostgreSQL. The build retained the protobufjs dependency warning. No production prompt or task ran.
 
 ## Scope and limits
+
+The [local scanner correction](../2026-12-24-dearbuild/architecture-evidence.md) removes three test programs, follows Prisma calls through type assertions and distinguishes schema declarations from application links.
 
 The Node server build uses a webpack loader to build the graph in memory. It scans TypeScript in app, components, lib, utils, scripts/build and the root middleware. It omits symlinks, test fixtures and typical test files. It extracts static imports, type references, literal lazy imports, requests to identifiable route handlers, common Prisma model expressions and Studio SQL references in tagged templates. Each file keeps the first line per target and link type.
 

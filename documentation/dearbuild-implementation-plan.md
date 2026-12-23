@@ -4,6 +4,10 @@
 
 DearBuild helps a team explain a decision once. A later agent can find the goal, the applicable decisions, the last verified behavior and the open work. A person can give feedback on the real product and see where it went. The first proof is Studio Library → Add source. The first host is Estio at `/dearbuild`. No new domain is required.
 
+## Release checkpoint · 24 December 2026
+
+[Finish after push](2026-12-23-dearbuild/architecture-release.md#finish-after-push-and-work-summaries) reached production at `2847a4959`. Work includes five more descriptions for earlier releases. The [scanner correction](2026-12-24-dearbuild/architecture-evidence.md) for tasks 2.2 and 2.4 remains local.
+
 ## Release checkpoint · 23 December 2026
 
 The [forward architecture lookup](2026-12-23-dearbuild/app-architecture.md#find-a-route-or-table) reached production at `cb677e73f` for 2.2 and 2.4. From one feature, owners and agents can trace indirect connections to API routes and tables. The agent can also ask for a path to any exact source file.
@@ -168,7 +172,7 @@ The [duplicate task checks](2026-12-21-dearbuild/task-questions.md#repeated-task
 
 The [combined local rehearsal](2026-12-21-dearbuild/full-application.md#latest-release-and-full-access--22-december-2026) verified the Home shortcut and relay changes together. The verified task remains on its own unpublished branch.
 
-The [web release](2026-12-23-dearbuild/architecture-release.md#api-routes-and-data) uses `cb677e73f`. The Mac relay uses `98a65624b` with the existing Full access grant. The table separates local checks from remaining production tests. Keep each optional capability closed until it passes its own acceptance.
+The [web release](2026-12-23-dearbuild/architecture-release.md#finish-after-push-and-work-summaries) uses `2847a4959`. The Mac relay uses `98a65624b` with the existing Full access grant. The table separates local checks from remaining production tests. Keep each optional capability closed until it passes its own acceptance.
 
 | Owner outcome | Candidate evidence | Next proof |
 | --- | --- | --- |

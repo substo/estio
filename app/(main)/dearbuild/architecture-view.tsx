@@ -196,7 +196,9 @@ function Explorer({ data,product,products }: { data:Architecture; product?:Looku
         </ol>
       </section>
       <code className="block text-xs">{source.file}</code>
-      {source.partial && <p>Some dynamic calls or imports could not be resolved.</p>}
+      {source.partial && <p>{source.layer === "Data"
+        ? "The schema defines this model. The scan found no direct use in application code."
+        : "Some dynamic calls or imports could not be resolved."}</p>}
       {!path.length && entry && entry.files.slice(1).map(f => <button key={f} className={row} onClick={() => follow(f)}>Catalog reference · {f}</button>)}
       <Destinations key={JSON.stringify([id,source.file,!path.length])} graph={graph}
         starts={!path.length && entry ? entry.files : [source.file]} current={source.file} follow={follow}/>
@@ -321,10 +323,10 @@ function Links({title,graph,edges,follow}:{title:string;graph:ReturnType<typeof 
 
 function SourceRows({nodes,edges,follow}:{nodes:SourceNode[];edges?:Edge[];follow:(file:string)=>void}) {
   const [limit,more] = useState(8);
-  return <>{nodes.slice(0,limit).map(({file,layer},i) => {
+  return <>{nodes.slice(0,limit).map(({file,layer,partial},i) => {
     const edge = edges?.[i];
     return <button key={file+":"+i} className={row} onClick={() => follow(file)}>
-      <span className="min-w-0 flex-1"><span className="block text-xs text-form-muted">{layer}{edge && " · "+verbs[edge[1]]+" · line "+edge[2]}</span>
+      <span className="min-w-0 flex-1"><span className="block text-xs text-form-muted">{layer}{layer === "Data" && partial && " · Schema only"}{edge && " · "+verbs[edge[1]]+" · line "+edge[2]}</span>
         <span className="block font-mono text-xs">{file}</span></span><ArrowRight className="size-3 shrink-0"/>
     </button>;
   })}

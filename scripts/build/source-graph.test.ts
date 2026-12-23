@@ -66,6 +66,68 @@ test("A fresh task checkout uses its own files and the registered release compil
   assert.notEqual(run().status,0);
 });
 
+const trialEntries = [
+  "app/(main)/dearbuild/local-owner-trial.ts",
+  "app/(main)/dearbuild/local-decision-trial.ts",
+  "scripts/build/projects/codex.acceptance.ts",
+];
+
+test("Offline trial entry points cannot add callers, database links or changes to the app map", t => {
+  const root = mkdtempSync("/tmp/source-map-trials-");
+  t.after(() => rmSync(root,{recursive:true,force:true}));
+  function put(file:string, body:string) {
+    mkdirSync(dirname(join(root,file)),{recursive:true});
+    writeFileSync(join(root,file),body);
+  }
+  put("prisma/schema.prisma","model Thing {\n id String @id\n}");
+  put("lib/build/pilot/features.json","[]");
+  put("lib/feature.ts","export const title = 'Feature'");
+  put("app/(main)/studio/local-owner-trial.ts","import '@/lib/feature'");
+  put("scripts/build/projects/desktop.ts","import '@/lib/feature'");
+  put("lib/terms.acceptance.form.tsx","export const title = 'Accept terms'");
+  const original = graph(root);
+  for (const file of trialEntries) put(file,"import test from 'node:test'; import '@/lib/feature'; test('example',()=>db.thing.findMany());");
+  const current = graph(root);
+  assert.equal(current.nodes.length,5);
+  assert.deepEqual(current.nodes.find((n:{file:string}) => n.file==="Prisma/Thing"),
+    {file:"Prisma/Thing",layer:"Data",partial:true,edges:[]});
+  assert.deepEqual(current,original);
+  const links = sourceLinks(architecture.parse({...current,app:null}));
+  assert.deepEqual(links.consumers.get("lib/feature.ts")?.map(([file])=>file).sort(),[
+    "app/(main)/studio/local-owner-trial.ts","scripts/build/projects/desktop.ts",
+  ]);
+  put("lib/feature.ts","import '../app/(main)/dearbuild/local-decision-trial'");
+  const updated = sourceLinks(architecture.parse({...graph(root),app:null}));
+  assert.equal(updated.sources.get("lib/feature.ts")?.partial,true);
+  assert.deepEqual(updated.sources.get("lib/feature.ts")?.edges,[]);
+});
+
+test("Casts keep direct Prisma references and unknown consumers stay outside edition paths", t => {
+  const root = mkdtempSync("/tmp/source-map-models-");
+  t.after(() => rmSync(root,{recursive:true,force:true}));
+  mkdirSync(join(root,"prisma"));
+  mkdirSync(join(root,"lib/build/pilot"),{recursive:true});
+  writeFileSync(join(root,"prisma/schema.prisma"),"model Note {}\nmodel Other {}\nmodel Unlinked {}");
+  writeFileSync(join(root,"lib/build/pilot/features.json"),JSON.stringify([
+    {id:"notes",name:"Notes",app:"estio",area:"CRM",source:"lib/read.ts"},
+  ]));
+  writeFileSync(join(root,"lib/read.ts"),[
+    "const irrelevant = (other as any).unlinked;",
+    "(db as any).note.findMany();",
+    "((tx!) as Prisma.TransactionClient).other.findFirst();",
+    "client.db.unlinked.findMany();",
+  ].join("\n"));
+  const data = architecture.parse({...graph(root),app:null});
+  const links = sourceLinks(data);
+  assert.deepEqual(links.sources.get("lib/read.ts")?.edges,
+    [["Prisma/Note","model",2],["Prisma/Other","model",3]]);
+  assert.equal(links.sources.get("Prisma/Note")?.partial,false);
+  assert.equal(links.sources.get("Prisma/Unlinked")?.partial,true);
+  assert.deepEqual(links.related("Prisma/Unlinked"),[]);
+  assert.deepEqual(scopeArchitecture(data,"estio").nodes.map(n=>n.file),["lib/read.ts","Prisma/Note","Prisma/Other"]);
+  assert.deepEqual(scopeArchitecture(data,"substo").nodes,[]);
+});
+
 test("Local map keeps type, lazy, HTTP, Prisma and SQL evidence separate without exporting code", t => {
   const root = mkdtempSync("/tmp/source-map-");
   t.after(() => rmSync(root,{recursive:true,force:true}));
@@ -219,6 +281,7 @@ test("A shared HTTP helper links only the caller that supplies a known route", t
 test("Every catalog entry resolves and the Studio import chain reaches the records table", () => {
   const snapshot = architecture.parse({...graph(process.cwd()),app:null});
   assert.ok(snapshot.entries.length >= 40);
+  assert.ok(!snapshot.nodes.some(n => trialEntries.includes(n.file)));
   assert.ok(snapshot.entries.every(e=>e.files.length));
   const links = sourceLinks(snapshot);
   for (const [caller,route] of [

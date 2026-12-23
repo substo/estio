@@ -129,6 +129,13 @@ function forwardedRequest(ts,fn) {
   if (index!==-1) return {index,prefix:template.head.text};
 }
 
+// These standalone owner rehearsals run under node:test despite their app filenames.
+// Keep similarly named production modules and the actual project console in the graph.
+const offlineTrials = new Set([
+  "app/(main)/dearbuild/local-owner-trial.ts",
+  "app/(main)/dearbuild/local-decision-trial.ts",
+]);
+
 function graph(root, watch) {
   const ts = compiler(root);
   const paths = [];
@@ -140,7 +147,8 @@ function graph(root, watch) {
       if (/^(?:__tests__|fixtures|node_modules|\.)/.test(entry.name)) continue;
       const file = dir + "/" + entry.name;
       if (entry.isDirectory()) walk(file);
-      if (entry.isFile() && /\.tsx?$/.test(file) && !/\.(test|spec|fixture|d)\./.test(file) &&
+      if (entry.isFile() && /\.tsx?$/.test(file) && !offlineTrials.has(file) &&
+          !/\.(test|spec|fixture|d)\./.test(file) && !/\.acceptance\.tsx?$/.test(entry.name) &&
           !/^(?:test-|offline-browser\.)/.test(entry.name)) paths.push(file);
     }
   }
@@ -213,9 +221,15 @@ function graph(root, watch) {
             args:node.arguments.some(ts.isSpreadElement) ? [] : node.arguments.map(a=>requestPath(ts,a))});
         }
       }
-      if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression) &&
-          ["prisma","db","tx"].includes(node.expression.text) && models.has(node.name.text))
-        link("Prisma/"+models.get(node.name.text),"model",node);
+      if (ts.isPropertyAccessExpression(node) && models.has(node.name.text)) {
+        // Type assertions and parentheses do not change the receiver.
+        let receiver = node.expression;
+        while (ts.isParenthesizedExpression(receiver) || ts.isAsExpression(receiver) ||
+               ts.isTypeAssertionExpression(receiver) || ts.isNonNullExpression(receiver) ||
+               ts.isSatisfiesExpression(receiver)) receiver = receiver.expression;
+        if (ts.isIdentifier(receiver) && ["prisma","db","tx"].includes(receiver.text))
+          link("Prisma/"+models.get(node.name.text),"model",node);
+      }
       if (ts.isTaggedTemplateExpression(node) && /^(?:Prisma\.sql|[\w.]+\.\$(?:query|execute)Raw)$/.test(node.tag.getText(source))) {
         const parts = ts.isTemplateExpression(node.template)
           ? [node.template.head,...node.template.templateSpans.map(span=>span.literal)] : [node.template];
@@ -255,7 +269,11 @@ function graph(root, watch) {
     if (!route) { node.partial=true; continue; }
     if (!node.edges.some(([to,kind])=>to===route && kind==="fetch")) node.edges.push([route,"fetch",call.line]);
   }
-  for (const file of [...database].sort()) nodes.push({file,layer:"Data",partial:false,edges:[]});
+  // Schema declarations are searchable across the project. Without a real
+  // edge they cannot supply a path, enter a feature plan or imply edition use.
+  const data = new Set(database);
+  for (const model of models.values()) data.add("Prisma/"+model);
+  for (const file of [...data].sort()) nodes.push({file,layer:"Data",partial:!database.has(file),edges:[]});
   const entries = features.map(({id,name,app,area,source})=>({
     id:"pilot-20261220-"+id, name, app, area,
     files:[...new Set([starts[id],source].filter(p=>files.has(p)))],

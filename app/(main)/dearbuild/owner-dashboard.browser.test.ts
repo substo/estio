@@ -300,6 +300,18 @@ for (const width of [390,1440]) test("Product traces the real Import video chain
   const dialog = page.getByRole("dialog",{name:"App architecture"});
   await dialog.getByRole("alert").waitFor();
   await button(page,"Try again").click();
+  await dialog.getByRole("searchbox").fill("Prisma/BuildGuidancePermit");
+  await dialog.getByRole("button",{name:/Schema only.*BuildGuidancePermit/}).press("Enter");
+  await dialog.getByText("The schema defines this model. The scan found no direct use in application code.").waitFor();
+  assert.equal(await dialog.locator("summary").filter({hasText:/^Linked features/}).count(),0);
+  assert.equal(await dialog.getByRole("region",{name:"Used by"}).getByRole("button").count(),0);
+  await dialog.getByRole("searchbox").fill("Prisma/ScheduledMessage");
+  await dialog.getByRole("button",{name:/Data.*Prisma\/ScheduledMessage$/}).press("Enter");
+  await dialog.getByRole("region",{name:"Used by"}).getByRole("button",{
+    name:/Prisma · line \d+.*lib\/conversations\/scheduled-messages\.ts$/,
+  }).waitFor();
+  assert.ok(await dialog.evaluate(el=>el.scrollWidth <= el.clientWidth+1));
+  await button(page,"All features").click();
   await dialog.getByRole("region",{name:"System layers"}).getByRole("button",{name:/Back end/}).click();
   await dialog.getByText(/files and data nodes/).waitFor();
   await button(page,"All features").click();
