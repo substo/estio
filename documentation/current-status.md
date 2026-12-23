@@ -4,9 +4,11 @@ Updated 2026-11-08. This is the task/status source of truth; [architecture and d
 
 ## DearBuild owner workflow (23 December 2026, production)
 
-The keeper accepted [`2730d79e1` on green](2026-12-23-dearbuild/astra-release.md). The web service and Mac relay now use Astra 6.3 High by default for new questions and plans. Existing conversations retain their settings. The planner recommends a model for each step. The previous Full access grant remains in effect for new tasks.
+The keeper accepted [`79178d22d` on blue](2026-12-23-dearbuild/plan-release.md). The idle Mac relay switched to the same revision. Owners can change individual model choices during approval and request a second review before push. An expired reservation allows a new plan only after confirmed non-delivery. No migration was pending or unfinished. Private Library Review stays off.
 
-The four migrations completed. The keeper verified the backup, both health samples and the retirement of blue. The relay reported all six reasoning options. The release check sent no live model request.
+The earlier release [`2730d79e1` on green](2026-12-23-dearbuild/astra-release.md) set Astra 6.3 High as the default for new questions and plans. Existing conversations retain their settings. The planner recommends a model for each step. The previous Full access grant remains in effect for new tasks.
+
+All four migrations from `2730d79e1` completed. The keeper verified the backup and both health samples for each release. The relay reported all six reasoning options. Neither release check sent a live model request.
 
 ## DearBuild owner workflow (22 December 2026, previous release)
 

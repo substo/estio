@@ -10,15 +10,15 @@ The [owner sharing transaction](2026-12-21-dearbuild/guidance-runtime.md#row-loc
 
 The [release time checks](2026-12-21-dearbuild/library-check.md#publication-time-and-evidence) keep an early Studio sample out of Home, Product and Ask AI. The local candidate also separates an earlier acceptance from a later rebuild in Work. Research waits for the recorded publication and source check.
 
-The [accepted release](2026-12-23-dearbuild/astra-release.md) uses [Astra 6.3 High for intake and planning](2026-12-21-dearbuild/implementation-progress.md#planning-and-implementation-models) by default. Each implementation step gets a separate model recommendation based on difficulty. Saved settings take priority.
+The [accepted release](2026-12-23-dearbuild/plan-release.md) uses [Astra 6.3 High for intake and planning](2026-12-21-dearbuild/implementation-progress.md#planning-and-implementation-models) by default. Each implementation step gets a separate model recommendation based on difficulty. Saved settings take priority.
 
-The [lost reservation recovery](2026-12-21-dearbuild/relay-restart.md#lost-reservation-before-delivery) lets the owner request another plan after an expired, unsent edit. The local candidate never retries an uncertain delivery.
+The [lost reservation recovery](2026-12-21-dearbuild/relay-restart.md#lost-reservation-before-delivery) lets the owner request another plan after an expired, unsent edit. The relay never retries an uncertain delivery.
 
 The [private Library supervisor](2026-12-23-dearbuild/review-session.md) checks an existing release lease and starts the listener under a separate account. Loss of the lease closes the private control socket. The local tests cover both web slots. Live access still requires Linux installation, a trusted direct TLS path, separate credentials and release admission.
 
-The [local review controls](2026-12-23-dearbuild/one-plan-models.md) let the owner change the model for any proposed step or verification before approval. This change awaits release.
+The [review controls](2026-12-23-dearbuild/one-plan-models.md) let the owner change the model for any proposed step or verification before approval. Changes apply to the selected plan only.
 
-The [second opinion](2026-12-23-dearbuild/one-plan-models.md#get-a-second-opinion-before-push) lets the owner request another review after verification passes. The local candidate requires a fresh reviewer on the same commit before the owner can push.
+The [second opinion](2026-12-23-dearbuild/one-plan-models.md#get-a-second-opinion-before-push) lets the owner request another review after verification passes. If requested, a fresh reviewer must verify the same commit before the owner can push.
 
 The [Astra question check](2026-12-21-dearbuild/full-application.md#astra-questions-and-existing-history--23-december-2026) verified a separate permission for ordinary questions. The web service and Mac must both opt in. The original conversation policy stays unchanged.
 
@@ -148,7 +148,7 @@ The [duplicate task checks](2026-12-21-dearbuild/task-questions.md#repeated-task
 
 The [combined local rehearsal](2026-12-21-dearbuild/full-application.md#latest-release-and-full-access--22-december-2026) verified the Home shortcut and relay changes together. The verified task remains on its own unpublished branch.
 
-The [accepted web release](current-status.md) and Mac relay use `2730d79e1`. The existing Full access grant remains in effect. The table separates local checks from remaining production tests. Keep each optional capability closed until it passes its own acceptance.
+The [accepted web release](current-status.md) and Mac relay use `79178d22d`. The existing Full access grant remains in effect. The table separates local checks from remaining production tests. Keep each optional capability closed until it passes its own acceptance.
 
 | Owner outcome | Candidate evidence | Next proof |
 | --- | --- | --- |

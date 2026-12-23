@@ -1,6 +1,6 @@
 # Choose models for one plan
 
-Local work on `test/dearbuild-phase-1` starts from the [23 December release](astra-release.md). These controls are pending deployment.
+The [23 December release](plan-release.md) includes these controls. The Mac relay uses the same revision. The [default models](astra-release.md) still apply when the owner leaves the proposal unchanged.
 
 ## Owner flow
 
