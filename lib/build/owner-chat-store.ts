@@ -291,7 +291,7 @@ function transition(input: Send, previous: Turn | undefined, choices: Route[], a
     // Capture the server/relay intersection, never a browser-supplied catalog.
     w.candidates = [...new Set(choices)];
   } else {
-    requireCurrent(input.question === taskText(w) && !input.product);
+    requireCurrent(input.question === taskText(w,input.task) && !input.product);
   }
   return w;
 }
@@ -467,8 +467,8 @@ async function matchesHandoff(tx: Tx, owner: Identity, threadId: string, last: n
   const minimum = task.steps.length + (task.stage === "ship" ? 2 : 1) + Number(!!task.modelPlan);
   const count = task.modelPlan ? await planSpan(tx,owner,threadId,last) : minimum;
   if (!task.head || !task.base || !task.steps.length || count < minimum || count > conversationLimit) return false;
-  const rows = await tx.$queryRaw<(Pick<Turn,"ordinal"|"t3Thread"|"t3Run"|"status"|"workflow"|"answer"|"productId"|"revision"> & {unsent:boolean})[]>`
-    SELECT ordinal,"t3Thread","t3Run",status,workflow,answer,"productId",revision,${unsentPrerequisite(true)} AS unsent FROM "BuildChatTurn" v
+  const rows = await tx.$queryRaw<(Pick<Turn,"ordinal"|"t3Thread"|"t3Run"|"status"|"workflow"|"question"|"answer"|"productId"|"revision"> & {unsent:boolean})[]>`
+    SELECT ordinal,"t3Thread","t3Run",status,workflow,question,answer,"productId",revision,${unsentPrerequisite(true)} AS unsent FROM "BuildChatTurn" v
     WHERE ${scope(owner)} AND "threadId"=${threadId}::uuid AND "accountVersion"=${owner.accountVersion}
       AND app=${app} AND policy=${policy} AND ordinal<=${last}
     ORDER BY ordinal DESC LIMIT ${count} FOR SHARE`;
@@ -480,7 +480,7 @@ async function matchesHandoff(tx: Tx, owner: Identity, threadId: string, last: n
       rows.some((row,i) => row.ordinal !== last-i || (!row.unsent && (row.t3Thread !== thread || !row.t3Run)) ||
         row.productId !== rows[0].productId || row.revision !== rows[0].revision) ||
       new Set(delivered.map(row => row.t3Run)).size !== delivered.length) return false;
-  const receipts = rows.reverse().map(row => ({status:row.status,workflow:workflow.safeParse(row.workflow).data}));
+  const receipts = rows.reverse().map(row => ({status:row.status,question:row.question,workflow:workflow.safeParse(row.workflow).data}));
   // Recheck the new request against the unsent approval at prompt release.
   if (repeated) {
     const previous=receipts.at(-1)?.workflow;
@@ -542,8 +542,8 @@ async function readExecutionChecks(tx: Tx, turn: Turn, remote: string, access?: 
   const task = workflow.parse(turn.workflow);
   const count = task.stage === "verify" ? await planSpan(tx,turn,turn.threadId,turn.ordinal-1) : 1 + task.index;
   requireCurrent(count > 0 && count <= conversationLimit);
-  const rows = await tx.$queryRaw<Pick<Turn,"ordinal"|"t3Run"|"answer"|"workflow"|"status">[]>`
-    SELECT ordinal,"t3Run",answer,workflow,status FROM "BuildChatTurn" v
+  const rows = await tx.$queryRaw<Pick<Turn,"ordinal"|"t3Run"|"answer"|"question"|"workflow"|"status">[]>`
+    SELECT ordinal,"t3Run",answer,question,workflow,status FROM "BuildChatTurn" v
     WHERE ${scope(turn)} AND "threadId"=${turn.threadId}::uuid AND "accountVersion"=${turn.accountVersion}
       AND policy=${turn.policy} AND app=${turn.app}
       AND "productId" IS NOT DISTINCT FROM ${turn.productId}
@@ -559,10 +559,10 @@ async function readExecutionChecks(tx: Tx, turn: Turn, remote: string, access?: 
     const saved = workflow.safeParse(row.workflow).data;
     requireCurrent(row.ordinal === turn.ordinal - count + i && saved && (row.status==="blocked" ||
       (row.t3Run && saved.result && reportText(saved.result) === row.answer)));
-    return {status:row.status,workflow:saved};
+    return {status:row.status,question:row.question,workflow:saved};
   });
   if (closingFailure) requireCurrent(turn.t3Run && !delivered.some(row=>row.t3Run===turn.t3Run));
-  const checks = closingFailure ? failedExecutionChecks(receipts,task) : executionChecks(receipts,task);
+  const checks = closingFailure ? failedExecutionChecks(receipts,task,turn.question) : executionChecks(receipts,task,turn.question);
   requireCurrent(checks);
   return checks;
 }
@@ -672,7 +672,8 @@ async function enqueue(tx: Tx, o: Identity, config: Policy, input: Send, evidenc
         intent.options = {...intent.options, mode:"review", push:false};
       }
       requireCurrent(stored.stage === intent.stage && stored.route === intent.route && stored.automatic === automatic &&
-        isDeepStrictEqual(stored.options, intent.options));
+        isDeepStrictEqual(stored.options, intent.options) &&
+        (intent.stage !== "implement" || isDeepStrictEqual(stored.modelPlan, intent.modelPlan)));
     } else requireCurrent(!last.workflow);
     requireCurrent(last.question === input.question && last.model === input.model && last.app === input.app &&
       (!input.product ? input.previous !== null || !last.productId :

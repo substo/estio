@@ -421,7 +421,7 @@ export function OwnerChat({ attentionHost, ruleRecorded, planning, cancelPlannin
     if (!w || w.cancelled || w.declined) return null;
     const turns=session.threads[id]?.turns;
     if (turn.status==="answered" && turns?.at(-1)?.id===turn.id && w.head &&
-        (w.stage==="implement" || w.stage==="verify") && failedExecutionChecks(turns.slice(0,-1),w)) {
+        (w.stage==="implement" || w.stage==="verify") && failedExecutionChecks(turns.slice(0,-1),w,turn.question)) {
       const {head,stage}=w;
       return <FinishLocal key={"close-" + turn.id} failed head={head} disabled={staleDetail || !!session.busy || session.recovery}
         finish={()=>void session.closeFailed(id,turn.id,head,stage)} />;
@@ -459,7 +459,7 @@ export function OwnerChat({ attentionHost, ruleRecorded, planning, cancelPlannin
     const w = advance(command, latest.workflow, false, latest.canReplan || latest.canReapprove);
     if (!choices.includes(w.route)) return;
     void session.send({ action: "send", threadId: summary.id, turnId: crypto.randomUUID(), previous: latest.id,
-      app: summary.app, model: routes[w.route][0], task: command, ...(choice ? {chooseProduct:choice} : {}), question: correction ?? taskText(w), product: null }, () => {});
+      app: summary.app, model: routes[w.route][0], task: command, ...(choice ? {chooseProduct:choice} : {}), question: correction ?? taskText(w,command), product: null }, () => {});
   }
 
   function reply() {

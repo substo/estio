@@ -42,7 +42,8 @@ export type Report = z.infer<typeof report>;
 export const taskCommand = z.discriminatedUnion("stage", [
   z.object({ stage: z.literal("plan"), planner: z.literal(true), options: taskOptions, reviseFrom: revision.optional(),
     savedModelsVersion: z.string().regex(/^[0-9a-f]{64}$/).optional(), scopeReview: z.string().regex(/^[0-9a-f]{64}$/).optional() }).strict(),
-  z.object({ stage: z.literal("implement"), head: revision, route, approve: modelPlan.optional() }).strict(),
+  z.object({ stage: z.literal("implement"), head: revision, route, approve: modelPlan.optional(),
+    useRoutes: z.array(route).min(2).max(7).optional() }).strict(),
   z.object({ stage: z.literal("verify"), head: revision, route, recheck:z.literal(true).optional() }).strict(),
   z.object({ stage: z.literal("push"), head: revision, reapprove:z.literal(true).optional() }).strict(),
   z.object({ stage: z.literal("ship"), head: revision, reapprove:z.literal(true).optional() }).strict(),
@@ -205,6 +206,32 @@ export function turnsNeeded(next: Workflow) {
     case "ship": return 1;
   }
 }
+// The owner can change only the model for each existing step and the final check.
+// The original plan, reasons, delegation and saved preferences remain in the plan turn.
+function reviewedModels(w: Workflow, selected: Route[]): ModelPlan | undefined {
+  const proposal = w.modelPlan;
+  if (w.stage !== "plan" || w.options.mode !== "review" || w.options.execution !== "adaptive" ||
+      w.options.push || !proposal || !w.result?.ok || !validatePlan(w,w.result) ||
+      JSON.stringify(w.result.modelPlan) !== JSON.stringify(proposal) ||
+      JSON.stringify(w.result.steps) !== JSON.stringify(w.steps) ||
+      selected.length !== proposal.steps.length + 1 || !selected.every(r => w.candidates?.includes(r)) ||
+      plannedRoutes(proposal).every((r,i) => r === selected[i])) return;
+  const choose = (choice: ModelPlan["verify"], route: Route) => route === choice.route ? choice :
+    { route, reason: "Owner selected for this plan instead of " + routeLabel(choice.route) + "." };
+  return {
+    steps: proposal.steps.map((step,i) => ({...choose(step,selected[i]), delegate:step.delegate})),
+    verify: choose(proposal.verify,selected[proposal.steps.length]),
+  };
+}
+
+// This text is also the stored owner receipt. Keep it stable for history replay.
+const approvalPrefix = "Approve this plan with these models only for this task. ";
+function modelApprovalText(plan: ModelPlan) {
+  return approvalPrefix +
+    plan.steps.map((s,i) => "Step " + (i+1) + " · " + routeLabel(s.route)).join(". ") +
+    ". Verification · " + routeLabel(plan.verify.route) + ".";
+}
+
 export function advance(command: Command, prior?: Workflow, automatic = false, stopped = false): Workflow {
   if (command.stage === "plan" && command.savedModelsVersion && !command.reviseFrom)
     throw Error("Saved model changes require a revision");
@@ -247,12 +274,18 @@ export function advance(command: Command, prior?: Workflow, automatic = false, s
     throw Error("Invalid task transition");
   if (command.stage === "implement" && expected.stage === "implement" &&
       JSON.stringify(command.approve) !== JSON.stringify(expected.approve)) throw Error("Plan approval mismatch");
-  if (prior.modelPlan && "route" in command && "route" in expected && command.route !== expected.route)
+  let approved: ModelPlan | undefined;
+  if (command.stage === "implement" && command.useRoutes) {
+    approved = reviewedModels(prior,command.useRoutes);
+    if (automatic || stopped || !command.approve || !approved) throw Error("Invalid model selection");
+  }
+  if (prior.modelPlan && "route" in command && "route" in expected && command.route !== (approved?.steps[0].route ?? expected.route))
     throw Error("Model differs from the plan");
   return { ...prior, interrupt:undefined, modelReported:undefined, directOnly:undefined, delegation:undefined, revising: undefined, waiting: undefined, stage: command.stage, index: prior.index + Number(prior.stage === "implement" && command.stage === "implement"),
-    route: "route" in command ? command.route : prior.route, result: undefined, automatic };
+    ...(approved && {modelPlan:approved}), route: "route" in command ? command.route : prior.route, result: undefined, automatic };
 }
-export function taskText(w: Workflow) {
+export function taskText(w: Workflow, command?: Command) {
+  if (command?.stage === "implement" && command.useRoutes && w.modelPlan) return modelApprovalText(w.modelPlan);
   if (w.stage === "implement" && w.modelPlan && w.index === 0 && !w.automatic)
     return "Approve the plan and models for implementation and verification";
   return w.stage === "implement" ? "Implement step " + (w.index + 1) + " · " + w.steps[w.index].title :
@@ -265,7 +298,7 @@ export function taskLaunchTitle(conversation: string) { return "DearBuild task �
 export function taskBranch(conversation: string) { return "t3/dearbuild-" + conversation; }
 // Use the last uninterrupted implementation sequence. A revision or another
 // attempt must never borrow a previous verification or push receipt.
-type Receipt = { status: string; workflow?: Workflow | null };
+type Receipt = { status: string; question?: string; workflow?: Workflow | null };
 
 export function matchesVerificationRetry(w:Workflow,current:Workflow,stopped=false) {
   return !!verificationRequest(w,stopped) && !current.automatic &&
@@ -295,7 +328,7 @@ function verificationHistory(previous: readonly Receipt[], current: Workflow) {
 
 // Only the uninterrupted plan and its own edits describe the checks for
 // this step. A revised plan can reuse a checkout and a comparison base.
-export function executionChecks(previous: readonly Receipt[], task: Workflow) {
+export function executionChecks(previous: readonly Receipt[], task: Workflow, question?: string) {
   if (task.stage !== "implement" && task.stage !== "verify") return;
   if (task.stage === "verify") {
     const history=verificationHistory(previous,task);
@@ -311,8 +344,17 @@ export function executionChecks(previous: readonly Receipt[], task: Workflow) {
   if (plan?.stage !== "plan" || !plan.result?.ok || !validatePlan(plan, plan.result) ||
       JSON.stringify(plan.result.steps) !== JSON.stringify(plan.steps) ||
       JSON.stringify(plan.result.modelPlan) !== JSON.stringify(plan.modelPlan)) return;
+  // Only an explicit first-edit receipt may replace proposed routes. Rebuild
+  // the approved plan from that proposal before checking every later turn.
+  let approvedPlan = plan;
+  const first = sequence[1] ?? {workflow:task,question};
+  if (first.question?.startsWith(approvalPrefix) || JSON.stringify(plan.modelPlan) !== JSON.stringify(task.modelPlan)) {
+    const approved = task.modelPlan && reviewedModels(plan,plannedRoutes(task.modelPlan));
+    if (!approved || first.workflow?.automatic !== false || first.question !== modelApprovalText(approved)) return;
+    approvedPlan = {...plan,modelPlan:approved};
+  }
   for (const [i, receipt] of sequence.entries()) {
-    const w = receipt.workflow;
+    const w = i === 0 ? approvedPlan : receipt.workflow;
     if (receipt.status !== "answered" || !w || !w.head || w.base !== task.base ||
         w.guidance?.version !== task.guidance?.version ||
         JSON.stringify(w.steps) !== JSON.stringify(task.steps) ||
@@ -330,7 +372,7 @@ export function executionChecks(previous: readonly Receipt[], task: Workflow) {
 
 // A closed failure stays failed. Resolve the incoming edit head from the
 // previous receipt because a held direct edit can leave a new local commit.
-export function failedExecutionChecks(previous: readonly Receipt[], task: Workflow) {
+export function failedExecutionChecks(previous: readonly Receipt[], task: Workflow, question?: string) {
   if ((task.stage !== "implement" && task.stage !== "verify") || !task.modelPlan || !task.head ||
       task.result?.ok !== false || !validatePlan(task,task.result) || task.cancelled || task.inquiry || task.waiting ||
       (task.interrupt && task.interrupt !== "finished") ||
@@ -344,7 +386,7 @@ export function failedExecutionChecks(previous: readonly Receipt[], task: Workfl
     if (!held || task.result.what !== held.what || task.result.why !== held.why ||
         task.result.how !== held.how || task.result.checks !== held.checks || task.result.question) return;
   }
-  return executionChecks(previous,incoming);
+  return executionChecks(previous,incoming,question);
 }
 
 function checkedSequence(turns: readonly Receipt[], stage: "push" | "ship") {

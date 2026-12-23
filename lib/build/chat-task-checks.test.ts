@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { advance, defaults, executionChecks, failedExecutionChecks, heldEditReport, nextCommand, pushCheck, releaseCheck, verificationRequest, canAutomate,
   handoffRequest, separatePublicationHead, unconfirmedPushHead, unconfirmedReleaseHead,
-  routeIds, workflow, type Report, type Workflow } from "./chat-task";
+  routeIds, workflow, taskCommand, taskText, plannedRoutes, type Report, type Workflow } from "./chat-task";
 
 const first = "a".repeat(40);
 const tests = "Check both layouts and keyboard focus.";
@@ -32,6 +32,57 @@ const verify = advance(nextCommand(changed)!,changed,true);
 const verified = complete(verify,changed.head!);
 const pushed = complete(advance(nextCommand(verified)!,verified),changed.head!);
 const sequence = [task,edited,changed].map(receipt);
+
+test("A one-plan choice binds both edits and verification to the original checks and the owner's receipt",()=>{
+  const command = taskCommand.parse({...nextCommand(task),route:"sol-medium",
+    useRoutes:["sol-medium","astra-low","astra-high"]});
+  const incoming = advance(command,task);
+  const question = taskText(incoming,command);
+  assert.match(question,/Step 1 · Sol 6.2 · medium.*Step 2 · Astra 6.3 · low.*Verification · Astra 6.3 · high/);
+  assert.deepEqual(plannedRoutes(task.modelPlan!),["sol-low","astra-low","sol-high"]);
+  assert.deepEqual(incoming.options,task.options);
+  assert.deepEqual(incoming.modelPlan!.steps[1],task.modelPlan!.steps[1]);
+  assert.equal(executionChecks([receipt(task)],incoming),undefined);
+  assert.equal(executionChecks([receipt(task)],incoming,taskText(edit)),undefined);
+  assert.equal(executionChecks([receipt(task)],incoming,question),tests);
+  const one = complete(incoming,edited.head!);
+  const two = complete(advance(nextCommand(one)!,one,true),changed.head!);
+  const check = complete(advance(nextCommand(two)!,two,true),two.head!);
+  assert.equal(check.route,"astra-high");
+  const approval = {...receipt(one),question};
+  const history = [receipt(task),approval,receipt(two)];
+  assert.equal(executionChecks(history,check),tests);
+  assert.equal(pushCheck([...history,receipt(check)])?.planned,tests);
+  assert.equal(releaseCheck([...history,receipt(check),receipt(complete(advance(nextCommand(check)!,check),check.head!))])?.planned,tests);
+  for (const invalid of [receipt(one), {...approval,question:question+"."},
+    {...approval,workflow:{...one,automatic:true}}, {...approval,workflow:edited}])
+    assert.equal(executionChecks([receipt(task),invalid,receipt(two)],check,question),undefined);
+  for (const change of [{delegate:true},{reason:"New reason"}]) {
+    const altered=structuredClone(incoming);
+    Object.assign(altered.modelPlan!.steps[0],change);
+    assert.equal(executionChecks([receipt(task)],altered,question),undefined);
+  }
+  assert.equal(executionChecks([receipt(task)],edit,question),undefined);
+  const failure={...one,result:heldEditReport(incoming,one.head!)!};
+  assert.equal(failedExecutionChecks([receipt(task)],failure,question),tests);
+  assert.equal(failedExecutionChecks([receipt(task)],failure),undefined);
+});
+
+test("Only the initial reviewed approval can replace eligible routes",()=>{
+  const command = {...nextCommand(task)!,useRoutes:["sol-low","astra-low","astra-high"]};
+  const parse = (patch:object={})=>taskCommand.parse({...command,...patch});
+  assert.throws(()=>advance(parse(),task,true));
+  assert.throws(()=>advance(parse(),task,false,true));
+  assert.throws(()=>advance(parse(),{...task,candidates:["sol-low","astra-low","sol-high"]}));
+  assert.throws(()=>advance(parse(),{...task,options:{...task.options,execution:"single"}}));
+  assert.throws(()=>advance(parse({approve:undefined}),{...task,options:{...task.options,mode:"auto"}},true));
+  assert.throws(()=>advance(parse({...nextCommand(edited),approve:undefined}),edited));
+  for (const patch of [{approve:undefined},{approve:{...task.modelPlan,verify:{route:"astra-high",reason:"Change"}}},
+    {route:"sol-medium"},{useRoutes:["sol-low","sol-high"]},{useRoutes:plannedRoutes(task.modelPlan!)},
+    {useRoutes:["sol-low","sol-low","sol-low","sol-high"]},{useRoutes:["sol-low","astra-low","unknown"]}])
+    assert.throws(()=>advance(parse(patch),task));
+  assert.equal(advance(parse(),task).modelPlan?.verify.route,"astra-high");
+});
 
 test("A failed task can close only against its own approved steps and confirmed delivery",()=>{
   const failure = {...verified.result!,ok:false};

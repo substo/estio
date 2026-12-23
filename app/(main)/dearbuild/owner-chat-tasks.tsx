@@ -7,7 +7,7 @@ import { FormButton } from "@/components/form";
 import { TaskProduct } from "./owner-task-product";
 import type { LookupProduct, LookupEdition } from "./owner-lookup-read";
 import { needsProduct, type ChatSnapshot, type ContextChange } from "@/lib/build/owner-chat-api";
-import { handoffRequest, executionChecks, verificationRequest, taskLaunchTitle, failedReleaseHead, unconfirmedPushHead, unconfirmedReleaseHead, pushCheck, releaseCheck, taskBranch, missingChildEvidence, requiresSubagents, advance, conversationLimit, turnsNeeded, labels, nextCommand, revisionRequest, requiredRoutes, routeLabel, type Command, type Preferences, type Route, type Workflow } from "@/lib/build/chat-task";
+import { plannedRoutes, handoffRequest, executionChecks, verificationRequest, taskLaunchTitle, failedReleaseHead, unconfirmedPushHead, unconfirmedReleaseHead, pushCheck, releaseCheck, taskBranch, missingChildEvidence, requiresSubagents, advance, conversationLimit, turnsNeeded, labels, nextCommand, revisionRequest, requiredRoutes, routeLabel, type Command, type Preferences, type Route, type Workflow } from "@/lib/build/chat-task";
 
 function Model({ title, choices, value, select }: { title: string; choices: Route[]; value: Route; select: (v: Route) => void }) {
   return <label className="fm-label min-w-0">
@@ -326,6 +326,7 @@ function NextAction({ w, choices, disabled, submit, decline, thread, directOnly 
   const renewal=thread.turns.at(-1)?.canReapprove;
   const next:Command|undefined = renewal ? handoffRequest(w) : nextCommand(w);
   const [picked, pick] = useState<Route>();
+  const [selection, selectRoutes] = useState<Route[]>();
   const [approved, approve] = useState(false);
   if (!next || next.stage === "plan") return w.stage === "ship" && w.result?.ok
     ? <p role="status">Release requested. Check Recent changes for publication evidence.</p> : null;
@@ -339,14 +340,36 @@ function NextAction({ w, choices, disabled, submit, decline, thread, directOnly 
   if (deploying && (!proof || proof.head !== next.head))
     return <p role="status">This chat lacks matching implementation, verification or push results. Deployment is unavailable.</p>;
   const approvePlan = next.stage === "implement" && !!next.approve;
-  const upcoming = advance("route" in next ? { ...next, route:model } : next, w, false, renewal);
+  const proposal = next.stage === "implement" && next.approve && w.options.execution === "adaptive" &&
+    w.candidates && !w.options.push ? plannedRoutes(next.approve) : undefined;
+  const eligible = choices.filter(r => w.candidates?.includes(r));
+  const changed = proposal && selection?.some((r,i) => r !== proposal[i]) ? selection : undefined;
+  const command: Command = next.stage === "implement" && changed
+    ? {...next,route:changed[0],useRoutes:changed}
+    : "route" in next ? {...next,route:model} : next;
+  const upcoming = advance(command, w, false, renewal);
   const needsAgent = directOnly && requiresSubagents(upcoming);
   const available = requiredRoutes(upcoming).every(r => choices.includes(r));
-  const label = approvePlan ? "Approve plan and models" : next.stage === "implement" ? (w.stage === "plan" ? "Approve plan and implement" : "Implement next step")
+  const label = changed ? "Approve plan with selected models" : approvePlan ? "Approve plan and models" : next.stage === "implement" ? (w.stage === "plan" ? "Approve plan and implement" : "Implement next step")
     : next.stage === "verify" ? "Verify changes" : deploying ? "Request deployment" : "Push task branch";
   return <div className="space-y-3 rounded-xl bg-form-soft p-3 text-sm">
     {!w.modelPlan && "route" in next && <Model title={next.stage === "implement" ? "Implementation model" : "Review model"}
       choices={choices} value={model} select={pick} />}
+    {proposal && <details>
+      <summary className="cursor-pointer">Change models for this plan</summary>
+      <fieldset disabled={disabled} className="mt-2 grid min-w-0 gap-3">
+        <p>These choices apply once. Your defaults and the planned steps stay the same.</p>
+        {proposal.map((route,i) => <Model key={i} choices={eligible} value={selection?.[i] ?? route}
+          title={w.steps[i] ? "Step " + (i+1) + " · " + w.steps[i].title : "Verification model"}
+          select={value => selectRoutes((selection ?? proposal).map((current,j) => i === j ? value : current))} />)}
+        {changed && <FormButton size="sm" onClick={() => selectRoutes(undefined)}>Restore proposed models</FormButton>}
+      </fieldset>
+    </details>}
+    {changed && <ul aria-label="Model changes" aria-live="polite">
+      {changed.map((r,i) => r !== proposal?.[i] && <li key={i}>
+        {w.steps[i] ? "Step " + (i+1) : "Verification"} · {routeLabel(r)}
+      </li>)}
+    </ul>}
     {approvePlan && <p>Approve all listed steps, local commits and verification. Push and deployment each need separate approval.</p>}
     {!approvePlan && next.stage === "implement" && <p>Run tests and commit the approved step locally.</p>}
     {next.stage === "verify" && <p>Review the complete change with {routeLabel(model)} in this conversation.</p>}
@@ -362,7 +385,7 @@ function NextAction({ w, choices, disabled, submit, decline, thread, directOnly 
     {!available && <p role="status">Check the Mac and model availability before continuing.</p>}
     <div className="flex flex-wrap gap-2">
       <FormButton variant="primary" size="sm" disabled={disabled || !available || needsAgent || deploying && !approved}
-        onClick={() => submit("route" in next ? { ...next, route: model } : next)}>{label}</FormButton>
+        onClick={() => submit(command)}>{label}</FormButton>
       {approvePlan && <FormButton size="sm" disabled={disabled} onClick={() => decline(next.head)}>Decline plan</FormButton>}
     </div>
   </div>;

@@ -10,7 +10,7 @@ import { runChatPoll } from "../../../scripts/build/owner-chat-bridge";
 import { offlineTaskRef, taskRepo } from "../../../scripts/build/chat-task-repo.test.fixture";
 import { taskWorkspace } from "./owner-task.test.fixture";
 
-export async function phoneRelease(t: TestContext, bin: string, scenario: "reverted-edits" | "late-revoked" | "late-waiting" | "late-read" | "late-result" | "review" | "failed-handoff" | "lost-reply" | "auto" | "recovery" | "model-setup" | "verify-setup" | "unusable-edit" | "unusable-plan" | "unusable-verification" | "verify-again" | "external" | "queued-publication" | "interrupt" | "late-stop" | "swapped-stop" | "stop-edit" | "stop-verify" | "branch-recovered" | "branch-mismatch" | "branch-outage",
+export async function phoneRelease(t: TestContext, bin: string, scenario: "select-models" | "reverted-edits" | "late-revoked" | "late-waiting" | "late-read" | "late-result" | "review" | "failed-handoff" | "lost-reply" | "auto" | "recovery" | "model-setup" | "verify-setup" | "unusable-edit" | "unusable-plan" | "unusable-verification" | "verify-again" | "external" | "queued-publication" | "interrupt" | "late-stop" | "swapped-stop" | "stop-edit" | "stop-verify" | "branch-recovered" | "branch-mismatch" | "branch-outage",
   throughVerification?: Awaited<ReturnType<typeof taskWorkspace>>) {
   if (throughVerification) assert.equal(scenario,"review");
   const failed = scenario === "failed-handoff";
@@ -40,7 +40,8 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "rever
   const baseline = git("-C", root, "rev-parse", "HEAD");
   const projectId = "test-project", threadId = "private-thread";
   const models = ["gpt-6.2-sol","gpt-6.3-astra"];
-  const full = reverted || badEdit || scenario === "verify-setup" || checkBranch || lateRead || scenario === "late-result" || scenario === "review" || scenario === "auto" || scenario === "model-setup" || badVerification;
+  const selectModels = scenario === "select-models";
+  const full = selectModels || reverted || badEdit || scenario === "verify-setup" || checkBranch || lateRead || scenario === "late-result" || scenario === "review" || scenario === "auto" || scenario === "model-setup" || badVerification;
   const runtimeMode = full ? "full-access" : "approval-required";
   const config = {root, checkout, directory, projectId, tasks:true, models, fullAccess:full,
     interrupt:stopMode ? async (...ids:string[]) => {
@@ -404,7 +405,27 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "rever
       await revise("Explain and replan",repair,rejected);
       assert.equal(sent.length,5);
     }
-    await button("Approve plan and models").click();
+    if (selectModels) {
+      const control = page.getByText("Change models for this plan",{exact:true});
+      await control.press("Enter");
+      const step = page.getByRole("combobox",{name:/^Step 1 ·/});
+      const verify = page.getByRole("combobox",{name:"Verification model",exact:true});
+      assert.equal(await step.inputValue(),"astra-low");
+      assert.equal(await verify.inputValue(),"sol-high");
+      await step.selectOption("sol-medium");
+      await button("Restore proposed models").click();
+      assert.equal(await step.inputValue(),"astra-low");
+      await step.selectOption("sol-medium");
+      await verify.selectOption("astra-high");
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
+      await control.press("Enter");
+      const summary=page.getByRole("list",{name:"Model changes"});
+      assert.match(await summary.innerText(),/Step 1 · Sol 6.2 · medium/);
+      assert.match(await summary.innerText(),/Verification · Astra 6.3 · high/);
+      assert.equal(sent.length,1);
+      assert.equal(await db.buildChatTurn.count(),1);
+      await button("Approve plan with selected models").click();
+    } else await button("Approve plan and models").click();
     await page.getByText("Waiting for the Mac…").waitFor();
   }
   if (scenario === "model-setup") {
@@ -839,7 +860,9 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "rever
   }
   assert.equal(launches,1);
   assert.deepEqual(sent.map(s=>[s.model,s.effort]), stages.slice(0,-2).map(stage=>
-    stage==="plan" ? [models[1],"high"] : stage==="verify" ? [models[0],"high"] : [models[1],"low"]));
+    stage==="plan" ? [models[1],"high"] :
+      selectModels ? (stage==="verify" ? [models[1],"high"] : [models[0],"medium"]) :
+      stage==="verify" ? [models[0],"high"] : [models[1],"low"]));
   const result = chatSnapshot.parse(await (await post({action:"read", threadId:id})).json());
   const allTurns = result.thread!.turns;
   const detailed = chatSnapshot.parse(await (await post({action:"read", threadId:id},"v2")).json());
@@ -859,6 +882,13 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "rever
     await summary.getByText(allTurns[2].workflow!.head!.slice(0,12),{exact:true}).waitFor();
     assert.ok((await summary.innerText()).includes(allTurns[5].workflow!.head!.slice(0,12)));
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
+  }
+  if (selectModels) {
+    assert.equal(allTurns[0].workflow?.modelPlan?.steps[0].route,"astra-low");
+    assert.equal(allTurns[0].workflow?.modelPlan?.verify.route,"sol-high");
+    assert.match(allTurns[1].question,/Step 1 · Sol 6.2 · medium.*Verification · Astra 6.3 · high/);
+    assert.deepEqual(allTurns[1].workflow?.options,allTurns[0].workflow?.options);
+    assert.equal(allTurns[2].workflow?.route,"astra-high");
   }
   const turns = recovery ? allTurns.slice(4) : allTurns;
   assert.deepEqual(turns.map(turn=>[turn.status,turn.workflow?.stage]),
