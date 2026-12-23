@@ -9,6 +9,27 @@
 
 Autonomous tasks use the same checks. A successful first verification can proceed to an authorized automatic push. A failed verification ends automatic progress. A deployment request still needs separate approval.
 
+## Recover an unsent verification
+
+If the Mac stops during verification setup, open the task on Home or in Chats. Compare the planned checks with the recorded edit. Choose **Run planned checks** to use the original commit range, model and reviewer requirement. The owner can still request a new plan if the edit needs changes.
+
+The server checks whether it released the prompt. A reservation alone cannot start T3. The server can retire an expired, unclaimed request under a row lock. A blocked request must have no T3 thread, run, recorded access, answer or report. A lost reply after prompt release stays uncertain. The recovery action cannot repeat an edit, push or deployment.
+
+The server keeps the blocked request in the conversation. It checks each preceding plan, edit and verification against the same task before queueing work and again before releasing the prompt. Each delivered step still needs its own run and matching report. Recovery turns off automatic push. Work shows the latest completed check. The approval history counts only completed failures.
+
+This change reuses the existing verification request and needs no schema or relay change. An older handler rejects the request after a blocked verification. Use a compatible handler through any later push and release review.
+
+### Offline verification on 23 December
+
+The [phone test](../../app/%28main%29/dearbuild/owner-task-verify-setup.browser.test.ts) lost the model setup reply after the edit. The original dashboard offered no action to run the checks alone. The local candidate kept one T3 fixture thread and one edit. Keyboard activation sent the approved checks once. The server rejected a changed model, a changed commit, a premature push and a stale request after uncertain delivery. Replaying the same request kept one new verification. Work showed the result. The phone stopped at push review.
+
+Tree `739c1fa52bf5141781541bfbe8d0accc55fa9bae` passed 118 checks in 27 files with zero skips. Strict TypeScript passed for 168 inputs and imports. The run used offline Chrome, disposable PostgreSQL, five private Prisma clients, temporary repositories and simulated authentication, T3 and release evidence. The existing Prisma SetNull warning remains. The separate Home shortcut passed a patch application check against this tree. It was outside this test run.
+
+```sh
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 10 python3 -B scripts/test-dearbuild-combined.py \
+  'app/(main)/dearbuild/'{owner-change-history,owner-chat,owner-dashboard,owner-chat-tasks,owner-task-relay,owner-task-model-setup,owner-task-recovery,owner-task-recheck,owner-task-verify-setup,owner-task-expiry,owner-task-lost-reply,owner-task-autonomous,owner-task-stop-verify,owner-task-late-result,owner-task-replan-models,owner-task-publication,owner-task-queued-publication,owner-task-availability}.browser.test.ts lib/build/{owner-chat.db,owner-panels-api,owner-panels.db,release-ancestry,release-evidence,chat-task-checks}.test.ts scripts/build/{chat-preflight,chat-task-bridge,t3-mcp}.test.ts
+```
+
 ## Repeat verification without an edit
 
 1. Open the failed verification on Home or in Chats. Compare the report with the checks in the plan.

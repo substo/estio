@@ -128,13 +128,15 @@ export function revisionRequest(w: Workflow, stopped = false, saved?: {version:s
 }
 
 // A retry is an explicit owner action, never a continuation of automatic work.
-// Only a completed failed review of this exact edit can authorize it.
-export function verificationRequest(w: Workflow) {
+// A stopped check requires separate proof that the server released no prompt.
+export function verificationRequest(w: Workflow, stopped = false) {
   if (w.stage !== "verify" || !w.head || !w.base || !w.modelPlan || !w.steps.length ||
       w.index !== w.steps.length - 1 || w.modelPlan.steps.length !== w.steps.length ||
-      w.route !== w.modelPlan.verify.route || w.result?.ok !== false || w.result.question ||
-      !validatePlan(w,w.result) || w.guidanceChanged || w.guidance?.review || w.paused ||
-      w.cancelled || w.declined || w.waiting || w.inquiry || w.interrupt ||
+      w.route !== w.modelPlan.verify.route || w.guidanceChanged || w.guidance?.review || w.paused ||
+      w.cancelled || w.declined || w.waiting || w.inquiry || w.interrupt) return;
+  if (stopped) {
+    if (w.result || w.modelReported || w.delegation) return;
+  } else if (w.result?.ok !== false || w.result.question || !validatePlan(w,w.result) ||
       (needsChild(w) && w.delegation !== "confirmed")) return;
   return {stage:"verify", recheck:true, head:w.head, route:w.route} as const;
 }
@@ -197,9 +199,9 @@ export function advance(command: Command, prior?: Workflow, automatic = false, s
   }
   if (!prior || command.stage === "plan") throw Error("A task needs its own plan");
   if (command.stage === "verify" && command.recheck) {
-    const retry = verificationRequest(prior);
-    if (!retry || automatic || stopped || retry.head !== command.head || retry.route !== command.route)
-      throw Error("Verification needs the current failed check");
+    const retry = verificationRequest(prior, stopped);
+    if (!retry || automatic || retry.head !== command.head || retry.route !== command.route)
+      throw Error("Verification needs a failed or undelivered check");
     return {...prior, result:undefined, delegation:undefined, modelReported:undefined,
       options:{...prior.options,mode:"review",push:false},automatic:false};
   }
@@ -229,8 +231,8 @@ export function taskBranch(conversation: string) { return "t3/dearbuild-" + conv
 // attempt must never borrow a previous verification or push receipt.
 type Receipt = { status: string; workflow?: Workflow | null };
 
-export function matchesVerificationRetry(w:Workflow,current:Workflow) {
-  return !!verificationRequest(w) && !current.automatic &&
+export function matchesVerificationRetry(w:Workflow,current:Workflow,stopped=false) {
+  return !!verificationRequest(w,stopped) && !current.automatic &&
     current.stage === "verify" && current.head === w.head && current.base === w.base &&
     current.route === w.route && current.index === w.index &&
     current.guidance?.version === w.guidance?.version &&
@@ -239,7 +241,7 @@ export function matchesVerificationRetry(w:Workflow,current:Workflow) {
     JSON.stringify(current.options) === JSON.stringify({...w.options,mode:"review",push:false});
 }
 
-// Walk only consecutive failed checks. Each one must be the same review of
+// Walk only consecutive failed or unsent checks. Each must be the same review of
 // the same commit, followed by an owner request with automatic push off.
 function verificationHistory(previous: readonly Receipt[], current: Workflow) {
   let end = previous.length;
@@ -247,8 +249,9 @@ function verificationHistory(previous: readonly Receipt[], current: Workflow) {
   while (end && previous[end-1].workflow?.stage === "verify") {
     const prior = previous[--end];
     const w = prior.workflow;
-    if (prior.status !== "answered" || !w || !matchesVerificationRetry(w,current)) return;
-    failures.push(w.result!);
+    const stopped=prior.status==="blocked";
+    if ((!stopped && prior.status !== "answered") || !w || !matchesVerificationRetry(w,current,stopped)) return;
+    if (!stopped) failures.push(w.result!);
     current = w;
   }
   return {end, failures:failures.reverse(), first:current};
@@ -312,10 +315,11 @@ function checkedSequence(turns: readonly Receipt[], stage: "push" | "ship") {
         (last.modelPlan && w.route !== last.modelPlan.steps[i].route) ||
         nextCommand(w)?.stage !== (i === edits.length - 1 ? "verify" : "implement"))) return;
   const planned = executionChecks(previous, verified);
-  if (history.failures.length && (!planned || last.automatic || last.options.push ||
+  const retries=previous.length-history.end;
+  if (retries && (!planned || last.automatic || last.options.push ||
       JSON.stringify(last.options)!==JSON.stringify(verified.options))) return;
   return { head: last.head, base: last.base, edits: edits.map(w => w.result!), ...(planned && {planned}),
-    ...(history.failures.length && {failures:history.failures}),
+    ...(retries && {retries}), ...(history.failures.length && {failures:history.failures}),
     route: verified.route, fresh: verified.delegation === "confirmed", checks: verified.result!.checks };
 }
 export function pushCheck(turns: readonly Receipt[]) {

@@ -6,6 +6,8 @@ DearBuild helps a team explain a decision once. A later agent can find the goal,
 
 ## Candidate checkpoint · 23 December 2026
 
+[Run planned checks](2026-12-23-dearbuild/plan-checks.md#recover-an-unsent-verification) lets the owner start verification when the Mac stopped before receiving the prompt. The local candidate preserves the existing edit and requires separate push approval. An uncertain delivery stays blocked.
+
 The [owner request check](2026-12-20-dearbuild/association-next-route.md#pin-corrections-and-routing-feedback) now distinguishes pin corrections and routing feedback from ordinary filing and routing. The local candidate preserves separate permissions. It does not enable these actions in production.
 
 [Check a filing after a Library change](2026-12-22-dearbuild/library-feature-work.md#check-a-filing-after-a-library-change) in Saved comments. The local candidate checks the original link and the other choices before it shows guidance or work. The owner can reuse the previous details and confirm a new revision. Earlier filings stay in history.

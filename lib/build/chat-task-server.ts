@@ -95,13 +95,18 @@ type Row = { product?: {id:string;revision:number}; threadId: string; updated: D
 
 function verificationFor(edit: Workflow, value: unknown) {
   const attempts = Array.isArray(value) ? value : [[1,value]];
-  let v:Workflow|undefined;
+  let prior:Workflow|undefined, v:Workflow|undefined;
+  let unsent=false;
   for (const [i,pair] of attempts.entries()) {
-    if (!Array.isArray(pair) || pair.length !== 2 || pair[0] !== i+1) break;
+    if (!Array.isArray(pair) || (pair.length !== 2 && pair.length !== 3) || pair[0] !== i+1) break;
+    const status=pair.length===2 ? "answered" : pair[2];
     const next=workflow.safeParse(pair[1]).data;
-    if (next?.stage !== "verify" || !next.result || !edit.base || next.base !== edit.base ||
-        next.head !== edit.head || (v && !matchesVerificationRetry(v,next))) break;
-    v=next;
+    if (next?.stage !== "verify" || !edit.base || next.base !== edit.base ||
+        next.head !== edit.head || (prior && !matchesVerificationRetry(prior,next,unsent))) break;
+    if (status==="answered" && next.result) v=next;
+    else if (status!=="blocked" || next.result) break;
+    prior=next;
+    unsent=status==="blocked";
   }
   if (!v?.result) return;
   const outcome: "failed" | "unconfirmed" | "passed" = !v.result.ok ? "failed" : missingChildEvidence(v) ? "unconfirmed" : "passed";

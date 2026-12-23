@@ -209,14 +209,14 @@ function changeRows(tx: Tx, o: Identity, includeChecks: boolean, history?: { app
     SELECT "threadId", updated, app, workflow
       ${history?.product ? Prisma.sql`, jsonb_build_object('id',"productId",'revision',revision) AS product` : Prisma.empty}
       ${includeChecks ? Prisma.sql`, CASE WHEN edit.workflow->>'stage'='implement' THEN (
-        SELECT jsonb_agg(jsonb_build_array(v.ordinal-edit.ordinal,v.workflow) ORDER BY v.ordinal)
+        SELECT jsonb_agg(jsonb_build_array(v.ordinal-edit.ordinal,v.workflow,v.status) ORDER BY v.ordinal)
         FROM "BuildChatTurn" v
         WHERE v."threadId"=edit."threadId" AND v.ordinal>edit.ordinal AND v.ordinal<=${conversationLimit}
           AND ${scope(o)} AND v."accountVersion"=edit."accountVersion" AND v.app=edit.app
-          AND v.policy=edit.policy AND v."t3Thread"=edit."t3Thread"
-          AND v."taskAccess" IS NOT DISTINCT FROM edit."taskAccess"
+          AND v.policy=edit.policy AND ((v.status='answered' AND v."t3Thread"=edit."t3Thread"
+            AND v."taskAccess" IS NOT DISTINCT FROM edit."taskAccess") OR ${unsentVerification()})
           AND v."productId" IS NOT DISTINCT FROM edit."productId" AND v.revision IS NOT DISTINCT FROM edit.revision
-          AND v.status='answered' AND v.workflow->>'stage'='verify'
+          AND v.workflow->>'stage'='verify'
           AND v.workflow->>'head'=edit.workflow->>'head'
           AND v.workflow->>'base'=edit.workflow->>'base'
       ) END AS verifier` : Prisma.empty}
@@ -271,8 +271,9 @@ function transition(input: Send, previous: Turn | undefined, choices: Route[], a
       : input.question === message);
   }
   const stopped = previous?.status === "blocked";
-  if (stopped) requireCurrent(!automatic && !previous.t3Thread && !previous.t3Run &&
-    input.task.stage === "plan" && input.task.reviseFrom);
+  if (stopped) requireCurrent(!automatic && previous.t3Thread===null && previous.t3Run===null &&
+    ((input.task.stage === "plan" && input.task.reviseFrom) ||
+      (input.task.stage==="verify" && input.task.recheck && previous.answer===null && previous.taskAccess===null)));
   let w: Workflow;
   try { w = advance(input.task, previous?.workflow ? workflow.parse(previous.workflow) : undefined, automatic, stopped); }
   catch { throw new ChatConflict(); }
@@ -442,6 +443,13 @@ async function planSpan(tx: Tx, owner: Identity, threadId: string, last: number)
   return plan ? last - plan.ordinal + 1 : 0;
 }
 
+// A preflight claim can exist without permission to send. Only a blocked
+// verification with no prompt release or response may lack a remote receipt.
+function unsentVerification() {
+  return Prisma.sql`(v.status='blocked' AND v.workflow->>'stage'='verify' AND v."t3Thread" IS NULL
+    AND v."t3Run" IS NULL AND v."taskAccess" IS NULL AND v.answer IS NULL AND NOT (v.workflow ? 'result'))`;
+}
+
 // Recheck the uninterrupted edit sequence both when queuing a handoff and
 // before releasing the prompt. A missing receipt must not undo verification.
 async function matchesHandoff(tx: Tx, owner: Identity, threadId: string, last: number,
@@ -449,18 +457,20 @@ async function matchesHandoff(tx: Tx, owner: Identity, threadId: string, last: n
   const minimum = task.steps.length + (task.stage === "ship" ? 2 : 1) + Number(!!task.modelPlan);
   const count = task.modelPlan ? await planSpan(tx,owner,threadId,last) : minimum;
   if (!task.head || !task.base || !task.steps.length || count < minimum || count > conversationLimit) return false;
-  const rows = await tx.$queryRaw<Pick<Turn,"ordinal"|"t3Thread"|"t3Run"|"status"|"workflow"|"answer"|"productId"|"revision">[]>`
-    SELECT ordinal,"t3Thread","t3Run",status,workflow,answer,"productId",revision FROM "BuildChatTurn"
+  const rows = await tx.$queryRaw<(Pick<Turn,"ordinal"|"t3Thread"|"t3Run"|"status"|"workflow"|"answer"|"productId"|"revision"> & {unsent:boolean})[]>`
+    SELECT ordinal,"t3Thread","t3Run",status,workflow,answer,"productId",revision,${unsentVerification()} AS unsent FROM "BuildChatTurn" v
     WHERE ${scope(owner)} AND "threadId"=${threadId}::uuid AND "accountVersion"=${owner.accountVersion}
       AND app=${app} AND policy=${policy} AND ordinal<=${last}
     ORDER BY ordinal DESC LIMIT ${count} FOR SHARE`;
   const thread = remote ?? rows[0]?.t3Thread;
-  if (!thread || rows.length !== count ||
-      rows.some((row,i) => row.ordinal !== last-i || row.t3Thread !== thread || !row.t3Run ||
+  const delivered=rows.filter(row=>!row.unsent);
+  if (!thread || rows.length !== count || delivered.length < minimum ||
+      rows.some((row,i) => row.ordinal !== last-i || (!row.unsent && (row.t3Thread !== thread || !row.t3Run)) ||
         row.productId !== rows[0].productId || row.revision !== rows[0].revision) ||
-      new Set(rows.map(row => row.t3Run)).size !== count) return false;
+      new Set(delivered.map(row => row.t3Run)).size !== delivered.length) return false;
   const receipts = rows.reverse().map(row => ({status:row.status,workflow:workflow.safeParse(row.workflow).data}));
-  if (task.modelPlan && receipts.some(({workflow:w},i) => !w?.result || reportText(w.result)!==rows[i].answer)) return false;
+  if (task.modelPlan && receipts.some(({workflow:w},i) => !w ||
+      (!rows[i].unsent && (!w.result || reportText(w.result)!==rows[i].answer)))) return false;
   const proof = task.stage === "ship" ? releaseCheck(receipts) : pushCheck(receipts);
   if (!proof || proof.head !== task.head || proof.base !== task.base || (task.modelPlan && !proof.planned)) return false;
   // Both enqueue and prompt release pass here. A keeper may have published
@@ -510,19 +520,22 @@ async function readExecutionChecks(tx: Tx, turn: Turn, remote: string, access?: 
   const count = task.stage === "verify" ? await planSpan(tx,turn,turn.threadId,turn.ordinal-1) : 1 + task.index;
   requireCurrent(count > 0 && count <= conversationLimit);
   const rows = await tx.$queryRaw<Pick<Turn,"ordinal"|"t3Run"|"answer"|"workflow"|"status">[]>`
-    SELECT ordinal,"t3Run",answer,workflow,status FROM "BuildChatTurn"
+    SELECT ordinal,"t3Run",answer,workflow,status FROM "BuildChatTurn" v
     WHERE ${scope(turn)} AND "threadId"=${turn.threadId}::uuid AND "accountVersion"=${turn.accountVersion}
-      AND policy=${turn.policy} AND app=${turn.app} AND "t3Thread"=${remote}
+      AND policy=${turn.policy} AND app=${turn.app}
       AND "productId" IS NOT DISTINCT FROM ${turn.productId}
       AND revision IS NOT DISTINCT FROM ${turn.revision}
-      AND ("taskAccess"=${access ?? null} OR ("taskAccess" IS NULL AND ${access !== "full-access"}))
+      AND (("t3Thread"=${remote} AND status='answered'
+        AND ("taskAccess"=${access ?? null} OR ("taskAccess" IS NULL AND ${access !== "full-access"})))
+        OR ${unsentVerification()})
       AND ordinal BETWEEN ${turn.ordinal - count} AND ${turn.ordinal - 1}
     ORDER BY ordinal FOR SHARE`;
-  requireCurrent(rows.length === count && new Set(rows.map(row => row.t3Run)).size === count);
+  const delivered=rows.filter(row=>row.status==="answered");
+  requireCurrent(rows.length === count && new Set(delivered.map(row => row.t3Run)).size === delivered.length);
   const receipts = rows.map((row,i) => {
     const saved = workflow.safeParse(row.workflow).data;
-    requireCurrent(row.ordinal === turn.ordinal - count + i && row.t3Run && saved?.result &&
-      reportText(saved.result) === row.answer);
+    requireCurrent(row.ordinal === turn.ordinal - count + i && saved && (row.status==="blocked" ||
+      (row.t3Run && saved.result && reportText(saved.result) === row.answer)));
     return {status:row.status,workflow:saved};
   });
   const checks = executionChecks(receipts,task);
@@ -651,7 +664,8 @@ async function enqueue(tx: Tx, o: Identity, config: Policy, input: Send, evidenc
   }
   // Retire an expired reservation under the same row lock as the relay.
   // Never recover a released or uncertain turn, even if its heartbeat expired.
-  if (last?.status === "queued" && input.task?.stage === "plan" && input.task.reviseFrom) {
+  const recheck = input.task?.stage==="verify" && input.task.recheck;
+  if (last?.status === "queued" && ((input.task?.stage === "plan" && input.task.reviseFrom) || recheck)) {
     const retired = await tx.$executeRaw`UPDATE "BuildChatTurn" SET status='blocked'
       WHERE id=${last.id}::uuid AND claim IS NULL AND "t3Thread" IS NULL
         AND created < clock_timestamp()-interval '2 minutes'`;
@@ -668,9 +682,14 @@ async function enqueue(tx: Tx, o: Identity, config: Policy, input: Send, evidenc
       isDeepStrictEqual(taskDefaults.parse(saved.record.settings).models,task.options.models));
   }
   if (task) requireCurrent(subagents || !requiresSubagents(task));
-  if (task && input.task?.stage === "verify" && input.task.recheck) {
-    requireCurrent(last?.t3Thread && last.accountVersion === o.accountVersion);
-    await readExecutionChecks(tx,{...last,ordinal:last.ordinal+1,workflow:task},last.t3Thread,last.taskAccess ?? undefined);
+  if (task && recheck) {
+    requireCurrent(last && last.accountVersion === o.accountVersion);
+    const [bound]=last.status==="blocked" ? await tx.$queryRaw<Pick<Turn,"t3Thread"|"taskAccess">[]>`
+      SELECT "t3Thread","taskAccess" FROM "BuildChatTurn"
+      WHERE ${scope(o)} AND "threadId"=${input.threadId}::uuid AND status='answered'
+      ORDER BY ordinal DESC LIMIT 1 FOR SHARE` : [last];
+    requireCurrent(bound?.t3Thread);
+    await readExecutionChecks(tx,{...last,ordinal:last.ordinal+1,workflow:task},bound.t3Thread,bound.taskAccess ?? undefined);
   }
   if (task?.stage === "push" || task?.stage === "ship") {
     const matches = await matchesHandoff(tx, o, input.threadId, last.ordinal, config.policy, input.app, task);
@@ -721,7 +740,7 @@ async function enqueue(tx: Tx, o: Identity, config: Policy, input: Send, evidenc
     if (automatic) return;
     throw new ChatConflict();
   }
-  if (last) requireCurrent((last.status === "answered" || last.status === "blocked" && task?.revising) && last.ordinal < conversationLimit && (task || last.model === input.model) &&
+  if (last) requireCurrent((last.status === "answered" || last.status === "blocked" && (task?.revising || recheck)) && last.ordinal < conversationLimit && (task || last.model === input.model) &&
     last.app === input.app && last.policy === config.policy &&
     (!input.product || (last.productId === input.product.id && last.revision === input.product.revision)));
   requireCurrent(await productCurrent(tx, { projectId: o.projectId, productId, revision, app: input.app }, choice));
@@ -1115,7 +1134,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
     const productOutdated = detail === "v2" && item?.productId && item.productRevision &&
       !await productCurrent(tx,{projectId:project,productId:item.productId,revision:item.productRevision,app:item.app});
     let change: ContextChange | undefined;
-    if (newest && latest?.guidance && latest.result && latest.stage !== "ship" && item) {
+    if (newest && latest?.guidance && (latest.result || (canReplan && latest.stage==="verify")) && latest.stage !== "ship" && item) {
       if (productOutdated || !await currentContext(tx, o, item.id, item.app, item.productId, newest.evidence, latest.guidance.version,
         "check", detail === "v2" && newest.status === "answered" ? reason => {
           if (reason.kind !== "commits" || showCommits) change = reason;

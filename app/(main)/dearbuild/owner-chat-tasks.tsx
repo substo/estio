@@ -140,19 +140,20 @@ export function TaskAction({ chooseIn, products, w, choices, profile, disabled, 
   const hasRoom = (command: Command) => thread.turns.length + turnsNeeded(advance(command, w, false, stopped)) <= conversationLimit;
   const limit = <p role="status">This chat has too few turns left to finish that plan. Start a new task from Home.</p>;
   const latest=thread.turns.at(-1);
-  const failedChecks = w.stage==="verify" && w.result?.ok===false && latest?.status==="answered"
+  const unsent = stopped && latest?.canReplan && latest.status==="blocked";
+  const plannedChecks = w.stage==="verify" && (unsent || (w.result?.ok===false && latest?.status==="answered"))
     ? executionChecks(thread.turns.slice(0,-1), w) : undefined;
-  const retry = failedChecks && !stopped && !(directOnly && w.options.independent) ? verificationRequest(w) : undefined;
+  const retry = plannedChecks && !(directOnly && w.options.independent) ? verificationRequest(w,unsent) : undefined;
   const action = stopped ? null : next && !hasRoom(next) ? limit : <NextAction {...{w, choices, disabled, submit, decline, thread, directOnly}} />;
-  const review = failedChecks && <details className="text-sm [overflow-wrap:anywhere]">
+  const review = plannedChecks && <details className="text-sm [overflow-wrap:anywhere]">
     <summary className="cursor-pointer">Compare with planned checks</summary>
-    <p className="whitespace-pre-wrap pt-1">{failedChecks}</p>
+    <p className="whitespace-pre-wrap pt-1">{plannedChecks}</p>
   </details>;
   const checkAgain = retry && hasRoom(retry) && <div className="space-y-2 text-sm">
-    <p>Repeat the checks on <code>{retry.head.slice(0,12)}</code> with {routeLabel(retry.route)}.
+    <p>{unsent ? "Run the planned checks" : "Repeat the checks"} on <code>{retry.head.slice(0,12)}</code> with {routeLabel(retry.route)}.
       {" "}{w.options.independent && "A fresh reviewer will run them. "}No edits. Push needs separate approval.</p>
     <FormButton size="sm" disabled={disabled || !choices.includes(retry.route)}
-      onClick={() => submit(retry)}>Verify again</FormButton>
+      onClick={() => submit(retry)}>{unsent ? "Run planned checks" : "Verify again"}</FormButton>
     {!choices.includes(retry.route) && <p role="status">The verification model is unavailable.</p>}
   </div>;
   const unconfirmed = thread.turns.at(-1)?.status === "uncertain";
@@ -205,7 +206,7 @@ export function TaskAction({ chooseIn, products, w, choices, profile, disabled, 
     return <>{action}{review}{!next && <p role="status">Reconnect the fresh reviewer to continue this task.</p>}</>;
   if (!request) return action;
   if (!hasRoom(request)) return <>{action}{review}{checkAgain}{(!next || hasRoom(next)) && limit}</>;
-  const unsentWork = stopped && latest?.canReplan && (w.stage === "implement" || w.stage === "verify");
+  const unsentWork = unsent && (w.stage === "implement" || w.stage === "verify");
   if (!editing) return <div className="space-y-2">
     {action}
     {review}
@@ -266,7 +267,7 @@ export function TaskAction({ chooseIn, products, w, choices, profile, disabled, 
 function HandoffSummary({ thread, proof, deploying }: {
   thread: Thread; proof: NonNullable<ReturnType<typeof releaseCheck>>; deploying:boolean;
 }) {
-  const earlier = thread.turns.slice(0,-proof.edits.length-(proof.failures?.length ?? 0)-(deploying ? 2 : 1)).flatMap(({status,workflow:w}) =>
+  const earlier = thread.turns.slice(0,-proof.edits.length-(proof.retries ?? 0)-(deploying ? 2 : 1)).flatMap(({status,workflow:w}) =>
     status==="answered" && w?.stage==="implement" && w.result?.ok && w.head && w.base===proof.base
       ? [{head:w.head,what:w.result.what}] : []);
   return <section aria-label={deploying ? "Release review" : "Push review"} className="min-w-0 space-y-2 [overflow-wrap:anywhere]">

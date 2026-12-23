@@ -1156,6 +1156,7 @@ function Turn({ turn, conversation, progress, products, refresh, stepRef, outdat
                 "Waiting for your answer in this conversation." : "Waiting for T3 to continue.") :
               <NativeRequest key={title} title={title}/>
             : turn.status === "sending" && progress ? progress
+            : turn.canReplan && turn.workflow?.stage==="verify" ? "T3 did not receive the verification request. The recorded edit has no new check result."
             : turn.canReplan ? "T3 did not receive this step. You can request a new plan in this chat."
             : turn.status==="blocked" && turn.workflow?.stage==="plan" && !turn.workflow.head
               ? "This request stopped before delivery to T3." : turnStatus[turn.status]}</p>

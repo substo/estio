@@ -10,7 +10,7 @@ import { runChatPoll } from "../../../scripts/build/owner-chat-bridge";
 import { offlineTaskRef, taskRepo } from "../../../scripts/build/chat-task-repo.test.fixture";
 import { taskWorkspace } from "./owner-task.test.fixture";
 
-export async function phoneRelease(t: TestContext, bin: string, scenario: "late-revoked" | "late-waiting" | "late-read" | "late-result" | "review" | "failed-handoff" | "lost-reply" | "auto" | "recovery" | "model-setup" | "unusable-plan" | "unusable-verification" | "verify-again" | "external" | "queued-publication" | "interrupt" | "late-stop" | "swapped-stop" | "stop-edit" | "stop-verify" | "branch-recovered" | "branch-mismatch" | "branch-outage") {
+export async function phoneRelease(t: TestContext, bin: string, scenario: "late-revoked" | "late-waiting" | "late-read" | "late-result" | "review" | "failed-handoff" | "lost-reply" | "auto" | "recovery" | "model-setup" | "verify-setup" | "unusable-plan" | "unusable-verification" | "verify-again" | "external" | "queued-publication" | "interrupt" | "late-stop" | "swapped-stop" | "stop-edit" | "stop-verify" | "branch-recovered" | "branch-mismatch" | "branch-outage") {
   const failed = scenario === "failed-handoff";
   const recovery = scenario === "recovery";
   const lostReply = scenario === "lost-reply";
@@ -22,7 +22,7 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "late-
   const badVerification = scenario === "unusable-verification" || recheck;
   const checkBranch = scenario.startsWith("branch-");
   const lateRead=scenario==="late-revoked" || scenario==="late-read" || scenario==="late-waiting";
-  const automatic = checkBranch || lateRead || scenario === "late-result" || scenario === "auto" || stopMode || unusable || badVerification;
+  const automatic = scenario === "verify-setup" || checkBranch || lateRead || scenario === "late-result" || scenario === "auto" || stopMode || unusable || badVerification;
   let beats=0;
   const stops:string[][]=[];
   const { session, post, relay, secret, db, web, sql } = await taskWorkspace(t, bin);
@@ -36,7 +36,7 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "late-
   const baseline = git("-C", root, "rev-parse", "HEAD");
   const projectId = "test-project", threadId = "private-thread";
   const models = ["gpt-6.2-sol","gpt-6.3-astra"];
-  const full = checkBranch || lateRead || scenario === "late-result" || scenario === "review" || scenario === "auto" || scenario === "model-setup" || badVerification;
+  const full = scenario === "verify-setup" || checkBranch || lateRead || scenario === "late-result" || scenario === "review" || scenario === "auto" || scenario === "model-setup" || badVerification;
   const runtimeMode = full ? "full-access" : "approval-required";
   const config = {root, checkout, directory, projectId, tasks:true, models, fullAccess:full,
     interrupt:stopMode ? async (...ids:string[]) => {
@@ -429,6 +429,58 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "late-
     return;
   }
   assert.equal(await poll(),true);
+  if (scenario==="verify-setup") {
+    const head=git("-C",tree,"rev-parse","HEAD");
+    assert.notEqual(head,baseline);
+    await assert.rejects(runChatPoll(config,async (tool,args)=>{
+      const result=await call(tool,args);
+      if(tool==="t3_thread_configure" && args.modelSelection) throw Error("Lost verification setup");
+      return result;
+    },relay,secret),/Lost verification setup/);
+    const blocked=await db.buildChatTurn.findFirstOrThrow({where:{threadId:id,ordinal:3}});
+    assert.partialDeepStrictEqual(blocked,{status:"blocked",answer:null,t3Thread:null,t3Run:null,
+      workflow:{stage:"verify",options:{push:true}}});
+    assert.equal(await poll(),false);
+    assert.equal(sent.length,2);
+    await page.clock.runFor(3500);
+    const resume=button("Run planned checks");
+    await resume.waitFor({timeout:5000});
+    assert.equal(await button("Push task branch").count(),0);
+    const attempt={action:"send",threadId:id,turnId:randomUUID(),previous:blocked.id,app:"estio",
+      model:models[0],product:null,question:blocked.question};
+    const check={stage:"verify",route:"sol-high",head,recheck:true};
+    for (const task of [{...check,head:baseline},{...check,route:"sol-low"},{stage:"push",head}])
+      assert.equal((await post({...attempt,task},"v3")).status,409);
+    // A held browser tab must never override a later delivery record.
+    sql("-c",`UPDATE "BuildChatTurn" SET status='uncertain' WHERE id='${blocked.id}'`);
+    assert.equal((await post({...attempt,task:check},"v3")).status,409);
+    sql("-c",`UPDATE "BuildChatTurn" SET status='blocked' WHERE id='${blocked.id}'`);
+    assert.equal(await db.buildChatTurn.count(),3);
+    const request=page.waitForRequest(r=>r.url().endsWith("/api/build/owner-chat") &&
+      r.postDataJSON()?.task?.recheck===true,{timeout:5000});
+    await resume.press("Enter");
+    await page.getByText("Waiting for the Mac…").waitFor({timeout:5000});
+    const body=(await request).postDataJSON();
+    assert.deepEqual(body.task,{stage:"verify",route:"sol-high",head,recheck:true});
+    assert.equal((await post(body,"v3")).status,200);
+    assert.equal((await post({...body,turnId:randomUUID()},"v3")).status,409);
+    assert.equal(await poll(),true);
+    assert.equal(await poll(),false);
+    assert.equal(launches,1);
+    assert.equal(sent.length,3);
+    assert.equal(git("-C",tree,"rev-parse","HEAD"),head);
+    assert.deepEqual(await db.buildChatTurn.findUnique({where:{id:blocked.id}}),blocked);
+    await page.clock.runFor(3500);
+    await button("Continue in Chats").click({timeout:5000});
+    const review=page.getByRole("region",{name:"Push review"});
+    await review.getByText(results[2].checks,{exact:true}).waitFor({timeout:5000});
+    assert.equal(await review.getByText(/Earlier edits in this task|Earlier failed checks/).count(),0);
+    assert.equal(await button("Push task branch").count(),1);
+    const snapshot=chatSnapshot.parse(await (await post({action:"list"},"v2")).json());
+    assert.deepEqual(snapshot.changes!.find(c=>c.thread===id)?.verification,{outcome:"passed",checks:results[2].checks});
+    assert.equal(await db.buildChatTurn.count(),4);
+    return;
+  }
   if (badVerification && !recheck) {
     const head=git("-C",tree,"rev-parse","HEAD");
     assert.notEqual(head,baseline);

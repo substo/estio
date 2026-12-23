@@ -58,6 +58,38 @@ test("Only an owner can repeat a completed failed check on the approved model an
   assert.equal(nextCommand(complete(next,next.head!)),undefined);
 });
 
+test("Only an unsent verification can lack a report before an owner recheck",()=>{
+  const command=verificationRequest(verify,true)!;
+  assert.ok(command);
+  assert.throws(()=>advance(command,verify));
+  assert.throws(()=>advance(command,verify,true,true));
+  assert.throws(()=>advance({...command,head:first},verify,false,true));
+  assert.throws(()=>advance({...command,route:"sol-low"},verify,false,true));
+  for (const w of [verified,changed,{...verify,paused:true},{...verify,modelReported:true},
+    {...verify,delegation:"confirmed"},{...verify,guidanceChanged:true},{...verify,waiting:true}] as Workflow[])
+    assert.equal(verificationRequest(w,true),undefined);
+  const blocked={status:"blocked",workflow:verify};
+  const retry=advance(command,verify,false,true);
+  const passed=complete(retry,verify.head!);
+  const previous=[...sequence,blocked];
+  assert.equal(executionChecks(previous,retry),tests);
+  const proof=pushCheck([...previous,receipt(passed)])!;
+  assert.equal(proof.retries,1);
+  assert.equal(proof.failures,undefined);
+  assert.equal(releaseCheck([...previous,receipt(passed),receipt(pushed)])?.planned,tests);
+  for (const status of ["queued","sending","uncertain","answered"]) {
+    const invalid=[...sequence,{...blocked,status}];
+    assert.equal(executionChecks(invalid,retry),undefined);
+    assert.equal(pushCheck([...invalid,receipt(passed)]),undefined);
+  }
+  const failed={...passed,result:{...passed.result!,ok:false}};
+  const mixed=[...previous,receipt(failed),{...blocked,workflow:retry},receipt(passed)];
+  assert.equal(pushCheck(mixed)?.retries,3);
+  assert.equal(pushCheck(mixed)?.failures?.length,1);
+  assert.equal(pushCheck([...previous,receipt({...passed,automatic:true})]),undefined);
+  assert.equal(pushCheck([...previous,receipt({...passed,base:"f".repeat(40)})]),undefined);
+});
+
 test("Push and release retain every failed verification without borrowing a receipt",()=>{
   const failed:Workflow={...verified,result:{...verified.result!,ok:false}};
   const request=verificationRequest(failed)!;
