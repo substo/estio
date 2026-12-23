@@ -105,7 +105,7 @@ with tempfile.TemporaryDirectory(prefix="dearbuild-suite.", dir="/tmp") as direc
       "incremental":false,"noEmit":true},"include":["tests/dearbuild-review-runtime/*.ts",
       "lib/build/serving-review-evidence.db.test.ts","lib/build/review-publication-admission.db.test.ts",
       "middleware.ts","app/api/build/review/route.ts","app/api/build/product-memory/route.ts","scripts/build/review-forward.test.ts",
-      "scripts/build/review-session.ts",
+      "scripts/build/review-session.ts","scripts/build/review-wire.test.ts",
       "tests/dearbuild-ingress/delivery/reserved*.fixture.ts*","lib/ops/process-diagnostics.ts"]}''')
     run("node_modules/typescript/bin/tsc", "-p", "focused.json", "--pretty", "false")
     def check(entry):
@@ -113,26 +113,9 @@ with tempfile.TemporaryDirectory(prefix="dearbuild-suite.", dir="/tmp") as direc
 
     if signed_browser:
         env["REVIEW_BROWSER_SIGNED"] = "1"
-        def bundle(output):
+        if session:
             subprocess.run(["node_modules/.bin/esbuild", "scripts/build/review-session.ts", "--platform=node",
-                            "--bundle", "--format=cjs", "--outfile=" + output], env=env, check=True)
-        if session:
-            bundle("strict.cjs")
-        # Typecheck the original sources before changing either test port.
-        signer = root / "scripts/build/review-wire.ts"
-        original = signer.read_text()
-        if original.count("socket.localPort!==443") != 1:
-            sys.exit("Review the TLS listener port check")
-        signer.write_text(original.replace("socket.localPort!==443",
-                          "socket.localPort!==Number(process.env.REVIEW_TEST_TLS_PORT)"))
-        if session:
-            # Only the disposable copy can use a nonprivileged local port.
-            entry = Path("scripts/build/review-session.ts")
-            source = entry.read_text()
-            if source.count("bound.port === 443") != 1:
-                sys.exit("Review the private listener check")
-            entry.write_text(source.replace("bound.port === 443", "bound.port === Number(process.env.REVIEW_TEST_TLS_PORT)"))
-            bundle("session.cjs")
+                            "--bundle", "--format=cjs", "--outfile=session.cjs"], env=env, check=True)
             env["REVIEW_SESSION_SIGNED"] = "1"
         if signed_guidance:
             env["REVIEW_GUIDANCE_SIGNED"] = "1"

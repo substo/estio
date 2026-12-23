@@ -88,3 +88,22 @@ test("capture complete bytes only once and honor withdrawal during upload",async
   await assert.rejects(last);
   await assert.rejects(intake.receive(source(input)));
 });
+
+test("only the private listener accepts the fixed loopback port and the public Estio authority", async () => {
+  function request(changes: Record<string, unknown> = {}, host = "estio.co") {
+    const fields = { localPort: 18443, localAddress: "127.0.0.1", remoteAddress: "127.0.0.1",
+      servername: "estio.co", ...changes };
+    const tls = Object.defineProperties(new TLSSocket(new Socket(), { isServer: true }),
+      Object.fromEntries(Object.entries(fields).map(([field, value]) => [field, { value }])));
+    return source({ ...input, socket: tls, rawHeaders: ["Host", host] });
+  }
+  const intake = reviewIntake(line, 3001, privateKey, () => true, "private");
+  await assert.rejects(issue().receive(request()));
+  for (const fields of [{ localPort: 443 }, { localPort: 18444 }, { localAddress: "0.0.0.0" },
+    { remoteAddress: "127.0.0.2" }, { remoteAddress: undefined }, { servername: "substo.com" }]) {
+    await assert.rejects(intake.receive(request(fields)));
+  }
+  await assert.rejects(intake.receive(request({}, "estio.co:18443")));
+  const { token } = await intake.receive(request());
+  assert.ok(verifyWire(verifier, token, ["Host", "estio.co"], "GET https://estio.co/dearbuild", 3001, Date.now()));
+});

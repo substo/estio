@@ -5,7 +5,7 @@ import { request, type IncomingMessage, type ServerResponse } from "node:http";
 import { isIP } from "node:net";
 import { pipeline } from "node:stream/promises";
 import { digest, wireHeader } from "../../lib/auth/review-wire";
-import { directReviewFields, readDirectBody, reviewIntake } from "./review-wire";
+import { directReviewFields, readDirectBody, reviewIntake, type ReviewTransport } from "./review-wire";
 
 const unsupported = () => Error("Unsupported forwarding request");
 const received = new WeakSet<IncomingMessage>();
@@ -135,8 +135,9 @@ function applicationSize({ method, path, headers }: Source) {
   return 0;
 }
 
-export function reviewForwarder(line: string, port: 3001 | 3002, key: KeyObject, live = () => true) {
-  const intake = reviewIntake(line, port, key, live);
+export function reviewForwarder(line: string, port: 3001 | 3002, key: KeyObject, live = () => true,
+  transportMode: ReviewTransport = "direct") {
+  const intake = reviewIntake(line, port, key, live, transportMode);
   let active = true;
 
   // Separate intake from dispatch so the listener can withdraw a route
@@ -170,10 +171,10 @@ export function reviewForwarder(line: string, port: 3001 | 3002, key: KeyObject,
       try {
         if (!available(req, res) || received.has(req)) throw unsupported();
         received.add(req);
-        directReviewFields(req);
+        directReviewFields(req, transportMode);
         source = original(req);
         bytes = await readDirectBody(req, applicationSize(source));
-        directReviewFields(req);
+        directReviewFields(req, transportMode);
         if (!unchanged(req, res, source)) throw unsupported();
       } catch { return refuse(res, 400); }
       if (!active || !live()) return refuse(res, 503);

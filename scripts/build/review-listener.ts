@@ -1,7 +1,7 @@
 import type { ServerResponse } from "node:http";
 import { createServer } from "node:https";
 import { wireRecord } from "../../lib/auth/review-wire";
-import { directReviewFields } from "./review-wire";
+import { directReviewFields, type ReviewTransport } from "./review-wire";
 import type { supervisedReview } from "./review-supervisor";
 
 type Route = Pick<ReturnType<typeof supervisedReview>, "handle" | "ordinary" | "close">;
@@ -15,7 +15,8 @@ function refuse(res: ServerResponse, status: number) {
 // For an independently approved first TLS hop only. The caller owns the
 // listening socket. Signed and ordinary requests share the same supervisor.
 // Neither the address nor a destination is read from the environment.
-export function createReviewListener(tls: { cert: Buffer; key: Buffer }, route: Route) {
+export function createReviewListener(tls: { cert: Buffer; key: Buffer }, route: Route,
+  transport: ReviewTransport = "direct") {
   let stopped = false;
   const server = createServer({
     cert: tls.cert, key: tls.key, minVersion: "TLSv1.2", ALPNProtocols: ["http/1.1"],
@@ -24,7 +25,7 @@ export function createReviewListener(tls: { cert: Buffer; key: Buffer }, route: 
   }, async (req, res) => {
     if (stopped) return refuse(res, 503);
     try {
-      directReviewFields(req);
+      directReviewFields(req, transport);
     } catch { return refuse(res, 400); }
     if (!req.url?.startsWith("/") || req.url.startsWith("//") || req.url.includes("#") ||
         !["GET", "HEAD", "POST"].includes(req.method ?? "")) return refuse(res, 400);

@@ -21,11 +21,23 @@ function destination(line: string, port: number) {
   } catch { throw unsupported(); }
 }
 
+// The private session receives an unmodified TLS stream for estio.co:443
+// through the operator's loopback tunnel. Never infer this mode from a
+// request, an environment variable or an arbitrary non-standard port.
+export const privateReviewPort = 18443;
+export type ReviewTransport = "direct" | "private";
+
+function expectedSocket(socket: TLSSocket, transport: ReviewTransport) {
+  if (transport === "direct") return socket.localPort === 443;
+  return transport === "private" && socket.localPort === privateReviewPort &&
+    socket.localAddress === "127.0.0.1" && socket.remoteAddress === "127.0.0.1";
+}
+
 // Apply the same origin and internal-header checks before choosing the
 // unsigned handler. The signing path rechecks them after reading the body.
-export function directReviewFields(req: IncomingMessage) {
+export function directReviewFields(req: IncomingMessage, transport: ReviewTransport = "direct") {
   const socket=req.socket;
-  if (!(socket instanceof TLSSocket) || !socket.encrypted || socket.localPort!==443 ||
+  if (!(socket instanceof TLSSocket) || !socket.encrypted || !expectedSocket(socket, transport) ||
       !("servername" in socket) || socket.servername!=="estio.co" || req.aborted ||
       req.httpVersion!=="1.1" || req.rawHeaders.some((field,i)=>i%2===0 &&
         /^(?:forwarded|x-forwarded-|x-real-ip$|via$|cf-|cdn-loop$|trailer$|expect$|upgrade$)/i.test(field)))
@@ -33,8 +45,8 @@ export function directReviewFields(req: IncomingMessage) {
   return wireFields(req.rawHeaders);
 }
 
-function inspect(req:IncomingMessage) {
-  const fields = directReviewFields(req);
+function inspect(req:IncomingMessage, transport: ReviewTransport) {
+  const fields = directReviewFields(req, transport);
   const target=wireRecord.shape.target.parse(req.method+" https://estio.co"+req.url);
   const length=req.headers["content-length"];
   if (req.method==="GET" ? length!==undefined :
@@ -66,7 +78,8 @@ export async function readDirectBody(req: IncomingMessage, size: number) {
 // parsing. Retire the instance before a route change. The origin still
 // verifies generation and admission on every call, including old in-flight
 // requests. The operator never supplies the original path, headers or body.
-export function reviewIntake(line:string, port:3001|3002, key:KeyObject, live = () => true) {
+export function reviewIntake(line:string, port:3001|3002, key:KeyObject, live = () => true,
+  transport: ReviewTransport = "direct") {
   const route=destination(line,port);
   if (key.type!=="private" || key.asymmetricKeyType!=="ed25519") throw unsupported();
   let active=true;
@@ -75,9 +88,9 @@ export function reviewIntake(line:string, port:3001|3002, key:KeyObject, live = 
     async receive(req:IncomingMessage) {
       if (!active || !live() || req.readableDidRead || req.readableEnded || req.readableFlowing!==null || req.destroyed)
         throw unsupported();
-      const {target,fields,size}=inspect(req);
+      const {target,fields,size}=inspect(req, transport);
       const bytes = await readDirectBody(req, size);
-      const last=inspect(req);
+      const last=inspect(req, transport);
       if (!active || !live() || last.target!==target ||
           last.fields!==fields || last.size!==size) throw unsupported();
       const record=wireRecord.parse({...route,target,fields,issued:Date.now(),

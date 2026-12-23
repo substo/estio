@@ -139,6 +139,21 @@ with socket.socket(fileno=3) as control, socket.socket(fileno=4) as server:
                 with self.assertRaises(RuntimeError):
                     session["private_pipe"](fd, mode)
 
+    def test_rebind_after_server_closes_an_accepted_connection(self):
+        with session["bind_local"](0) as active:
+            address = active.getsockname()
+            active.listen()
+            active.settimeout(1)
+            with socket.create_connection(address, timeout=1) as client:
+                with active.accept()[0] as peer:
+                    peer.shutdown(socket.SHUT_WR)
+                    self.assertEqual(client.recv(1), b"")
+                    client.shutdown(socket.SHUT_WR)
+                    self.assertEqual(peer.recv(1), b"")
+        with session["bind_local"](address[1]) as replacement:
+            self.assertEqual(replacement.getsockname(), address)
+            replacement.listen()
+
     def test_bind_conflict_leaves_other_service_intact(self):
         with session["bind_local"](0) as active:
             active.listen()

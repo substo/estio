@@ -1,6 +1,7 @@
 import { randomBytes, type KeyObject } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Duplex } from "node:stream";
+import type { ReviewTransport } from "./review-wire";
 import { reviewForwarder } from "./review-forward";
 
 // Only the trusted local supervisor supplies this inherited socket pair.
@@ -10,7 +11,8 @@ const lifetimeMs = 30_000;
 const maxFrame = 33 + 1024;
 const unavailable = () => Error("Review route unavailable");
 
-export function supervisedReview(control: Duplex, port: 3001 | 3002, key: KeyObject) {
+export function supervisedReview(control: Duplex, port: 3001 | 3002, key: KeyObject,
+  transport: ReviewTransport = "direct") {
   const ready = Promise.withResolvers<boolean>();
   const closed = Promise.withResolvers<void>();
   let forwarder: ReturnType<typeof reviewForwarder> | undefined;
@@ -68,7 +70,7 @@ export function supervisedReview(control: Duplex, port: 3001 | 3002, key: KeyObj
     frame = "";
     try {
       if (!forwarder) {
-        forwarder = reviewForwarder(line, port, key, live);
+        forwarder = reviewForwarder(line, port, key, live, transport);
         original = line;
       } else if (line !== original) return close();
     } catch { return close(); }

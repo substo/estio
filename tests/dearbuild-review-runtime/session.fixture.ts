@@ -10,6 +10,7 @@ import type { Page } from "playwright";
 import type { setup } from "./database.fixture";
 import { startReported } from "./reported.fixture";
 import type { Slot } from "./runtime.fixture";
+import { privateReviewPort } from "../../scripts/build/review-wire";
 import { connectBrowser } from "./tunnel.fixture";
 
 type Runtime = Awaited<ReturnType<typeof setup>>;
@@ -40,6 +41,7 @@ export async function verifySession(t: TestContext, runtime: Runtime, slot: Slot
     const lines = createInterface({ input: operator.stdout })[Symbol.asyncIterator]();
     const port = Number((await lines.next()).value);
     assert.ok(port > 1024 && port <= 65535);
+    assert.equal(port === privateReviewPort, scenario !== "port");
     const status = await lines.next();
     if (scenario !== "valid" && scenario !== "drain") {
       assert.equal(status.done, true);

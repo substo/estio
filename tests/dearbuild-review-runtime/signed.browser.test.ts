@@ -9,7 +9,7 @@ import { architecture } from "../../lib/build/architecture-api";
 import { readFileSync } from "node:fs";
 import { request as tlsRequest } from "node:https";
 import { createReviewListener } from "../../scripts/build/review-listener";
-import type { AddressInfo } from "node:net";
+import { privateReviewPort } from "../../scripts/build/review-wire";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import type { Page } from "playwright";
@@ -77,7 +77,7 @@ operator["watch_route"](3, Path(sys.argv[1]), sys.argv[2], lambda:None, query)
     const exit = once(child, "exit");
     const wire = child.stdio[3];
     assert.ok(wire instanceof Duplex);
-    const route = supervisedReview(wire, slot, privateKey);
+    const route = supervisedReview(wire, slot, privateKey, "private");
     const stop = async () => {
       if (child.exitCode === null && child.signalCode === null) child.kill();
       await Promise.all([exit, route.closed]);
@@ -169,16 +169,14 @@ operator["watch_route"](3, Path(sys.argv[1]), sys.argv[2], lambda:None, query)
       ordinaryCount++;
       await operator.route.ordinary(req, res);
     },
-  });
+  }, "private");
   const { server } = listener;
-  server.listen(0, "127.0.0.1");
+  const port = privateReviewPort;
+  server.listen(port, "127.0.0.1");
   await once(server, "listening");
-  const port = (server.address() as AddressInfo).port;
-  process.env.REVIEW_TEST_TLS_PORT = String(port);
   t.after(() => {
     listener.close();
     server.closeAllConnections();
-    delete process.env.REVIEW_TEST_TLS_PORT;
   });
   await t.test("the direct listener rejects untrusted requests before selecting a handler", async () => {
     const probe = (path: string, headers: Record<string, string>, status: number) =>
@@ -204,6 +202,7 @@ operator["watch_route"](3, Path(sys.argv[1]), sys.argv[2], lambda:None, query)
       await probe(path, { [wireHeader]: "fixture" }, 400);
       await probe(path, { "x-forwarded-host": "estio.co" }, 400);
       await probe(path, { host: "substo.com" }, 400);
+      await probe(path, { host: "estio.co:" + port }, 400);
       await probe(path, { expect: "100-continue" }, 417);
     }
     assert.deepEqual(events, []);

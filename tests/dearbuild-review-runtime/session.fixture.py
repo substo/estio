@@ -27,7 +27,7 @@ def query(role, statement):
 
 
 supervisor = runpy.run_path("scripts/review-session.py")
-listener = supervisor["bind_local"](0)
+listener = supervisor["bind_local"](0 if scenario == "port" else supervisor["PRIVATE_REVIEW_PORT"])
 port = listener.getsockname()[1]
 print(port, flush=True)
 files = [Path(root) / name for name in ("test.pem", "test.key", "signer.der")]
@@ -36,15 +36,12 @@ if scenario == "slot":
 if scenario == "key":
     files[-1] = files[-2]
 
-# Only this temporary wrapper supplies the offline guard and the ephemeral port.
-# The real supervisor never passes the operator environment to Node.
-entry = "strict.cjs" if scenario == "port" else "session.cjs"
+# Preload the same offline connection guard without editing the session bundle.
 wrapper = Path(root) / "private-session.cjs"
-bundle = Path(entry).resolve()
+bundle = Path("session.cjs").resolve()
 wrapper.write_text(
     "if (process.env.NODE_OPTIONS || process.env.DATABASE_URL) process.exit(1);\n"
     + "require(" + json.dumps(str(Path("tests/dearbuild-review-runtime/offline.cjs").resolve())) + ");\n"
-    + f"process.env.REVIEW_TEST_TLS_PORT = '{port}';\n"
     + bundle.read_text()
 )
 

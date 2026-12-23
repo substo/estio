@@ -6,6 +6,7 @@ import { once } from "node:events";
 import { closeSync, fstatSync, readSync } from "node:fs";
 import { Socket } from "node:net";
 import { createReviewListener } from "./review-listener";
+import { privateReviewPort } from "./review-wire";
 import { supervisedReview } from "./review-supervisor";
 
 function requireInput(valid: unknown): asserts valid {
@@ -40,8 +41,8 @@ async function serve() {
   const key = material(6);
   requireInput(leaf.checkPrivateKey(createPrivateKey(key)));
 
-  const route = supervisedReview(control, slot === "3001" ? 3001 : 3002, signer);
-  const listener = createReviewListener({ cert, key }, route);
+  const route = supervisedReview(control, slot === "3001" ? 3001 : 3002, signer, "private");
+  const listener = createReviewListener({ cert, key }, route, "private");
   key.fill(0);
   const { server } = listener;
   let stopping = false;
@@ -62,7 +63,7 @@ async function serve() {
   const listening = once(server, "listening");
   server.listen({ fd: 4 });
   const bound = server.address();
-  requireInput(bound && typeof bound !== "string" && bound.address === "127.0.0.1" && bound.port === 443);
+  requireInput(bound && typeof bound !== "string" && bound.address === "127.0.0.1" && bound.port === privateReviewPort);
   await listening;
   requireInput(!stopping && server.listening && !control.destroyed);
   // Long-lived keep-alive connections must retire with the certificate.

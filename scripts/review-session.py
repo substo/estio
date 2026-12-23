@@ -18,6 +18,8 @@ import sys
 INSTALL = Path("/usr/local/lib/estio")
 BUNDLE = Path("/usr/local/lib/dearbuild-review/session.cjs")
 MATERIAL = Path("/etc/estio/dearbuild-review")
+# Only the private TLS tunnel terminates here. Public HTTPS remains on 443.
+PRIVATE_REVIEW_PORT = 18443
 SLOTS = {"3001": "blue", "3002": "green"}
 
 
@@ -30,6 +32,9 @@ def bind_local(port):
     # No port sharing, wildcard address, fallback port or change to Caddy.
     listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     try:
+        # Permit a restart after a closed connection enters TIME_WAIT.
+        # Never use SO_REUSEPORT to share an active listener.
+        listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         listener.bind(("127.0.0.1", port))
         return listener
     except BaseException:
@@ -166,7 +171,7 @@ def main():
         for sig in (signal.SIGTERM,signal.SIGINT,signal.SIGHUP):
             signal.signal(sig, withdraw)
 
-    with bind_local(443) as listener:
+    with bind_local(PRIVATE_REVIEW_PORT) as listener:
         supervise(operator, Path("/home/martin"), revision, slot,
                   lambda: installed_guard.check(token, revision), operator["production_query"],
                   listener, files, node, BUNDLE, digest, account.pw_uid, account.pw_gid, stop_with_operator)
