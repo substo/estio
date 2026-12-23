@@ -104,6 +104,8 @@ The [supervised Library listener](2026-12-21-dearbuild/reported-runtime.md#super
 
 [Share a feature](2026-12-21-dearbuild/project-service.md#share-a-feature-in-the-project-console) between two signed-in independent project consoles. Each visit checks current access. A renamed feature opens under its current name. This console runs separately from the Estio web application.
 
+The [local console checks idle windows](2026-12-21-dearbuild/project-service.md#idle-window-checks) for revoked access to visible projects and repositories. A withdrawn source closes its preview on the next check.
+
 [Earlier commits in Ask AI](2026-12-21-dearbuild/change-history.md#earlier-commits-in-ask-ai--22-december-2026) shows the release evidence available to a new question or plan. The owner can see which counts changed after a rollback. A change to an unrelated feature leaves this check intact.
 
 [Answer a subagent in DearBuild](2026-12-21-dearbuild/task-questions.md#questions-from-an-approved-subagent) during an approved implementation or independent check. The relay must identify one current child and its original supervisor. An unsupported request stays in T3. Native command permissions still require T3 Code.

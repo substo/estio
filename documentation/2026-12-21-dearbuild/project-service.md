@@ -19,12 +19,24 @@ node --import tsx scripts/build/projects/service.ts mcp
 node --import tsx scripts/build/projects/service.ts sweep
 ```
 
-- **console** requires DEARBUILD_PROJECT_LOGIN_FILE with the absolute private file path. Chrome receives local HTML, JavaScript and CSS. The process checks access on every command and locks the directory through each registration or management write. It checks the session and selected membership every 15 seconds. The window closes on failed verification. The host must also clear the file on sign-out.
+- **console** requires DEARBUILD_PROJECT_LOGIN_FILE with the absolute private file path. Chrome receives local HTML, JavaScript and CSS. The process checks access on every command and locks the directory through each registration or management write. The [idle window checks](#idle-window-checks) run every 15 seconds. The host must also clear the file on sign-out.
 - **http** listens on IPv4 loopback only. DEARBUILD_CONNECTOR_PORT selects the port. The default assigns a free port. Send signed JSON to the printed endpoint. Web origins, cookies, authorization headers and messages above 8192 bytes are refused.
 - **mcp** serves dearbuild_project_v1 over standard input and output. A harness must sign the same versioned requests as HTTP. A signature identifies the enrolled device. It cannot certify code behavior.
 - **sweep** redacts expired event payloads, including on paused projects. Schedule it separately under the console service account. It preserves receipt IDs and digests. Nothing installs a system schedule.
 
 Use the [owner checklist](project-rehearsal.md#owner-checklist) for preview, confirmation, device pairing, policy, evidence and disconnect. The first registration is paused. Real device enrollment, directory custody and operator approval remain external.
+
+## Idle window checks
+
+The local console checks the signed-in account and session before and after each request. It also checks the last displayed result every 15 seconds. A failed check closes that window and cancels its pending question. A response that has already reached the model may still finish. Reopen the console with current access. Check the original receipt before asking again.
+
+- **All projects** checks each displayed membership version and repository name. Removing and restoring a membership changes its version. A new invitation alone leaves the current form open.
+- **Preview pages** checks the selected repository, local checkout, revision and origin. An operator change to that selection invalidates the preview.
+- **Project details and exports** check the selected membership. Owner views also check the source record for the project and the reviewer directory.
+
+The access check runs in the local process. The page receives no membership version, checkout path or login credential. A withdrawal can remain visible until the next successful contact with the directory or a failed check. The window cannot retract a previous copy or export.
+
+The [idle window tests](../../scripts/build/projects/desktop.browser.test.ts) reproduced three stale displays on `de7eb1be2`. They call the same check as the timer. Chrome then verified membership renewal, source removal in both views and draft retention after a new repository appeared. The 10-file run passed all 24 checks with zero skips, including the offline Codex acceptance test. Focused strict TypeScript passed. Tests used a disposable database, synthetic accounts and a local model simulator. They did not enroll a live repository.
 
 ## Recovery
 
