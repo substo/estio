@@ -1050,7 +1050,7 @@ const turnStatus: Record<ChatTurn["status"], string> = {
   sending: "Waiting for an answer…",
   answered: "Answered",
   uncertain: "The Mac could not confirm delivery.",
-  blocked: "The Mac could not answer this question.",
+  blocked: "This request stopped before delivery to T3.",
 };
 
 function FinishLocal({head,disabled,finish,failed=false}:{head:string; disabled:boolean; finish:()=>void; failed?:boolean}) {
@@ -1203,8 +1203,8 @@ function Turn({ turn, conversation, progress, products, refresh, stepRef, outdat
               ? "This request stopped before delivery. Check the latest task and release status."
             : turn.canReplan && turn.workflow?.stage==="verify" ? "T3 did not receive the verification request. The recorded edit has no new check result."
             : turn.canReplan ? "T3 did not receive this step. You can request a new plan in this chat."
-            : turn.status==="blocked" && turn.workflow?.stage==="plan" && !turn.workflow.head
-              ? "This request stopped before delivery to T3." : turnStatus[turn.status]}</p>
+            : turn.status==="blocked" && !turn.workflow
+              ? "T3 did not receive this question. You can ask again from Home." : turnStatus[turn.status]}</p>
           {turn.status === "sending" && progress === delayedTaskLabel && <p role="status">
             The task may still be running. Do not send it again. This chat checks for updates when the Mac reconnects.
           </p>}

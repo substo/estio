@@ -465,4 +465,38 @@ test("Bundled Mac preflight reads T3 metadata and checks the web release without
     assert.deepEqual(calls,["t3_project_list","orchestrator_capabilities"]);
     for(const value of [sampleToken,secret,scratch,origin]) assert.ok(!(stdout+stderr).includes(value));
   }
+  await t.test("relay errors identify the failed operation without recording private data",async () => {
+    writeFileSync(stub,`
+      Object.defineProperty(process,"platform",{value:"darwin"});
+      globalThis.fetch=async (url,options)=>{
+        const secret=process.env.DEARBUILD_CHAT_RELAY_SECRET;
+        if(url!=="https://estio.co/api/build/chat-relay" || JSON.parse(options.body).action!=="poll")
+          return new Response(null,{status:400});
+        if (process.env.FAULT==="network") throw new Error(secret);
+        if (process.env.FAULT==="json") return new Response(secret+" private reply");
+        return new Response(secret,{status:503,statusText:secret});
+      };
+    `);
+    for (const [fault,reason] of [
+      ["network","web poll (connection failed)"], ["json","web poll (invalid response)"],
+      ["service","web poll (HTTP 503)"], ["config","relay configuration"],
+    ]) {
+      await assert.rejects(promisify(childProcess.execFile)(process.execPath,["--require",stub,bundle,"--once"],{
+        cwd:scratch,timeout:20000,encoding:"utf8",env:{
+          NODE_ENV:"test",PATH:process.env.PATH,HOME:home,GIT_ALLOW_PROTOCOL:"",FAULT:fault,
+          DEARBUILD_CHAT_RELAY_SECRET:fault==="config" ? "private reply" : secret,
+          DEARBUILD_CHAT_MODELS:"gpt-6.2-sol",DEARBUILD_T3_PROJECT:"fixture",
+          DEARBUILD_T3_ROOT:root,DEARBUILD_CHAT_CHECKOUT:checkout,
+        },
+      }), (error:unknown)=>{
+        const {code,stdout,stderr}=error as {code:number;stdout:string;stderr:string};
+        assert.equal(code,1);
+        for(const value of [sampleToken,secret,scratch,origin,"private reply"]) assert.ok(!(stdout+stderr).includes(value));
+        assert.equal(stdout,"");
+        assert.equal(stderr.replace(/^\d{4}-\d\d-\d\dT[\d:.]+Z /,""),
+          "Ask AI stopped during "+reason+". Check the original chat before sending again.\n");
+        return true;
+      });
+    }
+  });
 });

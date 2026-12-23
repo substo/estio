@@ -1349,6 +1349,18 @@ export async function relayChat(input: RelayRequest, config: Policy, access?: Ta
       const { models, choices, policy } = admittedCatalog(input, config);
       // A Mac can provide a verified planner even when Ask only has no model.
       requireCurrent(models.length || choices.length);
+      // If the poll reply vanished, the Mac has no ticket to stop. After the
+      // release deadline, retire only reservations with no prompt binding.
+      // A concurrent release owns the row lock. Skip it until the next poll.
+      // Keep the original claim for audit and require a new owner decision.
+      await tx.$executeRaw`UPDATE "BuildChatTurn" SET status='blocked', updated=clock_timestamp()
+        WHERE id IN (SELECT id FROM "BuildChatTurn"
+          WHERE "projectId"=${project} AND status='sending' AND claim IS NOT NULL
+            AND created <= clock_timestamp()-interval '2 minutes'
+            AND "t3Thread" IS NULL AND "t3Run" IS NULL AND "taskAccess" IS NULL
+            AND answer IS NULL AND "askInput" IS NULL
+            AND (workflow IS NULL OR NOT (workflow ?| ARRAY['result','inquiry','pendingReply','interrupt']))
+          ORDER BY created, id LIMIT 16 FOR UPDATE SKIP LOCKED)`;
       await tx.$executeRaw`INSERT INTO "BuildChatRelay" ("projectId",policy,models,routes,"seenAt","taskAccess")
         VALUES (${project},${policy},${models}::text[],${choices}::text[],clock_timestamp(),${choices.length ? access ?? null : null})
         ON CONFLICT ("projectId") DO UPDATE SET policy=EXCLUDED.policy,models=EXCLUDED.models,routes=EXCLUDED.routes,"seenAt"=EXCLUDED."seenAt","taskAccess"=EXCLUDED."taskAccess"`;

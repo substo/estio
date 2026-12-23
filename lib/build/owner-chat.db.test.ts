@@ -319,7 +319,14 @@ test("Ask AI with private PostgreSQL, actual handlers and a local T3 protocol fi
   assert.deepEqual(await relay(resume),{ok:false});
   await relay(release);
   assert.equal((await worker(relayRequest(release))).status, 409);
+  // Even before the first heartbeat or an acknowledged run, releasing a
+  // prompt permanently removes this turn from reservation recovery.
+  await db.$executeRaw`UPDATE "BuildChatTurn" SET created=clock_timestamp()-interval '3 minutes' WHERE id=${id}::uuid`;
   const original = await db.buildChatTurn.findUniqueOrThrow({where:{id}});
+  assert.equal(original.t3Run,null);
+  assert.equal(original.t3Thread,release.thread);
+  assert.equal(await relay(poll),null);
+  assert.deepEqual(await db.buildChatTurn.findUniqueOrThrow({where:{id}}),original);
   assert.deepEqual(await relay(check),{receipt:"wait"});
   assert.deepEqual(await relay({...check,claim:randomUUID()}),denied);
   assert.deepEqual(await relay({...check,thread:remote}),denied);
@@ -332,6 +339,7 @@ test("Ask AI with private PostgreSQL, actual handlers and a local T3 protocol fi
   // Adding a run ID cannot turn an ordinary Ask only chat into a task.
   assert.deepEqual(await relay({...resume,run:check.run}),{ok:false});
   const expired = await db.buildChatTurn.findUniqueOrThrow({where:{id}});
+  assert.equal(await relay(poll),null);
   assert.deepEqual(await relay(check),{receipt:"ready"});
   assert.equal((await worker(relayRequest({action:"heartbeat",id,claim,waiting:true}))).status,409);
   assert.deepEqual(await db.buildChatTurn.findUnique({where:{id}}),expired);

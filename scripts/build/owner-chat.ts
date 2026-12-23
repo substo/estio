@@ -9,6 +9,15 @@ import { privateDirectory, workerStorage } from "../../lib/build/worker-storage"
 import { approvedCatalog, checkoutBinding, inspectProject, runChatPoll } from "./owner-chat-bridge";
 import { connectT3, openT3, T3ConsentError } from "./t3-mcp";
 
+// Keep the original errors for the recovery logic. The launch agent log must
+// never include error text, request data, response bodies or credentials.
+let phase = "configuration";
+const failures = new WeakMap<Error, string>();
+function failure(error: unknown, label: string): never {
+  if (error instanceof Error) failures.set(error, label);
+  throw error;
+}
+
 async function main() {
   const [mode, ...extra] = process.argv.slice(2);
   const grant = mode === "--connect" && extra.length === 1 && extra[0] === "--full-access";
@@ -40,12 +49,26 @@ async function main() {
     projectId: process.env.DEARBUILD_T3_PROJECT, root: process.env.DEARBUILD_T3_ROOT,
     directory, checkout: process.env.DEARBUILD_CHAT_CHECKOUT, models: [...new Set([...allowed, ...taskModels])]
   });
+  phase = "checkout validation";
   checkoutBinding(config);
   const fullAccess = tasks && process.env.DEARBUILD_CHAT_FULL_ACCESS === "1";
+  phase = "T3 authorization";
   const local = await openT3(directory, fullAccess ? config.projectId : undefined);
+  const call: typeof local.call = async (tool, args) => {
+    try { return await local.call(tool, args); }
+    catch (error) {
+      const label = tool === "t3_project_list" ? "project lookup" :
+        tool === "orchestrator_capabilities" ? "model lookup" :
+        tool === "t3_thread_send" ? "prompt submission" :
+        tool === "t3_thread_wait" ? "run monitoring" : "thread operation";
+      failure(error, "T3 " + label);
+    }
+  };
   try {
-    await inspectProject(config, local.call);
-    const {models,choices,subagents}=await approvedCatalog({...config,tasks,taskModels}, local.call);
+    phase = "T3 project verification";
+    await inspectProject(config, call);
+    phase = "T3 model verification";
+    const {models,choices,subagents}=await approvedCatalog({...config,tasks,taskModels}, call);
     if (tasks && (mode === "--check" || mode === "--preflight"))
       console.log("New task permissions:", fullAccess ? "Full access" : "Supervised");
     if (tasks && (mode === "--check" || mode === "--preflight")) console.log("T3 subagents:", subagents ? "available" : "unavailable");
@@ -54,16 +77,23 @@ async function main() {
       if (choices) console.log("Task routes:", choices.join(", "));
       return;
     }
+    phase = "relay configuration";
     const key = z.string().regex(/^[a-f0-9]{64}$/).parse(process.env.DEARBUILD_CHAT_RELAY_SECRET);
     const relay = async (input: RelayRequest | PreflightRequest, access?: TaskAccess) => {
+      const signal = AbortSignal.timeout(15000);
+      const stage = "web " + input.action;
       const response = await fetch("https://estio.co/api/build/chat-relay", {
-        method: "POST", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(15000),
+        method: "POST", redirect: "error", cache: "no-store", signal,
         headers: { ...(access ? {[taskAccessHeader]:access} : {}), Authorization: "Bearer " + key, "Content-Type": "application/json" }, body: JSON.stringify(input),
-      });
-      if (response.status !== 200) throw new Error("Relay rejected the request");
-      const data: unknown = await response.json();
-      if (input.action === "stop" || input.action === "finish") z.object({ ok: z.literal(true) }).strict().parse(data);
-      return data;
+      }).catch(error => failure(error, stage + (signal.aborted ? " (timeout)" : " (connection failed)")));
+      if (response.status !== 200) failure(new Error("Relay rejected the request"), stage + " (HTTP " + response.status + ")");
+      try {
+        const data: unknown = await response.json();
+        if (input.action === "stop" || input.action === "finish") z.object({ ok: z.literal(true) }).strict().parse(data);
+        return data;
+      } catch (error) {
+        failure(error, stage + (signal.aborted ? " (timeout)" : " (invalid response)"));
+      }
     };
     if (mode === "--preflight") {
       const result = await checkRelay(extra[0], directory, allowed, taskModels, { models, choices, astraInput }, async () => {
@@ -78,9 +108,11 @@ async function main() {
       if (result.expired) console.warn("Expired entries require separate review. Count", result.expired);
       return;
     }
+    phase = "T3 permission check";
     const interrupt=tasks ? await local.interruptCapability() : undefined;
+    phase = "local task processing";
     do {
-      const handled = await runChatPoll({ ...config, chatModels:allowed, astraInput, tasks, taskModels, fullAccess, interrupt }, local.call, relay, key);
+      const handled = await runChatPoll({ ...config, chatModels:allowed, astraInput, tasks, taskModels, fullAccess, interrupt }, call, relay, key);
       if (mode === "--once") return;
       await sleep(handled ? 1000 : 12000);
     } while (true);
@@ -94,6 +126,9 @@ main().catch(error => {
   } else if (process.argv[2] === "--connect") {
     if (error instanceof T3ConsentError) console.error(error.message);
     else console.error("T3 Code did not confirm the connection. Check that T3 Code is running and repeat --connect when ready.");
+  } else if (process.argv[2] === "--run" || process.argv[2] === "--once") {
+    const reason = error instanceof Error ? failures.get(error) : undefined;
+    console.error(new Date().toISOString(), "Ask AI stopped during " + (reason ?? phase) + ". Check the original chat before sending again.");
   } else console.error("Ask AI stopped. Check local authorization, the dedicated checkout, model access and relay settings. Verify any outstanding turn before sending again.");
   process.exitCode = 1;
 });

@@ -2,6 +2,20 @@
 
 ## What the owner sees
 
+### Lost reservation before delivery
+
+The server can reserve a request for the Mac even if the poll reply never arrives. In that case the Mac has no ticket to cancel. The original implementation left the request in **Sending**. After 15 minutes the owner saw an uncertain result.
+
+The local candidate uses the existing two-minute deadline from request creation. On the next successful poll, the server stops expired reservations that have no prompt binding. It keeps the original claim. It skips locked rows and checks up to 16 reservations per poll. A late release attempt cannot use a stopped claim.
+
+Open the original chat. For an unsent edit, select **Request a new plan**. Review the revised plan before approving edits. For an unsent question, ask again from Home. If the server already released the prompt, delivery can remain uncertain even without a run ID. Follow the connection loss instructions below. The relay never repeats a prompt automatically.
+
+The web change requires no migration. The separate Mac change adds a UTC time and operation to the existing stop message for `--run` and `--once`. HTTP failures include the response code. The log omits private paths, credentials, response bodies and provider error text. A failure during submission does not establish whether T3 received the request.
+
+The [phone test](../../app/%28main%29/dearbuild/owner-task-lost-claim.browser.test.ts) discards the poll response after commit. It verifies the deadline, concurrent lock, late rejection, fresh approval and unchanged checkout before approval. The [handler test](../../lib/build/owner-chat.db.test.ts) protects released questions before the first heartbeat and after expiry. The [Mac test](../../scripts/build/t3-mcp.test.ts) injects private values into simulated errors and checks the entire log line.
+
+Before the fix, the new phone test observed `sending` after expiry. After the fix, all 43 tests passed across 11 files with zero skips. Strict TypeScript passed for the eight changed TypeScript files and their imports. All five private Prisma clients generated with the existing `SetNull` warning. The checks used disposable PostgreSQL, offline Chrome, temporary repositories and simulated authentication and T3. No live request tested this recovery.
+
 ### Model setup before delivery · local candidate
 
 When a model change fails before an edit or verification reaches T3, the chat can offer **Request a new plan**. It checks the remaining work from the last completed run. Select **Add instructions** to change the request first. Check the revised plan and its models. Edits require fresh approval. Automatic push stays off.

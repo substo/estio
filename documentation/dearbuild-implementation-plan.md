@@ -8,6 +8,8 @@ DearBuild helps a team explain a decision once. A later agent can find the goal,
 
 The [accepted release](2026-12-23-dearbuild/astra-release.md) uses [Astra 6.3 High for intake and planning](2026-12-21-dearbuild/implementation-progress.md#planning-and-implementation-models) by default. Each implementation step gets a separate model recommendation based on difficulty. Saved settings take priority.
 
+The [lost reservation recovery](2026-12-21-dearbuild/relay-restart.md#lost-reservation-before-delivery) lets the owner request another plan after an expired, unsent edit. The local candidate never retries an uncertain delivery.
+
 The [private Library listener](2026-12-23-dearbuild/review-session.md) can run separately from the release operator and Next. The local process uses a private socket and withdraws when the operator disconnects. Live access still requires a trusted direct TLS path, separate credentials and release admission.
 
 The [local review controls](2026-12-23-dearbuild/one-plan-models.md) let the owner change the model for any proposed step or verification before approval. This change awaits release.

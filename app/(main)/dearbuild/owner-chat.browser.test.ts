@@ -240,6 +240,11 @@ test("the Home composer sends only on request and Chats keeps the original editi
   await button("Check for answer").waitFor();
   assert.equal(await button("Check latest update").count(), 0);
   assert.equal(count(), 8);
+  await button("Check for answer").press("Enter");
+  await (await next("read")).send(snapshot(sent.input, [answered, external, {...turn(followup.input,null),status:"blocked"}]));
+  await page.getByText("T3 did not receive this question. You can ask again from Home.").waitFor();
+  assert.equal(await button("Check for answer").count(),0);
+  assert.equal(count(),9);
   await button("Back to chats").press("Enter");
   await page.waitForFunction(() => document.activeElement?.textContent?.includes("Video import plan"));
 });

@@ -10,7 +10,7 @@ import { runChatPoll } from "../../../scripts/build/owner-chat-bridge";
 import { offlineTaskRef, taskRepo } from "../../../scripts/build/chat-task-repo.test.fixture";
 import { taskWorkspace } from "./owner-task.test.fixture";
 
-export async function phoneRelease(t: TestContext, bin: string, scenario: "review-finding" | "second-review" | "select-models" | "reverted-edits" | "late-revoked" | "late-waiting" | "late-read" | "late-result" | "review" | "failed-handoff" | "lost-reply" | "auto" | "recovery" | "model-setup" | "verify-setup" | "unusable-edit" | "unusable-plan" | "unusable-verification" | "verify-again" | "external" | "queued-publication" | "interrupt" | "late-stop" | "swapped-stop" | "stop-edit" | "stop-verify" | "branch-recovered" | "branch-mismatch" | "branch-outage",
+export async function phoneRelease(t: TestContext, bin: string, scenario: "review-finding" | "second-review" | "select-models" | "reverted-edits" | "late-revoked" | "late-waiting" | "late-read" | "late-result" | "review" | "failed-handoff" | "lost-reply" | "auto" | "recovery" | "lost-claim" | "model-setup" | "verify-setup" | "unusable-edit" | "unusable-plan" | "unusable-verification" | "verify-again" | "external" | "queued-publication" | "interrupt" | "late-stop" | "swapped-stop" | "stop-edit" | "stop-verify" | "branch-recovered" | "branch-mismatch" | "branch-outage",
   throughVerification?: Awaited<ReturnType<typeof taskWorkspace>>) {
   if (throughVerification) assert.equal(scenario,"review");
   const failed = scenario === "failed-handoff";
@@ -43,7 +43,8 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
   const selectModels = scenario === "select-models";
   const finding = scenario === "review-finding";
   const secondReview = finding || scenario === "second-review";
-  const full = secondReview || selectModels || reverted || badEdit || scenario === "verify-setup" || checkBranch || lateRead || scenario === "late-result" || scenario === "review" || scenario === "auto" || scenario === "model-setup" || badVerification;
+  const lostClaim = scenario === "lost-claim";
+  const full = lostClaim || secondReview || selectModels || reverted || badEdit || scenario === "verify-setup" || checkBranch || lateRead || scenario === "late-result" || scenario === "review" || scenario === "auto" || scenario === "model-setup" || badVerification;
   const runtimeMode = full ? "full-access" : "approval-required";
   const config = {root, checkout, directory, projectId, tasks:true, models, fullAccess:full,
     interrupt:stopMode ? async (...ids:string[]) => {
@@ -88,7 +89,7 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
       {...results[1],what:"Added a table label"});
     stages.splice(2,0,"plan","implement");
   }
-  if (unusable || scenario === "model-setup") {
+  if (unusable || lostClaim || scenario === "model-setup") {
     results.unshift(results[0]);
     stages.unshift("plan");
   }
@@ -442,6 +443,36 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
     } else await button("Approve plan and models").click();
     await page.getByText("Waiting for the Mac…").waitFor();
   }
+  if (lostClaim) {
+    // Drop the reply after the server commits the reservation. The Mac never
+    // sees the claim, so it cannot tell the server to stop that assignment.
+    await assert.rejects(runChatPoll(config,call,async (request, access) => {
+      assert.equal(request.action,"poll");
+      const assignment=await relay(request, access);
+      assert.equal(assignment.workflow.stage,"implement");
+      throw Error("Lost reservation");
+    },secret),/Lost reservation/);
+    const reserved=await db.buildChatTurn.findFirstOrThrow({where:{threadId:id,ordinal:2}});
+    assert.equal(reserved.status,"sending");
+    assert.ok(reserved.claim);
+    assert.equal(await poll(),false);
+    assert.deepEqual(await db.buildChatTurn.findUnique({where:{id:reserved.id}}),reserved);
+    await db.$executeRaw`UPDATE "BuildChatTurn" SET created=clock_timestamp()-interval '121 seconds'
+      WHERE id=${reserved.id}::uuid`;
+    await db.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM "BuildChatTurn" WHERE id=${reserved.id}::uuid FOR UPDATE`;
+      assert.equal(await poll(),false);
+      assert.equal((await tx.buildChatTurn.findUniqueOrThrow({where:{id:reserved.id}})).status,"sending");
+    });
+    assert.equal(await poll(),false);
+    const retired=await db.buildChatTurn.findUniqueOrThrow({where:{id:reserved.id}});
+    assert.equal(retired.status,"blocked");
+    assert.equal(retired.claim,reserved.claim);
+    const ticket={id:reserved.id,claim:reserved.claim,thread:threadId};
+    await relay({...ticket,action:"release"},409,"full-access");
+    assert.deepEqual(await db.buildChatTurn.findUnique({where:{id:reserved.id}}),retired);
+    assert.equal(git("-C",tree,"rev-parse","HEAD"),baseline);
+  }
   if (scenario === "model-setup") {
     let releases = 0, checks = 0;
     await assert.rejects(runChatPoll(config, async (tool,args) => {
@@ -468,6 +499,8 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
     assert.equal(releases,0);
     assert.equal(checks,1);
     assert.equal(selection.model,"gpt-6.3-astra");
+  }
+  if (lostClaim || scenario === "model-setup") {
     const last=await db.buildChatTurn.findFirstOrThrow({where:{threadId:id},orderBy:{ordinal:"desc"}});
     assert.equal(last.status,"blocked");
     assert.equal(last.t3Thread,null);
