@@ -1,4 +1,4 @@
-"""Private test operator. Use local files, simulated approval and disposable PostgreSQL."""
+"""Private test operator. Use local files, temporary approval keys and disposable PostgreSQL."""
 import hashlib
 import json
 import os
@@ -69,18 +69,15 @@ try:
     digest = hashlib.sha256(wrapper.read_bytes()).hexdigest()
     inputs = (query, listener, files, Path(node), wrapper, digest, os.getuid(), os.getgid())
     args = (operator, location, revision, slot, lambda: None, *inputs)
-    if scenario in ("managed", "denied", "already-open", "wrong-target"):
+    if scenario in ("managed", "denied", "already-open", "wrong-target", "replay"):
         opening = runpy.run_path("scripts/review-opening.py")
         connection = f"host={directory} port=55439 dbname=postgres user=estio_review_operator"
-        approved = [opening["request"](json.loads((Path(root) / "startup.json").read_text()), digest)]
-
-        def consume(scope):
-            assert scenario != "already-open"
-            assert scope == approved.pop()
-            return scenario in ("managed", "wrong-target")
+        approvals = runpy.run_path("scripts/review-approval.py")
+        host = runpy.run_path("scripts/review-operator.py")
+        journal = location / ("journal-" + slot)
 
         def connect():
-            assert not approved and scenario in ("managed", "wrong-target")
+            assert scenario in ("managed", "wrong-target")
             return opening["transactions"](psql, connection, {})
 
         # Exercise the real lease and operation lock with a local route and
@@ -97,8 +94,9 @@ try:
         try:
             assert ready.wait(3)
             with listener:
-                opening["run"](supervisor, operator, location, revision, slot, guard, token, *inputs,
-                               consume=consume, connect=connect, on_start=on_start)
+                host["run"](supervisor, operator, opening, approvals, journal, location,
+                            revision, slot, guard, token, *inputs, connect, on_start)
+                print("closed", flush=True)
         finally:
             os.close(writer)
             holder.join(3)
@@ -113,8 +111,6 @@ try:
 except (RuntimeError, ValueError, OSError):
     if scenario == "wrong-target":
         assert mismatches == [True]
-    if scenario == "denied":
-        assert not approved
     if scenario == "drain" and len(observations) >= 3 and observations[0] and not observations[-1]:
         sys.exit(0)
     sys.exit(1)

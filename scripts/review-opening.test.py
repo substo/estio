@@ -37,6 +37,11 @@ class Opening(unittest.TestCase):
             self.site.caddy.write_text("reverse_proxy localhost:3001")
         return True
 
+    def before_write(self):
+        self.assertNotIn(self.expected, self.approvals)
+        if self.failure == "approval expired" and "closed" in self.events:
+            raise RuntimeError
+
     def query(self, login, sql):
         if login == operator["OPERATOR"]:
             self.assertEqual(sql, operator["CLOSE"])
@@ -96,7 +101,7 @@ class Opening(unittest.TestCase):
                         "supervise": self.supervise}, operator, self.site.root,
                        self.site.serving["revision"],
                        "3002", self.guard, self.token, self.query, None, [], None, None, self.digest,
-                       501, 20, consume=self.consume, connect=self.connect, on_start=None)
+                       501, 20, approval=self, connect=self.connect, on_start=None)
 
     def test_exact_approval_once_and_lock_through_end(self):
         self.session()
@@ -122,6 +127,12 @@ class Opening(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             self.session()
         self.assertNotIn("closed", self.events)
+
+    def test_approval_expires_during_second_probe(self):
+        self.failure = "approval expired"
+        with self.assertRaises(RuntimeError):
+            self.session()
+        self.assertEqual(self.events[-2:], ["closed","probe"])
 
     def test_second_check_fails_after_close(self):
         self.failure = "probe"

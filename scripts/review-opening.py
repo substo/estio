@@ -101,9 +101,13 @@ def transactions(psql, connection, env):
 
 def run(session, operator, root, revision, slot, guard, token, *args, **kwargs):
     """Exclude deployment and other supervised operations until the session drains."""
+    owner = guard.lease(token)
+
     def lease():
         manifest = guard.check(token, revision)
-        require(manifest["token"] != token)
+        current = guard.lease(token)
+        require(manifest["token"] != token and current["expectedRevision"] == revision)
+        require((owner["pid"], owner["start"]) == (current["pid"], current["start"]))
 
     require(guard.state == root / ".deploy-state" and guard.live == root / "estio-app" and guard.caddy)
     lease()
@@ -112,7 +116,7 @@ def run(session, operator, root, revision, slot, guard, token, *args, **kwargs):
 
 
 def _run(session, operator, root, revision, slot, lease, query, listener, files,
-         node, bundle, digest, uid, gid, *, consume, connect, on_start):
+         node, bundle, digest, uid, gid, *, approval, connect, on_start):
     lease()
     original = operator["_destination"](root, revision)
     published = original[0]
@@ -129,12 +133,13 @@ def _run(session, operator, root, revision, slot, lease, query, listener, files,
 
     # Refuse an existing opening or a mismatched process before any writes.
     verify_closed()
-    require(consume(request(published, digest)) is True)
+    require(approval.consume(request(published, digest)) is True)
     unchanged()
     with connect() as send:
         require(query(operator["READER"], operator["CHECK"]) == "t")
         target = query(operator["READER"], TARGET)
         unchanged()
+        approval.before_write()
         send(issue(target), b"closed\n")
         # A new transaction and the web process must both observe closure.
         # check_closed authenticates every publication field via the receipt.
@@ -142,6 +147,7 @@ def _run(session, operator, root, revision, slot, lease, query, listener, files,
         evidence = {"published": published, "uncached": published, "activePort": int(slot),
                     "marker": revision}
         unchanged()
+        approval.before_write()
         send(opening(evidence), b"opened\n")
 
     # An ambiguous commit or an unreadable opening requires reconciliation by

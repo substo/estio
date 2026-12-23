@@ -2,10 +2,11 @@ import assert from "node:assert/strict";
 import { generateKeyPairSync, randomBytes, sign } from "node:crypto";
 import { get, type IncomingMessage } from "node:http";
 import { checkHeader, checkMessage, checkReceipt, receiptHeader } from "../../lib/auth/review-check";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { chmodSync, readFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { createConnection } from "node:net";
+import { hostname } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import type { TestContext } from "node:test";
@@ -87,10 +88,21 @@ export async function verifySession(t: TestContext, runtime: Runtime, slot: Slot
     assert.equal(await checkServingWeb(frame(), slot, privateKey), true);
   });
 
+  const journal = join(fixture.cwd, "..", "journal-" + slot);
+  mkdirSync(journal, { mode: 0o700 });
+  const authority = join(journal, "test-operator");
+  const keygen = (args: string[], input?: string) =>
+    execFileSync("/usr/bin/ssh-keygen", args, { env: { NODE_ENV:"test" }, input, timeout: 5000 });
+  keygen(["-q", "-t", "ed25519", "-N", "", "-f", authority]);
+  const pin = readFileSync(authority + ".pub", "ascii").split(" ")[1];
+  writeFileSync(join(journal, "allowed-signers"), "estio-review-operator ssh-ed25519 " + pin + "\n", { mode: 0o600 });
+  const receipts = () => readdirSync(journal).filter(name => name.endsWith(".json")).sort();
+  let originalApproval = "";
+
   async function launch(scenario: string) {
     const operator = spawn("/usr/bin/python3", ["-B", "tests/dearbuild-review-runtime/session.fixture.py",
       process.execPath, fixture.cwd, publication.revision, directory!, join(process.env.DEARBUILD_TEST_PG_BIN!, "psql"),
-      String(slot), scenario], { stdio: ["ignore", "pipe", "pipe"], timeout: 90000 });
+      String(slot), scenario], { stdio: ["pipe", "pipe", "pipe"], timeout: 90000 });
     const exit = once(operator, "close");
     t.after(async () => {
       if (operator.exitCode === null && operator.signalCode === null) operator.kill();
@@ -102,7 +114,24 @@ export async function verifySession(t: TestContext, runtime: Runtime, slot: Slot
     const port = Number((await lines.next()).value);
     assert.ok(port > 1024 && port <= 65535);
     assert.equal(port === privateReviewPort, scenario !== "port");
-    const status = await lines.next();
+    let status = await lines.next();
+    if (["denied","wrong-target","managed","replay"].includes(scenario)) {
+      const message = String(status.value);
+      const offer = JSON.parse(message);
+      assert.equal(offer.host, hostname());
+      assert.equal(offer.namespace, "estio-private-library-opening-v1");
+      assert.equal(offer.expires - offer.issued, 120);
+      assert.match(offer.nonce, /^[0-9a-f]{64}$/);
+      assert.equal(offer.request.action, "one-private-library-session");
+      assert.deepEqual(offer.request.publication, publication);
+      assert.match(offer.request.bundle, /^[0-9a-f]{64}$/);
+      assert.ok(!message.includes("local-review-lease"));
+      const answer = scenario === "denied" ? "decline" : scenario === "replay" ? originalApproval :
+        keygen(["-Y","sign","-q","-f",authority,"-n",offer.namespace], message + "\n").toString("base64");
+      if (scenario === "managed") originalApproval = answer;
+      operator.stdin.end(answer + "\n");
+      status = await lines.next();
+    }
     if (scenario === "check-closed") {
       assert.equal(status.value, "checked");
       assert.deepEqual(await exit, [0, null]);
@@ -124,6 +153,7 @@ export async function verifySession(t: TestContext, runtime: Runtime, slot: Slot
     return { port, async withdraw() {
       if (scenario === "valid" || scenario === "managed") operator.kill("SIGUSR1");
       assert.deepEqual(await exit, [0, null]);
+      if (scenario === "managed") assert.equal((await lines.next()).value, "closed");
       assert.equal((await lines.next()).done, true);
       assert.equal(errors, 0);
       const socket = createConnection(port, "127.0.0.1");
@@ -194,6 +224,7 @@ export async function verifySession(t: TestContext, runtime: Runtime, slot: Slot
     const closed = snapshot();
     assert.match(closed, /^\d+\|t\|t$/);
     await launch("denied");
+    assert.equal(receipts().length, 0);
     assert.equal(snapshot(), closed);
     await launch("check-wrong-signer");
     await launch("check-closed");
@@ -207,6 +238,7 @@ export async function verifySession(t: TestContext, runtime: Runtime, slot: Slot
       "SELECT xmin::text, generation IS NULL FROM review_admission.gate").toString().trim();
     const previous = read();
     await launch("wrong-target");
+    assert.equal(receipts().length, 1);
     assert.equal(read(), previous);
   });
   await t.test("one authorized opening saves through Chrome and retires its own generation", async () => {
@@ -234,6 +266,18 @@ export async function verifySession(t: TestContext, runtime: Runtime, slot: Slot
     assert.equal(original.placementKey, "studio.library.add-source");
     assert.equal(original.releaseRevision, publication.revision);
     assert.equal(original.buildId, publication.buildId);
+  });
+  await t.test("a fresh operator rejects a spent approval before changing admission", async () => {
+    const read = () => runtime.sql("-Atc",
+      "SELECT xmin::text, generation IS NULL FROM review_admission.gate").toString().trim();
+    const previous = read();
+    const journalBefore = receipts();
+    assert.equal(journalBefore.length, 2);
+    assert.ok(originalApproval);
+    await launch("replay");
+    assert.deepEqual(receipts(), journalBefore);
+    assert.equal(read(), previous);
+    assert.equal(await db.buildReviewNote.count(), before + 2);
   });
   runtime.assertNoWork();
 }
