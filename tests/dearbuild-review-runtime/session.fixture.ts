@@ -110,7 +110,7 @@ export async function verifySession(t: TestContext, runtime: Runtime, slot: Slot
       assert.equal(errors, 0);
       return;
     }
-    if (scenario !== "valid" && scenario !== "drain" && scenario !== "revoke") {
+    if (scenario !== "managed" && scenario !== "valid" && scenario !== "drain" && scenario !== "revoke") {
       if (!status.done) {
         operator.kill("SIGUSR1");
         await exit;
@@ -122,7 +122,7 @@ export async function verifySession(t: TestContext, runtime: Runtime, slot: Slot
     }
     assert.equal(status.value, "ready");
     return { port, async withdraw() {
-      if (scenario === "valid") operator.kill("SIGUSR1");
+      if (scenario === "valid" || scenario === "managed") operator.kill("SIGUSR1");
       assert.deepEqual(await exit, [0, null]);
       assert.equal((await lines.next()).done, true);
       assert.equal(errors, 0);
@@ -141,6 +141,7 @@ export async function verifySession(t: TestContext, runtime: Runtime, slot: Slot
 
   await t.test("the closed check refuses an already open gate", async () => {
     await launch("check-open");
+    await launch("already-open");
   });
   const session = await launch("valid");
   assert.ok(session);
@@ -192,6 +193,8 @@ export async function verifySession(t: TestContext, runtime: Runtime, slot: Slot
       "SELECT xmin::text, generation IS NULL, challenge IS NOT NULL FROM review_admission.gate").toString().trim();
     const closed = snapshot();
     assert.match(closed, /^\d+\|t\|t$/);
+    await launch("denied");
+    assert.equal(snapshot(), closed);
     await launch("check-wrong-signer");
     await launch("check-closed");
     assert.equal(snapshot(), closed);
@@ -199,5 +202,38 @@ export async function verifySession(t: TestContext, runtime: Runtime, slot: Slot
     await assert.rejects(once(socket, "connect"), { code: "ECONNREFUSED" });
   });
   assert.equal(await db.buildReviewNote.count(), before + 1);
+  await t.test("a different database identity refuses the operator before a gate write", async () => {
+    const read = () => runtime.sql("-Atc",
+      "SELECT xmin::text, generation IS NULL FROM review_admission.gate").toString().trim();
+    const previous = read();
+    await launch("wrong-target");
+    assert.equal(read(), previous);
+  });
+  await t.test("one authorized opening saves through Chrome and retires its own generation", async () => {
+    const current = async () => (await db.$queryRaw<{ value: string | null }[]>`
+      SELECT review_admission.sample(true)->>'generation' AS value`)[0].value;
+    assert.equal(await current(), null);
+    const managed = await launch("managed");
+    assert.ok(managed);
+    const active = await current();
+    assert.match(active ?? "", /^[0-9a-f]{32}$/);
+    assert.notEqual(active, generation);
+    const next = await context.newPage();
+    const editor = await begin(next);
+    await editor.getByRole("button", { name: "Save comment" }).press("Enter");
+    await editor.getByText("Comment saved.").waitFor();
+    await editor.getByRole("button", { name: "Done", exact: true }).press("Enter");
+    await editor.getByText(/Review stopped/).waitFor();
+    await editor.close();
+    assert.equal(await current(), active);
+    await managed.withdraw();
+    assert.equal(await current(), null);
+    assert.equal(await db.buildReviewNote.count(), before + 2);
+    const original = await db.buildReviewNote.findFirstOrThrow({ orderBy: { recordedAt: "desc" } });
+    assert.equal(original.selectionSource, "reviewer-reported");
+    assert.equal(original.placementKey, "studio.library.add-source");
+    assert.equal(original.releaseRevision, publication.revision);
+    assert.equal(original.buildId, publication.buildId);
+  });
   runtime.assertNoWork();
 }
