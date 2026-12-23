@@ -41,6 +41,26 @@ A closed result means the reader found no valid open generation. A missing gate 
 
 The command cannot open admission or authorize a browser. Keep the separate release, role, backup, rollback and private TLS checks. Recheck after any change. An operator must still authorize each opening. Do not reuse a receipt as an opening challenge.
 
+## One authorized session after release acceptance
+
+The [opening module](../../scripts/review-opening.py) owns one gate cycle. The deployment script does not call it. It has no command-line action, HTTP route, default approval or installed host. The [browser rehearsal](../../tests/dearbuild-review-runtime/session.fixture.py) supplies a disposable host.
+
+Follow the [operator checklist](../2026-12-20-dearbuild/publication-rehearsal.md#operator-checklist-for-a-future-authorized-integration) first. Keep other writers, including sharing, stopped independently. The database gate is shared. A private browser listener alone cannot isolate every writer.
+
+A trusted host must supply all of the following inputs to `run`.
+
+- Use the installed guard and an independent lease for the accepted publication. Refresh that lease until final closure. Do not reuse the publication token. The module takes the exclusive operation lock. Keep deployment and other operators out for the full session.
+- Use the trusted supervisor, its protected files and a reserved socket. Follow the [Linux installation requirements](#linux-supervisor). Keep the external entry stop in place until the listener confirms readiness.
+- Give `consume` a single-use decision from the authorized operator. Match the complete `request` string, including the publication time, slot, revision, build ID, source fingerprint and listener bundle digest. Check identity, expiry and lease ownership independently. Atomically consume the decision before returning `True`. The string identifies the request. Possession of that string grants no permission.
+- Use the separate reader and operator logins. Supply the verified query function and a direct `transactions` connection to the same database. Pin the destination independently. Use a private service file and a clean environment. Never pass a password in arguments. Do not use a connection pool.
+- Bind `on_start` to withdrawal on operator shutdown. Keep the listener's readiness pipe private. A missing reply or an abnormal exit requires reconciliation.
+
+The first signed check verifies the closed web process before approval. The operator then compares the database name, OID, port, address and server start time with the reader. A committed close sets a new challenge inside one PostgreSQL session. The challenge stays in that backend. A second signed check verifies closure again. Only then can a separate transaction use the challenge to open the exact publication.
+
+The reader checks the committed generation independently. The listener rechecks that generation before accepting a browser. On withdrawal, the listener drains submitted Saves. The operator checks lease ownership, publication and generation before closing. A separate reader must confirm closure before success.
+
+On a lost reply, keep external entry stopped. An open may have committed. Never retry the operation to discover its result. Check ownership and reconcile the gate with a fresh reader. If ownership or the generation changed, the old operator cannot safely close the replacement. Obtain a fresh authorized close under the correct lease before reuse.
+
 ## Private web check
 
 The [supervisor](../../scripts/build/review-supervisor.ts) checks the selected web process before the first private connection and on each renewal. The normal session requires the same open generation. The closed check uses a separate signed message. Neither check can substitute for the other.
@@ -107,7 +127,20 @@ python3 -B scripts/local-heavy-work.py run typecheck nice -n 10 python3 -B tests
 node --import tsx --test scripts/build/review-wire.test.ts scripts/build/review-forward.test.ts
 python3 -B scripts/deploy-review-route.test.py
 python3 -IB scripts/review-session.test.py
+python3 -IB scripts/review-opening.test.py
 ```
+
+### One opening and withdrawal · 23 December
+
+Commit `97e11bf9f` matches tree `a0ce5feff44439b6c15587f9670e874362330e5e`. The session runner passed 33 checks. Focused strict TypeScript passed. Twelve opening tests, ten supervisor tests and nine route tests also passed. All 64 checks ran without skips.
+
+The browser test kept the earlier session and its original note. It then tested an independent opening on blue at phone width and green at desktop width. Both operators rejected an existing opening and a denied request. A simulated database identity mismatch left the gate row unchanged. Each authorized session received a new generation. Chrome saved one additional reviewer-reported selection. Withdrawal stopped the socket and closed the gate. The reader confirmed closure. The original release, build and placement matched the new note. No work started.
+
+The fault tests covered competing operations, permission reuse, a changed route, failure after close, lost replies, a failed listener, replacement and lease expiry. They used actual local release files and locks with simulated database responses. The two-slot test used disposable PostgreSQL, separate logins, a private TLS tunnel, the release guard and the running Next process. Approval, Clerk, Caddy configuration and the guard's process identity were fixtures. No production authorization, role, key, listener or operator host changed.
+
+The [full application rehearsal](../../scripts/test-dearbuild-built.py) at `5dd14ac71` generated all 103 static pages. Both compiled checks passed with zero skips. They exercised the relay heartbeat, anonymous denials and a phone task through verification with isolated services. A malformed check sent through the public route returned the ordinary build ID and timestamp with caching disabled. No public response in these tests contained the private receipt header. The compiled server graph matched the agent command. The graph digest did not appear in static JavaScript.
+
+The rehearsal removed its temporary archive. Next skipped its internal type validation. The separate strict check covered the session fixture and imports. Existing Prisma, browser data, protobufjs and Node warnings remain. The isolated build omitted production secrets and reported missing viewing-session settings.
 
 ### Web process verification · 23 December
 

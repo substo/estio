@@ -6,6 +6,8 @@ Updated 2026-11-08. This is the task/status source of truth; [architecture and d
 
 The [Library session candidate](2026-12-23-dearbuild/review-session.md) separates private TLS from the public listener. The Review login can save a comment without permission to change user, project or Location access. The [closed check](2026-12-23-dearbuild/review-session.md#verify-the-web-process-with-admission-closed) verifies the signer and running release without accepting browser connections. After admission opens, the listener checks the current generation before accepting a connection and at each renewal. The [chart](2026-12-23-dearbuild/app-architecture.md#keyboard-navigation) also keeps focus during a rapid search. These changes remain local. The production Library listener stays off.
 
+The [operator workflow](2026-12-23-dearbuild/review-session.md#one-authorized-session-after-release-acceptance) now opens one independently approved session and confirms closure after withdrawal. Both local slots saved a new comment through Chrome. The tests used simulated approval. Production still requires a trusted host, independent approval storage, private routing and verified roles.
+
 ## DearBuild owner workflow (23 December 2026, production)
 
 The keeper accepted [the additional architecture links](2026-12-23-dearbuild/architecture-release.md#more-request-links-and-work-summaries) on green at `474cb9ad6`. The graph covers 120 requests, including 48 new connections. Work has descriptions for three earlier releases. The Mac relay remains at `2da871a37`. Both release checks passed. Chrome timed out during the signed-in production check.
