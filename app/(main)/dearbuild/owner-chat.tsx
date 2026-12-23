@@ -8,7 +8,7 @@ import type { PlanningOffer } from "@/lib/build/routing-clarification-api";
 import { LibrarySample } from "./library-sample";
 import { matchesLibraryRule } from "@/lib/build/library-check-api";
 import { askLaunchTitle, chatRequest, researchExcerpt, taskWording, type TaskDefaults } from "@/lib/build/owner-chat-api";
-import { advance, revisionRequest, conversationLimit, defaults, delayedTaskLabel, labels, routeLabel, routes, taskLaunchTitle, taskText, type Command, type Preferences } from "@/lib/build/chat-task";
+import { advance, conversationLimit, defaults, delayedTaskLabel, labels, routeLabel, routes, taskLaunchTitle, taskText, type Command, type Preferences } from "@/lib/build/chat-task";
 import { PlanRuleCheck } from "./owner-plan-rules";
 import { UpdatedTaskProduct } from "./owner-task-product";
 import { planRules } from "./plan-rule-comparison";
@@ -408,12 +408,11 @@ export function OwnerChat({ attentionHost, ruleRecorded, planning, cancelPlannin
     const w=last?.workflow;
     if (!turns || last?.status!=="answered" || !w || w.guidance?.match!=="explicit" || !w.guidance.label ||
         turns.some(t=>t.workflow?.stage!=="plan")) return;
-    const command=revisionRequest(w);
-    if (!command || command.stage!=="plan") return;
     return <UpdatedTaskProduct key={JSON.stringify([last.id,current])} app={chat.app}
+      w={w} choices={choices} profile={profile}
       previous={{name:w.guidance.label,revision:chat.productRevision}} product={current} question={w.result?.question}
-      disabled={!canSend || staleDetail || refreshingProduct==="loading" || refreshingProduct==="failed" || !choices.includes(command.options.models.plan)}
-      submit={message=>proceed(command,chat.id,message,current)} />;
+      disabled={!canSend || staleDetail || refreshingProduct==="loading" || refreshingProduct==="failed"}
+      submit={(command,message)=>proceed(command,chat.id,message,current)} />;
   }
 
   function declineHeld(id:string, turn:ChatTurn, outdated?:boolean) {
@@ -737,7 +736,7 @@ export function OwnerChat({ attentionHost, ruleRecorded, planning, cancelPlannin
       {homeOutdated && reviewUpdatedProduct(homeSummary,replacement)}
       <PauseTask key={"pause-" + homeLatest.id} turn={homeLatest} disabled={staleDetail || !!session.busy} pause={action => void session.pause(homeThread, homeLatest.id, action)} />
       {homeLatest.workflow && showTaskAction(homeLatest,homeOutdated,!!session.threads[homeThread]?.publication) &&
-        <TaskAction products={products} chooseIn={homeSummary?.productId === null ? homeSummary.app : undefined} directOnly={directOnly} releaseNotice={session.releaseNotice} thread={session.threads[homeThread]!} stopped={homeLatest.canReplan} key={homeLatest.id} w={homeLatest.workflow} choices={choices} disabled={staleDetail || !canSend}
+        <TaskAction profile={profile} products={products} chooseIn={homeSummary?.productId === null ? homeSummary.app : undefined} directOnly={directOnly} releaseNotice={session.releaseNotice} thread={session.threads[homeThread]!} stopped={homeLatest.canReplan} key={homeLatest.id} w={homeLatest.workflow} choices={choices} disabled={staleDetail || !canSend}
           decline={head => void session.decline(homeThread, homeLatest.id, head)} submit={(command, note, choice) => proceed(command, homeThread, note, choice)} />}
       {declineHeld(homeThread,homeLatest,homeOutdated)}
       {!homeOutdated && planRuleEditor(homeSummary,homeLatest)}
@@ -803,7 +802,7 @@ export function OwnerChat({ attentionHost, ruleRecorded, planning, cancelPlannin
       </label>
       {defaultMode === "auto" && <p>Starting an autonomous task authorizes edits, local commits and verification. Push stays off unless selected for that task.</p>}
       <h3 className="font-semibold">Reasoning preferences</h3>
-      <p className="text-sm text-form-muted">Changes apply to new tasks in this tab. The planner chooses steps and models. It can assign subagents when T3 supports them.</p>
+      <p className="text-sm text-form-muted">Changes apply to new tasks in this tab. Save the preferences to use them when revising a plan. The planner chooses steps and models. It can assign subagents when T3 supports them.</p>
       <label className="fm-label">Maximum implementation steps per plan
         <select className="fm-field" value={maxSteps} onChange={event => {
           setMaxSteps(Number(event.target.value));
@@ -902,7 +901,7 @@ export function OwnerChat({ attentionHost, ruleRecorded, planning, cancelPlannin
         {!outdated && planFromAnswer(summary, latest)}
         {latest?.workflow ? <>
           <PauseTask key={"pause-" + latest.id} turn={latest} disabled={staleDetail || !!session.busy} pause={action => void session.pause(selection.id, latest.id, action)} />
-          {showTaskAction(latest,!!outdated,!!thread.publication) && <TaskAction products={products} chooseIn={summary.productId === null ? summary.app : undefined} directOnly={directOnly} releaseNotice={session.releaseNotice} thread={thread} stopped={latest.canReplan} key={latest.id} w={latest.workflow} choices={choices} disabled={staleDetail || !canSend}
+          {showTaskAction(latest,!!outdated,!!thread.publication) && <TaskAction profile={profile} products={products} chooseIn={summary.productId === null ? summary.app : undefined} directOnly={directOnly} releaseNotice={session.releaseNotice} thread={thread} stopped={latest.canReplan} key={latest.id} w={latest.workflow} choices={choices} disabled={staleDetail || !canSend}
             decline={head => void session.decline(selection.id, latest.id, head)} submit={(command, note, choice) => proceed(command, selection.id, note, choice)} />}
           {earlier && reviewUpdatedProduct(summary,record)}
           {declineHeld(selection.id,latest,outdated)}

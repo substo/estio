@@ -659,6 +659,14 @@ async function enqueue(tx: Tx, o: Identity, config: Policy, input: Send, evidenc
     last.status = "blocked";
   }
   const task = transition(input, last, choices, automatic);
+  if (input.task?.stage==="plan" && input.task.savedModelsVersion) {
+    // Never import a new execution policy. advance preserves the step limit
+    // and independent review, and resets both automatic execution and push.
+    requireCurrent(!automatic && task?.revising && last?.accountVersion===o.accountVersion);
+    const saved=await readTaskDefaults(tx,o,true);
+    requireCurrent(saved.record && saved.version===input.task.savedModelsVersion &&
+      isDeepStrictEqual(taskDefaults.parse(saved.record.settings).models,task.options.models));
+  }
   if (task) requireCurrent(subagents || !requiresSubagents(task));
   if (task && input.task?.stage === "verify" && input.task.recheck) {
     requireCurrent(last?.t3Thread && last.accountVersion === o.accountVersion);

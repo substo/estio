@@ -444,6 +444,14 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
           unsaved.current = null;
           return setNotice("This task already changed. Showing the latest step. No additional step was sent.");
         }
+        if (conflict && input.task.stage==="plan" && input.task.savedModelsVersion) {
+          const current=await request({action:"list",preferences:true},signal);
+          apply(current);
+          if (current.preferences?.version!==input.task.savedModelsVersion) {
+            unsaved.current=null;
+            return setNotice("Saved models changed. Review the current preferences before replanning. Your request was not sent.");
+          }
+        }
         if (conflict && input.chooseProduct) {
           unsaved.current = null;
           return setNotice("No new plan started. Refresh Product and check for an existing task with the same request.");

@@ -5,12 +5,18 @@ import {FormButton} from "@/components/form";
 import {selectionMessage,updateProductMessage} from "@/lib/build/owner-chat-api";
 import type {LookupProduct, LookupEdition} from "./owner-lookup-read";
 import {scopeName} from "./memory-citation";
+import {useRevisionModels} from "./owner-revision-models";
+import type {ChatSnapshot} from "@/lib/build/owner-chat-api";
+import type {Command,Route,Workflow} from "@/lib/build/chat-task";
 
-export function UpdatedTaskProduct({previous,product,app,disabled,question,submit}:{
+export function UpdatedTaskProduct({previous,product,app,disabled,question,submit,w,choices,profile}:{
+  w:Workflow; choices:Route[]; profile:ChatSnapshot["preferences"];
   previous:{name:string;revision:number}; product:LookupProduct; app:LookupEdition; disabled:boolean;
-  question?:string; submit:(message:string)=>void;
+  question?:string; submit:(command:Command,message:string)=>void;
 }) {
   const [answer,setAnswer]=useState("");
+  const {request,available,control}=useRevisionModels(w,choices,profile);
+  if (!request) return null;
   const message=updateProductMessage(previous.revision,product.revision);
   const limit=7999-message.length;
   return <details className="space-y-3 rounded-xl bg-form-soft p-3 text-sm [overflow-wrap:anywhere]">
@@ -23,8 +29,9 @@ export function UpdatedTaskProduct({previous,product,app,disabled,question,submi
       <textarea className="fm-field mt-1 min-h-20 w-full" value={answer} maxLength={limit}
         onChange={event=>setAnswer(event.target.value)} />
     </label>}
-    <FormButton variant="primary" size="sm" disabled={disabled || !!question && (!answer.trim() || answer.length>limit)}
-      onClick={()=>submit(message+(question?"\n"+answer.trim():""))}>
+    {control}
+    <FormButton variant="primary" size="sm" disabled={disabled || !available || !!question && (!answer.trim() || answer.length>limit)}
+      onClick={()=>submit(request,message+(question?"\n"+answer.trim():""))}>
       Replan with revision {product.revision}
     </FormButton>
   </details>;

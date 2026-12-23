@@ -40,7 +40,8 @@ export const report = z.object({
 }).strict();
 export type Report = z.infer<typeof report>;
 export const taskCommand = z.discriminatedUnion("stage", [
-  z.object({ stage: z.literal("plan"), planner: z.literal(true), options: taskOptions, reviseFrom: revision.optional(), scopeReview: z.string().regex(/^[0-9a-f]{64}$/).optional() }).strict(),
+  z.object({ stage: z.literal("plan"), planner: z.literal(true), options: taskOptions, reviseFrom: revision.optional(),
+    savedModelsVersion: z.string().regex(/^[0-9a-f]{64}$/).optional(), scopeReview: z.string().regex(/^[0-9a-f]{64}$/).optional() }).strict(),
   z.object({ stage: z.literal("implement"), head: revision, route, approve: modelPlan.optional() }).strict(),
   z.object({ stage: z.literal("verify"), head: revision, route, recheck:z.literal(true).optional() }).strict(),
   z.object({ stage: z.literal("push"), head: revision }).strict(),
@@ -119,10 +120,11 @@ export function missingChildEvidence(w: Workflow) {
 
 // A correction preserves the checkout and original comparison base. It grants no
 // permission to repeat a push, a deployment or any previously approved edits.
-export function revisionRequest(w: Workflow, stopped = false): Command | undefined {
+export function revisionRequest(w: Workflow, stopped = false, saved?: {version:string; models:Preferences}): Extract<Command,{stage:"plan"}> | undefined {
   if (!w.head || (!w.result && !(stopped && w.base)) || w.cancelled || w.declined || w.stage === "ship" || w.stage === "push") return;
   return { stage: "plan", planner: true, reviseFrom: w.head,
-    options: { ...w.options, mode: "review", execution: "adaptive", push: false } };
+    ...(saved ? {savedModelsVersion:saved.version} : {}),
+    options: { ...w.options, models:saved?.models ?? w.options.models, mode: "review", execution: "adaptive", push: false } };
 }
 
 // A retry is an explicit owner action, never a continuation of automatic work.
@@ -172,6 +174,8 @@ export function turnsNeeded(next: Workflow) {
   }
 }
 export function advance(command: Command, prior?: Workflow, automatic = false, stopped = false): Workflow {
+  if (command.stage === "plan" && command.savedModelsVersion && !command.reviseFrom)
+    throw Error("Saved model changes require a revision");
   if (command.stage === "plan" && command.scopeReview && (!command.reviseFrom || !prior?.guidance?.review ||
       prior.stage !== "plan" || prior.guidance.match !== "explicit" || prior.guidanceChanged || stopped))
     throw Error("Scope confirmation needs the current plan");
@@ -180,9 +184,10 @@ export function advance(command: Command, prior?: Workflow, automatic = false, s
     if (!prior || !expected || expected.stage !== "plan" || command.reviseFrom !== expected.reviseFrom ||
         command.options.independent !== prior.options.independent || command.options.maxSteps !== prior.options.maxSteps ||
         command.options.mode !== "review" || command.options.push || command.options.execution !== "adaptive" ||
-        Object.keys(defaults).some(k => command.options.models[k as keyof Preferences] !== prior.options.models[k as keyof Preferences]))
+        (!command.savedModelsVersion && Object.keys(defaults).some(k =>
+          command.options.models[k as keyof Preferences] !== prior.options.models[k as keyof Preferences])))
       throw Error("Revision needs the current task and a new review");
-    return { stage: "plan", revising: true, base: prior.base, head: prior.head, route: prior.options.models.plan,
+    return { stage: "plan", revising: true, base: prior.base, head: prior.head, route: command.options.models.plan,
       index: 0, steps: [], options: command.options, automatic: false };
   }
   if (!prior && command.stage === "plan" && !automatic) {

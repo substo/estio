@@ -6,6 +6,8 @@ DearBuild helps a team explain a decision once. A later agent can find the goal,
 
 ## Candidate checkpoint · 23 December 2026
 
+[Revise a plan with saved models](2026-12-21-dearbuild/implementation-progress.md#revise-a-plan-with-saved-models) lets an owner recover an existing chat when its original planner is unavailable. The new plan needs fresh approval. The task retains its original step limit and reviewer requirement.
+
 The local relay checks [approved subagent settings](2026-12-21-dearbuild/task-questions.md#check-the-approved-subagent-settings) before opening a question, sending an answer or accepting the result. A missing setting or further delegation stops automatic progress. The running Mac relay remains unchanged.
 
 [Autonomous starts](2026-12-21-dearbuild/implementation-progress.md#start-a-task-after-another-device-changes-the-defaults) check the saved settings version before queueing work. If the defaults changed, the phone keeps the draft and clears push. The owner can load the new defaults or switch to **Review plan**. Accepted tasks keep their approvals.

@@ -2,13 +2,13 @@
 
 import { useState, type ReactNode } from "react";
 import { OwnerScopeReview } from "./owner-scope-review";
+import { modelRoles, useRevisionModels } from "./owner-revision-models";
 import { FormButton } from "@/components/form";
 import { TaskProduct } from "./owner-task-product";
 import type { LookupProduct, LookupEdition } from "./owner-lookup-read";
 import { needsProduct, type ChatSnapshot, type ContextChange } from "@/lib/build/owner-chat-api";
 import { executionChecks, verificationRequest, taskLaunchTitle, failedReleaseHead, unconfirmedPushHead, unconfirmedReleaseHead, pushCheck, releaseCheck, taskBranch, missingChildEvidence, requiresSubagents, advance, conversationLimit, turnsNeeded, labels, nextCommand, revisionRequest, requiredRoutes, routeLabel, type Command, type Preferences, type Route, type Workflow } from "@/lib/build/chat-task";
 
-const names = { plan: "Planning", easy: "Simple changes", standard: "Standard changes", hard: "Complex changes", verify: "Verification" };
 function Model({ title, choices, value, select }: { title: string; choices: Route[]; value: Route; select: (v: Route) => void }) {
   return <label className="fm-label min-w-0">
     <span>{title}</span>
@@ -21,8 +21,8 @@ function Model({ title, choices, value, select }: { title: string; choices: Rout
 
 export function ModelGrid({ models, choices, set }: {models: Preferences; choices: Route[]; set: (m: Preferences) => void}) {
   return <div className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-    {(Object.keys(names) as (keyof Preferences)[]).map(k =>
-      <Model key={k} title={names[k]} choices={choices} value={models[k]} select={v => set({ ...models, [k]: v })} />)}
+    {(Object.keys(modelRoles) as (keyof Preferences)[]).map(k =>
+      <Model key={k} title={modelRoles[k]} choices={choices} value={models[k]} select={v => set({ ...models, [k]: v })} />)}
   </div>;
 }
 
@@ -125,7 +125,8 @@ export function TaskReport({ w, change, outdated, comparison, retryFullRequest }
 }
 
 type Thread = NonNullable<ChatSnapshot["thread"]>;
-export function TaskAction({ chooseIn, products, w, choices, disabled, submit, decline, thread, stopped, releaseNotice, directOnly }: {
+export function TaskAction({ chooseIn, products, w, choices, profile, disabled, submit, decline, thread, stopped, releaseNotice, directOnly }: {
+  profile?:ChatSnapshot["preferences"];
   directOnly?:boolean;
   releaseNotice?:string;
   thread: Thread; stopped?: boolean;
@@ -134,7 +135,7 @@ export function TaskAction({ chooseIn, products, w, choices, disabled, submit, d
 }) {
   const [editing, edit] = useState(false);
   const [note, setNote] = useState("");
-  const request = revisionRequest(w, stopped);
+  const {request,available,showRecovery,control,resetModels}=useRevisionModels(w,choices,profile,stopped);
   const next = stopped ? undefined : nextCommand(w);
   const hasRoom = (command: Command) => thread.turns.length + turnsNeeded(advance(command, w, false, stopped)) <= conversationLimit;
   const limit = <p role="status">This chat has too few turns left to finish that plan. Start a new task from Home.</p>;
@@ -204,25 +205,23 @@ export function TaskAction({ chooseIn, products, w, choices, disabled, submit, d
     return <>{action}{review}{!next && <p role="status">Reconnect the fresh reviewer to continue this task.</p>}</>;
   if (!request) return action;
   if (!hasRoom(request)) return <>{action}{review}{checkAgain}{(!next || hasRoom(next)) && limit}</>;
-  const available = choices.includes(w.options.models.plan);
   const unsentWork = stopped && latest?.canReplan && (w.stage === "implement" || w.stage === "verify");
   if (!editing) return <div className="space-y-2">
     {action}
     {review}
     {checkAgain}
+    {showRecovery && control}
     {unsentWork && <>
       <p className="text-sm">Keep the original request and check any completed work. Review the new plan before edits. Automatic push stays off.</p>
       <FormButton variant="primary" size="sm" disabled={disabled || !available} onClick={() =>
         submit(request,"Review the completed work and plan the remaining steps for my original request. Wait for my approval.")}>
         Request a new plan
       </FormButton>
-      {!available && <p role="status">The original planning model is unavailable.</p>}
     </>}
     {chooseIn && latest?.retryFullRequest && <>
       <p className="text-sm">AI will read the original request again. Review the new plan before edits. Automatic push stays off.</p>
       <FormButton variant="primary" size="sm" disabled={disabled || !available}
         onClick={() => submit(request,latest.question)}>Replan with full request</FormButton>
-      {!available && <p role="status">The original planning model is unavailable.</p>}
     </>}
     {chooseIn && products?.length && latest?.status === "answered" && needsProduct(w) &&
       thread.turns.every(t=>t.workflow?.stage==="plan") ?
@@ -237,13 +236,11 @@ export function TaskAction({ chooseIn, products, w, choices, disabled, submit, d
         submit(request,"Plan my original request again. Include the steps, model choices and verification. Wait for my approval.")}>
         Request a new plan
       </FormButton>
-      {!available && <p role="status">The original planning model is unavailable.</p>}
     </>}
     {w.stage === "plan" && w.guidanceChanged && (!w.guidance?.review || w.guidance.match==="explicit") && w.result?.ok && !w.result.question && <>
       <p>Keep the original request and check current guidance and work. No edits start until you approve the new plan.</p>
       <FormButton variant="primary" size="sm" disabled={disabled || !available} onClick={() =>
         submit(request,"Update the plan for my original request using the latest guidance and related work.")}>Update plan</FormButton>
-      {!available && <p role="status">The original planning model is unavailable.</p>}
     </>}
     <FormButton size="sm" onClick={() => edit(true)}>{unsentWork ? "Add instructions" : stopped ? "Replan stopped step" : w.result?.question ? "Answer question" : w.result?.ok ? "Request changes" : "Explain and replan"}</FormButton>
   </div>;
@@ -258,10 +255,10 @@ export function TaskAction({ chooseIn, products, w, choices, disabled, submit, d
     {w.guidance?.review && w.guidance.match === "none" &&
       <p>Include the feature name in a short answer. Your original request stays in this chat.</p>}
     <p>AI will revise the plan in this chat. Review the new steps and models before any further edits.</p>
-    {!available && <p role="status">The original planning model is unavailable.</p>}
+    {control}
     <div className="flex flex-wrap gap-2">
       <FormButton variant="primary" type="submit" size="sm" disabled={disabled || !available || !note.trim()}>{w.result?.question ? "Answer and replan" : "Revise plan"}</FormButton>
-      <FormButton type="button" size="sm" onClick={() => edit(false)}>Cancel</FormButton>
+      <FormButton type="button" size="sm" onClick={() => {resetModels(); edit(false);}}>Cancel</FormButton>
     </div>
   </form>;
 }

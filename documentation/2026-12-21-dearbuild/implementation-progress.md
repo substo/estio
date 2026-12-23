@@ -68,6 +68,27 @@ Apply the [additive migration](../../prisma/migrations/20261221140000_dearbuild_
 
 The combined [question tests](task-questions.md) and library-check.db.test.ts passed 31 checks with zero skips. The phone saved settings through a lost browser response. A fresh desktop context loaded them. Concurrent saves admitted one revision. Access loss blocked further writes. Re-enrollment had no prior settings. The test rejected invalid models, limits and persistent push or deployment choices. Focused TypeScript passed for 87 files plus imports with a temporary generated client. These tests overlap the previous run.
 
+### Revise a plan with saved models
+
+The local candidate lets the owner change reasoning preferences when requesting a revised plan. The original task keeps its own preferences until the owner opts in.
+
+1. Open **Settings → Task preferences**. Choose an available planning model. Save the defaults for all devices.
+2. Open the original task. Select **Request changes**. If the original planner is unavailable, the recovery option also appears beside the other replanning actions.
+3. Check the listed differences. Select **Use saved model preferences for the revised plan**. Enter the correction and select **Revise plan**.
+4. Review the new steps, models and verification before approving any edits.
+
+Only the model preferences change. The new plan uses the existing checkout and original comparison base. The step limit, independent review requirement and Mac access stay with the task. Replanning always disables automatic push and requires review, even when the saved mode is Autonomous.
+
+The request includes `savedModelsVersion` on the revision command. The server checks the current owner, locks the saved preferences and compares all five model choices before queueing work. If another device changed the defaults, the owner can check the new models without losing the correction. An accepted turn keeps its original receipt after subsequent saves. The relay protocol and database schema stay unchanged.
+
+The [phone and desktop test](../../app/%28main%29/dearbuild/owner-task-replan-models.browser.test.ts) reproduced the missing recovery on the earlier dashboard. The candidate kept the correction when the owner cancelled and when another device changed the planner. It rejected altered limits, verification policy, model choices and automatic permissions. It recovered a receipt after another settings change. The existing model remained the default when available.
+
+The private test copy included the separate Home shortcut at `a2b2652f4`. All 36 tests in 15 files passed with zero skips. Strict TypeScript passed for 125 inputs and their imports. Verification used offline Chrome, real handlers, disposable PostgreSQL, simulated sign-in and simulated T3. It did not contact the live Mac relay.
+
+```sh
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 10 python3 -B scripts/test-dearbuild-combined.py scripts/build/{chat-task-bridge,chat-preflight}.test.ts 'app/(main)/dearbuild/'{owner-chat-tasks,owner-chat-plan,owner-product-revision,owner-product-selection,owner-scope-review,owner-task-replan-models,owner-task-availability,owner-task-model-setup,owner-task-recovery,owner-task-settings,owner-task-invalid-plan}.browser.test.ts lib/build/{owner-chat.db,chat-task-checks}.test.ts
+```
+
 ### Start a task after another device changes the defaults
 
 The local candidate checks the version of the account defaults on each new **Autonomous** request. If another device saved changes, the server refuses the old request before queueing it. Home keeps the draft and clears the push choice. Select **Load saved defaults** to apply the new mode, model preferences, step limit and reviewer setting. Check the draft before starting. You can also switch to **Review plan** with the current tab preferences. The owner must approve the resulting plan before edits.
