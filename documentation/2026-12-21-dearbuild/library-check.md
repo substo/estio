@@ -27,6 +27,20 @@ Candidate `1b7c3173d` passed 175 checks with zero skips. They included the owner
 
 A separately enrolled [first coding prompt](first-question-evidence.md) can use the same observation when the owner authorizes that exact version. A read of Product or a conversation in Ask AI does not grant this permission.
 
+## Publication time and evidence
+
+The local candidate compares UTC times at microsecond precision. A release at `12:00:00.123456` cannot use a measurement at `12:00:00.123`. For a clock with millisecond precision, the first usable reading is `12:00:00.124`. A reading at the exact publication time qualifies. A future reading or one older than 24 hours does not.
+
+Use UTC with seconds and up to six fractional digits for signed observations. The snapshot collector still emits three digits. Sign the original statement bytes. Do not edit a signed time. If a reading is too early, take a new measurement on the verified release.
+
+The direct observation tool and signed reader now use the same time limits as the snapshot tool. A rejected measurement leaves the approved decision available. It cannot supply an owner comparison, a difference on Home or evidence for a new prompt.
+
+The same comparison keeps a later rebuild separate from the earlier acceptance in Work. Research cannot claim its daily job against a future publication or a watched source from the future. The source must have been checked within the past 36 hours.
+
+On `79178d22d`, five regression tests reproduced errors with timestamps one microsecond apart. The [operator and signature checks](../../scripts/build/library-proof.test.ts) exercise both sides of publication and expiry. The [owner handler checks](../../lib/build/library-check.db.test.ts) issue a signed report for a later publication of the same commit and build. The [Work test](../../lib/build/release-evidence.test.ts) checks both publication records. The [research test](../../lib/build/watch-research.db.test.ts) checks that early requests consume no work budget.
+
+The final isolated run passed 129 tests in 21 files with zero skips. Focused strict TypeScript also passed. The run included disposable PostgreSQL, offline Chrome, signed samples, rollback, edition separation and first-prompt checks. It did not measure the production importer or authorize any live work.
+
 ## Failure and recovery
 
 A difference sends even an autonomous plan to the owner for review. Automatic push stays off. A changed or removed check invalidates a plan that depends on it. Earlier answers keep their dated sample. Remove the active file or withdraw the verification key to stop new use. Test a new issuance after key rotation. Do not replay an old observation after rollback.

@@ -1,7 +1,7 @@
 /** Prepare redacted statements for two independent signers. No network or private keys. */
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { checkBundle, mapping, sample } from "../../lib/build/library-proof";
+import { checkBundle, inObservationWindow, mapping, sample } from "../../lib/build/library-proof";
 import { publication } from "../../lib/build/release-publication";
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
@@ -36,14 +36,10 @@ export function prepare(action:string, input:unknown, now=Date.now()) {
   if(action==="measure") {
     const {snapshots,...pin}=series.parse(input);
     const [original,repeat,retry]=snapshots;
-    const start=Date.parse(original.capturedAt), end=Date.parse(retry.capturedAt);
-    // Round up the release boundary when publication has sub-millisecond precision.
-    const micros=pin.release.at.match(/\.(\d{6})\+/)?.[1];
-    const earliest=Date.parse(pin.release.at)+(micros && Number(micros.slice(3))>0 ? 1 : 0);
     if(snapshots.some((s,i)=>s.edition!==pin.edition || s.scopeDigest!==original.scopeDigest ||
         s.stage!==(["original","repeat","retry"] as const)[i] ||
         (i>0 && Date.parse(s.capturedAt)<=Date.parse(snapshots[i-1].capturedAt))) ||
-        start<earliest || end>now || now-start>86400000 ||
+        !inObservationWindow(pin.release,original.capturedAt,now) ||
         original.evidence.rowsDigest===repeat.evidence.rowsDigest ||
         !retry.evidence.activeSourceDigests.includes(original.evidence.returnedSourceDigest))
       throw Error("Inconsistent Studio snapshots");
@@ -60,12 +56,11 @@ export function prepare(action:string, input:unknown, now=Date.now()) {
   if(action==="observation") {
     const {original,repeat,retry,...pin}=measurement.parse(input);
     const first=original.returnedSourceDigest;
-    const time=Date.parse(pin.checkedAt);
     if(original.activeSourceDigests.length!==1 || original.requestKeyDigest===repeat.requestKeyDigest ||
         repeat.requestKeyDigest!==retry.requestKeyDigest || !repeat.activeSourceDigests.includes(first) ||
         !retry.activeSourceDigests.includes(first) ||
         (repeat.activeSourceDigests.length===1)!==(repeat.returnedSourceDigest===first) ||
-        time<Date.parse(pin.release.at) || time>now || now-time>86400000) throw Error("Inconsistent observation");
+        !inObservationWindow(pin.release,pin.checkedAt,now)) throw Error("Inconsistent observation");
     const sameRows=repeat.rowsDigest===retry.rowsDigest;
     if(sameRows && (repeat.originalNotesDigest!==retry.originalNotesDigest ||
         repeat.activeSourceDigests.length!==retry.activeSourceDigests.length ||

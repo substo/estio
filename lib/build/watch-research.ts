@@ -5,6 +5,7 @@ import { edgeSpec, nodeSpec } from "./contract";
 import { confirmedResearchLink } from "./release-impact-associations";
 import { watchId, type gapRequest } from "./watch";
 import { readLocalReleaseEvidence } from "./release-evidence";
+import { instant } from "./release-publication";
 import { researchScope } from "./watch-finding";
 
 type Gap = z.infer<typeof gapRequest>;
@@ -16,7 +17,7 @@ const digest = (data: unknown) => createHash("sha256").update(JSON.stringify(dat
 export async function researchInput(tx: Tx, project: string, actor: string, gap: Gap, head: string, now: Date) {
   const local = await readLocalReleaseEvidence();
   if (local.status !== "local-match" || local.current.revision !== head ||
-      Date.parse(local.current.at) > now.getTime()) return null;
+      instant(local.current.at) > instant(now.toISOString())) return null;
   const [owner] = await tx.$queryRaw<{version:string}[]>`
     SELECT m."reviewVersion" as version FROM "BuildProjectMember" m
     JOIN "User" u ON u.id=m."userId" WHERE m."projectId"=${project} AND m."userId"=${actor}
@@ -45,8 +46,8 @@ export async function researchInput(tx: Tx, project: string, actor: string, gap:
         watchId(w.url)!==source.id || !/^[a-f0-9]{12}$/.test(w.latest.split("@").at(-1)!) ||
         !spec.observed.includes("Latest commit " + w.latest.split("@").at(-1) + " (") ||
         !z.string().datetime().safeParse(w.checkedAt).success) return null;
-    const age = now.getTime()-Date.parse(w.checkedAt);
-    if (age<0 || age>36*3600_000) return null;
+    const checked=instant(w.checkedAt);
+    if (checked>instant(now.toISOString()) || checked<instant(new Date(now.getTime()-36*3600_000).toISOString())) return null;
     const sourceDigest = digest([w.url,w.latest,spec.observed]);
     const release = local.current;
     const key = digest(["watch-analysis-v1",project,gap.app,release.revision,release.buildId,

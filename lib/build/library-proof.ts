@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { id } from "./contract";
 import { checkCriteria, libraryCheck } from "./library-check-api";
-import { publication, type Publication } from "./release-publication";
+import { instant, publication, type Publication } from "./release-publication";
 
 const version = z.number().int().positive().max(2147483647);
 const scope = z.object({
@@ -28,6 +28,15 @@ const bundle = z.object({ mapping, ownerSignature:signature, sample, testSignatu
 type Edition = z.infer<typeof scope>["edition"];
 const digest = (s:string) => createHash("sha256").update(s).digest("hex");
 
+// The first snapshot and the signed result must both be in the observation
+// window. Never round a future measurement down to the current millisecond.
+export function inObservationWindow(release:Publication, at:string, now:number) {
+  if (!Number.isSafeInteger(now)) return false;
+  const checked = instant(at);
+  return checked >= instant(release.at) && checked <= instant(new Date(now).toISOString()) &&
+    checked >= instant(new Date(now-86400000).toISOString());
+}
+
 function publicKey(value:string) {
   if (!/^[A-Za-z0-9_-]{59}$/.test(value)) throw Error("Invalid verification key");
   const key = createPublicKey({key:Buffer.from(value,"base64url"),format:"der",type:"spki"});
@@ -47,8 +56,7 @@ export function checkBundle(raw:string, owner:string, operator:string, edition:E
     if (m.edition!==edition || s.edition!==edition || m.revision!==s.revision ||
         (m.scope!=="both" && m.scope!==edition) || !isDeepStrictEqual(s.release,publication.parse(release)) ||
         (s.activeSources===1)!==s.returnedOriginal || Object.values(m.criteria).every(v=>v==="unspecified")) return;
-    const checked = Date.parse(s.checkedAt);
-    if (checked<Date.parse(release.at) || checked>now || now-checked>24*3600_000) return;
+    if (!inObservationWindow(release,s.checkedAt,now)) return;
     for (const [statement, key, proof] of [[m,owner,value.ownerSignature],[s,operator,value.testSignature]] as const) {
       const bytes = Buffer.from(proof,"base64url");
       if (bytes.toString("base64url")!==proof ||

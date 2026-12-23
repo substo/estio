@@ -15,6 +15,14 @@ export const publication = z.object({
 
 export type Publication = Readonly<z.infer<typeof publication>>;
 
+// Compare UTC instants at the guard's precision. Date.parse alone can put a
+// publication and an earlier test, approval or owner check in the same bucket.
+export function instant(at: string) {
+  const match = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,6}))?(?:Z|\+00:00)$/.exec(at);
+  if (!match || new Date(at).toISOString().slice(0, 19) !== match[1]) throw new Error("Invalid release time");
+  return match[1] + "." + (match[2] ?? "").padEnd(6, "0");
+}
+
 // The canonical prebuild can write the bare digest. The inline deploy writes
 // one LF. Compare against the validated publication without trimming input.
 export function matchesSourceFile(raw: string, expected: Publication) {

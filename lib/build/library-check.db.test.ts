@@ -11,7 +11,7 @@ import { differences } from "./library-check-api";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
 test("Ask AI checks an independently signed Library observation against the approved pair", {skip:!bin}, async t=>{
-  const {db,write,release,previous,item,now,file,raw,owner,operator,key,mapping,sample,proof,model,POST}=await libraryFixture(t,bin!,true);
+  const {db,web,write,release,previous,item,now,file,raw,owner,operator,key,mapping,sample,proof,model,POST}=await libraryFixture(t,bin!,true);
   const {checkBundle}=await import("./library-check");
   const valid=checkBundle(raw,key(owner),key(operator),"estio",release,now);
   assert.ok(valid);
@@ -74,6 +74,18 @@ test("Ask AI checks an independently signed Library observation against the appr
   await fs.writeFile(file,raw);
   const old=ownerOverview.parse(await memory(overview,""));
   assert.equal(old.status,"found");
+  // Use the same build and commit with a new publication time. Even a
+  // valid signature cannot move an earlier measurement into this release.
+  const later={...release,at:sample.checkedAt.replace("Z","001+00:00")};
+  await web.publish(later,previous);
+  const early={...sample,release:later};
+  await fs.writeFile(file,JSON.stringify({mapping,ownerSignature:proof(mapping,owner),sample:early,testSignature:proof(early,operator)}));
+  assert.deepEqual(await home(),baseline);
+  assert.deepEqual(await memory(overview),old);
+  assert.deepEqual(await memory(preview),await memory(preview,""));
+  assert.equal(await (await import("./library-check")).currentLibraryCheck("estio",item.id),undefined);
+  await web.publish(release,previous);
+  await fs.writeFile(file,raw);
   assert.deepEqual(await memory(overview,"v2"),old);
   const envelope=await memory(overview);
   const evidence=readWithLibraryCheck(ownerOverview,envelope);

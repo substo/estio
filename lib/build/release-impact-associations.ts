@@ -7,7 +7,8 @@ import { pageRoute } from "./experience";
 import { activePage, removedObservation } from "./pages";
 import { resolveProductIdentity } from "./product-identity";
 import { pageFeatureLimit } from "./product-identity-api";
-import type { Publication } from "./release-publication";
+import { instant, type Publication } from "./release-publication";
+export { instant };
 import type { Scan } from "./scanner";
 
 // The caller supplies an independent, complete historical projection for EACH
@@ -34,13 +35,6 @@ type Finding = {
   state: "unknown" | "ambiguous" | "linked" | "limit";
   subjects: Subject[];
 };
-
-// Keep UTC microseconds. A Date alone would round a later publication down.
-export function instant(at: string) {
-  const match = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,6}))?(?:Z|\+00:00)$/.exec(at);
-  if (!match || new Date(at).toISOString().slice(0, 19) !== match[1]) throw new Error();
-  return match[1] + "." + (match[2] ?? "").padEnd(6, "0");
-}
 
 // Use the same supported page forms as reviewFeaturePage. A scanner default
 // of "both" cannot grant a second edition or resolve a route collision.

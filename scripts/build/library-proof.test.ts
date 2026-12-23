@@ -58,6 +58,38 @@ function signer() {
   return {key:publicKey.export({format:"der",type:"spki"}).toString("base64url"),
     sign:(value:string)=>sign(null,Buffer.from(value),privateKey).toString("base64url")};
 }
+const published={...release,at:"2026-12-23T12:00:00.123456+00:00"};
+const early="2026-12-23T12:00:00.123455Z";
+const exact="2026-12-23T12:00:00.123456Z";
+const boundary=Date.parse("2026-12-23T12:00:01.000Z");
+test("direct measurements respect publication, expiry and future times within a millisecond",()=>{
+  const report=(checkedAt:string,clock=boundary)=>prepare("observation",{...measurement,release:published,checkedAt},clock);
+  assert.throws(()=>report(early));
+  assert.throws(()=>report("2026-12-23T12:00:00.123Z"));
+  assert.throws(()=>report("2026-12-23T12:00:01.000001Z"));
+  assert.throws(()=>report(exact,NaN));
+  assert.equal(JSON.parse(report(exact)).checkedAt,exact);
+  assert.equal(JSON.parse(report("2026-12-23T12:00:00.124Z")).returnedOriginal,true);
+  assert.throws(()=>report(exact,Date.parse(exact)+86400001));
+});
+
+test("signed samples cannot predate the release or exceed the clock by a microsecond",()=>{
+  const owner=signer(),operator=signer();
+  const rule=prepare("criteria",criteria);
+  const base=JSON.parse(prepare("observation",{...measurement,release:published,checkedAt:exact},boundary));
+  const checked=(checkedAt:string,clock=boundary)=>{
+    const sample={...base,checkedAt};
+    const bundle=JSON.stringify({mapping:JSON.parse(rule),ownerSignature:owner.sign(rule),
+      sample,testSignature:operator.sign(JSON.stringify(sample))});
+    return checkBundle(bundle,owner.key,operator.key,"estio",published,clock);
+  };
+  assert.ok(checked(exact));
+  assert.equal(checked(early),undefined);
+  assert.equal(checked("2026-12-23T12:00:01.000001Z"),undefined);
+  assert.ok(checked("2026-12-23T12:00:01.000Z",boundary+86400000));
+  assert.equal(checked("2026-12-23T12:00:00.999999Z",boundary+86400000),undefined);
+});
+
 test("a rule about notes alone detects loss during retry without a rule about retries",()=>{
   const owner=signer(),operator=signer();
   const rule=prepare("criteria",{...criteria,criteria:{...criteria.criteria,retry:"unspecified"}});

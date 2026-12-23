@@ -2,6 +2,7 @@ import "server-only";
 import { releaseDescription, reviewedEdits } from "./owner-release-notes";
 import type { InclusionChange, ReleaseGaps } from "./owner-chat-api";
 import { readReleaseTrail, type ReleaseTrail } from "./release-evidence";
+import { instant } from "./release-publication";
 import { matchesVerificationRetry, missingChildEvidence, delegatedStep, routes, taskBranch, workflow, type Workflow } from "./chat-task";
 
 // Quote model-authored text separately from phase permissions and owner input.
@@ -179,12 +180,6 @@ function publishedCommits(trail: ReleaseTrail) {
   return observed;
 }
 
-// Publication times are validated UTC strings. Preserve all six fractional
-// digits when checking the order of two releases in the same millisecond.
-function publicationTime(at:string) {
-  return at.replace(/(T\d\d:\d\d:\d\d)\+00:00$/, "$1.000000+00:00");
-}
-
 export function projectChanges(rows: Row[], trail: ReleaseTrail, inclusion=false) {
   return changeTimeline(rows,trail,publishedCommits(trail),{app:null,inclusion,reviewed:inclusion}).timeline.slice(0,24);
 }
@@ -223,7 +218,7 @@ function latestInclusion(trail: ReleaseTrail, observed: ReturnType<typeof publis
       if (previous.revision !== id && mask === undefined) break;
       const included = previous.revision === id || !!(mask! & bit);
       if (included === serving) continue;
-      if (publicationTime(current.at) >= publicationTime(first.at) && publicationTime(current.at) >= publicationTime(previous.at))
+      if (instant(current.at) >= instant(first.at) && instant(current.at) >= instant(previous.at))
         changes.set(id, {position:i-1,change:{kind:serving ? "restored" : "excluded", revision:current.revision,
           previous:previous.revision, at:new Date(current.at).toISOString()}});
       break;
@@ -285,7 +280,7 @@ function changeTimeline(rows: Row[], trail: ReleaseTrail, observed: ReturnType<t
   const historical = accepted.filter(c => !tasks.some(t => t.revision === c.revision)).map(c => {
     // Bootstrap descriptions are tied to the first occurrence. The manual
     // acceptance time can be later than the manifest timestamp.
-    const occurrence = releases.findLast(r=>r.revision === c.revision && Date.parse(r.at)<=Date.parse(c.at));
+    const occurrence = releases.findLast(r=>r.revision === c.revision && instant(r.at)<=instant(c.at));
     if (occurrence) described.add(occurrence);
     return occurrence ? atRelease({...c,at:new Date(occurrence.at).toISOString(),publishedIn:c.revision,
       serving:c.revision===releases[0]?.revision || parents.has(c.revision) ? true : parents.size ? false : undefined}, releases.indexOf(occurrence)) : c;
@@ -298,7 +293,7 @@ function changeTimeline(rows: Row[], trail: ReleaseTrail, observed: ReturnType<t
     if (!release || tasks.some(task => task.revision === edit.revision)) return [];
     const position = releases.indexOf(release);
     const previous = releases[position + 1];
-    if (!previous || publicationTime(previous.at) > publicationTime(release.at) ||
+    if (!previous || instant(previous.at) > instant(release.at) ||
         (!parents.has(previous.revision) && !trail.historical?.has(previous.revision))) return [];
     // Keep an independently verified build note when both are available.
     if (!releaseDescription(release)) described.add(release);

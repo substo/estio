@@ -424,6 +424,7 @@ function taskFeed(trail?:ReleaseTrail) {
   const task = require("./chat-task");
   vm.runInNewContext(server,{exports:api,require:(id:string)=>id==="./chat-task"?task:
     id==="./owner-release-notes"?require("./owner-release-notes"):
+    id==="./release-publication"?require("./release-publication"):
     id==="./release-evidence" && trail ? {readReleaseTrail:async()=>trail}:{}});
   return api;
 }
@@ -759,6 +760,12 @@ test("task publication survives two newer releases and distinguishes merged task
   // task when both timestamps round to the same millisecond.
   assert.ok(rapid.findIndex(c=>c.revision===blue.revision && !c.thread) <
     rapid.findIndex(c=>c.thread===threadId));
+  const header={...blue,revision:"bc63bad74703f20a3f5ce3671417cd51273121cc"};
+  const headersAt=(at:string)=>api.projectChanges([],{releases:[{...header,at}],parents:new Map(),partial:true})
+    .filter(c=>c.revision===header.revision);
+  // This acceptance check predates the rebuild by one microsecond.
+  assert.equal(headersAt("2026-12-20T15:17:00.000001+00:00").length,2);
+  assert.equal(headersAt("2026-12-20T15:17:00.000000+00:00").length,1);
   const history=Array.from({length:48},(_,index)=>({...other,revision:index.toString(16).padStart(40,"0")}));
   const full=api.projectChanges(rows,{releases:history,parents:new Map(),partial:true});
   assert.equal(full.length,24);
