@@ -72,6 +72,9 @@ test("owner panels read the pilot ledger without expanding lookup authority", { 
     await expect(get("?view=architecture", { "sec-fetch-site":"cross-site" }), 403);
     // The uncompiled application never reads the source tree to fill a missing snapshot.
     await expect(get("?view=architecture"), 503);
+    const { planningTrail } = await import("./architecture");
+    const selected = "pilot-20261220-studio-source-import";
+    assert.equal(planningTrail(projectId,"estio",selected), undefined);
     // Populate only this isolated test module with the same data as the webpack loader.
     const scan = require("../../scripts/build/source-graph.cjs").graph(process.cwd());
     Object.assign(architectureSnapshot,scan);
@@ -80,6 +83,17 @@ test("owner panels read the pilot ledger without expanding lookup authority", { 
     assert.equal(graph.app,"substo");
     assert.ok(graph.entries.some(e=>e.name==="Import video"));
     assert.ok(graph.entries.every(e=>e.app!=="estio"));
+    assert.match(planningTrail(projectId,"substo",selected)!, /library-import-form\.tsx.*studio\/studio_records/);
+    assert.equal(planningTrail("other","estio",selected), undefined);
+    assert.equal(planningTrail(projectId,"estio",null), undefined);
+    assert.equal(planningTrail(projectId,"estio",selected+"; echo x"), undefined);
+    assert.equal(planningTrail(projectId,"substo","pilot-20261220-estio-properties"), undefined);
+    assert.ok(planningTrail(projectId,"estio","pilot-20261220-estio-properties"));
+    assert.equal(planningTrail(projectId,"estio","pilot-20261220-substo-brand-setup"), undefined);
+    assert.ok(planningTrail(projectId,"substo","pilot-20261220-substo-brand-setup"));
+    delete process.env[trial];
+    assert.equal(planningTrail(projectId,"estio",selected), undefined);
+    process.env[trial] = "1";
     await expect(get("?view=architecture", { "sec-fetch-site":"cross-site" }), 403);
     for (const query of ["", "?view=work&view=home", "?view=work&app=both", "?view=work&projectId=other", "?view=home&job=hidden"])
       await expect(get(query), 400);

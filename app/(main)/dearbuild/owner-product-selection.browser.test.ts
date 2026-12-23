@@ -4,6 +4,7 @@ import {randomUUID} from "node:crypto";
 import {defaults, reportText, revisionRequest, type Report} from "@/lib/build/chat-task";
 import {selectionMessage,chatRequest, chatSnapshot} from "@/lib/build/owner-chat-api";
 import {taskWorkspace} from "./owner-task.test.fixture";
+import snapshot from "@/lib/build/architecture-source.json";
 
 const bin=process.env.DEARBUILD_TEST_PG_BIN;
 const head="b".repeat(40);
@@ -17,6 +18,7 @@ const result:Report={
 test("Choose a confirmed product for an ambiguous plan, check citations and approve in the same chat",
   {skip:!bin,timeout:90000},async t=>{
   const {session,relay,poll,plannerModel:model,post,db,prepare,digest,decisions}=await taskWorkspace(t,bin!);
+  Object.assign(snapshot,require("../../../scripts/build/source-graph.cjs").graph(process.cwd()));
   await relay(poll);
   const target={id:"pilot-20261220-platform-accounts",revision:1};
   const name="Account and Location access";
@@ -73,6 +75,7 @@ test("Choose a confirmed product for an ambiguous plan, check citations and appr
   assert.equal(prior.workflow.guidance.review,true);
   const start={id:prior.id,claim:prior.claim,thread:"selection-thread"};
   const {prompt}=await relay({...start,action:"release"});
+  assert.doesNotMatch(prompt,/source-graph\.cjs/);
   assert.ok(prompt.includes(first.question.trim()) && !prompt.includes(rule));
   const answer="On the account page.";
   const query="Which page should show the business?";
@@ -136,6 +139,7 @@ test("Choose a confirmed product for an ambiguous plan, check citations and appr
   assert.equal(next.workflow.options.push,false);
   const ticket={id:next.id,claim:next.claim,thread:start.thread};
   const plan=await relay({...ticket,action:"release"});
+  assert.ok(plan.prompt.includes("node scripts/build/source-graph.cjs " + target.id));
   assert.ok(plan.prompt.includes(rule) && plan.prompt.includes("feedbackCitation") && plan.prompt.includes(answer));
   await relay({...ticket,action:"finish",run:randomUUID(),answer:reportText(result),completion:{head,result}});
   assert.equal(await relay(poll),null);
@@ -185,5 +189,6 @@ test("Choose a confirmed product for an ambiguous plan, check citations and appr
   assert.equal(held.t3Thread,null);
   assert.equal(held.taskAccess,null);
   const work=await relay(release,"approval-required");
+  assert.doesNotMatch(work.prompt,/source-graph\.cjs/);
   assert.ok(work.prompt.includes(rule) && work.prompt.includes("feedbackCitation"));
 });
