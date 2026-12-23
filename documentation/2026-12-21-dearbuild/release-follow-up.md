@@ -27,6 +27,29 @@ The [owner test](../../app/%28main%29/dearbuild/owner-chat-tasks.browser.test.ts
 python3 -B scripts/local-heavy-work.py run typecheck nice -n 10 python3 -B scripts/test-dearbuild-combined.py 'app/(main)/dearbuild/'{owner-chat-tasks,owner-task-recovery,owner-task-relay,owner-task-autonomous,owner-task-availability,owner-task-failed-handoff,owner-task-access,owner-task-lost-reply,owner-task-publication,owner-task-queued-publication,owner-task-model-setup,owner-task-late-result,owner-task-stop-verify}.browser.test.ts lib/build/{owner-chat.db,release-evidence}.test.ts scripts/build/chat-task-bridge.test.ts
 ```
 
+## Finish locally
+
+After verification, open the task on Home or in Chats. Check the commit and reported tests. Leave the task open if you might push it later. To end work on this task, choose **Finish locally** and check the commit again. Select **Confirm finish**. To cancel, press Escape or choose **Keep open**.
+
+The task leaves **Needs you** and active work. The conversation remains in Chats. Work keeps the local change and its verification. The Mac keeps the existing commit. DearBuild sends no Git or T3 command. Closing the task is final. A new task needs its own plan.
+
+The handler requires the current owner, membership and account versions, task policy, thread, verification turn and commit. It locks that turn and checks for a later request. It checks the complete plan, edit and verification receipts before recording the owner's decision. An earlier open tab cannot approve a push after closure. A queued push wins over a later closure. No pending or uncertain operation can be cancelled this way.
+
+The browser reads current status if the reply is lost. Repeating the same confirmed request changes no record. The handler uses the existing decision field on the verification turn. No migration or relay update is required. Refresh older dashboard tabs after rollout. Earlier clients can display a closed verification as a declined plan.
+
+### Local finish verification · 23 December 2026
+
+The [owner test](../../app/%28main%29/dearbuild/owner-task-finish-local.browser.test.ts) verified Home and Chats at 390 and 1440 pixels. It checked keyboard focus, cancellation, lost replies, record preservation, stale approval, incomplete evidence and a second task with the same wording. A third window size tested concurrent push and closure requests and loss of owner access. The [relay journey](../../app/%28main%29/dearbuild/owner-task-relay.test.fixture.ts) checked that an already queued push prevents closure.
+
+The isolated run combined tree `957c330c0cd423dc188983e187b072b1344d3eaf` with the unpublished Home shortcut `a2b2652f4`. All 143 checks in 36 files passed with zero skips. Strict TypeScript passed for 171 inputs and their imports. The run used local Chrome and disposable PostgreSQL with simulated sign-in, T3 and publication. The existing Prisma SetNull warning remains. No live task was closed.
+
+Run this selection from a checkout containing both changes.
+
+```sh
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 10 python3 -B scripts/test-dearbuild-combined.py \
+  'app/(main)/dearbuild/'{owner-task-invalid-edit,owner-change-history,owner-chat,owner-dashboard,owner-chat-tasks,owner-task-relay,owner-task-model-setup,owner-task-recovery,owner-task-recheck,owner-task-verify-setup,owner-task-expiry,owner-task-lost-reply,owner-task-autonomous,owner-task-stop-verify,owner-task-late-result,owner-task-replan-models,owner-task-publication,owner-task-queued-publication,owner-task-availability,owner-task-finish-local,owner-task-close,owner-task-duplicate,owner-task-invalid-plan,owner-task-invalid-verification,owner-task-stop-edit,owner-task-access,owner-task-failed-handoff}.browser.test.ts lib/build/{owner-chat.db,owner-panels-api,owner-panels.db,release-ancestry,release-evidence,chat-task-checks}.test.ts scripts/build/{chat-preflight,chat-task-bridge,t3-mcp}.test.ts
+```
+
 ## Review an unsent request
 
 Open the task in **Home → Needs you** or **Chats**. If the Mac did not receive the request, compare the commit, edits and checks again. Choose **Push task branch** to authorize that push. For deployment, check the release details and select the approval box again. Then choose **Request deployment**. Neither action runs automatically after a stop.

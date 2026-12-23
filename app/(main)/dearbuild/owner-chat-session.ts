@@ -358,30 +358,34 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
   }
 
   function decline(threadId: string, turnId: string, head: string) {
-    return endPlan({action:"decline",threadId,turnId,head});
+    return endTask({action:"decline",threadId,turnId,head});
   }
 
   function closeRequest(threadId:string, turnId:string, head:string|null) {
-    return endPlan({action:"close-request",threadId,turnId,head});
+    return endTask({action:"close-request",threadId,turnId,head});
   }
 
-  function endPlan(input:Extract<ChatRequest,{action:"decline"|"close-request"}>) {
+  function finishLocal(threadId:string, turnId:string, head:string) {
+    return endTask({action:"finish-local",threadId,turnId,head});
+  }
+
+  function endTask(input:Extract<ChatRequest,{action:"decline"|"close-request"|"finish-local"}>) {
     const {action,threadId,turnId,head} = input;
     return run(action, async signal => {
       setNotice("");
       const confirmed = (data:ChatSnapshot) => {
         const latest=data.thread?.turns.at(-1);
-        return latest?.id === turnId && latest.workflow?.stage === "plan" &&
+        return latest?.id === turnId && latest.workflow?.stage === (action==="finish-local" ? "verify" : "plan") &&
           (head === null ? latest.status==="blocked" && latest.workflow.cancelled :
             latest.status==="answered" && latest.workflow.head === head && latest.workflow.declined);
       };
       try {
         const data = await request(input, signal);
-        if (!confirmed(data)) throw new Error("Missing plan receipt");
+        if (!confirmed(data)) throw new Error("Missing task receipt");
         apply(data, threadId);
       } catch (error) {
         if (signal.aborted || isDenied() || disabled(error)) return;
-        // A competing approval can win the lock. Never repeat the decline.
+        // A competing approval can win the lock. Read the result without repeating the action.
         try {
           const current = await request({action:"read", threadId}, signal);
           if (!current.thread) throw new Error("Missing conversation");
@@ -389,13 +393,13 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
           watchAnswer(threadId, current.thread);
           if (confirmed(current)) return;
           if (current.thread.turns.at(-1)?.id !== turnId)
-            return setNotice(action==="close-request" ? "This task already advanced. Check the latest step." :
+            return setNotice(action!=="decline" ? "This task already advanced. Check the latest step." :
               "This task already advanced. A decline cannot stop a later step.");
         } catch (readError) {
           if (signal.aborted || isDenied() || disabled(readError)) return;
           setInterrupted(threadId);
         }
-        setNotice(action==="close-request" ? "Couldn’t confirm closure. Check the latest task status." :
+        setNotice(action!=="decline" ? "Couldn’t confirm closure. Check the latest task status." :
           "Couldn’t confirm the decline. Check the latest plan before continuing.");
       }
     }, threadId);
@@ -648,5 +652,5 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
 
   return { snapshot, request, failedFiling, interrupted, releaseNotice, defaults, saveDefaults, availability, threads, busy, recovery: !!recovery, notice,
     taskRecovery: !!recovery?.input.task,
-    watching: watch?.id, refresh, read, send, decline, closeRequest, pause, answer, checkSend, duplicate, openExisting };
+    watching: watch?.id, refresh, read, send, decline, closeRequest, finishLocal, pause, answer, checkSend, duplicate, openExisting };
 }

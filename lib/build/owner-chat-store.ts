@@ -116,7 +116,8 @@ function taskStatus(value: Turn["workflow"], status: string, wasPublished?: (com
       : ({plan:"Planning",verify:"Verifying",push:"Pushing branch",ship:"Requesting release"})[w.stage];
     return {state:"running", label:step};
   }
-  if (w.declined) return {state:"done", label:w.result?.ok === false ? "Request closed" : "Plan declined"};
+  if (w.declined) return {state:"done", label:w.stage==="verify" ? "Finished locally" :
+    w.result?.ok === false ? "Request closed" : "Plan declined"};
   if (w.result?.question) return attention("Answer a question");
   if (w.paused) return attention("Paused · Revise the plan");
   if (missingChildEvidence(w)) return attention("Check the subagent model");
@@ -483,6 +484,8 @@ async function matchesHandoff(tx: Tx, owner: Identity, threadId: string, last: n
       (!rows[i].unsent && (!w.result || reportText(w.result)!==rows[i].answer)))) return false;
   const proof = task.stage === "ship" ? releaseCheck(receipts) : pushCheck(receipts);
   if (!proof || proof.head !== task.head || proof.base !== task.base || (task.modelPlan && !proof.planned)) return false;
+  // Closing a verified task records the owner's choice without requesting a handoff.
+  if (task.stage === "verify") return true;
   // Both enqueue and prompt release pass here. A keeper may have published
   // the exact head since the owner opened the page or since the last poll.
   return (task.stage === "push" && !repeated) || !(await publishedLookup())(task.head);
@@ -962,6 +965,24 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
         WHERE ${scope(o)} AND "threadId"=${input.threadId}::uuid AND id=${input.turnId}::uuid
           AND policy=${config.policy} AND status='queued' AND claim IS NULL AND workflow IS NOT NULL`;
       requireCurrent(count === 1);
+    }
+    if (input.action === "finish-local") {
+      requireCurrent(follow && config.tasks);
+      // Serialize with the exact push or revision the other device might approve.
+      const [verified] = await tx.$queryRaw<Turn[]>`SELECT * FROM "BuildChatTurn"
+        WHERE ${scope(o)} AND "threadId"=${input.threadId}::uuid AND id=${input.turnId}::uuid
+          AND policy=${config.policy} AND "accountVersion"=${o.accountVersion} FOR UPDATE`;
+      const w = verified?.workflow;
+      requireCurrent(w?.stage==="verify" && w.head===input.head && w.modelPlan && w.result?.ok &&
+        verified.status==="answered" && verified.t3Thread && verified.t3Run && verified.answer===reportText(w.result));
+      const [later] = await tx.$queryRaw<{id:string}[]>`SELECT id FROM "BuildChatTurn"
+        WHERE "threadId"=${verified.threadId}::uuid AND ordinal>${verified.ordinal} LIMIT 1`;
+      requireCurrent(!later);
+      if (!w.declined) {
+        requireCurrent(await matchesHandoff(tx,o,verified.threadId,verified.ordinal,config.policy,verified.app,w));
+        await tx.$executeRaw`UPDATE "BuildChatTurn" SET workflow=workflow || '{"declined":true}'::jsonb,
+          updated=clock_timestamp() WHERE id=${verified.id}::uuid`;
+      }
     }
     if (input.action === "close-request") {
       requireCurrent(follow && config.tasks);

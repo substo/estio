@@ -8,7 +8,7 @@ import type { PlanningOffer } from "@/lib/build/routing-clarification-api";
 import { LibrarySample } from "./library-sample";
 import { matchesLibraryRule } from "@/lib/build/library-check-api";
 import { askLaunchTitle, chatRequest, researchExcerpt, taskWording, type TaskDefaults } from "@/lib/build/owner-chat-api";
-import { advance, conversationLimit, defaults, delayedTaskLabel, labels, routeLabel, routes, taskLaunchTitle, taskText, type Command, type Preferences } from "@/lib/build/chat-task";
+import { advance, pushCheck, conversationLimit, defaults, delayedTaskLabel, labels, routeLabel, routes, taskLaunchTitle, taskText, type Command, type Preferences } from "@/lib/build/chat-task";
 import { PlanRuleCheck } from "./owner-plan-rules";
 import { UpdatedTaskProduct } from "./owner-task-product";
 import { planRules } from "./plan-rule-comparison";
@@ -415,10 +415,16 @@ export function OwnerChat({ attentionHost, ruleRecorded, planning, cancelPlannin
       submit={(command,message)=>proceed(command,chat.id,message,current)} />;
   }
 
-  function declineHeld(id:string, turn:ChatTurn, outdated?:boolean) {
+  function endTaskControl(id:string, turn:ChatTurn, outdated?:boolean) {
     const w=turn.workflow;
-    if (!session.snapshot?.routes || w?.stage !== "plan" || w.cancelled || w.declined) return null;
+    if (!w || w.cancelled || w.declined) return null;
     const turns=session.threads[id]?.turns;
+    if (w.stage === "verify" && w.head && w.modelPlan && turns && pushCheck(turns)?.planned) {
+      const head=w.head;
+      return <FinishLocal key={"finish-" + turn.id} head={head} disabled={staleDetail || !!session.busy || session.recovery}
+        finish={()=>void session.finishLocal(id,turn.id,head)} />;
+    }
+    if (!session.snapshot?.routes || w.stage !== "plan") return null;
     const unsent=turn.status==="blocked" && turns?.length===1 && !w.head && !w.result;
     const unsuccessful=turn.status==="answered" && w.head && w.result?.ok===false && !outdated && !w.guidance?.review;
     if (unsent || (unsuccessful && turns?.every(t=>t.workflow?.stage==="plan"))) {
@@ -738,7 +744,7 @@ export function OwnerChat({ attentionHost, ruleRecorded, planning, cancelPlannin
       {homeLatest.workflow && showTaskAction(homeLatest,homeOutdated,!!session.threads[homeThread]?.publication) &&
         <TaskAction profile={profile} products={products} chooseIn={homeSummary?.productId === null ? homeSummary.app : undefined} directOnly={directOnly} releaseNotice={session.releaseNotice} thread={session.threads[homeThread]!} stopped={homeLatest.canReplan} key={homeLatest.id} w={homeLatest.workflow} choices={choices} disabled={staleDetail || !canSend}
           decline={head => void session.decline(homeThread, homeLatest.id, head)} submit={(command, note, choice) => proceed(command, homeThread, note, choice)} />}
-      {declineHeld(homeThread,homeLatest,homeOutdated)}
+      {endTaskControl(homeThread,homeLatest,homeOutdated)}
       {!homeOutdated && planRuleEditor(homeSummary,homeLatest)}
       {homeLatest.workflow && ((homeLatest.status === "uncertain" && homeLatest.workflow.interrupt!=="stopped") ||
         (homeLatest.workflow.stage === "push" && (homeLatest.workflow.result?.ok || homeLatest.status==="blocked")) ||
@@ -904,7 +910,7 @@ export function OwnerChat({ attentionHost, ruleRecorded, planning, cancelPlannin
           {showTaskAction(latest,!!outdated,!!thread.publication) && <TaskAction profile={profile} products={products} chooseIn={summary.productId === null ? summary.app : undefined} directOnly={directOnly} releaseNotice={session.releaseNotice} thread={thread} stopped={latest.canReplan} key={latest.id} w={latest.workflow} choices={choices} disabled={staleDetail || !canSend}
             decline={head => void session.decline(selection.id, latest.id, head)} submit={(command, note, choice) => proceed(command, selection.id, note, choice)} />}
           {earlier && reviewUpdatedProduct(summary,record)}
-          {declineHeld(selection.id,latest,outdated)}
+          {endTaskControl(selection.id,latest,outdated)}
           {!outdated && planRuleEditor(summary,latest)}
           {latest.workflow.interrupt!=="stopped" && <FormButton size="sm" disabled={!!session.busy} onClick={() => void session.read(selection.id)}>Refresh task</FormButton>}
         </> : !outdated && !latest?.askInput && <Composer label="Reply" placeholder="Continue this conversation" value={replyDraft}
@@ -1034,6 +1040,28 @@ const turnStatus: Record<ChatTurn["status"], string> = {
   uncertain: "The Mac could not confirm delivery.",
   blocked: "The Mac could not answer this question.",
 };
+
+function FinishLocal({head,disabled,finish}:{head:string; disabled:boolean; finish:()=>void}) {
+  const [confirm,setConfirm]=useState(false);
+  const open=useRef<HTMLButtonElement>(null);
+  const cancel=useRef<HTMLButtonElement>(null);
+  useEffect(()=>{ if(confirm) cancel.current?.focus(); },[confirm]);
+  const leave=()=>{setConfirm(false);open.current?.focus();};
+  return <div className="space-y-2" onKeyDown={event=>{
+    if(confirm && event.key==="Escape"){event.preventDefault();leave();}
+  }}>
+    <FormButton ref={open} size="sm" disabled={disabled} aria-expanded={confirm}
+      onClick={()=>setConfirm(!confirm)}>Finish locally</FormButton>
+    {confirm && <div role="group" aria-label="Finish without pushing" className="space-y-2 rounded-lg bg-form-soft p-3 text-sm">
+      <p>Keep commit <code>{head.slice(0,12)}</code> on the Mac and close this task without pushing?
+        {" "}The conversation stays in Chats. You cannot resume this task.</p>
+      <div className="flex flex-wrap gap-2">
+        <FormButton ref={cancel} size="sm" disabled={disabled} onClick={leave}>Keep open</FormButton>
+        <FormButton size="sm" disabled={disabled} onClick={()=>{leave();finish();}}>Confirm finish</FormButton>
+      </div>
+    </div>}
+  </div>;
+}
 
 function PauseTask({ turn, disabled, pause }: { turn: ChatTurn; disabled: boolean; pause: (action:"pause" | "cancel" | "interrupt") => void }) {
   const [confirm,setConfirm]=useState(false);

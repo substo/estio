@@ -822,6 +822,10 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "late-
   if (!automatic || recheck) {
     await button("Push task branch").click();
     await page.getByText("Waiting for the Mac…").waitFor();
+    if (scenario==="review") {
+      const stale={action:"finish-local",threadId:id,turnId:turns[2].id,head:changed};
+      assert.equal((await post(stale,"v3")).status,409);
+    }
   }
   if (automatic && !recheck) {
     // Drop the final result read after T3 accepted the push. The next poll

@@ -6,6 +6,8 @@ DearBuild helps a team explain a decision once. A later agent can find the goal,
 
 ## Candidate checkpoint · 23 December 2026
 
+[Finish locally](2026-12-21-dearbuild/release-follow-up.md#finish-locally) closes a verified task on Home or in Chats without a push. The local candidate keeps the commit and verification history. It removes the request from active work. The separate live Home shortcut task remains open.
+
 [Recover an unreadable edit report](2026-12-23-dearbuild/plan-checks.md#recover-an-unreadable-edit-report) in the same DearBuild chat. The local candidate keeps the checked commit and stops automatic work. The next plan needs owner approval. Push stays separate.
 
 [Review an unsent push or deployment request](2026-12-21-dearbuild/release-follow-up.md#review-an-unsent-request) on Home or in Chats. The local candidate requires fresh approval for the same verified commit. It never renews an uncertain request. No live push or deployment ran.
