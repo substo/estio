@@ -461,11 +461,14 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
       await revise("Request changes",correction,baseline);
       await button("Approve plan and models").click();
       await page.getByText("Waiting for the Mac…").waitFor();
-      await interruptPoll(config,call,relay,secret);
+      await interruptPoll(config,call,relay,secret,"before-turn");
       assert.equal(sent.length,3);
       assert.equal(await poll(),true, "The relay must resume the accepted implementation after process exit");
       assert.equal(sent.length,3);
-      assert.equal(await poll(),true);
+      await interruptPoll(config,call,relay,secret,"after-turn");
+      assert.equal(sent.length,4);
+      assert.equal(await poll(),true,"The relay must resume verification after the receipt rename");
+      assert.equal(sent.length,4);
       assert.equal(await poll(),false);
       await page.clock.runFor(3500);
       await button("Explain and replan").waitFor();
