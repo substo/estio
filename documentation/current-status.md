@@ -2,11 +2,17 @@
 
 Updated 2026-11-08. This is the task/status source of truth; [architecture and decisions](how-the-app-works.md) owns product rules. Historical checkpoints do not override this page.
 
+## DearBuild web release (23 December 2026)
+
+[Blue serves `c74fc44e7`](2026-12-23-dearbuild/architecture-release.md#keyboard-focus-and-closed-library-checks). In **Product → App architecture**, a new search keeps keyboard focus during rapid navigation. Library saves remain off. The release added no runtime grants and left the Mac relay at `2da871a37`.
+
 ## DearBuild local checks (23 December 2026)
+
+The [linked feature paths](2026-12-23-dearbuild/app-architecture.md) and [thread hold messages](2026-12-23-dearbuild/thread-settlement.md#why-a-thread-stayed-open) remain local. The first change passed 51 checks. The second passed 48 checks.
 
 The [private Mac window](2026-12-23-dearbuild/review-session.md#private-mac-window) now has a local OpenSSH and Chrome test on both web slots. All 100 focused checks passed. Each browser saved one comment on the correct release. Withdrawal stopped further navigation. Production has no active Library route. The visible window and real owner sign-in still need verification.
 
-The [Library session candidate](2026-12-23-dearbuild/review-session.md) separates private TLS from the public listener. The Review login can save a comment without permission to change user, project or Location access. The [closed check](2026-12-23-dearbuild/review-session.md#verify-the-web-process-with-admission-closed) verifies the signer and running release without accepting browser connections. After admission opens, the listener checks the current generation before accepting a connection and at each renewal. The [chart](2026-12-23-dearbuild/app-architecture.md#keyboard-navigation) also keeps focus during a rapid search. These changes remain local. The production Library listener stays off.
+The [Library session candidate](2026-12-23-dearbuild/review-session.md) separates private TLS from the public listener. The Review login can save a comment without permission to change user, project or Location access. The [closed check](2026-12-23-dearbuild/review-session.md#verify-the-web-process-with-admission-closed) verifies the signer and running release without accepting browser connections. After admission opens, the listener checks the current generation before accepting a connection and at each renewal. The production Library listener stays off.
 
 The [operator workflow](2026-12-23-dearbuild/review-session.md#one-authorized-session-after-release-acceptance) now opens one independently approved session and confirms closure after withdrawal. Both local slots saved a new comment through Chrome with a [signed operator approval](2026-12-23-dearbuild/review-session.md#signed-approval-and-restart--23-december). The approval expires after 120 seconds. A new process refused reuse. Production still requires installation, independent signer enrollment, private routing, verified roles and signed-in acceptance.
 

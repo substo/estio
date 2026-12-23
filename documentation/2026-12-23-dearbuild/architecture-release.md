@@ -6,6 +6,14 @@ Open [DearBuild](https://estio.co/dearbuild) and select **Product → App archit
 
 Keep active coding threads open. Closing a task in DearBuild can settle the verified T3 threads automatically. Use **Chats → Settle in T3** for an eligible older task. Settling in T3 alone does not close the DearBuild task. Use **Unsettle** before continuing an open task. The [settlement guide](thread-settlement.md) explains the checks.
 
+## Keyboard focus and closed Library checks
+
+Blue serves `c74fc44e751d0df1627a540a2444013880bf2534` with build `XOKV8KUWlRzmgIm7dZoOQ`. The [keyboard focus fix](app-architecture.md#keyboard-navigation) keeps the search field active when an earlier navigation completes. The deployed dashboard script matched the canonical file byte for byte. Chrome timed out during the signed-in check. The compiled browser checks used simulated sign-in.
+
+The deploy found no pending migrations and no DearBuild runtime grants. The [private Library session](review-session.md) remains disabled. No private listener, Mac installation, new permission or AI task accompanied this release. The public version response omitted the private readiness receipt. The anonymous chart request returned 403. An empty anonymous Review POST returned 404. The checks sent no comment.
+
+At 18:06 and 18:11 UTC, both public checks confirmed the same build and dashboard checksum. Estio health and the Substo home page returned 200. The private routes retained the same access restrictions.
+
 ## More request links and Work summaries
 
 The keeper accepted `474cb9ad6e299b77740b18e98c84e028f4240e36` on green with build `wuHy3c215nH39btZ2BYEj`. Blue retired. The backup receipt matched, all required PM2 services were online and both samples passed. The ledger had no pending or unfinished migrations. No DearBuild runtime grants changed.
