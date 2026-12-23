@@ -10,14 +10,14 @@ import { open } from "./offline-browser";
 
 export async function taskWorkspace(t: TestContext, bin: string) {
   const web = await webFixture(t);
-  const { request, sql, db, blocked } = await reviewFixture(t, bin);
+  const { request, sql, db, blocked, url } = await reviewFixture(t, bin);
   sql("-c", `INSERT INTO "BuildProjectMember" VALUES ('estio-pilot','private-admin','OWNER')`);
   process.env.DEARBUILD_OWNER_PILOT_SETUP_ENABLED = "1";
   const harness = await taskHarness(t, {request, sql});
   const {prepare} = harness;
   const { digest, decisions } = await (await prepare({ action: "preview" })).json();
   assert.equal((await prepare({ action: "confirm-features", digest })).status, 200);
-  return {...harness, blocked, web, sql, db, digest, decisions};
+  return {...harness, blocked, web, sql, db, url, digest, decisions};
 }
 
 export async function taskHarness(t: TestContext, {request, sql}:Pick<Awaited<ReturnType<typeof reviewFixture>>,"request"|"sql">,

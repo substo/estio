@@ -10,7 +10,9 @@ import { runChatPoll } from "../../../scripts/build/owner-chat-bridge";
 import { offlineTaskRef, taskRepo } from "../../../scripts/build/chat-task-repo.test.fixture";
 import { taskWorkspace } from "./owner-task.test.fixture";
 
-export async function phoneRelease(t: TestContext, bin: string, scenario: "reverted-edits" | "late-revoked" | "late-waiting" | "late-read" | "late-result" | "review" | "failed-handoff" | "lost-reply" | "auto" | "recovery" | "model-setup" | "verify-setup" | "unusable-edit" | "unusable-plan" | "unusable-verification" | "verify-again" | "external" | "queued-publication" | "interrupt" | "late-stop" | "swapped-stop" | "stop-edit" | "stop-verify" | "branch-recovered" | "branch-mismatch" | "branch-outage") {
+export async function phoneRelease(t: TestContext, bin: string, scenario: "reverted-edits" | "late-revoked" | "late-waiting" | "late-read" | "late-result" | "review" | "failed-handoff" | "lost-reply" | "auto" | "recovery" | "model-setup" | "verify-setup" | "unusable-edit" | "unusable-plan" | "unusable-verification" | "verify-again" | "external" | "queued-publication" | "interrupt" | "late-stop" | "swapped-stop" | "stop-edit" | "stop-verify" | "branch-recovered" | "branch-mismatch" | "branch-outage",
+  throughVerification?: Awaited<ReturnType<typeof taskWorkspace>>) {
+  if (throughVerification) assert.equal(scenario,"review");
   const failed = scenario === "failed-handoff";
   const recovery = scenario === "recovery";
   const lostReply = scenario === "lost-reply";
@@ -27,7 +29,7 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "rever
   const automatic = reverted || badEdit || scenario === "verify-setup" || checkBranch || lateRead || scenario === "late-result" || scenario === "auto" || stopMode || unusable || badVerification;
   let beats=0;
   const stops:string[][]=[];
-  const { session, post, relay, secret, db, web, sql } = await taskWorkspace(t, bin);
+  const { session, post, relay, secret, db, web, sql } = throughVerification ?? await taskWorkspace(t, bin);
   const { root, checkout, tree, directory, git, commit } = taskRepo(t);
   const file = "app/(main)/admin/platform/page.tsx";
   mkdirSync(root + "/app/(main)/admin/platform", {recursive: true});
@@ -864,6 +866,11 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "rever
   // An idle poll cannot grant a push. Model responses never run Git push,
   // merge, or any release script. The task repository stays on the same head.
   if (!automatic || recheck) assert.equal(await poll(),false);
+  if (throughVerification) {
+    assert.equal(turns[2].workflow?.result?.ok,true);
+    assert.equal(await db.buildChatTurn.count(),3);
+    return;
+  }
   origin=offlineTaskRef(t,directory,branch);
   results.push({...base,what:"Recorded branch",checks:"Check the exact ref.",steps:[]});
   if (!automatic || recheck) {

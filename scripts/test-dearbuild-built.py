@@ -54,4 +54,5 @@ with tempfile.TemporaryDirectory(dir="/private/tmp", prefix="dearbuild-build.") 
     run(["nice", "-n", "15", "npm", "run", "build"], cwd=src, env=env, check=True)
     env["NODE_ENV"] = "test"
     run(["python3", "-B", "scripts/local-heavy-work.py", "run", "typecheck", "node", "--import", "tsx",
-         "--test", "tests/dearbuild-built/relay.smoke.ts"], cwd=src, env=env, check=True)
+         "--test", "--test-concurrency=1", "tests/dearbuild-built/relay.smoke.ts",
+         "tests/dearbuild-built/task.smoke.ts"], cwd=src, env=env, check=True)
