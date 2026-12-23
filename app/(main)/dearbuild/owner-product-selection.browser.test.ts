@@ -16,7 +16,7 @@ const result:Report={
 
 test("Choose a confirmed product for an ambiguous plan, check citations and approve in the same chat",
   {skip:!bin,timeout:90000},async t=>{
-  const {session,relay,poll,model,post,db,prepare,digest,decisions}=await taskWorkspace(t,bin!);
+  const {session,relay,poll,plannerModel:model,post,db,prepare,digest,decisions}=await taskWorkspace(t,bin!);
   await relay(poll);
   const target={id:"pilot-20261220-platform-accounts",revision:1};
   const name="Account and Location access";

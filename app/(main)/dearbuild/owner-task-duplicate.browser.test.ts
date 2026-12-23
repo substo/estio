@@ -20,7 +20,7 @@ function plan(model: string, automatic = false) {
 }
 
 test("Two owner windows can start only one copy of an open task", { skip: !bin }, async t => {
-  const { session, post, relay, poll, model, db, sql, blocked } = await taskWorkspace(t, bin!);
+  const { session, post, relay, poll, plannerModel:model, model:chatModel, db, sql, blocked } = await taskWorkspace(t, bin!);
   await relay(poll);
   const a = plan(model), b = { ...plan(model), question: "  " + prompt.replace("\n","\r\n") + "\n" };
   const responses = await Promise.all([post(a, "v2"), post(b, "v2")]);
@@ -72,7 +72,7 @@ test("Two owner windows can start only one copy of an open task", { skip: !bin }
     {...plan(model),question:prompt.replace("on phones","on  phones")},
     {...plan(model),app:"substo"},
     {...plan(model),product:{id:"pilot-20261220-studio-source-import",revision:1}},
-    {...plan(model),task:undefined},
+    {...plan(chatModel),task:undefined},
   ]) assert.equal((await post(distinct,"v2")).status,200);
   assert.equal(await db.buildChatTurn.count(),7);
   sql("-c", 'UPDATE "BuildProjectMember" SET "reviewVersion"=gen_random_uuid()');

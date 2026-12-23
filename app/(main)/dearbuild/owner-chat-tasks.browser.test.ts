@@ -9,7 +9,7 @@ import { inspectDelegatedInquiry, inspectInquiry } from "../../../scripts/build/
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
 test("Plan approval, same-thread execution, verification, release gate and automatic work", { skip: !bin }, async t => {
-  const {attempts, web, session, post, relay, poll, model, sql, db, prepare, digest, decisions} = await taskWorkspace(t, bin!);
+  const {attempts, web, session, post, relay, poll, plannerModel,model, sql, db, prepare, digest, decisions} = await taskWorkspace(t, bin!);
   await relay({...poll,taskProtocol:undefined});
   const oldList = await post({action:"list"});
   assert.deepEqual((await oldList.json()).routes,[]);
@@ -23,7 +23,7 @@ test("Plan approval, same-thread execution, verification, release gate and autom
   const upgrade = await (await post({ action:"list" }, "v2")).json();
   assert.equal(upgrade.relayIssue, "upgrade");
   const staleSend = {
-    action:"send", threadId:randomUUID(), turnId:randomUUID(), previous:null, model, app:"estio", product:null,
+    action:"send", threadId:randomUUID(), turnId:randomUUID(), previous:null, model:plannerModel, app:"estio", product:null,
     question:"Review the Platform layout", task:{stage:"plan",planner:true,
       options:{execution:"adaptive",mode:"review",models:defaults,push:false}},
   };
@@ -53,13 +53,13 @@ test("Plan approval, same-thread execution, verification, release gate and autom
   assert.equal(await db.buildChatTurn.count(),0);
   // A task-only Mac must still support the owner’s review flow. The older
   // protocol cannot advertise task routes and must not enable chat instead.
-  const onlyTask = { ...poll, models: ["gpt-6.3-astra"] };
+  const onlyTask = { ...poll, models: ["gpt-6.3-astra"], routes:routeIds.filter(r=>r!=="astra-high") };
   await relay({ ...onlyTask, taskProtocol: undefined }, 409);
   await relay(onlyTask);
   const partialList = chatSnapshot.parse(await (await post({ action: "list" })).json());
   assert.equal(partialList.online, true);
   assert.deepEqual(partialList.models, []);
-  assert.deepEqual(partialList.routes, routeIds.filter(r => r.startsWith("astra-")));
+  assert.deepEqual(partialList.routes, onlyTask.routes.filter(r => r.startsWith("astra-")));
   const platform = "https://estio.co/admin/platform\n\nThe platform overview is not mobile friendly.";
   assert.equal((await post({ action: "send", threadId: randomUUID(), turnId: randomUUID(), previous: null,
     question: platform, app: "estio", product: null, model: "gpt-6.3-astra" })).status, 409);
@@ -357,6 +357,10 @@ test("Plan approval, same-thread execution, verification, release gate and autom
     return ticket;
   }
   await button("Settings").click();
+  assert.equal(await combo("Planning").inputValue(),"astra-high");
+  await combo("Planning").selectOption("sol-medium");
+  await button("Use recommended task models").click();
+  assert.equal(await combo("Planning").inputValue(),"astra-high");
   await combo("Verification").selectOption("sol-medium");
   await combo("Default task mode").selectOption("review");
   const getProfile=async()=> (await (await post({action:"list",preferences:true})).json()).preferences;

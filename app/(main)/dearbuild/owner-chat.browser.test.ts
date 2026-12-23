@@ -118,6 +118,25 @@ function turn(send: Send, answer: string | null): Turn {
   return { id: send.turnId, question: send.question, answer, status: answer === null ? "queued" : "answered", created: timestamp };
 }
 
+test("New questions and plans prefer Astra regardless of the model list order", async t => {
+  const { page, button, next, count } = await openChat(t, 390);
+  await (await next("list")).send({...snapshot(),models:["gpt-6.2-sol","gpt-6.3-astra"],routes:["sol-medium","astra-high"]});
+  const chat = page.getByRole("combobox",{name:"Ask AI model"});
+  const mode = page.getByRole("combobox",{name:"Task mode"});
+  await chat.waitFor();
+  assert.equal(await chat.inputValue(),"gpt-6.3-astra");
+  await chat.selectOption("gpt-6.2-sol");
+  await page.getByRole("textbox",{name:"Question",exact:true}).fill("https://estio.co/admin/platform\nImprove the mobile overview.");
+  for (const choice of ["review","auto"]) {
+    await mode.selectOption(choice);
+    await page.getByText("Planner · Astra 6.3 · high",{exact:true}).waitFor({timeout:3000});
+    assert.ok(await button(choice==="review"?"Create plan":"Start autonomous task").isEnabled());
+  }
+  await mode.selectOption("ask");
+  assert.equal(await chat.inputValue(),"gpt-6.2-sol");
+  assert.equal(count(),1);
+});
+
 test("Home can recover the Mac connection without sending or losing the phone draft", async t => {
   const { page, button, next, count } = await openChat(t, 390);
   const draft = "https://estio.co/admin/platform\nMake this work on phones.";
@@ -129,7 +148,7 @@ test("Home can recover the Mac connection without sending or losing the phone dr
   await (await next("list")).disconnect();
   await page.getByText(/Couldn’t check the Mac connection/).waitFor();
   await check.press("Enter");
-  await (await next("list")).send({ ...snapshot(), routes: ["sol-medium"] });
+  await (await next("list")).send({ ...snapshot(), routes: ["astra-high"] });
   await page.getByRole("combobox", { name: "Task mode" }).selectOption("review");
   assert.ok(await button("Create plan").isEnabled());
   assert.equal(await check.count(), 0);

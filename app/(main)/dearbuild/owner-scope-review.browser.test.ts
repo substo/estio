@@ -16,7 +16,7 @@ const result:Report={
 
 test("Review shared and Estio rules for one task only, then approve a fresh plan in the original thread",
   {skip:!bin,timeout:90000},async t=>{
-  const {session,relay,poll,model,post,db,prepare,digest,decisions}=await taskWorkspace(t,bin!);
+  const {session,relay,poll,plannerModel:model,post,db,prepare,digest,decisions}=await taskWorkspace(t,bin!);
   process.env.DEARBUILD_OWNER_PRODUCT_RULES_ENABLED="1";
   await relay(poll);
   const target={subjectId:"pilot-20261220-platform-accounts",kind:"feature",app:"estio",nodeRevision:1};

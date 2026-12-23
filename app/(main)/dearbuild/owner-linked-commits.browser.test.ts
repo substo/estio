@@ -8,7 +8,7 @@ import { taskWorkspace } from "./owner-task.test.fixture";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
 test("Ask AI separates verified ancestry from behavior and holds automatic work on rollback", {skip:!bin}, async t => {
-  const {web, post, relay, poll, model, session, sql, db} = await taskWorkspace(t,bin!);
+  const {web, post, relay, poll, model, plannerModel, session, sql, db} = await taskWorkspace(t,bin!);
   await relay(poll);
   const product = {id:"pilot-20261220-studio-source-import",revision:1};
   const input = (question:string) => ({action:"send", threadId:randomUUID(), turnId:randomUUID(), previous:null,
@@ -33,7 +33,7 @@ test("Ask AI separates verified ancestry from behavior and holds automatic work 
         WHEN n=7 THEN jsonb_set(workflow,'{result,ok}','false') || '{"head":"${"b".repeat(40)}"}'::jsonb
         ELSE workflow || '{"head":"${"c".repeat(40)}"}'::jsonb END,answer
     FROM "BuildChatTurn", generate_series(1,7) n WHERE id='${seed.turnId}'`);
-  async function collect(request:ReturnType<typeof input>, expected:unknown) {
+  async function collect(request:ReturnType<typeof input> | ReturnType<typeof plan>, expected:unknown) {
     assert.equal((await post(request,"v3")).status,200);
     const turn = await relay(poll);
     assert.equal(turn.id, request.turnId);
@@ -63,7 +63,7 @@ test("Ask AI separates verified ancestry from behavior and holds automatic work 
     head:initial.revision,buildId:initial.buildId,fingerprint:initial.fingerprint,parents:graph
   }));
   const two={included:2,excluded:0,unknown:0};
-  const plan = (question:string,mode:string) => ({...input(question),task:{stage:"plan",planner:true,
+  const plan = (question:string,mode:string) => ({...input(question),model:plannerModel,task:{stage:"plan",planner:true,
     options:{execution:"adaptive",models:defaults,mode,push:false}}});
   const result:Report = {ok:true,what:"Import video",why:"Avoid duplicates",how:"Check source",checks:"Verify notes",
     steps:[{title:"Keep the original",difficulty:"easy"}],modelPlan:{steps:[{route:"sol-low",reason:"One change",delegate:false}],

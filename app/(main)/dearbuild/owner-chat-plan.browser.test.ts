@@ -7,7 +7,7 @@ import { taskWorkspace } from "./owner-task.test.fixture";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
 test("Use the reviewed Ask AI answer in a separate plan, then wait for approval", {skip:!bin}, async t => {
-  const {session,post,relay,poll,model,db,blocked} = await taskWorkspace(t,bin!);
+  const {session,post,relay,poll,plannerModel,model,db,blocked} = await taskWorkspace(t,bin!);
   await relay(poll);
   const {page} = await session(390);
   const duplicateKeys: string[] = [];
@@ -54,7 +54,7 @@ test("Use the reviewed Ask AI answer in a separate plan, then wait for approval"
   const fromChat = {threadId:ask.conversation,turnId:ask.id,excerpt};
   const options = {mode:"review",execution:"adaptive",push:false,models:defaults};
   const task = {stage:"plan",planner:true,options};
-  const attempt = {action:"send",previous:null,model,question:goal,app:"estio",product:null,task,
+  const attempt = {action:"send",previous:null,model:plannerModel,question:goal,app:"estio",product:null,task,
     threadId:randomUUID(),turnId:randomUUID(),fromChat};
   for (const invalid of [{task:undefined},{task:{...task,options:{...options,mode:"auto"}}},
     {task:{...task,options:{...options,push:true}}},{threadId:ask.conversation},{previous:ask.id}])

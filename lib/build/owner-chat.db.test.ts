@@ -13,7 +13,7 @@ test("Ask AI with private PostgreSQL, actual handlers and a local T3 protocol fi
   sql("-f", "prisma/migrations/20261220120000_dearbuild_owner_chat/migration.sql");
   sql("-f", "prisma/migrations/20261220130000_dearbuild_chat_tasks/migration.sql");
   sql("-c", `INSERT INTO "BuildProjectMember" VALUES ('estio-pilot','private-admin','OWNER')`);
-  const model = "test-model", secret = randomBytes(32).toString("hex");
+  const model = "gpt-6.3-astra", secret = randomBytes(32).toString("hex");
   Object.assign(process.env, {
     DEARBUILD_OWNER_LOOKUP_ONLY: "1", DEARBUILD_OWNER_PILOT_SETUP_ENABLED: "1",
     DEARBUILD_CHAT_RELAY_SECRET: secret, DEARBUILD_CHAT_MODELS: model, DEARBUILD_OWNER_CHAT_ENABLED: "0"
@@ -126,11 +126,16 @@ test("Ask AI with private PostgreSQL, actual handlers and a local T3 protocol fi
     };
     switch (tool) {
       case "t3_project_list": return { projects: [{ id: projectId, workspaceRoot: root }], nextCursor: null };
-      case "orchestrator_capabilities": return { providers: [{ providerInstanceId: "codex", models: [{ id: model }] }] };
+      case "orchestrator_capabilities": return { providers: [{ providerInstanceId: "codex", models: [{ id: model, options:[{id:"reasoningEffort",values:["low","high"]}] }] }] };
       case "t3_thread_launch":
         opens++; assert.equal(args.message, undefined); assert.equal(args.runtimeMode, "approval-required");
         assert.equal(args.interactionMode, "plan");
+        assert.deepEqual(args.modelSelection,{instanceId:"codex",model,options:{reasoningEffort:"high"}});
         return { projectId, threadId: remote, runId: null, modelSelection: args.modelSelection };
+      case "t3_thread_configure":
+        assert.deepEqual(args,{threadId:remote});
+        assert.equal(prompts.length,0);
+        return {...thread,modelSelection:{instanceId:"codex",model,options:{reasoningEffort:"high"}}};
       case "t3_thread_list": return { threads: [{ ...thread, projectId: mismatch ? "wrong" : projectId }], nextCursor: null };
       case "t3_thread_read": {
         const first = prompts.length === 1;

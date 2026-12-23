@@ -10,7 +10,7 @@ test(
   "Work filters earlier changes before paging, verifies the edition and reopens an older task",
   { skip: !bin },
   async (t) => {
-    const { session, post, relay, poll, model, sql, db, web } = await taskWorkspace(t, bin!);
+    const { session, post, relay, poll, plannerModel:model, sql, db, web } = await taskWorkspace(t, bin!);
     await relay(poll);
     const threadId = randomUUID();
     const proposal = {

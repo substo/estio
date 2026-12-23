@@ -116,6 +116,8 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "rever
       case "t3_thread_launch":
         assert.equal(++launches,1);
         assert.equal(args.runtimeMode,runtimeMode);
+        assert.deepEqual(args.modelSelection,{instanceId:"codex",model:"gpt-6.3-astra",options:{reasoningEffort:"high"}});
+        selection=args.modelSelection as typeof selection;
         assert.equal(args.title, "DearBuild task · " + id.slice(0,8));
         assert.equal(args.message,undefined);
         assert.deepEqual(args.workspaceStrategy,{type:"worktree",baseRef:"origin/release/studio-go-live",branch,startFromOrigin:true});
@@ -150,6 +152,11 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "rever
           assert.deepEqual(JSON.parse(data), stage === "verify" ? {checks:currentPlan.checks} :
             {step:currentPlan.steps[reverted ? count-1 : 0].title,checks:currentPlan.checks});
           assert.doesNotMatch(sent[count].message,/The label check failed|Checked the fixture diff/);
+        }
+        if (stage==="plan") {
+          assert.match(String(args.message), /astra-high for intake and planning/);
+          assert.match(String(args.message), /"easy":"sol-low","standard":"sol-medium","hard":"astra-low"/);
+          assert.doesNotMatch(String(args.message), /lightest adequate/);
         }
         if (stage==="plan" && automatic) {
           assert.match(String(args.message), /delegate=false for every step/);
@@ -442,7 +449,7 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "rever
     assert.equal(launches,1);
     assert.equal(sent.length,2);
     assert.ok(sent[1].message.includes("plan the remaining steps for my original request"));
-    assert.equal(sent[1].model,models[0]);
+    assert.equal(sent[1].model,models[1]);
     assert.equal(git("-C",tree,"rev-parse","HEAD"),baseline);
     await page.clock.runFor(3500);
     await button("Approve plan and models").click({timeout:5000});
@@ -453,7 +460,7 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "rever
     await page.clock.runFor(3500);
     await button("Push task branch").waitFor({timeout:5000});
     assert.equal(launches,1);
-    assert.deepEqual(sent.map(s=>s.model),[models[0],models[0],models[1],models[0]]);
+    assert.deepEqual(sent.map(s=>s.model),[models[1],models[1],models[1],models[0]]);
     return;
   }
   assert.equal(await poll(),true);
@@ -832,7 +839,7 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "rever
   }
   assert.equal(launches,1);
   assert.deepEqual(sent.map(s=>[s.model,s.effort]), stages.slice(0,-2).map(stage=>
-    stage==="plan" ? [models[0],"medium"] : stage==="verify" ? [models[0],"high"] : [models[1],"low"]));
+    stage==="plan" ? [models[1],"high"] : stage==="verify" ? [models[0],"high"] : [models[1],"low"]));
   const result = chatSnapshot.parse(await (await post({action:"read", threadId:id})).json());
   const allTurns = result.thread!.turns;
   const detailed = chatSnapshot.parse(await (await post({action:"read", threadId:id},"v2")).json());
@@ -1097,7 +1104,7 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "rever
     action:"browse",kind:"active",app:"estio",before:null,
   },version)).json());
   const repeat=()=>post({action:"send",threadId:randomUUID(),turnId:randomUUID(),previous:null,
-    question,app:"estio",product:null,model:models[0],
+    question,app:"estio",product:null,model:models[1],
     task:{stage:"plan",planner:true,options:allTurns[0].workflow!.options}},"v2");
   if (scenario==="review") {
     const duplicate=await repeat();

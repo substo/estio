@@ -8,7 +8,7 @@ const bin=process.env.DEARBUILD_TEST_PG_BIN;
 test("A phone owner can replace an unavailable planner in the same chat with current saved models only", {skip:!bin}, async t=>{
   const {session,relay,poll,db,post,model}=await taskWorkspace(t,bin!);
   await relay(poll);
-  const options={mode:"review",models:defaults,push:false,execution:"adaptive",independent:true,maxSteps:2};
+  const options={mode:"review",models:{...defaults,plan:"sol-medium"},push:false,execution:"adaptive",independent:true,maxSteps:2};
   const start={action:"send",turnId:randomUUID(),threadId:randomUUID(),previous:null,model,app:"estio",product:null,
     question:"Improve the Platform overview on phones.",task:{stage:"plan",planner:true,options}};
   assert.equal((await post(start,"v3")).status,200);
@@ -20,11 +20,11 @@ test("A phone owner can replace an unavailable planner in the same chat with cur
   const finish=(id:string,claim:string,run:string)=>relay({id,claim,thread,action:"finish",run,completion:{head,result},answer:reportText(result)});
   await relay({id:first.id,claim:first.claim,thread,action:"release"});
   await finish(first.id,first.claim,"first-run");
-  const reduced={...poll,routes:poll.routes.filter(r=>r!==defaults.plan)};
+  const reduced={...poll,routes:poll.routes.filter(r=>r!==options.models.plan)};
   assert.equal(await relay(reduced),null);
   const profile=async()=> (await (await post({action:"list",preferences:true},"v3")).json()).preferences;
   const save=async(plan:string)=>{
-    const settings={mode:"auto",models:{...defaults,plan},independent:false,maxSteps:6,chatModel:null};
+    const settings={mode:"auto",models:{...defaults,standard:"sol-low",plan},independent:false,maxSteps:6,chatModel:null};
     assert.equal((await post({action:"save-preferences",version:(await profile()).version,settings},"v3")).status,200);
     return profile();
   };

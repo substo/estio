@@ -6,7 +6,7 @@ import { taskWorkspace } from "./owner-task.test.fixture";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
 test("A change of account defaults stops a stale autonomous launch before the Mac receives it", {skip:!bin}, async t => {
-  const {session,relay,poll,db,post,blocked,model} = await taskWorkspace(t,bin!);
+  const {session,relay,poll,db,post,blocked,plannerModel:model} = await taskWorkspace(t,bin!);
   await relay(poll);
   const profile = async () => (await (await post({action:"list",preferences:true},"v3")).json()).preferences;
   const initial = await profile();

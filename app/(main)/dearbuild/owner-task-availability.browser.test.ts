@@ -6,7 +6,7 @@ import { taskWorkspace } from "./owner-task.test.fixture";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
 test("a direct-only relay keeps questions usable and preserves the owner's verification requirement", {skip:!bin}, async t => {
-  const {session,post,relay,poll,model,db}=await taskWorkspace(t,bin!);
+  const {session,post,relay,poll,plannerModel,model,db}=await taskWorkspace(t,bin!);
   const direct={...poll,subagents:undefined};
   await relay(direct);
   assert.equal((await (await post({action:"list"},"v2")).json()).directOnly,true);
@@ -31,7 +31,7 @@ test("a direct-only relay keeps questions usable and preserves the owner's verif
   assert.ok(await button("Send question").isEnabled());
   await mode.selectOption("review");
   const options={execution:"adaptive",mode:"review",models:defaults,push:false};
-  const send={action:"send",threadId:randomUUID(),turnId:randomUUID(),previous:null,model,app:"estio",product:null,
+  const send={action:"send",threadId:randomUUID(),turnId:randomUUID(),previous:null,model:plannerModel,app:"estio",product:null,
     question,task:{stage:"plan",planner:true,options}};
   assert.equal((await post({...send,task:{...send.task,options:{...options,independent:true}}},"v2")).status,409);
   assert.equal(await db.buildChatTurn.count(),0);
@@ -60,11 +60,11 @@ test("a direct-only relay keeps questions usable and preserves the owner's verif
   await relay(finish(),409);
   result.modelPlan!.steps[0].delegate=false;
   const reported=(executedModel:string)=>({...finish(),completion:{...finish().completion,executedModel}});
-  await relay(reported("gpt-6.3-astra"),409);
-  await relay(reported(model));
-  await relay(reported(model));
+  await relay(reported(model),409);
+  await relay(reported(plannerModel));
+  await relay(reported(plannerModel));
   await relay(finish(),409);
-  await relay(reported("gpt-6.3-astra"),409);
+  await relay(reported(model),409);
   const read={action:"read", threadId:send.threadId};
   assert.equal((await (await post(read,"v2")).json()).thread.turns[0].workflow.modelReported,true);
   assert.ok(!("modelReported" in (await (await post(read)).json()).thread.turns[0].workflow));

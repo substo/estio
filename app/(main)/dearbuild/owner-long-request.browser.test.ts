@@ -15,7 +15,7 @@ const result:Report={
 
 test("A long owner request uses the complete question for Product guidance and stops before approval",
   {skip:!bin,timeout:90000},async t=>{
-  const {session,relay,poll,model,post,db,prepare,digest,decisions}=await taskWorkspace(t,bin!);
+  const {session,relay,poll,plannerModel:model,post,db,prepare,digest,decisions}=await taskWorkspace(t,bin!);
   const rule="Use one shared Location for CRM and Studio.";
   assert.equal((await prepare({action:"approve-decision",digest,decisionId:decisions[0].id,text:rule,
     reason:"Keep business access consistent across the customer workspace."})).status,200);

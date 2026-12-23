@@ -68,6 +68,24 @@ Apply the [additive migration](../../prisma/migrations/20261221140000_dearbuild_
 
 The combined [question tests](task-questions.md) and library-check.db.test.ts passed 31 checks with zero skips. The phone saved settings through a lost browser response. A fresh desktop context loaded them. Concurrent saves admitted one revision. Access loss blocked further writes. Re-enrollment had no prior settings. The test rejected invalid models, limits and persistent push or deployment choices. Focused TypeScript passed for 87 files plus imports with a temporary generated client. These tests overlap the previous run.
 
+### Planning and implementation models
+
+The local candidate starts new **Review plan** and **Autonomous** tasks with Astra 6.3 high by default. DearBuild selects the planner before T3 receives the prompt. The composer shows that choice before submission. If the selected planner is unavailable, the task waits for a valid selection.
+
+| Phase | Recommended model |
+|---|---|
+| Read the request, research and plan | Astra 6.3 high |
+| Small local change | Sol 6.2 low |
+| Standard change with several clear parts | Sol 6.2 medium |
+| Complex change, security or data risk | Astra 6.3 low |
+| Verify the result | Sol 6.2 high |
+
+The planner assesses each step, including work for a subagent. It explains any change from the preferred model. Review mode waits for approval of the plan and models. Autonomous mode continues within the existing task permissions.
+
+Saved choices and existing tasks keep their model settings. To replace a saved schedule, open **Settings → Task preferences**. Select **Use recommended task models**, then **Save defaults for all devices**. This does not grant push or deployment access.
+
+**Ask only** has a separate list of allowed models. New questions prefer Astra when available, unless the owner chose another model. The updated Mac relay requests and verifies high reasoning for a new Astra question when T3 reports support. Other questions use the available chat settings. A reply stays in the original conversation.
+
 ### Revise a plan with saved models
 
 The local candidate lets the owner change reasoning preferences when requesting a revised plan. The original task keeps its own preferences until the owner opts in.

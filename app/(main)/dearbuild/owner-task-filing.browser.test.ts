@@ -15,7 +15,7 @@ test("An unmatched request can start one separately worded Review plan", {skip:!
   const fixture = await inspectionFixture(t,bin!);
   const {event,entry,receipt,db,talk,request,run} = fixture;
   const sent:unknown[]=[];
-  const {post,relay,poll,session,model} = await taskHarness(t,fixture,{sent});
+  const {post,relay,poll,session,plannerModel:model} = await taskHarness(t,fixture,{sent});
   Object.assign(process.env,{
     DEARBUILD_OWNER_HISTORY_ENABLED:"1",DEARBUILD_OWNER_FILING_ENABLED:"1",
     DEARBUILD_OWNER_ROUTING_AUDIT_ENABLED:"1",

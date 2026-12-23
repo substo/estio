@@ -8,7 +8,7 @@ import { requiredRoutes, turnsNeeded, revisionRequest, advance, defaults, nextCo
 import type { Assignment, RelayRequest } from "../../lib/build/owner-chat-protocol";
 import { planningContext } from "./plan-context";
 import { approvedCatalog, runChatPoll } from "./owner-chat-bridge";
-import { RemoteReadUnavailable, taskResult, verifyRemote, verifySelection, waitForCheckout } from "./chat-task-bridge";
+import { RemoteReadUnavailable, taskResult, verifyRemote, verifySelection, verifyAskSelection, waitForCheckout } from "./chat-task-bridge";
 
 test("an absent, malformed or contradictory task ref cannot count as a temporary outage", t => {
   const {directory,checkout} = taskRepo(t);
@@ -44,10 +44,10 @@ test("A short catalog admits only exact configured models and their explicit eff
       {providerInstanceId:"codex",models:args.search?[{id:models[1],options},{id:models[0]+"-preview",options}]:[{id:models[0],options:null}]}
     ]};
   };
-  assert.deepEqual(await approvedCatalog({models,tasks:true},available),{models,choices:["astra-high"]});
+  assert.deepEqual(await approvedCatalog({models,tasks:true},available),{models,highInput:true,choices:["astra-high"]});
   assert.deepEqual(searches,[{},{search:models[1]}]);
-  assert.deepEqual(await approvedCatalog({models,tasks:true,taskModels:[models[0]]},available),{models,choices:[]});
-  assert.deepEqual(await approvedCatalog({models,tasks:false},available),{models,choices:undefined});
+  assert.deepEqual(await approvedCatalog({models,tasks:true,taskModels:[models[0]]},available),{models,highInput:true,choices:[]});
+  assert.deepEqual(await approvedCatalog({models,tasks:false},available),{models,highInput:true,choices:undefined});
   await assert.rejects(approvedCatalog({models:[models[1]+"-other"],tasks:true},available));
 });
 
@@ -150,6 +150,22 @@ test("A clarification stops automatic work. An answer keeps the step limit and r
   assert.equal(revised.options.maxSteps,1);
   assert.equal(revised.options.independent,true);
   assert.equal(revised.options.push,false);
+});
+
+test("Ask only requires the selected Astra effort in the supervised planning thread",async()=>{
+  const selected={instanceId:"codex",model:"gpt-6.3-astra",options:[{id:"reasoningEffort",value:"high"}]};
+  const current={threadId:"ask",runtimeMode:"approval-required",interactionMode:"plan",modelSelection:selected};
+  for (const reply of [current,{...current,runtimeMode:"full-access"},{...current,interactionMode:"default"},
+    {...current,threadId:"other"},{...current,modelSelection:{...selected,model:"gpt-6.2-sol"}},
+    {...current,modelSelection:{...selected,options:{reasoningEffort:"medium"}}}]) {
+    const check=verifyAskSelection(async(tool,args)=>{
+      assert.equal(tool,"t3_thread_configure");
+      assert.deepEqual(args,{threadId:"ask"});
+      return reply;
+    },"ask","astra-high");
+    if(reply===current) await check;
+    else await assert.rejects(check);
+  }
 });
 
 test("A configure sequence requires an independent read of the exact task model and permissions",async () => {
@@ -359,6 +375,8 @@ test("One isolated task across models, delegated work and restart in " + runtime
       ]};
       case "t3_thread_launch":
         opens++;
+        assert.deepEqual(args.modelSelection,{instanceId:"codex",model:"gpt-6.3-astra",options:{reasoningEffort:"high"}});
+        selected=args.modelSelection as typeof selected;
         assert.deepEqual(args.workspaceStrategy,{type:"worktree",baseRef:"origin/release/studio-go-live",branch,startFromOrigin:true});
         assert.equal(args.runtimeMode,runtimeMode);
         assert.equal(args.interactionMode,"default");
@@ -639,7 +657,7 @@ test("One isolated task across models, delegated work and restart in " + runtime
   },relay,key),/restart during delegated step/);
   assert.equal(await runChatPoll(config,call,relay,key),true);
   await poll(current);
-  assert.deepEqual(logs,["gpt-6.2-sol medium","gpt-6.3-astra medium","gpt-6.2-sol medium","gpt-6.3-astra low"]);
+  assert.deepEqual(logs,["gpt-6.3-astra high","gpt-6.3-astra medium","gpt-6.2-sol medium","gpt-6.3-astra low"]);
   assert.equal(replies,2);
   assert.equal(childReplies,1);
   assert.equal(childSettings,3,"check before reading, answering and accepting delegated work");

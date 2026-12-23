@@ -6,7 +6,7 @@ import { taskWorkspace } from "./owner-task.test.fixture";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
 test("An owner can leave an unsuccessful task without losing the result or granting more work", {skip:!bin}, async t=>{
-  const {session,relay,poll,db,post,model,sql}=await taskWorkspace(t,bin!);
+  const {session,relay,poll,db,post,plannerModel,model,sql}=await taskWorkspace(t,bin!);
   const base="a".repeat(40), head="b".repeat(40);
   const edit:Report={ok:true,what:"Stacked controls",why:"Use full width",how:"Changed the layout",checks:"Checked CSS",steps:[]};
   const failed:Report={...edit,ok:false,what:"Labels overflow",checks:"The label check failed at 390px."};
@@ -45,7 +45,7 @@ test("An owner can leave an unsuccessful task without losing the result or grant
     const history=()=>db.buildChatTurn.findMany({where:{threadId},orderBy:{ordinal:"asc"}});
     const prior=await history();
     const command={action:"close-failed",stage,turnId,threadId,head};
-    const repeat={action:"send",turnId:randomUUID(),threadId:randomUUID(),previous:null,model,question:prompt,app:"estio",product:null,
+    const repeat={action:"send",turnId:randomUUID(),threadId:randomUUID(),previous:null,model:plannerModel,question:prompt,app:"estio",product:null,
       task:{stage:"plan",planner:true,options:{execution:"adaptive",models:defaults,mode:"review",push:false}}};
     const retry={action:"send",turnId:randomUUID(),threadId,previous:turnId,model,question:"Verify · "+head.slice(0,9),app:"estio",product:null,
       task:{stage:"verify",head,route:"sol-high",recheck:true}};

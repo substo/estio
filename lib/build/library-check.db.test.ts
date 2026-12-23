@@ -37,7 +37,7 @@ test("Ask AI checks an independently signed Library observation against the appr
   const threadId=randomUUID(), turnId=randomUUID();
   const input={action:"send",previous:null,threadId,turnId,app:"estio",question:"Import the same URL twice",
     model,product:{id:item.id,revision:1},task:{stage:"plan",planner:true,
-      options:{mode:"auto",execution:"adaptive",push:true,models:defaults}}} as const;
+      options:{mode:"auto",execution:"adaptive",push:true,models:{...defaults,plan:"sol-medium"}}}} as const;
   const observation=await (await import("./library-check")).currentLibraryCheck("estio",item.id);
   assert.ok(observation,"The probe must match the web slot");
   const selected={...input.product,app:"estio"};

@@ -6,6 +6,8 @@ DearBuild helps a team explain a decision once. A later agent can find the goal,
 
 ## Candidate checkpoint · 23 December 2026
 
+The local candidate uses [Astra 6.3 high for intake and planning](2026-12-21-dearbuild/implementation-progress.md#planning-and-implementation-models) by default. Each implementation step gets a separate model recommendation based on difficulty. Saved settings take priority.
+
 The [complete task comparison](2026-12-23-dearbuild/plan-checks.md#when-edits-cancel-each-other) blocks a passing verification if the final Git tree matches the original. The local Mac candidate checks the same range before a push or release request. The owner can revise the plan in DearBuild.
 
 [Saved ideas](2026-12-22-dearbuild/library-feature-work.md#find-saved-ideas-in-product) opens the owner's current Library ideas for one Estio Studio feature in Product. The local candidate separates these comments from Build job proposals. It rechecks the filing before showing the original.

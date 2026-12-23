@@ -8,7 +8,7 @@ import {taskWorkspace} from "./owner-task.test.fixture";
 const bin=process.env.DEARBUILD_TEST_PG_BIN;
 test("a rename before edits keeps the original chat and requires a new plan and approval",
   {skip:!bin,timeout:90000},async t=>{
-  const {session,relay,poll,model,post,db,sql}=await taskWorkspace(t,bin!);
+  const {session,relay,poll,plannerModel:model,post,db,sql}=await taskWorkspace(t,bin!);
   await relay(poll);
   const threadId=randomUUID(),id="pilot-20261220-studio-source-import",head="b".repeat(40);
   const first={action:"send",threadId,turnId:randomUUID(),previous:null,model,app:"estio",

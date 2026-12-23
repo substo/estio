@@ -21,10 +21,10 @@ function counts(prompt: string) {
 }
 
 test("A fresh prompt sees only related task stages and a changed peer holds automatic edits", {skip:!bin}, async t => {
-  const { session, post, relay, poll, model, db, sql, web } = await taskWorkspace(t, bin!);
+  const { session, post, relay, poll, plannerModel, model, db, sql, web } = await taskWorkspace(t, bin!);
   await relay(poll);
   const plan = (question: string, auto = false) => ({
-    action: "send", threadId: randomUUID(), turnId: randomUUID(), previous: null, model, question,
+    action: "send", threadId: randomUUID(), turnId: randomUUID(), previous: null, model:plannerModel, question,
     app: "estio", product, task: { stage: "plan", planner: true,
       options: { execution: "adaptive", models: defaults, mode: auto ? "auto" : "review", push: false } },
   });
@@ -59,7 +59,8 @@ test("A fresh prompt sees only related task stages and a changed peer holds auto
         WHEN n=7 THEN workflow || '{"stage":"ship","head":"${published.revision}"}'::jsonb
         ELSE workflow END, 'private-row-'||n,'private-run-'||n,answer
     FROM "BuildChatTurn", generate_series(1,7) n WHERE id='${peer.turnId}'`);
-  const {task:_, ...question} = plan("What should happen on repeated imports?");
+  const {task:_, ...request} = plan("What should happen on repeated imports?");
+  const question = {...request,model};
   const answer = await collect(question);
   const one = {plan:1,implement:0,verify:0,push:0,ship:0,review:0,earlierRevision:0};
   assert.deepEqual(counts(answer.prompt), one);

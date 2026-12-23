@@ -14,7 +14,7 @@ export const preferences = z.object({
   plan: route, easy: route, standard: route, hard: route, verify: route,
 }).strict();
 export type Preferences = z.infer<typeof preferences>;
-export const defaults: Preferences = { plan: "sol-medium", easy: "sol-low", standard: "astra-low", hard: "astra-high", verify: "sol-high" };
+export const defaults: Preferences = { plan: "astra-high", easy: "sol-low", standard: "sol-medium", hard: "astra-low", verify: "sol-high" };
 export const taskOptions = z.object({
   models: preferences, mode: z.enum(["review", "auto"]), push: z.boolean(),
   execution: z.enum(["single", "steps", "agents", "adaptive"]),

@@ -10,7 +10,7 @@ test(
   "Home finds an older approval behind 50 newer chats and reads it without starting work",
   { skip: !bin },
   async (t) => {
-    const { session, post, relay, poll, model, sql, db } = await taskWorkspace(t, bin!);
+    const { session, post, relay, poll, plannerModel:model, sql, db } = await taskWorkspace(t, bin!);
     await relay(poll);
     const title = "Make the Platform overview fit on a phone";
     const request = {

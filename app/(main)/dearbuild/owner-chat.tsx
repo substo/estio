@@ -178,7 +178,7 @@ export function OwnerChat({ attentionHost, ruleRecorded, planning, cancelPlannin
   const edition = app ?? localEdition ?? (context && context.app !== "both" ? context.app : linkApp);
   const models = session.snapshot?.models ?? [];
   const plannerModel = routes[savedModels.plan][0];
-  const preferredModel = chosenModel || (models.length === 1 ? models[0] : plannerModel);
+  const preferredModel = chosenModel || (models.length === 1 ? models[0] : routes[defaults.plan][0]);
   const chatModel = models.includes(preferredModel) ? preferredModel : "";
   const currentModel = task ? (plannerAvailable ? plannerModel : "") : chatModel;
   const online = session.availability === "ready" && session.snapshot?.online === true;
@@ -297,6 +297,7 @@ export function OwnerChat({ attentionHost, ruleRecorded, planning, cancelPlannin
     }
     return <div className="space-y-2">
       <h3 className="font-medium">Review plan · Estio{source && " · " + source.name}</h3>
+      <p className="fm-meta">Planner · {routeLabel(savedModels.plan)}</p>
       <p className="fm-meta">Only include details you want to share with T3. The comment and goal stay private. Review the plan before edits start.</p>
       <Composer label="New planning request" actionName="Create plan" placeholder="Describe the change to plan"
         value={planningDraft} setValue={setPlanningDraft} ready={canSend && !unavailable && !recheck}
@@ -377,7 +378,7 @@ export function OwnerChat({ attentionHost, ruleRecorded, planning, cancelPlannin
       : staleDetail ? "Check the latest answer before planning."
       : occupied ? "The Mac is busy. Wait for the current step to finish."
       : !online ? "Check the Mac connection in Settings." : undefined;
-    return <ResearchPlan key={turn.id} edition={editionName[chat.app]} product={source?.name}
+    return <ResearchPlan key={turn.id} planner={routeLabel(savedModels.plan)} edition={editionName[chat.app]} product={source?.name}
       turn={turn} excerpt={excerpt} disabled={!canSend} unavailable={unavailable}
       existing={goal => existingNotice(goal, chat.app, source, turn)}
       submit={question => {
@@ -699,8 +700,9 @@ export function OwnerChat({ attentionHost, ruleRecorded, planning, cancelPlannin
       {task && (independent || maxSteps < 6) && <p className="text-sm text-form-muted">
         Up to {maxSteps} implementation {maxSteps === 1 ? "step" : "steps"}{independent && " · Fresh reviewer requested"}
       </p>}
-      {task && newTaskAccess && <p className="text-sm text-form-muted">
-        Mac at last check · {accessLabel[newTaskAccess]}
+      {task && <p className="flex flex-wrap gap-x-3 text-sm text-form-muted">
+        <span>Planner · {routeLabel(savedModels.plan)}</span>
+        {newTaskAccess && <span>Mac at last check · {accessLabel[newTaskAccess]}</span>}
       </p>}
       {staleStart && profile ?
         <FormButton type="button" size="sm" onClick={()=>loadDefaults(profile)}>Load saved defaults</FormButton> :
@@ -827,7 +829,10 @@ export function OwnerChat({ attentionHost, ruleRecorded, planning, cancelPlannin
           setIndependent(event.target.checked);
         }} />Request a fresh review agent for verification. This uses an extra model call.</label>
       {directOnly && <p role="status" className="text-sm text-form-muted">{reviewerIssue ?? "T3 can work directly. Subagents and fresh reviewers are unavailable."}</p>}
+      <p className="text-sm text-form-muted">The planning model reads your request first. It assigns a model to each step by difficulty.</p>
       <ModelGrid choices={choices} models={savedModels} set={saveModels} />
+      {Object.keys(defaults).some(key=>savedModels[key as keyof Preferences]!==defaults[key as keyof Preferences]) &&
+        <FormButton type="button" size="sm" onClick={()=>saveModels(defaults)}>Use recommended task models</FormButton>}
       {profile && <div className="space-y-2 border-t border-form-line pt-3">
         <p className="text-sm text-form-muted" role="status">{stale ?
           "Another device changed your defaults. Load those settings before saving again." : matches ?
@@ -967,8 +972,8 @@ export function OwnerChat({ attentionHost, ruleRecorded, planning, cancelPlannin
   </section></>;
 }
 
-function ResearchPlan({ edition, product, turn, excerpt, disabled, unavailable, submit, existing }: {
-  edition: string; product?: string; turn: ChatTurn; excerpt: string; disabled: boolean;
+function ResearchPlan({ edition, planner, product, turn, excerpt, disabled, unavailable, submit, existing }: {
+  edition: string; planner: string; product?: string; turn: ChatTurn; excerpt: string; disabled: boolean;
   unavailable?: string; submit: (goal:string) => void;
   existing: (goal:string) => ReactNode;
 }) {
@@ -982,6 +987,7 @@ function ResearchPlan({ edition, product, turn, excerpt, disabled, unavailable, 
       if (!disabled && !unavailable && canSubmit(goal)) submit(goal);
     }}>
       <p className="font-medium">{edition}{product && " · " + product} · Review plan</p>
+      <p className="fm-meta">Planner · {planner}</p>
       <p>Start a separate task with this research. Review the plan and models here before edits start.</p>
       <div>
         <p className="mb-1 text-form-muted">{excerpt === turn.answer?.trim() ? "Answer to include" : "First 2,400 characters to include"}</p>

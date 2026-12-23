@@ -6,7 +6,7 @@ import { taskWorkspace } from "./owner-task.test.fixture";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
 test("Only a current owner can release one stop to the same active run", {skip:!bin}, async t => {
-  const {post,relay,poll,model,sql} = await taskWorkspace(t,bin!);
+  const {post,relay,poll,plannerModel:model,sql} = await taskWorkspace(t,bin!);
   await relay(poll);
   const start=async (question:string)=>{
     const turnId=randomUUID(),threadId=randomUUID();

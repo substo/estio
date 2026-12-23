@@ -5,7 +5,7 @@ import { webFixture } from "@/lib/build/serving-review-evidence.test.fixture";
 import { reviewFixture, origin } from "@/lib/build/review-authority.test.fixture";
 import { fullRequestHeader, taskAccessHeader, type TaskAccess, scopeReviewHeader, linkedCommitsHeader, releaseGapsHeader, pushPublicationHeader, handoffReviewHeader, inclusionHeader, reviewedEditHeader, activityHeader, relatedWorkHeader, releaseReadHeader } from "@/lib/build/owner-chat-api";
 import { playbookSourcesHeader } from "@/lib/build/owner-panels-api";
-import { routeIds } from "@/lib/build/chat-task";
+import { defaults, routeIds, routes as taskRoutes } from "@/lib/build/chat-task";
 import { open } from "./offline-browser";
 
 export async function taskWorkspace(t: TestContext, bin: string) {
@@ -28,7 +28,7 @@ export async function taskHarness(t: TestContext, {request, sql}:Pick<Awaited<Re
   sql("-f","prisma/migrations/20261222120000_dearbuild_task_access/migration.sql");
   sql("-f","prisma/migrations/20261223010000_dearbuild_review_plan_link/migration.sql");
   sql("-f","prisma/migrations/20261221140000_dearbuild_task_preferences/migration.sql");
-  const model = "gpt-6.2-sol", secret = randomBytes(32).toString("hex");
+  const model = "gpt-6.2-sol" as const, secret = randomBytes(32).toString("hex");
   Object.assign(process.env, {
     DEARBUILD_OWNER_LOOKUP_ONLY: "1",
     DEARBUILD_CHAT_RELAY_SECRET: secret, DEARBUILD_CHAT_MODELS: model, DEARBUILD_CHAT_TASK_MODELS: model + ",gpt-6.3-astra", DEARBUILD_CHAT_TASKS_ENABLED: "1", DEARBUILD_OWNER_CHAT_ENABLED: "1"
@@ -104,5 +104,5 @@ export async function taskHarness(t: TestContext, {request, sql}:Pick<Awaited<Re
   });
   const post = (body: unknown, capability?: string, activity?: string, inclusion?: string, scopes?: string, gaps?: string, pushPublication=false) => chat.POST(request({ url: origin + "/api/build/owner-chat",
     headers:{...headers, [pushPublicationHeader]:pushPublication?"v1":null, [releaseGapsHeader]:gaps ?? null, [scopeReviewHeader]:scopes ?? null, [inclusionHeader]:inclusion ?? null, [releaseReadHeader]:capability ?? null, [activityHeader]:activity ?? null}, body: JSON.stringify(body) }));
-  return { attempts, session, post, relay, poll, model, secret, prepare };
+  return { attempts, session, post, relay, poll, model, plannerModel:taskRoutes[defaults.plan][0], secret, prepare };
 }

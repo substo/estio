@@ -14,9 +14,9 @@ import { planningContext } from "./plan-context";
 import { isPilotRepository, localGit } from "../../lib/build/worker-diagnostics";
 import { privateDirectory, readPrivateJson, writePrivateJson } from "../../lib/build/worker-storage";
 
-import { prepareTask, RemoteReadUnavailable, taskHasChanges, taskResult, verifyRemote, verifySelection } from "./chat-task-bridge";
+import { prepareTask, RemoteReadUnavailable, taskHasChanges, taskResult, verifyRemote, verifySelection, verifyAskSelection } from "./chat-task-bridge";
 import type { InterruptRun } from "./t3-mcp";
-import { taskBranch, mayInterrupt, needsChild, requiresSubagents, requiredRoutes, reportText, routeIds, routes } from "../../lib/build/chat-task";
+import { defaults, taskBranch, mayInterrupt, needsChild, requiresSubagents, requiredRoutes, reportText, routeIds, routes } from "../../lib/build/chat-task";
 
 type Call = (tool: string, args: Record<string, unknown>) => Promise<unknown>;
 type Relay = (request: RelayRequest, access?: TaskMode) => Promise<unknown>;
@@ -96,20 +96,22 @@ export async function approvedCatalog(config:Pick<Connection,"models"|"tasks"|"t
   const short=await codex({});
   const models:string[]=[];
   const efforts=new Map<string,unknown[]>();
+  let highInput=false;
   for(const id of new Set(config.models)) {
     let matches=short.filter(model=>model.id===id);
     if(!matches.length) matches=(await codex({search:id})).filter(model=>model.id===id);
     if(matches.length!==1) continue;
     models.push(id);
-    if(!config.tasks || (config.taskModels && !config.taskModels.includes(id))) continue;
     const options=matches[0].options?.filter(option=>option.id==="reasoningEffort");
-    if(options?.length===1) efforts.set(id,options[0].values);
+    if(options?.length!==1) continue;
+    if(id===routes[defaults.plan][0]) highInput=options[0].values.includes(routes[defaults.plan][1]);
+    if(config.tasks && (!config.taskModels || config.taskModels.includes(id))) efforts.set(id,options[0].values);
   }
   const choices=config.tasks?routeIds.filter(route=>{
     const [model,effort]=routes[route];
     return efforts.get(model)?.includes(effort);
   }):undefined;
-  return {models:z.array(chatModel).min(1).max(16).parse(models),choices,...(subagents && choices?.length ? {subagents:true as const} : {})};
+  return {models:z.array(chatModel).min(1).max(16).parse(models),choices,highInput,...(subagents && choices?.length ? {subagents:true as const} : {})};
 }
 
 const summary = z.object({
@@ -180,7 +182,7 @@ async function inspect(config: Connection, call: Call, dest: Destination, answer
   }
 }
 
-async function destination(config: Connection, call: Call, task: Assignment, binding: ReturnType<typeof checkoutBinding>) {
+async function destination(config: Connection, call: Call, task: Assignment, binding: ReturnType<typeof checkoutBinding>, highInput:boolean) {
   const file = path.join(config.directory, task.conversation + ".json");
   const model = task.model;
   if (task.prior) {
@@ -193,7 +195,8 @@ async function destination(config: Connection, call: Call, task: Assignment, bin
   const launch = z.object({ projectId: key, threadId: key, runId: z.null(), modelSelection: z.object({ instanceId: z.literal(provider), model: chatModel }) })
     .parse(await call("t3_thread_launch", {
       ...modes, clientRequestId: "dearbuild-open-" + task.conversation, title: askLaunchTitle(task.conversation),
-      projectId: config.projectId, modelSelection: { instanceId: provider, model },
+      projectId: config.projectId, modelSelection: { instanceId: provider, model,
+        ...(highInput ? {options:{reasoningEffort:routes[defaults.plan][1]}} : {}) },
       workspaceStrategy: { type: "existing_worktree", worktreePath: config.checkout },
     }));
   verify(launch.projectId === config.projectId && launch.modelSelection.model === model);
@@ -327,7 +330,7 @@ async function poll(config:Connection, call:Call, relay:Relay, receiptKey?:strin
   }
   const binding = checkoutBinding(config);
   await inspectProject(config, call);
-  const {models,choices,subagents}=await approvedCatalog(config,call);
+  const {models,choices,subagents,highInput}=await approvedCatalog(config,call);
   // An older strict listener must reject this poll before claiming a task.
   const task = chatAssignment.nullable().parse(await relay({ action: "poll", models, ...(choices ? { routes: choices, planner: true, taskProtocol: 2, modelCheck:true, ...(subagents ? {subagents} : {}) } : {}) },
     choices?.length ? (config.fullAccess ? "full-access" : modes.runtimeMode) : undefined));
@@ -343,6 +346,7 @@ async function poll(config:Connection, call:Call, relay:Relay, receiptKey?:strin
     const expectedBranch = prepared?.branch;
     const start = prepared ? checkoutBinding(project, expectedBranch) : binding;
     let dest: Destination;
+    const highQuestion = !w && !task.prior && task.model===routes[defaults.plan][0] && highInput;
     if (prepared && w) {
       verify("binding" in prepared ? prepared.binding === JSON.stringify(start) && start.head === w.head : start.head === prepared.start);
       dest = { thread: prepared.thread, branch: prepared.branch, run: prepared.run, count: prepared.count,
@@ -352,7 +356,7 @@ async function poll(config:Connection, call:Call, relay:Relay, receiptKey?:strin
       // cancelled each other. Check before releasing any publication prompt.
       if (w.stage === "push" || w.stage === "ship") verify(taskHasChanges(w, project.checkout, start.head));
       if (w.stage === "ship") verifyRemote(project.checkout, dest.branch, start.head);
-    } else dest = await destination(config, call, task, binding);
+    } else dest = await destination(config, call, task, binding, highQuestion);
     await inspect(project, call, dest);
     // Check access to the project inventory before starting any edit that
     // depends on a later child. Capture a fresh baseline for the actual child.
@@ -379,10 +383,15 @@ async function poll(config:Connection, call:Call, relay:Relay, receiptKey?:strin
       await inspect(project, call, dest);
     }
     if (w) await verifySelection(call, dest.thread, w.route, false, dest.runtimeMode);
+    if (highQuestion) await verifyAskSelection(call,dest.thread,defaults.plan);
     const { prompt } = chatPrompt.parse(await relay({ action: "release", ...ticket, thread: dest.thread,
       ...(w?.stage==="plan" && w.directOnly && subagents ? {directOnly:true} : {}) }, w ? boundMode(dest) : undefined));
     const current=await approvedCatalog(config,call);
     verify(current.models.includes(task.model));
+    if (highQuestion) {
+      verify(current.highInput);
+      await verifyAskSelection(call,dest.thread,defaults.plan);
+    }
     await inspectProject(config, call);
     await inspect(project, call, dest);
     if (w) {

@@ -27,7 +27,16 @@ export async function verifySelection(call: Call, threadId: string, id: Route, c
   // proves no settings. Read the same thread once, without another write.
   const acknowledged = change && z.object({sequence:z.number().int().nonnegative().safe()}).strict().safeParse(receipt).success;
   const settings = acknowledged ? await call("t3_thread_configure", {threadId}) : receipt;
-  const response = z.object({ threadId: remote, interactionMode: z.literal("default"), runtimeMode: z.literal(runtimeMode),
+  confirmSelection(settings,threadId,id,runtimeMode,"default");
+}
+
+// Ask-only runs keep supervised plan mode. This read cannot change a thread.
+export async function verifyAskSelection(call: Call, threadId: string, id: Route) {
+  confirmSelection(await call("t3_thread_configure",{threadId}),threadId,id,supervised,"plan");
+}
+function confirmSelection(settings:unknown, threadId:string, id:Route, runtimeMode:TaskMode, interaction:"plan"|"default") {
+  const expected=selection(id);
+  const response = z.object({ threadId: remote, interactionMode: z.literal(interaction), runtimeMode: z.literal(runtimeMode),
     modelSelection: z.object({ instanceId: z.literal("codex"), model: z.string(),
       options: z.union([z.array(z.object({ id: z.string(), value: z.unknown() })), z.object({ reasoningEffort: z.string() })]) })
   }).parse(settings);

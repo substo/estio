@@ -1,5 +1,17 @@
 # DearBuild full application rehearsal
 
+## Intake and planning · 23 December 2026
+
+The [model preferences](implementation-progress.md#planning-and-implementation-models) passed 102 focused checks and two compiled listener checks with zero skips. The isolated Next build generated all 103 static pages. A separate strict TypeScript check covered 196 input entries and their imports. The bundled relay passed the Node syntax check.
+
+The staged code tree was `322862f5cd1f0374ce71fe9c0bde43407a6bbbb2`. The rehearsal applied the difference from `65b51f712` to `a2b2652f4` in a temporary copy. The resulting build tree was `9dad4f4f890c771382beb5dca945d7005a032443`. The shortcut remains on its own task branch.
+
+The [phone test](../../tests/dearbuild-built/task.smoke.ts) checked the launch request and the planner prompt separately. T3 received a request for Astra 6.3 high before the planning prompt. The simulated plan specified Astra 6.3 low for the edit and Sol 6.2 high for verification. Three completed turns shared one thread. The compiled listener rejected both missing and changed task access. The test stopped before push.
+
+Chrome used local owner handlers, simulated sign-in, a simulated T3 service and disposable PostgreSQL. The relay called the compiled Next listener on loopback. No live model ran. These tests check the model requests and handoffs. They cannot establish how a live planner will classify a particular change.
+
+Next skipped its own type validation. The separate check covered the selected files only. Existing Prisma SetNull, protobuf and browser data warnings remain. Neither the live deployment nor the installed relay changed.
+
 ## Latest release and Full access · 22 December 2026
 
 The [live replacement task](relay-rollout.md#full-access-verification) stopped at **Push task branch**. The checks below used an isolated copy. They did not resume either chat or change the running relay.
