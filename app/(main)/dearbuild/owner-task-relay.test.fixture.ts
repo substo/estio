@@ -151,7 +151,9 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
         if (reviewer && args.includeSubagents) return {
           threads:[parent,{...reviewer,...flags,pinned:reviewerPinned}],total:2,nextCursor:null,
         };
-        return {threads:[parent],total:automatic && !stopMode && args.includeSubagents ? 2 : 1,nextCursor:null};
+        // The incomplete inventory at planning must still disable delegation.
+        // A later poll can obtain a complete list after the observed stop.
+        return {threads:[parent],total:automatic && !observedStop && args.includeSubagents ? 2 : 1,nextCursor:null};
       }
       case "t3_thread_configure":
         if (reviewer && args.threadId===reviewer.threadId) {
