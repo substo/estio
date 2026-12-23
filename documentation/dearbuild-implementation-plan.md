@@ -14,7 +14,7 @@ The [accepted release](2026-12-23-dearbuild/astra-release.md) uses [Astra 6.3 Hi
 
 The [lost reservation recovery](2026-12-21-dearbuild/relay-restart.md#lost-reservation-before-delivery) lets the owner request another plan after an expired, unsent edit. The local candidate never retries an uncertain delivery.
 
-The [private Library listener](2026-12-23-dearbuild/review-session.md) can run separately from the release operator and Next. The local process uses a private socket and withdraws when the operator disconnects. Live access still requires a trusted direct TLS path, separate credentials and release admission.
+The [private Library supervisor](2026-12-23-dearbuild/review-session.md) checks an existing release lease and starts the listener under a separate account. Loss of the lease closes the private control socket. The local tests cover both web slots. Live access still requires Linux installation, a trusted direct TLS path, separate credentials and release admission.
 
 The [local review controls](2026-12-23-dearbuild/one-plan-models.md) let the owner change the model for any proposed step or verification before approval. This change awaits release.
 

@@ -2,9 +2,32 @@
 
 The [listener process](../../scripts/build/review-session.ts) runs separately from Next and the release operator. It accepts a direct TLS connection for estio.co through a private loopback socket. It starts only when the operator confirms the destination and current admission generation.
 
-This is a local candidate. Production has no approved first TLS hop or enrolled signer. The existing public Cloudflare and Caddy route cannot supply the original target before normalization. Leave the Review permissions off. This process cannot acquire a lease or open admission.
+The [session supervisor](../../scripts/review-session.py) is a local candidate. Production has no approved first TLS hop or enrolled signer. The existing public Cloudflare and Caddy route cannot supply the original target before normalization. Leave the Review permissions off. The supervisor cannot acquire a lease or open admission.
 
-## Operator contract
+## Linux supervisor
+
+The existing release operator must hold and refresh the lease throughout the session. It must verify the live revision, web slot and digest of the reviewed bundle independently. Stop if Caddy or another process already holds the address. Do not change the public listener.
+
+The supervisor requires separate installation and authorization. The deployment script does not invoke it.
+
+| Resource | Required state |
+| --- | --- |
+| `/usr/local/lib/estio/` | Root installs the reviewed `review-session.py`, the existing `deploy-guard.py` and the matching `deploy-review-admission.py`. Keep operator files private. |
+| `/usr/local/lib/dearbuild-review/session.cjs` and `/usr/bin/node` | Keep these files and their parent directories under root control. Allow the listener to read the bundle and execute Node. |
+| `estio_review_listener` | Give this account a dedicated nonzero group and a disabled login shell. It requires no database or deployment access. |
+| `/etc/estio/dearbuild-review/` | Root controls the directory. The listener account owns `chain.pem`, `tls.key` and `signer.der`. Use private regular files without links. |
+
+Use the following argument order from the trusted operator. This command requires two anonymous pipes. A terminal cannot start it directly.
+
+```sh
+/usr/bin/python3 -IBS /usr/local/lib/estio/review-session.py "$REVISION" "$WEB_PORT" "$BUNDLE_SHA256"
+```
+
+Send one lease token and a newline to standard input. Read the readiness line on a different pipe from standard output. Keep the token out of arguments, environment variables and logs. Supply a clean environment. A missing or malformed response means startup failed.
+
+The supervisor checks the release before starting the child. It binds the socket before it drops privileges. The child starts with no supplementary groups, an empty environment and no operator input. The first challenge must confirm the same slot and generation as the initial observation. Each later challenge checks the lease and route again.
+
+## Listener contract
 
 Use an isolated, unprivileged listener account. Keep the operator, database credentials and release lease in a separate process. Give the listener no access to those resources. Use a clean environment without inherited application settings, proxy variables, debug flags or Node preload options. Disable core dumps and request logging.
 
@@ -34,7 +57,7 @@ If the host already reserves loopback port 443, stop. The supervisor must provid
 
 ## Stop the session
 
-Close the operator stream or send SIGTERM to the listener. The process also withdraws when the certificate expires or the operator cannot confirm the same release. Stop new connections and let existing Saves finish. A closed browser can still leave one committed comment. Check Saved comments before retrying. Wait for the listener to exit before releasing the operator lease. The process allows up to 70 seconds for shutdown. Investigate an abnormal exit before reuse. Never reuse an earlier proof, generation or prepared request.
+Send SIGTERM to the supervisor. It closes the private control socket. The listener also withdraws when the certificate expires or the operator cannot confirm the same release. Stop new connections and let existing Saves finish. A closed browser can still leave one committed comment. Check Saved comments before retrying. Wait for the supervisor to exit before releasing the operator lease. The listener allows up to 70 seconds for shutdown. The supervisor terminates a stuck child after 75 seconds and reports failure. Investigate an abnormal exit before reuse. Never reuse an earlier proof, generation or prepared request.
 
 ## Local verification
 
@@ -45,7 +68,14 @@ python3 -B scripts/local-heavy-work.py run typecheck nice -n 10 python3 -B tests
 python3 -B scripts/local-heavy-work.py run typecheck nice -n 10 python3 -B tests/dearbuild-review-runtime/run.py --reported-browser
 node --import tsx --test scripts/build/review-wire.test.ts scripts/build/review-forward.test.ts
 python3 -B scripts/deploy-review-route.test.py
+python3 -IB scripts/review-session.test.py
 ```
+
+Seven supervisor checks and nine route checks passed. The child received only the expected files and sockets. Tests covered a lost lease after the first response, a changed generation before readiness, a port conflict and unsafe files. The anonymous pipe test simulated Linux descriptor names on the Mac.
+
+The supervisor rerun passed all 17 browser checks with zero skips on staged tree `6204704ed0c033421430d3708e50a29bbe1dc54f`. The fixture called the supervisor under the current Mac account. It used temporary credentials and an ephemeral port. Both slots saved and reopened the original. Losing the operator or closing admission retired the listener. The test did not exercise the Linux root entry point, account switch or host file layout. The build retained the Prisma and protobufjs warnings and a Node warning about `module.register()`.
+
+### Earlier listener checks
 
 All 17 [session checks](../../tests/dearbuild-review-runtime/session.fixture.ts) passed on staged tree `4aa22eae6a898b004e6de0f03721e720d0c46f93`. Strict TypeScript passed on the original code. The unmodified process refused an ephemeral loopback port after a valid release observation. The positive tests substituted an ephemeral port in two checks inside a disposable copy. The Mac could not bind port 443 as an ordinary user. The browser requested estio.co on port 443 through a private tunnel.
 

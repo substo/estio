@@ -1,10 +1,10 @@
 """Private test operator. Only the lease and route observation root are fixtures."""
-import fcntl
+import hashlib
+import json
 import os
 from pathlib import Path
 import runpy
 import signal
-import socket
 import subprocess
 import sys
 
@@ -26,43 +26,39 @@ def query(role, statement):
     return sample
 
 
-peer, wire = socket.socketpair()
-listener = socket.socket()
-listener.bind(("127.0.0.1", 0))
+supervisor = runpy.run_path("scripts/review-session.py")
+listener = supervisor["bind_local"](0)
 port = listener.getsockname()[1]
 print(port, flush=True)
-files = [open(Path(root) / name, "rb") for name in ("test.pem", "test.key", "signer.der")]
-sources = [fcntl.fcntl(f.fileno(), fcntl.F_DUPFD_CLOEXEC, 12) for f in [wire, listener, *files]]
-actions = [(os.POSIX_SPAWN_DUP2, src, dest) for dest, src in enumerate(sources, 3)]
-env = {"NODE_OPTIONS": os.environ["NODE_OPTIONS"], "REVIEW_TEST_TLS_PORT": str(port)}
-bundle = "strict.cjs" if scenario == "port" else "session.cjs"
+files = [Path(root) / name for name in ("test.pem", "test.key", "signer.der")]
 if scenario == "slot":
     slot = "3002" if slot == "3001" else "3001"
 if scenario == "key":
-    actions[-1] = (os.POSIX_SPAWN_DUP2, sources[-2], 7)
-pid = os.posix_spawn(node, [node, bundle, slot], env, file_actions=actions)
-for fd in sources:
-    os.close(fd)
-for f in [wire, listener, *files]:
-    f.close()
+    files[-1] = files[-2]
+
+# Only this temporary wrapper supplies the offline guard and the ephemeral port.
+# The real supervisor never passes the operator environment to Node.
+entry = "strict.cjs" if scenario == "port" else "session.cjs"
+wrapper = Path(root) / "private-session.cjs"
+bundle = Path(entry).resolve()
+wrapper.write_text(
+    "if (process.env.NODE_OPTIONS || process.env.DATABASE_URL) process.exit(1);\n"
+    + "require(" + json.dumps(str(Path("tests/dearbuild-review-runtime/offline.cjs").resolve())) + ");\n"
+    + f"process.env.REVIEW_TEST_TLS_PORT = '{port}';\n"
+    + bundle.read_text()
+)
 
 
-def withdraw(*_):
-    peer.shutdown(socket.SHUT_RDWR)
+def on_start(withdraw):
+    signal.signal(signal.SIGUSR1, withdraw)
 
 
-signal.signal(signal.SIGUSR1, withdraw)
-closed_gate = False
 try:
-    operator["watch_route"](os.dup(peer.fileno()), Path(root).parent, revision, lambda: None, query)
-except (RuntimeError, ValueError):
-    if scenario != "drain" or len(observations) < 2 or not observations[0] or observations[-1]:
-        raise
-    closed_gate = True
-finally:
-    peer.close()
-    _, status = os.waitpid(pid, 0)
-assert closed_gate == (scenario == "drain")
-if scenario == "port":
-    assert observations == [True]
-sys.exit(0 if status == 0 else 1)
+    supervisor["supervise"](operator, Path(root).parent, revision, slot, lambda: None, query,
+                            listener, files, Path(node), wrapper, hashlib.sha256(wrapper.read_bytes()).hexdigest(),
+                            os.getuid(), os.getgid(), on_start)
+except (RuntimeError, ValueError, OSError):
+    if scenario == "drain" and len(observations) >= 3 and observations[0] and not observations[-1]:
+        sys.exit(0)
+    sys.exit(1)
+sys.exit(1 if scenario == "drain" else 0)
