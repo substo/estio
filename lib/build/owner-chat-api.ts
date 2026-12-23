@@ -119,6 +119,7 @@ export const scopeMessage = "For this task I reviewed the shared and edition rul
 export const relatedWorkHeader = "x-dearbuild-related-work";
 export const inclusionHeader = "x-dearbuild-release-inclusion";
 export const pushPublicationHeader = "x-dearbuild-push-publication";
+export const handoffReviewHeader = "x-dearbuild-handoff-review";
 export const reviewedEditHeader = "x-dearbuild-reviewed-edit";
 export const releaseGapsHeader = "x-dearbuild-release-gaps";
 // Only report the boundary reached. Do not send file, process or server diagnostics.
@@ -178,10 +179,13 @@ const turn = z.object({
   change:contextChange.optional(),
   askInput:askInput.optional(),
   canReplan: z.literal(true).optional(),
+  canReapprove:z.literal(true).optional(),
   guidance:chatGuidance.optional(),
   id: uuid, workflow: workflow.optional(), question, answer: chatAnswer.nullable(), created: z.string().datetime(),
   status: z.enum(["queued", "sending", "answered", "uncertain", "blocked"]),
 }).strict().refine(t => (t.status === "answered") === (t.answer !== null) &&
+  (!t.canReapprove || (t.status==="blocked" && !t.canReplan && !t.workflow?.result &&
+    (t.workflow?.stage==="push" || t.workflow?.stage==="ship"))) &&
   (!t.scopeReview || (t.status==="answered" && t.workflow?.stage==="plan" && !!t.workflow.result &&
     t.workflow.guidance?.review && !t.workflow.guidanceChanged && !t.workflow.declined &&
     t.guidance?.match==="explicit" && t.workflow.guidance.match==="explicit" &&
@@ -248,7 +252,8 @@ export const chatSnapshot = z.object({
   }).strict().refine(value => {
     if (value.turns.length !== 1 && value.turns.some(t => t.retryFullRequest)) return false;
     if (value.taskAccess && value.turns.some(turn => !turn.workflow)) return false;
-    if (value.turns.slice(0,-1).some(turn => turn.change)) return false;
+    if (value.turns.slice(0,-1).some(turn => turn.change || turn.canReapprove)) return false;
+    if (value.publication && value.turns.at(-1)?.canReapprove) return false;
     if (!value.publication) return true;
     const latest = value.turns.at(-1);
     if (latest?.status === "answered" && latest.workflow?.stage === "ship" && latest.workflow.result?.ok === false)

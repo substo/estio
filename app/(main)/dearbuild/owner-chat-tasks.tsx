@@ -7,7 +7,7 @@ import { FormButton } from "@/components/form";
 import { TaskProduct } from "./owner-task-product";
 import type { LookupProduct, LookupEdition } from "./owner-lookup-read";
 import { needsProduct, type ChatSnapshot, type ContextChange } from "@/lib/build/owner-chat-api";
-import { executionChecks, verificationRequest, taskLaunchTitle, failedReleaseHead, unconfirmedPushHead, unconfirmedReleaseHead, pushCheck, releaseCheck, taskBranch, missingChildEvidence, requiresSubagents, advance, conversationLimit, turnsNeeded, labels, nextCommand, revisionRequest, requiredRoutes, routeLabel, type Command, type Preferences, type Route, type Workflow } from "@/lib/build/chat-task";
+import { handoffRequest, executionChecks, verificationRequest, taskLaunchTitle, failedReleaseHead, unconfirmedPushHead, unconfirmedReleaseHead, pushCheck, releaseCheck, taskBranch, missingChildEvidence, requiresSubagents, advance, conversationLimit, turnsNeeded, labels, nextCommand, revisionRequest, requiredRoutes, routeLabel, type Command, type Preferences, type Route, type Workflow } from "@/lib/build/chat-task";
 
 function Model({ title, choices, value, select }: { title: string; choices: Route[]; value: Route; select: (v: Route) => void }) {
   return <label className="fm-label min-w-0">
@@ -136,8 +136,9 @@ export function TaskAction({ chooseIn, products, w, choices, profile, disabled, 
   const [editing, edit] = useState(false);
   const [note, setNote] = useState("");
   const {request,available,showRecovery,control,resetModels}=useRevisionModels(w,choices,profile,stopped);
-  const next = stopped ? undefined : nextCommand(w);
-  const hasRoom = (command: Command) => thread.turns.length + turnsNeeded(advance(command, w, false, stopped)) <= conversationLimit;
+  const renewal=thread.turns.at(-1)?.canReapprove;
+  const next = renewal ? handoffRequest(w) : stopped ? undefined : nextCommand(w);
+  const hasRoom = (command: Command) => thread.turns.length + turnsNeeded(advance(command, w, false, stopped || renewal)) <= conversationLimit;
   const limit = <p role="status">This chat has too few turns left to finish that plan. Start a new task from Home.</p>;
   const latest=thread.turns.at(-1);
   const unsent = stopped && latest?.canReplan && latest.status==="blocked";
@@ -316,7 +317,8 @@ function NextAction({ w, choices, disabled, submit, decline, thread, directOnly 
   thread: Thread;
   w: Workflow; choices: Route[]; disabled: boolean; submit: (command: Command) => void; decline: (head: string) => void;
 }) {
-  const next = nextCommand(w);
+  const renewal=thread.turns.at(-1)?.canReapprove;
+  const next:Command|undefined = renewal ? handoffRequest(w) : nextCommand(w);
   const [picked, pick] = useState<Route>();
   const [approved, approve] = useState(false);
   if (!next || next.stage === "plan") return w.stage === "ship" && w.result?.ok
@@ -331,7 +333,7 @@ function NextAction({ w, choices, disabled, submit, decline, thread, directOnly 
   if (deploying && (!proof || proof.head !== next.head))
     return <p role="status">This chat lacks matching implementation, verification or push results. Deployment is unavailable.</p>;
   const approvePlan = next.stage === "implement" && !!next.approve;
-  const upcoming = advance("route" in next ? { ...next, route:model } : next, w);
+  const upcoming = advance("route" in next ? { ...next, route:model } : next, w, false, renewal);
   const needsAgent = directOnly && requiresSubagents(upcoming);
   const available = requiredRoutes(upcoming).every(r => choices.includes(r));
   const label = approvePlan ? "Approve plan and models" : next.stage === "implement" ? (w.stage === "plan" ? "Approve plan and implement" : "Implement next step")
@@ -342,6 +344,7 @@ function NextAction({ w, choices, disabled, submit, decline, thread, directOnly 
     {approvePlan && <p>Approve all listed steps, local commits and verification. Push and deployment each need separate approval.</p>}
     {!approvePlan && next.stage === "implement" && <p>Run tests and commit the approved step locally.</p>}
     {next.stage === "verify" && <p>Review the complete change with {routeLabel(model)} in this conversation.</p>}
+    {renewal && <p>Review the same commit again. The earlier approval has expired.</p>}
     {proof && <HandoffSummary thread={thread} proof={proof} deploying={deploying} />}
     {deploying && <label className="flex items-start gap-2"><input type="checkbox" checked={approved}
       onChange={e => approve(e.target.checked)} />

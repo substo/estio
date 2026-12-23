@@ -27,6 +27,27 @@ The [owner test](../../app/%28main%29/dearbuild/owner-chat-tasks.browser.test.ts
 python3 -B scripts/local-heavy-work.py run typecheck nice -n 10 python3 -B scripts/test-dearbuild-combined.py 'app/(main)/dearbuild/'{owner-chat-tasks,owner-task-recovery,owner-task-relay,owner-task-autonomous,owner-task-availability,owner-task-failed-handoff,owner-task-access,owner-task-lost-reply,owner-task-publication,owner-task-queued-publication,owner-task-model-setup,owner-task-late-result,owner-task-stop-verify}.browser.test.ts lib/build/{owner-chat.db,release-evidence}.test.ts scripts/build/chat-task-bridge.test.ts
 ```
 
+## Review an unsent request
+
+Open the task in **Home → Needs you** or **Chats**. If the Mac did not receive the request, compare the commit, edits and checks again. Choose **Push task branch** to authorize that push. For deployment, check the release details and select the approval box again. Then choose **Request deployment**. Neither action runs automatically after a stop.
+
+The server can prove that a reservation expired without a claim or that the Mac stopped before receiving the prompt. It keeps the old turn and creates a new one only after approval. The previous grant cannot authorize a different commit, a different action or another automatic attempt. A push still needs successful verification. Deployment still needs a successful push.
+
+The server locks the task records before queueing work and again before releasing the prompt. Each unsent attempt must match the preceding action, model plan, settings, guidance and verified commit. Each must lack a remote binding, access record, run, answer and result. The server checks earlier publication before renewing a request. Missing evidence, uncertain delivery and a failed deployment require separate investigation.
+
+The dashboard requests the extra control with `x-dearbuild-handoff-review: v1`. Its approval includes `reapprove: true`, the latest turn ID and the commit. The server checks delivery independently. A previous client receives no new control. A previous server refuses the new action. Keep the compatible server through any later release review. This change requires no migration, Mac grant or relay switch.
+
+### Verification on 23 December
+
+The [owner phone test](../../app/%28main%29/dearbuild/owner-chat-tasks.browser.test.ts) reproduced a missing review after the Mac reserved a push and stopped before prompt release. On the candidate the owner reviewed the same two edits and checks again. The earlier claim could not release a prompt. An expired deployment request required a new checkbox selection. Both earlier turns remained blocked. The handler refused a different commit, a prior remote binding, uncertain delivery and an approval from another tab after the new request.
+
+The local source tree `615936c48ce7ee22242d4ed1a5304a35fa52ed5f` passed 124 checks across 32 files with zero skips. Strict TypeScript passed for 168 inputs and imports. The run used offline Chrome, disposable PostgreSQL, five private Prisma clients, temporary repositories and simulated authentication, T3, GitHub and release records. The existing Prisma SetNull warning remains. The separate Home shortcut passed a patch application check only. No live task, push or deployment ran.
+
+```sh
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 10 python3 -B scripts/test-dearbuild-combined.py \
+  'app/(main)/dearbuild/'{owner-change-history,owner-chat,owner-dashboard,owner-chat-tasks,owner-task-relay,owner-task-model-setup,owner-task-recovery,owner-task-recheck,owner-task-verify-setup,owner-task-expiry,owner-task-lost-reply,owner-task-autonomous,owner-task-stop-verify,owner-task-late-result,owner-task-replan-models,owner-task-publication,owner-task-queued-publication,owner-task-availability,owner-task-failed-handoff,owner-task-branch-check,owner-task-branch-mismatch,owner-task-branch-outage,owner-task-access}.browser.test.ts lib/build/{owner-chat.db,owner-panels-api,owner-panels.db,release-ancestry,release-evidence,chat-task-checks}.test.ts scripts/build/{chat-preflight,chat-task-bridge,t3-mcp}.test.ts
+```
+
 ## Check an unconfirmed push
 
 Open **Home → Needs you**. Select **Push unconfirmed · Check release history**. The chat shows the last verified commit. Choose **Refresh task** to check the release records. Do not repeat the push.

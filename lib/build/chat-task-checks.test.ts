@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { advance, defaults, executionChecks, nextCommand, pushCheck, releaseCheck, verificationRequest, canAutomate,
+  handoffRequest, separatePublicationHead, unconfirmedPushHead, unconfirmedReleaseHead,
   routeIds, workflow, type Report, type Workflow } from "./chat-task";
 
 const first = "a".repeat(40);
@@ -31,6 +32,55 @@ const verify = advance(nextCommand(changed)!,changed,true);
 const verified = complete(verify,changed.head!);
 const pushed = complete(advance(nextCommand(verified)!,verified),changed.head!);
 const sequence = [task,edited,changed].map(receipt);
+
+test("Only an owner can renew an unsent push or deployment on the verified branch",()=>{
+  const ready=[...sequence,receipt(verified)];
+  const push=advance(nextCommand(verified)!,verified);
+  const ship=advance(nextCommand(pushed)!,pushed);
+  const held=(w:Workflow)=>({status:"blocked",workflow:w});
+  for (const [w,other] of [[push,ship],[ship,push]]) {
+    const request=handoffRequest(w)!;
+    assert.equal(canAutomate(w,request),false);
+    assert.throws(()=>advance(request,w));
+    assert.throws(()=>advance(request,w,true,true));
+    assert.throws(()=>advance({...request,head:first},w,false,true));
+    assert.throws(()=>advance(request,other,false,true));
+    assert.equal(advance(request,w,false,true).automatic,false);
+    for (const denied of [pushed,verified,{...w,cancelled:true},{...w,paused:true},
+      {...w,modelReported:true},{...w,guidanceChanged:true},{...w,modelPlan:undefined}] as Workflow[])
+      assert.equal(handoffRequest(denied),undefined);
+  }
+  const blockedPush=[...ready,held(push)];
+  const delivered=[...blockedPush,receipt(pushed)];
+  const blockedShip=[...delivered,held(ship),held(ship)];
+  assert.equal(pushCheck(blockedPush)?.head,verified.head);
+  assert.equal(releaseCheck(blockedPush),undefined);
+  assert.equal(releaseCheck(blockedShip)?.retries,3);
+  assert.equal(separatePublicationHead(blockedPush),verified.head);
+  assert.equal(separatePublicationHead(blockedShip),verified.head);
+  assert.equal(unconfirmedPushHead([...blockedPush,{status:"uncertain",workflow:push}]),verified.head);
+  assert.equal(unconfirmedReleaseHead([...blockedShip,{status:"uncertain",workflow:ship}]),verified.head);
+  for (const status of ["answered","queued","sending","uncertain"]) {
+    assert.equal(pushCheck([...ready,{status,workflow:push}]),undefined);
+    assert.equal(releaseCheck([...delivered,{status,workflow:ship}]),undefined);
+  }
+  const changes:Partial<Workflow>[]=[{head:first},{route:"astra-high"},{automatic:true},{paused:true},
+    {index:0},{result:verified.result},{options:{...push.options,push:true}}];
+  for (const altered of changes) {
+    assert.equal(pushCheck([...ready,held({...push,...altered})]),undefined);
+    assert.equal(releaseCheck([...delivered,held({...ship,...altered})]),undefined);
+  }
+  const auto={...verified,options:{...verified.options,mode:"auto" as const,push:true}};
+  const autoPush=advance(nextCommand(auto)!,auto,true);
+  const renewed=advance(handoffRequest(autoPush)!,autoPush,false,true);
+  assert.equal(renewed.automatic,false);
+  assert.equal(canAutomate(auto,handoffRequest(autoPush)!),false);
+  const automaticPlan=sequence.map(({workflow:w})=>receipt({...w,options:auto.options}));
+  const expired=[...automaticPlan,receipt(auto),held(autoPush)];
+  assert.equal(pushCheck(expired)?.head,verified.head);
+  assert.equal(pushCheck([...expired,held(autoPush)]),undefined);
+  assert.equal(pushCheck([...expired,held(renewed)])?.retries,2);
+});
 
 test("Only an owner can repeat a completed failed check on the approved model and commit",()=>{
   const failed:Workflow={...verified,result:{...verified.result!,ok:false}};

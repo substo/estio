@@ -495,6 +495,24 @@ test("Plan approval, same-thread execution, verification, release gate and autom
   assert.equal(await relay(poll),null);
   await button("Push task branch").press("Enter");
   await page.getByText("Waiting for the Mac…").waitFor();
+  // The Mac reserved this turn but stopped before requesting its prompt.
+  const held=await relay(poll);
+  assert.equal(held.workflow.stage,"push");
+  await relay({action:"stop",id:held.id,claim:held.claim});
+  await page.clock.runFor(3500);
+  await page.getByText("The Mac did not receive the push request.",{exact:true}).waitFor({timeout:5000});
+  await pushReview.getByText(revisedChecks,{exact:true}).waitFor({timeout:5000});
+  assert.equal(await relay(poll),null);
+  const heldPush={...pushRequest,previous:held.id,task:{...pushRequest.task,reapprove:true}};
+  assert.equal((await post({...pushRequest,previous:held.id},"v3")).status,409);
+  assert.equal((await post({...heldPush,task:{...heldPush.task,head:a}},"v3")).status,409);
+  sql("-c",`UPDATE "BuildChatTurn" SET "t3Thread"='${thread}' WHERE id='${held.id}'`);
+  assert.equal((await post(heldPush,"v3")).status,409);
+  sql("-c",`UPDATE "BuildChatTurn" SET "t3Thread"=NULL WHERE id='${held.id}'`);
+  await button("Push task branch").press("Enter");
+  await page.getByText("Waiting for the Mac…").waitFor();
+  assert.equal((await post(heldPush,"v3")).status,409);
+  await relay({action:"release",id:held.id,claim:held.claim,thread},409);
   const push = await complete("push",b);
   await page.clock.runFor(3500);
   const releaseReview = page.getByRole("region", {name:"Release review"});
@@ -520,6 +538,24 @@ test("Plan approval, same-thread execution, verification, release gate and autom
   await page.getByRole("checkbox", { name: /I approve one guarded/ }).check();
   await button("Request deployment").click();
   await page.getByText("Waiting for the Mac…").waitFor();
+  // A queued request aged out without a claim. Its approval must not carry over.
+  const expired=await db.buildChatTurn.findFirstOrThrow({where:{threadId:first.conversation,status:"queued"}});
+  sql("-c",`UPDATE "BuildChatTurn" SET created=clock_timestamp()-interval '3 minutes' WHERE id='${expired.id}'`);
+  assert.equal(await relay(poll),null);
+  await page.clock.runFor(3500);
+  await page.getByText("The Mac did not receive the deployment request.",{exact:true}).waitFor({timeout:5000});
+  await releaseReview.getByText(revisedChecks,{exact:true}).waitFor({timeout:5000});
+  assert.equal(await button("Request deployment").isDisabled(),true);
+  assert.equal((await post({...deploy,previous:expired.id},"v3")).status,409);
+  const repeat={...deploy,previous:expired.id,task:{...deploy.task,reapprove:true}};
+  sql("-c",`UPDATE "BuildChatTurn" SET status='uncertain' WHERE id='${expired.id}'`);
+  assert.equal((await post(repeat,"v3")).status,409);
+  sql("-c",`UPDATE "BuildChatTurn" SET status='queued' WHERE id='${expired.id}'`);
+  await page.getByRole("checkbox",{name:/I approve one guarded/}).check();
+  await button("Request deployment").press("Enter");
+  await page.getByText("Waiting for the Mac…").waitFor();
+  for (const id of [held.id,expired.id]) assert.partialDeepStrictEqual(
+    await db.buildChatTurn.findUniqueOrThrow({where:{id}}),{status:"blocked",t3Thread:null,t3Run:null,answer:null});
   await complete("ship",b);
   await page.clock.runFor(3500);
   const publication = page.getByRole("region", {name:"Release status"});

@@ -13,9 +13,9 @@ import { currentAgentWork, readAgentBriefing } from "./agent-briefing";
 import { currentLibraryCheck, checkedBriefing } from "./library-check";
 import { confirmedProductSubject } from "./product-identity-store";
 import { reviewScopes } from "./owner-scope-review";
-import { type TaskAccess, fullRequestHeader, taskAccessHeader, needsProduct, revisionMessage, updateProductMessage, selectionMessage, scopeMessage, scopeReviewHeader, linkedCommits, linkedCommitsHeader, releaseGapsHeader, pushPublicationHeader, inclusionHeader, reviewedEditHeader, activityHeader, relatedCounts, relatedWorkHeader, existingTask, taskWording, researchExcerpt, taskDefaults, chatGuidance, chatModel, chatSnapshot, type ChatRequest, type ExistingTask, type ContextChange } from "./owner-chat-api";
+import { type TaskAccess, handoffReviewHeader, fullRequestHeader, taskAccessHeader, needsProduct, revisionMessage, updateProductMessage, selectionMessage, scopeMessage, scopeReviewHeader, linkedCommits, linkedCommitsHeader, releaseGapsHeader, pushPublicationHeader, inclusionHeader, reviewedEditHeader, activityHeader, relatedCounts, relatedWorkHeader, existingTask, taskWording, researchExcerpt, taskDefaults, chatGuidance, chatModel, chatSnapshot, type ChatRequest, type ExistingTask, type ContextChange } from "./owner-chat-api";
 import { chatPrompt, chatAssignment, type PreflightRequest, type RelayRequest } from "./owner-chat-protocol";
-import { executionChecks, mayInterrupt, separatePublicationHead, delayedTaskLabel, failedReleaseHead, unconfirmedPushHead, unconfirmedReleaseHead, pushCheck, releaseCheck, missingChildEvidence, needsChild, requiresSubagents, advance, conversationLimit, revisionRequest, turnsNeeded, canAutomate, requiredRoutes, validatePlan, nextCommand, reportText, routes, taskText, workflow, type Workflow, type Route } from "./chat-task";
+import { handoffRequest, executionChecks, mayInterrupt, separatePublicationHead, delayedTaskLabel, failedReleaseHead, unconfirmedPushHead, unconfirmedReleaseHead, pushCheck, releaseCheck, missingChildEvidence, needsChild, requiresSubagents, advance, conversationLimit, revisionRequest, turnsNeeded, canAutomate, requiredRoutes, validatePlan, nextCommand, reportText, routes, taskText, workflow, type Workflow, type Route } from "./chat-task";
 import { taskPrompt, changes, publishedLookup, readPublicationStatus } from "./chat-task-server";
 
 type Tx = Prisma.TransactionClient;
@@ -98,7 +98,7 @@ function taskStatus(value: Turn["workflow"], status: string, wasPublished?: (com
   if (w.interrupt==="expired" && status==="sending") return attention("Stop expired · Further steps paused");
   if (w.cancelled) return {state:"done", label:"Cancelled before delivery"};
   if (w.head && ((status === "answered" && w.stage === "push" && w.result?.ok) ||
-      (status === "blocked" && w.stage === "ship")) && wasPublished?.(w.head))
+      (status === "blocked" && (w.stage === "ship" || w.stage==="push"))) && wasPublished?.(w.head))
     return attention("Review published change");
   if (status === "blocked") return attention(requiresSubagents(w) ? "Stopped before delivery · Check subagents" : "Stopped before delivery");
   if (status === "uncertain" && w.stage === "ship")
@@ -214,7 +214,7 @@ function changeRows(tx: Tx, o: Identity, includeChecks: boolean, history?: { app
         WHERE v."threadId"=edit."threadId" AND v.ordinal>edit.ordinal AND v.ordinal<=${conversationLimit}
           AND ${scope(o)} AND v."accountVersion"=edit."accountVersion" AND v.app=edit.app
           AND v.policy=edit.policy AND ((v.status='answered' AND v."t3Thread"=edit."t3Thread"
-            AND v."taskAccess" IS NOT DISTINCT FROM edit."taskAccess") OR ${unsentVerification()})
+            AND v."taskAccess" IS NOT DISTINCT FROM edit."taskAccess") OR ${unsentPrerequisite()})
           AND v."productId" IS NOT DISTINCT FROM edit."productId" AND v.revision IS NOT DISTINCT FROM edit.revision
           AND v.workflow->>'stage'='verify'
           AND v.workflow->>'head'=edit.workflow->>'head'
@@ -273,7 +273,8 @@ function transition(input: Send, previous: Turn | undefined, choices: Route[], a
   const stopped = previous?.status === "blocked";
   if (stopped) requireCurrent(!automatic && previous.t3Thread===null && previous.t3Run===null &&
     ((input.task.stage === "plan" && input.task.reviseFrom) ||
-      (input.task.stage==="verify" && input.task.recheck && previous.answer===null && previous.taskAccess===null)));
+      (((input.task.stage==="verify" && input.task.recheck) || reapproval(input)) &&
+        previous.answer===null && previous.taskAccess===null)));
   let w: Workflow;
   try { w = advance(input.task, previous?.workflow ? workflow.parse(previous.workflow) : undefined, automatic, stopped); }
   catch { throw new ChatConflict(); }
@@ -444,9 +445,10 @@ async function planSpan(tx: Tx, owner: Identity, threadId: string, last: number)
 }
 
 // A preflight claim can exist without permission to send. Only a blocked
-// verification with no prompt release or response may lack a remote receipt.
-function unsentVerification() {
-  return Prisma.sql`(v.status='blocked' AND v.workflow->>'stage'='verify' AND v."t3Thread" IS NULL
+// verification or handoff without a prompt release can lack a remote receipt.
+function unsentPrerequisite(includeHandoffs=false) {
+  const stages=includeHandoffs ? ["verify","push","ship"] : ["verify"];
+  return Prisma.sql`(v.status='blocked' AND v.workflow->>'stage'=ANY(${stages}::text[]) AND v."t3Thread" IS NULL
     AND v."t3Run" IS NULL AND v."taskAccess" IS NULL AND v.answer IS NULL AND NOT (v.workflow ? 'result'))`;
 }
 
@@ -458,27 +460,38 @@ async function matchesHandoff(tx: Tx, owner: Identity, threadId: string, last: n
   const count = task.modelPlan ? await planSpan(tx,owner,threadId,last) : minimum;
   if (!task.head || !task.base || !task.steps.length || count < minimum || count > conversationLimit) return false;
   const rows = await tx.$queryRaw<(Pick<Turn,"ordinal"|"t3Thread"|"t3Run"|"status"|"workflow"|"answer"|"productId"|"revision"> & {unsent:boolean})[]>`
-    SELECT ordinal,"t3Thread","t3Run",status,workflow,answer,"productId",revision,${unsentVerification()} AS unsent FROM "BuildChatTurn" v
+    SELECT ordinal,"t3Thread","t3Run",status,workflow,answer,"productId",revision,${unsentPrerequisite(true)} AS unsent FROM "BuildChatTurn" v
     WHERE ${scope(owner)} AND "threadId"=${threadId}::uuid AND "accountVersion"=${owner.accountVersion}
       AND app=${app} AND policy=${policy} AND ordinal<=${last}
     ORDER BY ordinal DESC LIMIT ${count} FOR SHARE`;
-  const thread = remote ?? rows[0]?.t3Thread;
   const delivered=rows.filter(row=>!row.unsent);
+  const thread = remote ?? delivered[0]?.t3Thread;
+  const repeated=rows[0]?.unsent;
+  if (repeated && task.automatic) return false;
   if (!thread || rows.length !== count || delivered.length < minimum ||
       rows.some((row,i) => row.ordinal !== last-i || (!row.unsent && (row.t3Thread !== thread || !row.t3Run)) ||
         row.productId !== rows[0].productId || row.revision !== rows[0].revision) ||
       new Set(delivered.map(row => row.t3Run)).size !== delivered.length) return false;
   const receipts = rows.reverse().map(row => ({status:row.status,workflow:workflow.safeParse(row.workflow).data}));
+  // Recheck the new request against the unsent approval at prompt release.
+  if (repeated) {
+    const previous=receipts.at(-1)?.workflow;
+    if (!previous || !handoffRequest(previous) ||
+        JSON.stringify({...previous,automatic:false})!==JSON.stringify(workflow.parse(task))) return false;
+  }
   if (task.modelPlan && receipts.some(({workflow:w},i) => !w ||
       (!rows[i].unsent && (!w.result || reportText(w.result)!==rows[i].answer)))) return false;
   const proof = task.stage === "ship" ? releaseCheck(receipts) : pushCheck(receipts);
   if (!proof || proof.head !== task.head || proof.base !== task.base || (task.modelPlan && !proof.planned)) return false;
   // Both enqueue and prompt release pass here. A keeper may have published
   // the exact head since the owner opened the page or since the last poll.
-  return task.stage === "push" || !(await publishedLookup())(task.head);
+  return (task.stage === "push" && !repeated) || !(await publishedLookup())(task.head);
 }
 
 type Send = Extract<ChatRequest, { action: "send" }>;
+function reapproval(input:Send) {
+  return (input.task?.stage==="push" || input.task?.stage==="ship") && input.task.reapprove===true;
+}
 // Bind the reviewed excerpt to its original read-only answer. Persist only
 // the reference and digest. No previous grants, prompt or T3 IDs travel with it.
 const researchStamp = /^dearbuild-research-v1 ([a-f0-9-]{36}) ([a-f0-9-]{36}) ([a-f0-9]{64})\n/;
@@ -527,7 +540,7 @@ async function readExecutionChecks(tx: Tx, turn: Turn, remote: string, access?: 
       AND revision IS NOT DISTINCT FROM ${turn.revision}
       AND (("t3Thread"=${remote} AND status='answered'
         AND ("taskAccess"=${access ?? null} OR ("taskAccess" IS NULL AND ${access !== "full-access"})))
-        OR ${unsentVerification()})
+        OR ${unsentPrerequisite()})
       AND ordinal BETWEEN ${turn.ordinal - count} AND ${turn.ordinal - 1}
     ORDER BY ordinal FOR SHARE`;
   const delivered=rows.filter(row=>row.status==="answered");
@@ -665,7 +678,7 @@ async function enqueue(tx: Tx, o: Identity, config: Policy, input: Send, evidenc
   // Retire an expired reservation under the same row lock as the relay.
   // Never recover a released or uncertain turn, even if its heartbeat expired.
   const recheck = input.task?.stage==="verify" && input.task.recheck;
-  if (last?.status === "queued" && ((input.task?.stage === "plan" && input.task.reviseFrom) || recheck)) {
+  if (last?.status === "queued" && ((input.task?.stage === "plan" && input.task.reviseFrom) || recheck || reapproval(input))) {
     const retired = await tx.$executeRaw`UPDATE "BuildChatTurn" SET status='blocked'
       WHERE id=${last.id}::uuid AND claim IS NULL AND "t3Thread" IS NULL
         AND created < clock_timestamp()-interval '2 minutes'`;
@@ -740,7 +753,7 @@ async function enqueue(tx: Tx, o: Identity, config: Policy, input: Send, evidenc
     if (automatic) return;
     throw new ChatConflict();
   }
-  if (last) requireCurrent((last.status === "answered" || last.status === "blocked" && (task?.revising || recheck)) && last.ordinal < conversationLimit && (task || last.model === input.model) &&
+  if (last) requireCurrent((last.status === "answered" || last.status === "blocked" && (task?.revising || recheck || reapproval(input))) && last.ordinal < conversationLimit && (task || last.model === input.model) &&
     last.app === input.app && last.policy === config.policy &&
     (!input.product || (last.productId === input.product.id && last.revision === input.product.revision)));
   requireCurrent(await productCurrent(tx, { projectId: o.projectId, productId, revision, app: input.app }, choice));
@@ -1130,11 +1143,14 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
     const canReplan = newest?.status === "blocked" && latest && revisionRequest(latest, true) &&
       !!(await tx.$queryRaw<unknown[]>`SELECT 1 FROM "BuildChatTurn" WHERE id=${newest.id}::uuid
         AND "t3Thread" IS NULL AND "t3Run" IS NULL AND status IN ('queued','blocked')`).length;
+    const retry=follow && config.tasks && request?.headers.get(handoffReviewHeader)==="v1" &&
+      newest?.status==="blocked" && latest && handoffRequest(latest);
     const item = threads.find(t => t.id === selected);
     const productOutdated = detail === "v2" && item?.productId && item.productRevision &&
       !await productCurrent(tx,{projectId:project,productId:item.productId,revision:item.productRevision,app:item.app});
     let change: ContextChange | undefined;
-    if (newest && latest?.guidance && (latest.result || (canReplan && latest.stage==="verify")) && latest.stage !== "ship" && item) {
+    if (newest && latest?.guidance && (latest.result || retry || (canReplan && latest.stage==="verify")) &&
+        (latest.stage !== "ship" || retry) && item) {
       if (productOutdated || !await currentContext(tx, o, item.id, item.app, item.productId, newest.evidence, latest.guidance.version,
         "check", detail === "v2" && newest.status === "answered" ? reason => {
           if (reason.kind !== "commits" || showCommits) change = reason;
@@ -1164,7 +1180,8 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
         input.action === "read" && releaseRead ? unconfirmedReleaseHead(turns) ??
           (pushPublication ? unconfirmedPushHead(turns) : undefined) ??
           (follow ? failedReleaseHead(turns) : undefined) ??
-          (releaseRead === "v2" ? separatePublicationHead(turns) : undefined) : undefined,
+          (releaseRead === "v2" && (newest?.status!=="blocked" || latest?.stage!=="push" || retry)
+            ? separatePublicationHead(turns) : undefined) : undefined,
     }) : undefined;
     const statusLookup = recent ?? activeLookup ?? (releaseRead === "v2" && (activeOnly || linked) &&
       threads.some(t => t.currentTask?.stage === "push" || t.currentTask?.stage === "ship")
@@ -1181,6 +1198,12 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
     if (confirmPlan) requireCurrent(confirmPlan());
     if (confirming) requireCurrent(process.env.DEARBUILD_OWNER_SCOPE_REVIEW_ENABLED==="1");
     const recorded = new Set(turns.map(t=>t.taskAccess).filter(Boolean));
+    const canReapprove=retry && newest && !productOutdated && !latest?.guidanceChanged && !recent?.publication &&
+      (retry.stage==="push" ? pushCheck(turns) : releaseCheck(turns))?.planned &&
+      (await tx.$queryRaw<unknown[]>`SELECT 1 FROM "BuildChatTurn" WHERE id=${newest.id}::uuid
+        AND policy=${config.policy} AND "accountVersion"=${o.accountVersion}
+        AND "t3Thread" IS NULL AND "t3Run" IS NULL AND "taskAccess" IS NULL AND answer IS NULL
+        AND (status='blocked' OR (status='queued' AND claim IS NULL AND created<clock_timestamp()-interval '2 minutes'))`).length;
     return chatSnapshot.parse({
       ...(showGaps && recent?.gaps ? {releaseGaps:recent.gaps} : {}),
       ...(showAccess && newTaskAccess ? {newTaskAccess} : {}),
@@ -1209,6 +1232,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
         productOutdated:productOutdated ? true : undefined,
         publication: recent?.publication, turns: turns.map(({evidence,app,askInput,taskAccess: _access,...t}) => ({ ...t,
         retryFullRequest: retryFullRequest ? true : undefined,
+        canReapprove:canReapprove && t.id===newest?.id ? true : undefined,
         scopeReview: t.id === newest?.id ? scopeReview : undefined,
         change: t.id === newest?.id ? change : undefined,
         ...(releaseRead==="v2" && askInput ? {askInput} : {}),

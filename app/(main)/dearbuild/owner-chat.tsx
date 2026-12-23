@@ -442,8 +442,8 @@ export function OwnerChat({ attentionHost, ruleRecorded, planning, cancelPlannin
     const conversation = id && session.threads[id];
     const latest = conversation ? conversation.turns.at(-1) : undefined;
     const summary = session.snapshot?.threads.find(t => t.id === id);
-    if (!canSend || !summary || !latest?.workflow || (latest.status !== "answered" && !latest.canReplan)) return;
-    const w = advance(command, latest.workflow, false, latest.canReplan);
+    if (!canSend || !summary || !latest?.workflow || (latest.status !== "answered" && !latest.canReplan && !latest.canReapprove)) return;
+    const w = advance(command, latest.workflow, false, latest.canReplan || latest.canReapprove);
     if (!choices.includes(w.route)) return;
     void session.send({ action: "send", threadId: summary.id, turnId: crypto.randomUUID(), previous: latest.id,
       app: summary.app, model: routes[w.route][0], task: command, ...(choice ? {chooseProduct:choice} : {}), question: correction ?? taskText(w), product: null }, () => {});
@@ -741,7 +741,7 @@ export function OwnerChat({ attentionHost, ruleRecorded, planning, cancelPlannin
       {declineHeld(homeThread,homeLatest,homeOutdated)}
       {!homeOutdated && planRuleEditor(homeSummary,homeLatest)}
       {homeLatest.workflow && ((homeLatest.status === "uncertain" && homeLatest.workflow.interrupt!=="stopped") ||
-        (homeLatest.workflow.stage === "push" && homeLatest.workflow.result?.ok) ||
+        (homeLatest.workflow.stage === "push" && (homeLatest.workflow.result?.ok || homeLatest.status==="blocked")) ||
         (homeLatest.workflow.stage === "ship" && (homeLatest.workflow.result || homeLatest.status === "blocked"))) &&
         <FormButton size="sm" disabled={!!session.busy} onClick={() => void session.read(homeThread)}>Refresh task</FormButton>}
       {shouldCheckAnswer(homeLatest, session.watching === homeThread) && <FormButton size="sm" disabled={!!session.busy}
@@ -1019,6 +1019,7 @@ function Composer({ actionName, label, placeholder, value, setValue, ready, busy
 function showTaskAction(turn: ChatTurn, outdated: boolean, published: boolean) {
   const stage = turn.workflow?.stage;
   if (published || (turn.status === "uncertain" && (stage === "ship" || stage === "push"))) return true;
+  if (turn.canReapprove) return !outdated;
   return (!outdated || stage === "ship") && (turn.canReplan || turn.status === "answered");
 }
 
@@ -1156,6 +1157,9 @@ function Turn({ turn, conversation, progress, products, refresh, stepRef, outdat
                 "Waiting for your answer in this conversation." : "Waiting for T3 to continue.") :
               <NativeRequest key={title} title={title}/>
             : turn.status === "sending" && progress ? progress
+            : turn.canReapprove ? (turn.workflow?.stage==="push" ? "The Mac did not receive the push request." : "The Mac did not receive the deployment request.")
+            : turn.status==="blocked" && (turn.workflow?.stage==="push" || turn.workflow?.stage==="ship")
+              ? "This request stopped before delivery. Check the latest task and release status."
             : turn.canReplan && turn.workflow?.stage==="verify" ? "T3 did not receive the verification request. The recorded edit has no new check result."
             : turn.canReplan ? "T3 did not receive this step. You can request a new plan in this chat."
             : turn.status==="blocked" && turn.workflow?.stage==="plan" && !turn.workflow.head

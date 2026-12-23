@@ -44,8 +44,8 @@ export const taskCommand = z.discriminatedUnion("stage", [
     savedModelsVersion: z.string().regex(/^[0-9a-f]{64}$/).optional(), scopeReview: z.string().regex(/^[0-9a-f]{64}$/).optional() }).strict(),
   z.object({ stage: z.literal("implement"), head: revision, route, approve: modelPlan.optional() }).strict(),
   z.object({ stage: z.literal("verify"), head: revision, route, recheck:z.literal(true).optional() }).strict(),
-  z.object({ stage: z.literal("push"), head: revision }).strict(),
-  z.object({ stage: z.literal("ship"), head: revision }).strict(),
+  z.object({ stage: z.literal("push"), head: revision, reapprove:z.literal(true).optional() }).strict(),
+  z.object({ stage: z.literal("ship"), head: revision, reapprove:z.literal(true).optional() }).strict(),
 ]);
 export type Command = z.infer<typeof taskCommand>;
 export const delegation = z.enum(["confirmed","unconfirmed"]);
@@ -142,6 +142,7 @@ export function verificationRequest(w: Workflow, stopped = false) {
 }
 
 export function canAutomate(w: Workflow, command: Command) {
+  if ("reapprove" in command && command.reapprove) return false;
   if (command.stage === "verify" && command.recheck) return false;
   if (w.paused || missingChildEvidence(w)) return false;
   if (command.stage === "ship" || command.stage === "plan") return false;
@@ -198,6 +199,12 @@ export function advance(command: Command, prior?: Workflow, automatic = false, s
     return { stage: "plan", route: command.options.models.plan, index: 0, steps: [], options: command.options, automatic };
   }
   if (!prior || command.stage === "plan") throw Error("A task needs its own plan");
+  if ("reapprove" in command && command.reapprove) {
+    const expected=stopped && handoffRequest(prior);
+    if (automatic || !expected || expected.stage!==command.stage || expected.head!==command.head)
+      throw Error("Only the owner can approve an undelivered handoff again");
+    return {...prior,automatic:false};
+  }
   if (command.stage === "verify" && command.recheck) {
     const retry = verificationRequest(prior, stopped);
     if (!retry || automatic || retry.head !== command.head || retry.route !== command.route)
@@ -322,8 +329,49 @@ function checkedSequence(turns: readonly Receipt[], stage: "push" | "ship") {
     ...(retries && {retries}), ...(history.failures.length && {failures:history.failures}),
     route: verified.route, fresh: verified.delegation === "confirmed", checks: verified.result!.checks };
 }
+export function handoffRequest(w:Workflow) {
+  if ((w.stage!=="push" && w.stage!=="ship") || !w.head || !w.base || !w.modelPlan ||
+      w.result || w.modelReported || w.delegation || w.cancelled || w.declined || w.paused ||
+      w.guidanceChanged || w.guidance?.review || w.inquiry || w.interrupt || w.waiting) return;
+  return {stage:w.stage,head:w.head,reapprove:true} as const;
+}
+
+// Only skip consecutive, identical requests after their actual prerequisite.
+// The store independently proves the absence of a prompt release under lock.
+function beforeUnsent(turns: readonly Receipt[], stage:"push"|"ship") {
+  let end=turns.length;
+  while (end && turns[end-1].status==="blocked" && turns[end-1].workflow?.stage===stage) end--;
+  if (end===turns.length) return turns;
+  const parent=turns[end-1]?.workflow;
+  const next=parent && nextCommand(parent);
+  if (!parent || !next || next.stage!==stage || turns[end-1].status!=="answered") return;
+  const expected=advance(next,parent);
+  for (let i=end;i<turns.length;i++) {
+    const w=turns[i].workflow!;
+    if (!handoffRequest(w) || (w.automatic && (i!==end || !canAutomate(parent,next))) ||
+        JSON.stringify(workflow.parse({...w,automatic:false}))!==JSON.stringify(workflow.parse(expected))) return;
+  }
+  return turns.slice(0,end);
+}
+
+function handoffCheck(turns: readonly Receipt[],stage:"push"|"ship") {
+  const prior=beforeUnsent(turns,stage);
+  if (!prior) return;
+  let chain=prior;
+  if (stage==="ship") {
+    const pushed=prior.at(-1);
+    const verified=beforeUnsent(prior.slice(0,-1),"push");
+    if (!pushed || !verified || (verified.length<prior.length-1 && pushed.workflow?.automatic)) return;
+    chain=[...verified,pushed];
+  }
+  const proof=checkedSequence(chain,stage);
+  if (!proof || chain.length===turns.length) return proof;
+  if (!proof.planned) return;
+  return {...proof,retries:(proof.retries ?? 0)+turns.length-chain.length};
+}
+
 export function pushCheck(turns: readonly Receipt[]) {
-  return checkedSequence(turns, "push");
+  return handoffCheck(turns, "push");
 }
 
 // The display can link a verified edit to a release. Authorizing a release
@@ -331,7 +379,8 @@ export function pushCheck(turns: readonly Receipt[]) {
 export function unconfirmedPushHead(turns: readonly Receipt[]) {
   const latest = turns.at(-1);
   const push = latest?.workflow;
-  const verified = turns.at(-2)?.workflow;
+  const prior=beforeUnsent(turns.slice(0,-1),"push");
+  const verified = prior?.at(-1)?.workflow;
   if (latest?.status !== "uncertain" || push?.stage !== "push" || !push.head ||
       push.result || push.cancelled || push.declined || !verified ||
       push.base !== verified.base || push.route !== verified.route || push.index !== verified.index ||
@@ -339,18 +388,19 @@ export function unconfirmedPushHead(turns: readonly Receipt[]) {
       JSON.stringify(push.options) !== JSON.stringify(verified.options) ||
       JSON.stringify(push.modelPlan) !== JSON.stringify(verified.modelPlan) ||
       JSON.stringify(push.steps) !== JSON.stringify(verified.steps) ||
-      (push.automatic && !canAutomate(verified,{stage:"push",head:push.head}))) return;
+      (push.automatic && (prior?.length!==turns.length-1 || !canAutomate(verified,{stage:"push",head:push.head})))) return;
   if (pushCheck(turns.slice(0,-1))?.head === push.head) return push.head;
 }
 
 export function releaseCheck(turns: readonly Receipt[]) {
-  return checkedSequence(turns, "ship");
+  return handoffCheck(turns, "ship");
 }
 
 // A release keeper can publish a pushed branch independently. Use the same
 // verified edit sequence, without inventing a deployment request or receipt.
 export function separatePublicationHead(turns: readonly Receipt[]) {
   const latest = turns.at(-1);
+  if (latest?.status==="blocked" && latest.workflow?.stage==="push") return pushCheck(turns)?.head;
   if (latest?.workflow?.stage === "push") return releaseCheck(turns)?.head;
   if (latest?.status === "blocked") return deliveryHead(turns);
 }
