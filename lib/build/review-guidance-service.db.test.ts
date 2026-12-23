@@ -396,6 +396,10 @@ test("original Library owner shares a pending decision on private PostgreSQL", {
           const locked = await tx.$queryRawUnsafe<unknown[]>(`SELECT 1 FROM "${table}" FOR UPDATE SKIP LOCKED`);
           assert.ok(locked.length < Number(sql("-Atc", `SELECT count(*) FROM "${table}"`)));
         }
+        const unlocked = await tx.$queryRaw<{id:string}[]>`
+          SELECT id FROM public."BuildNode" WHERE "projectId"=${projectId}
+            AND id IN (${lost.reviewed.feature.id},${pageId}) FOR UPDATE SKIP LOCKED`;
+        assert.deepEqual(unlocked, [{id:pageId}]);
         assert.deepEqual(await tx.$queryRaw`SELECT 1 FROM review_admission.gate FOR UPDATE SKIP LOCKED`, []);
         session.sessionId = "later-session";
       }));

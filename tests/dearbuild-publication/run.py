@@ -17,7 +17,7 @@ print("Staged tree", tree, flush=True)
 with tempfile.TemporaryDirectory(prefix="dearbuild-suite.", dir="/tmp") as directory:
     root = Path(directory).resolve(strict=True)
     archive = subprocess.check_output(["git", "archive", tree, "--", suite, "lib", "prisma",
-                                       "tsconfig.json", "package.json"])
+                                       "scripts/build/guidance-share-locks.sql", "tsconfig.json", "package.json"])
     subprocess.run(["tar", "-xf", "-", "-C", root], input=archive, check=True)
     os.chdir(root)
     mods = root / "node_modules"

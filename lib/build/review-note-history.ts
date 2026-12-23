@@ -319,8 +319,16 @@ export async function pinLibraryOwner(request: Request, reader: typeof db, path:
   await session();
 
   async function authorize(tx: Tx, lock: boolean) {
-    await checkOperator(tx, actor, lock ? "lock" : "before");
-    const now = await ownerVersions(tx, scope, lock);
+    // Sharing cannot update a single identity column. Take the four final
+    // row locks together, then repeat both reads as the restricted caller.
+    const sharing = lock && path === sharePath;
+    if (sharing) {
+      const rows = await tx.$queryRaw<unknown[]>`
+        SELECT * FROM guidance_evidence.share_lock_owner(${actor.internalUserId},${actor.clerkUserId})`;
+      if (rows.length !== 1) throw new BuildForbidden();
+    }
+    await checkOperator(tx, actor, lock && !sharing ? "lock" : "before");
+    const now = await ownerVersions(tx, scope, lock && !sharing);
     if (versions.some((v, i) => v !== now[i])) throw new BuildForbidden();
     await session();
   }
@@ -344,8 +352,9 @@ export async function pinLibraryOwner(request: Request, reader: typeof db, path:
         // Every node, edge, control and association mutation takes KEY SHARE
         // via build_guard_write. Wait here, then read a new statement snapshot.
         // Locking only existing edges would admit a competing insert.
-        const projects = await tx.$queryRaw<unknown[]>`
-          SELECT 1 FROM public."BuildProject" WHERE id = ${projectId} FOR UPDATE`;
+        const projects = path === sharePath
+          ? await tx.$queryRaw<unknown[]>`SELECT * FROM guidance_evidence.share_lock_project()`
+          : await tx.$queryRaw<unknown[]>`SELECT 1 FROM public."BuildProject" WHERE id = ${projectId} FOR UPDATE`;
         if (projects.length !== 1) throw new BuildForbidden();
       }
       if (checkAdmission) await checkAdmission(tx);

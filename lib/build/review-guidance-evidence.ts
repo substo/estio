@@ -55,6 +55,30 @@ export async function evidenceLogin(tx: Tx, login: "estio_guidance_share" | "est
         AND NOT EXISTS (SELECT FROM pg_catalog.pg_attribute c WHERE c.attrelid = t.oid AND c.attacl IS NOT NULL)
       ) = 3`;
   if (rows.length !== 1) throw new BuildForbidden();
+  if (login === "estio_guidance_share") {
+    // The three lock functions are optional operator installations. Require
+    // the same owner as admission, exclusive EXECUTE and no direct writes.
+    const allowed = await tx.$queryRaw<unknown[]>`
+      SELECT 1 FROM pg_catalog.pg_roles r WHERE r.rolname=session_user
+        AND (SELECT count(*) FROM pg_catalog.pg_proc p
+          JOIN pg_catalog.pg_proc sample ON sample.oid='guidance_evidence.sample_share()'::regprocedure
+            AND sample.proowner=p.proowner
+          WHERE p.oid IN ('guidance_evidence.share_lock_project()'::regprocedure,
+              'guidance_evidence.share_lock_feature(text,integer)'::regprocedure,
+              'guidance_evidence.share_lock_owner(text,text)'::regprocedure)
+            AND p.prosecdef AND p.provolatile='v'
+            AND EXISTS (SELECT FROM pg_catalog.aclexplode(p.proacl) a WHERE a.grantee=r.oid AND NOT a.is_grantable)
+            AND NOT EXISTS (SELECT FROM pg_catalog.aclexplode(p.proacl) a WHERE a.grantee NOT IN (p.proowner,r.oid))
+        )=3
+        AND NOT EXISTS (
+          SELECT FROM unnest(ARRAY['public."User"'::regclass,'public."BuildProject"'::regclass,
+            'public."BuildProjectMember"'::regclass,'public."BuildOrigin"'::regclass,
+            'public."BuildEdition"'::regclass,'public."BuildNode"'::regclass]) AS targets(rel)
+          WHERE has_any_column_privilege(r.oid,rel,'UPDATE,INSERT')
+            OR has_table_privilege(r.oid,rel,'DELETE,TRUNCATE,TRIGGER')
+        )`;
+    if (allowed.length !== 1) throw new BuildForbidden();
+  }
 }
 
 type Proof = { key_id: string; issued_at: Date; fresh: string; seal: string; claim: string | null };

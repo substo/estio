@@ -32,6 +32,7 @@ def snapshot(root, env, entry):
     git("cat-file", "-e", tree + ":" + entry)
     print("Offline sample · source tree", tree, flush=True)
     archive = git("archive", tree, "--", "app", "lib", "prisma", "middleware.ts", "components",
+                  "scripts/build/guidance-access.sql", "scripts/build/guidance-share-locks.sql",
                   "tailwind.config.ts", "package.json", "tsconfig.json")
     subprocess.run(["/usr/bin/tar", "-xf", "-"], cwd=root, input=archive, env=env, check=True)
     if any(p.is_symlink() or p.name.startswith(".env") for p in root.rglob("*")):

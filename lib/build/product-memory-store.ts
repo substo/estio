@@ -38,14 +38,21 @@ const unavailable = "Product memory unavailable";
 const conflict = "Product memory changed or invalid";
 const evidenceRequired = "Requires original owner feedback. Other sources need a verified adapter.";
 
-async function lockScope(tx: Prisma.TransactionClient, actor: BuildAdmin, input: z.infer<typeof target>): Promise<ProductMemoryScope> {
+async function lockScope(tx: Prisma.TransactionClient, actor: BuildAdmin, input: z.infer<typeof target>,
+  mode: "ordinary" | "submission" = "ordinary"): Promise<ProductMemoryScope> {
   const projectId = projectIdOf(actor.project);
   const { subjectId, nodeRevision, kind, app } = input;
+  if (mode === "submission") {
+    if (projectId !== "estio-pilot" || app !== "estio" || kind !== "feature") throw new BuildForbidden();
+    const locked = await tx.$queryRaw<unknown[]>`
+      SELECT * FROM guidance_evidence.share_lock_feature(${subjectId},${nodeRevision}::integer)`;
+    requireCondition(locked.length === 1, conflict);
+  }
   const rows = await tx.$queryRaw<{ spec: unknown }[]>`
     SELECT spec FROM "BuildNode"
     WHERE "projectId" = ${projectId} AND id = ${subjectId} AND revision = ${nodeRevision}
       AND spec->>'kind' = ${kind} AND spec->>'app' IN (${app}, 'both')
-    FOR SHARE`;
+    ${mode === "ordinary" ? Prisma.sql`FOR SHARE` : Prisma.empty}`;
   await checkOperator(tx, actor, "before");
   requireCondition(rows.length === 1, conflict);
   const spec = nodeSpec.parse(rows[0].spec);
@@ -312,7 +319,7 @@ export async function appendOwnerDecisionPair(tx: Prisma.TransactionClient, acto
   if ("$transaction" in tx) throw new BuildForbidden(); // Never autocommit an isolated event.
   const scope = await lockScope(tx, actor, target.parse({
     subjectId: feature.id, nodeRevision: feature.revision, kind: "feature", app: "estio",
-  }));
+  }), "submission");
   const original = command.parse({ ...feedback, action: "feedback", expectedRevision: 0 });
   const proposal = command.parse({ ...draft, action: "draft", kind: "decision", expectedRevision: 0,
     feedbackRecordId: original.recordId, feedbackRevision: 1 });

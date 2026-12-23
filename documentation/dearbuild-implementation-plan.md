@@ -6,6 +6,8 @@ DearBuild helps a team explain a decision once. A later agent can find the goal,
 
 ## Candidate checkpoint · 23 December 2026
 
+The [owner sharing transaction](2026-12-21-dearbuild/guidance-runtime.md#row-locks-for-sharing) now locks rows without granting direct updates to accounts or project records. The dedicated functions require separate operator installation. Live sharing stays off.
+
 The [release time checks](2026-12-21-dearbuild/library-check.md#publication-time-and-evidence) keep an early Studio sample out of Home, Product and Ask AI. The local candidate also separates an earlier acceptance from a later rebuild in Work. Research waits for the recorded publication and source check.
 
 The [accepted release](2026-12-23-dearbuild/astra-release.md) uses [Astra 6.3 High for intake and planning](2026-12-21-dearbuild/implementation-progress.md#planning-and-implementation-models) by default. Each implementation step gets a separate model recommendation based on difficulty. Saved settings take priority.

@@ -35,15 +35,17 @@ export async function sharingEvidence(t: TestContext, fixture: Awaited<ReturnTyp
       "BuildControl","BuildReviewNote","BuildReviewNoteAssociation" TO estio_guidance_share;
     GRANT SELECT (id,"authRealm","clerkId","platformRole",xmin) ON "User" TO estio_guidance_share;
     GRANT SELECT, INSERT ON "BuildReviewGuidanceConsent","BuildMemoryEvent" TO estio_guidance_share`);
-  // PostgreSQL row locks require an updatable column. The disposable fixture
-  // grants only an inert column, never a project, identity or authority field.
-  for (const table of ["User", "BuildProject", "BuildProjectMember", "BuildOrigin", "BuildEdition", "BuildNode"]) {
-    sql("-c", `ALTER TABLE "${table}" ADD COLUMN fixture_lock boolean;
-      GRANT UPDATE (fixture_lock) ON "${table}" TO estio_guidance_share`);
-  }
+  for (const table of ["User", "BuildProject", "BuildProjectMember", "BuildOrigin", "BuildEdition", "BuildNode"])
+    assert.equal(sql("-Atc", `SELECT has_any_column_privilege('estio_guidance_share','public."${table}"','UPDATE')`).toString().trim(),"f");
   fixture.installAdmission();
   sql("-c", "ALTER DEFAULT PRIVILEGES FOR ROLE fixture_owner GRANT EXECUTE ON FUNCTIONS TO serving",
     "-c", "SET ROLE fixture_owner", "-f", "prisma/migrations/20261220080000_dearbuild_guidance_share/migration.sql");
+  sql("-c","SET ROLE fixture_owner","-f","scripts/build/guidance-share-locks.sql");
+  for (const fn of ["share_lock_project()", "share_lock_feature(text,integer)", "share_lock_owner(text,text)"]) {
+    assert.equal(sql("-Atc", `SELECT NOT has_function_privilege('serving','guidance_evidence.${fn}','EXECUTE')
+      AND NOT has_function_privilege('estio_guidance_share','guidance_evidence.${fn}','EXECUTE')`).toString().trim(),"t");
+    sql("-c",`GRANT EXECUTE ON FUNCTION guidance_evidence.${fn} TO estio_guidance_share`);
+  }
   assert.equal(sql("-Atc", `SELECT NOT has_function_privilege('serving','guidance_evidence.sample_share()','EXECUTE')
     AND NOT has_function_privilege('estio_guidance_share','guidance_evidence.sample_share()','EXECUTE')`).toString().trim(), "t");
   sql("-c", `ALTER DEFAULT PRIVILEGES FOR ROLE fixture_owner REVOKE EXECUTE ON FUNCTIONS FROM serving;

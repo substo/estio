@@ -162,11 +162,18 @@ test("approval commit, filtered recovery and exact read-only receipt", async t =
       restore("guidance_evidence");
       // A filtered restore omits the private function ACL as well as the table grants.
       const sharePrivilege = "SELECT has_function_privilege('serving','guidance_evidence.sample_share()','EXECUTE')";
+      const locks = "guidance_evidence.share_lock_project(),guidance_evidence.share_lock_feature(text,integer)," +
+        "guidance_evidence.share_lock_owner(text,text)";
+      const shareLogin = () => evidenceLogin(fixture.sharing.client, "estio_guidance_share");
       assert.equal(setup(sharePrivilege), "t");
-      setup(`REVOKE ALL ON FUNCTION guidance_evidence.sample_share() FROM PUBLIC, serving;
+      setup(`REVOKE ALL ON FUNCTION guidance_evidence.sample_share(),${locks} FROM PUBLIC, serving;
         GRANT USAGE ON SCHEMA guidance_evidence TO estio_guidance_share;
         GRANT EXECUTE ON FUNCTION guidance_evidence.sample_share() TO estio_guidance_share`);
       assert.equal(setup(sharePrivilege), "f");
+      await assert.rejects(shareLogin(), BuildForbidden);
+      setup(`GRANT EXECUTE ON FUNCTION ${locks} TO estio_guidance_share`);
+      await shareLogin();
+      await assert.rejects(client.$queryRaw`SELECT * FROM guidance_evidence.share_lock_project()`, /permission denied/);
       assert.equal(await readShare(), null);
       setup(`GRANT USAGE ON SCHEMA guidance_evidence TO estio_guidance_review, estio_guidance_proof;
         GRANT SELECT ON guidance_evidence.original TO estio_guidance_review;

@@ -173,7 +173,8 @@ export async function approvalGate(t: TestContext, fixture: GateFixture & { rele
     pg("pg_restore", ...socket, "--single-transaction", "--exit-on-error", "--no-owner", "--no-acl",
       "--schema=guidance_evidence", "--role=fixture_owner", "-d", "postgres", dump);
     setup(`${evidenceGrants};
-      REVOKE ALL ON FUNCTION guidance_evidence.sample_share() FROM PUBLIC, serving;
+      REVOKE ALL ON FUNCTION guidance_evidence.sample_share(),guidance_evidence.share_lock_project(),
+        guidance_evidence.share_lock_feature(text,integer),guidance_evidence.share_lock_owner(text,text) FROM PUBLIC, serving;
       GRANT USAGE ON SCHEMA guidance_evidence TO estio_guidance_share;
       GRANT EXECUTE ON FUNCTION guidance_evidence.sample_share() TO estio_guidance_share`);
     await denied();

@@ -556,6 +556,12 @@ test("separate Library owner confirmation uses the restricted login throughout",
     });
     const share = await readGuidanceAdmission({ client: fixture.sharing.client }, "share");
     assert.equal(share?.generation, await generation());
+    // The operator restored approval only. Admission cannot give back missing lock grants.
+    const { evidenceLogin } = await import("./review-guidance-evidence");
+    await deny(evidenceLogin(fixture.sharing.client, "estio_guidance_share"));
+    setup(`GRANT EXECUTE ON FUNCTION guidance_evidence.share_lock_project(),
+      guidance_evidence.share_lock_feature(text,integer),guidance_evidence.share_lock_owner(text,text) TO estio_guidance_share`);
+    await evidenceLogin(fixture.sharing.client, "estio_guidance_share");
     assert.deepEqual(await run(pendingAtRestore), conflict);
     await verify(next);
   });

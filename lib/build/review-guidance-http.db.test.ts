@@ -169,6 +169,38 @@ test("original owner selects, shares and separately reviews through private POST
     assert.equal(counts(), "0|0|0|0|0");
   });
 
+  await t.test("sharing needs exclusive lock functions without any direct identity or project writes", async () => {
+    const writer=shareDeps.client;
+    const refused=async()=>{
+      const req=make(shareUrl,"{}");
+      await check(req,share,403);
+      assert.equal(req.bodyUsed,false);
+    };
+    for (const fn of ["share_lock_project()", "share_lock_feature(text,integer)", "share_lock_owner(text,text)"]) {
+      const operation="EXECUTE ON FUNCTION guidance_evidence."+fn;
+      setup("REVOKE "+operation+" FROM estio_guidance_share");
+      try { await refused(); } finally { setup("GRANT "+operation+" TO estio_guidance_share"); }
+      setup("GRANT "+operation+" TO estio_guidance_share WITH GRANT OPTION");
+      try { await refused(); } finally { setup("REVOKE GRANT OPTION FOR "+operation+" FROM estio_guidance_share"); }
+      for (const role of ["PUBLIC","estio_guidance_review"]) {
+        setup("GRANT "+operation+" TO "+role);
+        try { await refused(); } finally { setup("REVOKE "+operation+" FROM "+role); }
+      }
+    }
+    for (const permission of ['UPDATE ("clerkId") ON "User"','UPDATE ON "BuildProjectMember"',
+      'DELETE ON "BuildNode"', 'INSERT (id) ON "BuildProject"']) {
+      setup("GRANT "+permission+" TO estio_guidance_share");
+      try { await refused(); } finally { setup("REVOKE "+permission+" FROM estio_guidance_share"); }
+    }
+    await assert.rejects(writer.$queryRaw`SELECT 1 FROM public."BuildProject" FOR UPDATE`,/permission denied/);
+    await assert.rejects(writer.$executeRaw`UPDATE public."User" SET "clerkId"='unreachable' WHERE false`,/permission denied/);
+    await assert.rejects(client.$queryRaw`SELECT * FROM guidance_evidence.share_lock_project()`,/permission denied/);
+    assert.deepEqual(await writer.$queryRaw`SELECT * FROM guidance_evidence.share_lock_owner('other','wrong')`,[]);
+    assert.deepEqual(await writer.$queryRaw`SELECT * FROM guidance_evidence.share_lock_feature('missing',1)`,[]);
+    await post({},400,share);
+    assert.equal(counts(),"0|0|0|0|0");
+  });
+
   await t.test("application entry requires separate secrets and restricted roles, and stays closed during ordinary lookup", async () => {
     const encode = (keys:typeof shareDeps.originals) => ({active:{id:keys.active.id,hex:keys.active.key.export().toString("hex")},verifyOnly:[]});
     const password=()=>randomBytes(32).toString("hex");
