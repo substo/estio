@@ -99,7 +99,8 @@ export async function installStudioImports(t: TestContext, fixture: Awaited<Retu
   }>>`SELECT location_id AS location,id,version::int,kind,source_url AS url,payload,
       (deleted_at IS NULL AND NOT archived) AS active
       FROM studio.studio_records ORDER BY location_id,id`;
-  async function measure(t: TestContext, app: "estio" | "substo", location: string, snapshots?:unknown[], submit?:LibrarySubmission) {
+  async function measure(t: TestContext, app: "estio" | "substo", location: string, snapshots?:unknown[], submit?:LibrarySubmission,
+      observe?: (stage:Parameters<LibrarySubmission>[0], reply:Awaited<ReturnType<LibrarySubmission>>)=>Promise<void>) {
     const tested = revisions();
     signIn(app, location);
     const others = await read();
@@ -149,10 +150,12 @@ export async function installStudioImports(t: TestContext, fixture: Awaited<Retu
         assert.equal(readSnapshot("-v",wrong),"");
       snapshots.push(JSON.parse(raw));
     }
+    await observe?.("original",a);
     capture("original",a.recordId,a.idempotencyKey);
     const b = await add("repeat");
     assert.notEqual(a.idempotencyKey,b.idempotencyKey);
     const added = await local();
+    await observe?.("repeat",b);
     capture("repeat",b.recordId,b.idempotencyKey);
     const reads = metadata.length;
     assert.equal(pages.length - start, 2);
@@ -160,6 +163,7 @@ export async function installStudioImports(t: TestContext, fixture: Awaited<Retu
     const retry = await add("retry");
     assert.equal(retry.idempotencyKey,b.idempotencyKey);
     const retried = await local();
+    await observe?.("retry",retry);
     capture("retry",retry.recordId,retry.idempotencyKey);
     const original = added.find(row => row.id === a.recordId && row.active);
     const measurement: Measurement = {

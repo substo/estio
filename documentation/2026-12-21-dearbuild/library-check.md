@@ -67,6 +67,31 @@ The [test](../../scripts/build/library-proof.test.ts) uses temporary keys. It ch
 
 ## Measure three Studio imports
 
+### Check one release throughout the measurement
+
+Use the [read-only collector](../../scripts/library-observe.py) on the serving host. It checks the release manifest, active slot, publication markers, source fingerprint, Caddy destination and local web build. It checks them before and after the empty Location check and each database read. It never imports, signs, changes routing or obtains a deployment lease.
+
+Use an authorized non-root operator with read access to the release records and Caddy configuration. Use the reviewed scripts from the same checkout. The collector needs the private PostgreSQL service `estio_library_observer` under that account. It connects to the local Estio database as `estio_library_observer` with read-only transactions. Verify that the login can see every reference in the isolated test Location and its membership. A partial view cannot establish that the Location is empty. Do not grant the web runtime access to operator credentials.
+
+Use a private input stream with one compact JSON object per line. Keep standard error separate for stage names. Capture standard output in a new private file. The program emits one series only after all checks pass.
+
+```sh
+umask 077
+python3 -IBS scripts/library-observe.py > "$private_dir/series.json"
+```
+
+1. Supply `edition`, `location`, `actor`, `video_id`, `revision`, `test` and `release`. Use the confirmed feature revision for `revision` and the test Git revision for `test`. Use the five public [publication fields](../../lib/build/release-publication.ts) for `release`. Never pass a lease token or the full manifest.
+2. Wait for `original`. Import once and save the synthetic notes. Send the stage name in `stage`, the UUID from the actual request in `request_key` and the returned source UUID in `returned_id`.
+3. Wait for `repeat`. Import the same video with a fresh request key. Send the three fields from this request and reply.
+4. Wait for `retry`. Retry the exact second request. Send the three fields again with the retry response.
+5. Require successful exit. Pass the unchanged result to `node --import tsx scripts/build/library-proof.ts measure` on the test operator's machine. Follow the independent review and signing steps above.
+
+Discard an interrupted series. Use a fresh, empty test Location for a new run. The collector refuses readings outside its 15-minute window. It rejects a replaced publication even if the build ID stays the same. A third request, missing first request or unexpected URL mapping makes the series unusable. Collect all three readings with the same query version.
+
+The collector checks the local process. The test operator must still verify the actual browser route and identical retry bytes. This check cannot prove continuous routing between reads. Isolate other writers, including background jobs. A changed row alone cannot identify its writer.
+
+### Inspect snapshots separately
+
 The [read-only query](../../scripts/build/library-snapshot.sql) can prepare the digests for steps 2 and 3. Use a separate test Location with no existing references. Use synthetic data only. Keep the snapshots private. Someone could guess short notes from their digest.
 
 Confirm the serving release independently for each request and read. Discard the series if the release changes or the read returns no row. The query checks membership and source records. It cannot verify which server handled the request.
@@ -95,6 +120,24 @@ jq -s '.[0] + {snapshots: .[1:]}' "$private_dir"/{scope,original,repeat,retry}.j
 ```
 
 Review and sign only a successful observation. Continue with step 4. The measurement itself grants no permission to run a task or publish evidence.
+
+### Collector verification on 23 December 2026
+
+The original query accepted a retry observation after another import with a third key. This unrelated import could make DearBuild report a change to the retry. The corrected query requires the first key and its URL mapping to remain on the same record. It checks all keys and mappings across one or two sources. Replacing the first key changes the scope digest. The public signed statement format stays unchanged.
+
+The [Substo browser test](../../app/%28main%29/dearbuild/owner-library-substo.browser.test.ts) drove the collector through the three actual Studio imports in disposable PostgreSQL. The collector agreed with the independent reads. Removing notes changed the result. A third key invalidated the reading. Separate synthetic source records passed until a request mapping went missing.
+
+Eight [operator tests](../../scripts/library-observe.test.py) and 25 combined checks passed with zero skips. They included a changed web build, a replaced manifest, a switch back during the final read and a local HTTP server. The focused strict TypeScript check passed. The existing Prisma `SetNull` and Node `module.register()` warnings remained.
+
+The browser used simulated identity, release routing and external services. The tests used a private PostgreSQL socket. They did not exercise the Linux service login, sign a production observation or measure a live import.
+
+```sh
+python3 -IBS scripts/library-observe.test.py
+python3 -B scripts/local-heavy-work.py run typecheck python3 -B scripts/test-dearbuild-combined.py \
+  'app/(main)/dearbuild/'owner-library-{difference,substo,sample,links}.browser.test.ts \
+  lib/build/{library-import-observation,library-check.db,new-conversation-sample.db}.test.ts \
+  scripts/build/library-proof.test.ts
+```
 
 ### Local verification on 22 December 2026
 
