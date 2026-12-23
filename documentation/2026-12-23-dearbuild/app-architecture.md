@@ -12,7 +12,7 @@ All editions includes the web and Build sources. A single edition starts from it
 
 ## Trace a linked feature
 
-The local candidate explains why a file or table appears under **Linked features**.
+**Show path** explains why a file or table appears under **Linked features**. The [web release](architecture-release.md#linked-paths-and-thread-recovery) includes this control.
 
 1. Open **Product → App architecture**. Search for `studio/studio_records` and select the table.
 2. Open **Linked features**. Choose **Show path** under **Import video**.

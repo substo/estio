@@ -6,13 +6,15 @@ DearBuild helps a team explain a decision once. A later agent can find the goal,
 
 ## Release checkpoint · 23 December 2026
 
+The [linked architecture paths and thread recovery](2026-12-23-dearbuild/architecture-release.md#linked-paths-and-thread-recovery) reached green and the Mac at `98a65624b`. The owner can inspect a linked source, see why a closed thread stayed open and reopen an eligible task after early settlement. A separate owner action resumes the blocked step.
+
 The [keyboard focus fix and private Library checks](2026-12-23-dearbuild/architecture-release.md#keyboard-focus-and-closed-library-checks) reached blue at `c74fc44e7`. Live Library saves stay off.
 
-The [additional request links and Work summaries](2026-12-23-dearbuild/architecture-release.md#more-request-links-and-work-summaries) reached green at `474cb9ad6`. The Mac runs the relay from `2da871a37`. A plan for a selected feature can include a static path through the web build. The Mac checks the T3 inventory before settlement.
+The [additional request links and Work summaries](2026-12-23-dearbuild/architecture-release.md#more-request-links-and-work-summaries) reached green at `474cb9ad6`. That release kept the relay at `2da871a37`. A plan for a selected feature can include a static path through the web build. The Mac checks the T3 inventory before settlement.
 
 The [private Library session](2026-12-23-dearbuild/review-session.md#restricted-database-access) has run only in isolated tests. The owner can save and reopen one selection in the isolated test. The browser keeps the Estio origin. A dedicated loopback listener receives the original TLS stream. The restricted database login can lock access records without permission to edit them. The [operator check](2026-12-23-dearbuild/review-session.md#verify-the-web-process-with-admission-closed) can verify the signer and running release while admission stays closed. The [separate operator](2026-12-23-dearbuild/review-session.md#one-authorized-session-after-release-acceptance) verified opening, Save and withdrawal on both local slots. A [temporary signer](2026-12-23-dearbuild/review-session.md#signed-operator-approval) verified the one-use approval path across process restarts. No production session has opened.
 
-The [App architecture chart](2026-12-23-dearbuild/app-architecture.md) makes source relationships visible in Product. It extends 2.2 and 2.4 with a build-specific view. Agents can query the same links in their checkout. The local [path view](2026-12-23-dearbuild/app-architecture.md#trace-a-linked-feature) explains each linked feature with the source files and line numbers. Section 4.5 still requires separate before and after evidence to claim a release impact.
+The [App architecture chart](2026-12-23-dearbuild/app-architecture.md) makes source relationships visible in Product. It extends 2.2 and 2.4 with a build-specific view. Agents can query the same links in their checkout. The [path view](2026-12-23-dearbuild/app-architecture.md#trace-a-linked-feature) explains each linked feature with the source files and line numbers. Section 4.5 still requires separate before and after evidence to claim a release impact.
 
 The [thread settlement workflow](2026-12-23-dearbuild/thread-settlement.md) keeps the coding conversation open through the last owner decision. After closure, the idle Mac checks the original task and any delegated threads before settling them. Historical work requires an explicit owner action.
 
@@ -162,7 +164,7 @@ The [duplicate task checks](2026-12-21-dearbuild/task-questions.md#repeated-task
 
 The [combined local rehearsal](2026-12-21-dearbuild/full-application.md#latest-release-and-full-access--22-december-2026) verified the Home shortcut and relay changes together. The verified task remains on its own unpublished branch.
 
-The [production web release](current-status.md) uses `c74fc44e7`. The Mac relay uses `2da871a37` with the existing Full access grant. The table separates local checks from remaining production tests. Keep each optional capability closed until it passes its own acceptance.
+The [web and Mac release](2026-12-23-dearbuild/architecture-release.md#linked-paths-and-thread-recovery) uses `98a65624b` with the existing Full access grant. The table separates local checks from remaining production tests. Keep each optional capability closed until it passes its own acceptance.
 
 | Owner outcome | Candidate evidence | Next proof |
 | --- | --- | --- |

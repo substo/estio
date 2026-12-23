@@ -4,13 +4,11 @@ Updated 2026-11-08. This is the task/status source of truth; [architecture and d
 
 ## DearBuild web release (23 December 2026)
 
-[Blue serves `c74fc44e7`](2026-12-23-dearbuild/architecture-release.md#keyboard-focus-and-closed-library-checks). In **Product → App architecture**, a new search keeps keyboard focus during rapid navigation. Library saves remain off. The release added no runtime grants and left the Mac relay at `2da871a37`.
+[Green and the Mac relay use `98a65624b`](2026-12-23-dearbuild/architecture-release.md#linked-paths-and-thread-recovery). Open **Product → App architecture → Linked features → Show path** to trace a feature to a selected file or table. **Chats** explains [why a T3 thread stayed open](2026-12-23-dearbuild/thread-settlement.md#why-a-thread-stayed-open). For an eligible step blocked before delivery, choose [Reopen in T3](2026-12-23-dearbuild/thread-settlement.md#reopen-a-thread-from-dearbuild) in DearBuild. The owner selects the next step separately.
+
+The public script matched the build. Chrome timed out during signed-in verification. No live T3 conversation changed. Library saves remain off.
 
 ## DearBuild local checks (23 December 2026)
-
-The [linked feature paths](2026-12-23-dearbuild/app-architecture.md) and [thread hold messages](2026-12-23-dearbuild/thread-settlement.md#why-a-thread-stayed-open) remain local. The first change passed 51 checks. The second passed 48 checks.
-
-The local [Reopen in T3 control](2026-12-23-dearbuild/thread-settlement.md#reopen-a-thread-from-dearbuild) lets the owner restore the original coding thread after early settlement. A separate action resumes work. The 97 checks used simulated T3. Production still requires **Unsettle** in T3.
 
 The [private Mac window](2026-12-23-dearbuild/review-session.md#private-mac-window) now has a local OpenSSH and Chrome test on both web slots. All 100 focused checks passed. Each browser saved one comment on the correct release. Withdrawal stopped further navigation. Production has no active Library route. The visible window and real owner sign-in still need verification.
 

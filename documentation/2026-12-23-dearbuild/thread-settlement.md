@@ -2,7 +2,7 @@
 
 ## For the owner
 
-Leave an open task in T3 until you finish it in DearBuild. Settling in T3 changes how T3 organizes the conversation. DearBuild still reads the saved task, approvals and release history. The relay checks that a thread is open before continuing. If you settled an open thread, use **Unsettle** in T3 before the next step. Check delivery before retrying an interrupted action.
+Leave an open task in T3 until you finish it in DearBuild. Settling in T3 changes how T3 organizes the conversation. DearBuild still reads the saved task, approvals and release history. The relay checks that a thread is open before continuing. If the next step stops before delivery, look for **Reopen in T3** in DearBuild. Older tasks can still require **Unsettle** in T3. Check delivery before retrying an interrupted action.
 
 The updated Mac relay handles new coding tasks. It uses the original thread for planning, implementation, checks and handoff. The next idle poll can settle the thread after any of these events.
 
@@ -18,7 +18,7 @@ The separate Mac checkout cleanup can use T3 settlement as one eligibility check
 
 ## Reopen a thread from DearBuild
 
-This control is a local candidate. Production still requires **Unsettle** in T3.
+The [web and Mac release](architecture-release.md#linked-paths-and-thread-recovery) includes this control for eligible tasks. The recovery tests used simulated T3.
 
 If you settle a coding thread early, DearBuild keeps the task and its last result. The next step can stop before T3 receives a prompt. When the Mac confirms the same settled parent, **Home** and **Chats** offer **Reopen in T3**. Select it in DearBuild. The Mac checks the original checkout and thread. It can reopen only the parent. It leaves reviewers alone. No prompt, edit, approval, push or release follows.
 
@@ -38,7 +38,7 @@ The [isolated production build](../../scripts/test-dearbuild-built.py) generated
 
 ## Why a thread stayed open
 
-The local candidate explains four reasons in **Chats** after task closure. The saved task result stays available in every case.
+DearBuild explains four reasons in **Chats** after task closure. The saved task result stays available in every case.
 
 | Last Mac check | Next action |
 | --- | --- |

@@ -4,11 +4,30 @@
 
 Open [DearBuild](https://estio.co/dearbuild) and select **Product → App architecture → Studio → Import video**. Use **Uses** to follow dependencies and **Used by** to find callers. The [agent guide](app-architecture.md) covers the same graph from a task checkout.
 
-Keep active coding threads open. Closing a task in DearBuild can settle the verified T3 threads automatically. Use **Chats → Settle in T3** for an eligible older task. Settling in T3 alone does not close the DearBuild task. Use **Unsettle** before continuing an open task. The [settlement guide](thread-settlement.md) explains the checks.
+Keep active coding threads open. Closing a task in DearBuild can settle the verified T3 threads automatically. Use **Chats → Settle in T3** for an eligible older task. Settling in T3 alone does not close the DearBuild task. For a step blocked before delivery, use **Reopen in T3** in DearBuild when available. Older tasks may need **Unsettle** in T3. The [settlement guide](thread-settlement.md) explains the checks.
+
+## Linked paths and thread recovery
+
+Green serves `98a65624b8dd66886f81794cc6aaf9889b471200` with build `b8mFas6bvYkDZNawoi7WW`. The Mac relay uses the same commit. The deploy log is `/tmp/estio-deploy-20261223-211614.log`. Migrate-only found no pending migrations. The private Library listener and saves remain off.
+
+The public DearBuild page script matched the canonical file byte for byte. It contained **Show path**, **Reopen in T3** and the pinned thread explanation. The agent command on the release checkout found 15 linked features for `studio/studio_records`. The Import video path went through lines 45, 6 and 20. The graph digest matched one server chunk and no public script. Estio health returned 200. Anonymous owner chat returned 403. The anonymous relay and Review requests each returned 404.
+
+The Mac check verified the existing grant, Sol and Astra, all six task routes and subagent availability. Read-only T3 discovery confirmed both organization operations. Preflight found the same public and private build and an idle queue before stopping the old process, while stopped and after restart. The previous launcher and bundle remain available. No grant changed. No live task, prompt or thread operation ran. The signed-in production check could not connect to Chrome.
+
+The isolated build, 97 focused checks and two compiled tests passed. The broader run at the approved revision passed 2,278 of 2,280 checks. One Chrome test timed out. One Library test used an outdated database fixture. No test was skipped.
+
+- The three-page filing test passed twice on fresh browsers. The first repeat used the unmodified commit.
+- The Locate test reproduced a 403 after a legacy capture. The fixture omitted the restricted authority lock introduced in `dc0e46f7f`. Local test commit `ea48de0fc` uses the real lock installer on disposable PostgreSQL. It changes no application code, permissions in production or assertions. It remains outside the published release. The corrected test passed alone and again in a 40-check run with the filing case. All 40 passed without skips.
+
+The keeper confirmed the backup and no unfinished migrations. Blue retired at 19:28 UTC. Both scheduled checks passed. Required services were online and Companion 115 was ready. The relay had no queued or sending requests, active claims or expired reservations. There were no DearBuild runtime grants.
+
+Independent checks at 19:29, 19:34 and 19:39 UTC returned HTTP 200 from Estio health and the Substo homepage. The build ID and Mac process stayed the same. The relay reported a recent HTTP 200 on all three checks. Final private preflight confirmed the expected build and no active or queued work.
+
+The cleanup review found no eligible worktrees. The operator removed 37,365,859 bytes of temporary source copies and bundles. Keep the active task checkout until the local test and evidence commits are integrated and the session ends. Keep the dedicated Ask AI checkout while the relay uses it.
 
 ## Keyboard focus and closed Library checks
 
-Blue serves `c74fc44e751d0df1627a540a2444013880bf2534` with build `XOKV8KUWlRzmgIm7dZoOQ`. The [keyboard focus fix](app-architecture.md#keyboard-navigation) keeps the search field active when an earlier navigation completes. The deployed dashboard script matched the canonical file byte for byte. Chrome timed out during the signed-in check. The compiled browser checks used simulated sign-in.
+Blue served `c74fc44e751d0df1627a540a2444013880bf2534` with build `XOKV8KUWlRzmgIm7dZoOQ`. The [keyboard focus fix](app-architecture.md#keyboard-navigation) keeps the search field active when an earlier navigation completes. The deployed dashboard script matched the canonical file byte for byte. Chrome timed out during the signed-in check. The compiled browser checks used simulated sign-in.
 
 The deploy found no pending migrations and no DearBuild runtime grants. The [private Library session](review-session.md) remains disabled. No private listener, Mac installation, new permission or AI task accompanied this release. The public version response omitted the private readiness receipt. The anonymous chart request returned 403. An empty anonymous Review POST returned 404. The checks sent no comment.
 
