@@ -8,7 +8,8 @@ import test, { type TestContext } from "node:test";
 import vm from "node:vm";
 import ts from "typescript";
 import type { LocalReleaseEvidence, ReleaseTrail } from "./release-evidence";
-import { chatSnapshot } from "./owner-chat-api";
+import { chatRequest, chatSnapshot } from "./owner-chat-api";
+import { reviewedEdits } from "./owner-release-notes";
 
 const code = ts.transpileModule(readFileSync("lib/build/release-evidence.ts", "utf8"), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
@@ -415,16 +416,96 @@ test("Work distinguishes the release window, read timeout, broken link and compl
   assert.deepEqual((await f.trail()).gaps,{releases:"unavailable"});
 });
 
-function taskFeed() {
+function taskFeed(trail?:ReleaseTrail) {
   const server = ts.transpileModule(readFileSync("lib/build/chat-task-server.ts","utf8"), {
     compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}
   }).outputText;
   const api = {} as typeof import("./chat-task-server");
   const task = require("./chat-task");
   vm.runInNewContext(server,{exports:api,require:(id:string)=>id==="./chat-task"?task:
-    id==="./owner-release-notes"?require("./owner-release-notes"):{}});
+    id==="./owner-release-notes"?require("./owner-release-notes"):
+    id==="./release-evidence" && trail ? {readReleaseTrail:async()=>trail}:{}});
   return api;
 }
+
+test("A merged task cannot hide the verified release checks for both editions",async()=>{
+  const task=require("./chat-task");
+  const release={...green,revision:"0eb3d98894f1eb9b2f003e03669774fb1b4b2779",buildId:"5t44mfCZeNpgAW_yyyG24"};
+  const head="d".repeat(40);
+  const parents=new Map([[blue.revision,[]],[head,[blue.revision]],[release.revision,[head]]]);
+  const trail={releases:[release,blue],parents,partial:false};
+  const api=taskFeed(trail);
+  const row={threadId:randomUUID(),app:"estio" as const,updated:new Date(blue.at),product:{id:"feature",revision:1},
+    workflow:{stage:"implement",options:{models:task.defaults,mode:"review",push:false,execution:"adaptive"},
+      route:"sol-high",index:0,steps:[],automatic:false,head,
+      result:{ok:true,what:"One edit",why:"Task reason",how:"Task details",checks:"Task checks",steps:[]}}};
+  const entries=api.projectChanges([row],trail,true);
+  assert.equal(entries.filter(c=>c.thread===row.threadId).length,1);
+  const build=entries.find(c=>c.revision===release.revision);
+  assert.ok(build,"the build has separate release evidence");
+  assert.equal(build.thread,null);
+  assert.equal(build.app,"both");
+  assert.match(build.checks,/Companion/);
+  assert.equal(entries.find(c=>c.thread===row.threadId)?.checks,"Task checks");
+  for (const app of ["estio","substo"] as const) {
+    const history=await api.changes([row],{history:{app}});
+    assert.equal(history.entries.filter(e=>e.what===build.what).length,1);
+    assert.equal(history.entries.some(e=>e.thread===row.threadId),app==="estio");
+  }
+  const product=await api.changes([row],{history:{app:"estio",product:row.product}});
+  assert.deepEqual(Array.from(product.entries,e=>e.thread),[row.threadId]);
+  const unknown=api.projectChanges([row],{...trail,releases:[{...release,buildId:"other"},blue]});
+  assert.ok(!unknown.some(e=>e.revision===release.revision),"no duplicate generic release");
+});
+
+test("The last page can include reviewed changes alongside the maximum task and release history",async()=>{
+  const total=512+128+2+reviewedEdits.length;
+  const index=Math.ceil(total/24)-1;
+  assert.ok(chatRequest.safeParse({action:"changes",app:null,index,version:"a".repeat(64)}).success);
+  assert.equal(new Set(reviewedEdits.map(e=>e.revision)).size,reviewedEdits.length);
+  for(const entry of reviewedEdits) assert.match(entry.revision,/^[a-f0-9]{40}$/);
+  const task=require("./chat-task");
+  const revision=(i:number)=>i.toString(16).padStart(40,"0");
+  const rows=Array.from({length:512},(_,i)=>({
+    threadId:randomUUID(),app:"estio" as const,updated:new Date(blue.at),
+    workflow:{stage:"implement",options:{models:task.defaults,mode:"review",push:false,execution:"adaptive"},
+      route:"sol-high",index:0,steps:[],automatic:false,head:revision(1000+i),
+      result:{ok:true,what:"One edit",why:"Task reason",how:"Task details",checks:"Task checks",steps:[]}},
+  }));
+  const releases:ReleaseTrail["releases"]=Array.from({length:128},(_,i)=>({...blue,revision:revision(128-i)}));
+  releases[0]={...blue,revision:"65b51f7120fbed3795fe98c097e3e896cffbf19a",buildId:"vbw14fJa2_IvLC0omkt26"};
+  const parents=new Map<string,string[]>();
+  for(let i=1;i<=127;i++) parents.set(revision(i),i===1?[]:[revision(i-1)]);
+  let base=revision(127);
+  for(const entry of reviewedEdits) {
+    parents.set(entry.revision,[base]);
+    base=entry.revision;
+  }
+  parents.set(releases[0].revision,[base]);
+  const {entries}=await taskFeed({releases,parents,partial:true}).changes(rows,{history:{app:null},inclusion:true,reviewed:true});
+  assert.equal(entries.length,total);
+  const version="a".repeat(64);
+  for(let i=0;i<=index;i++) {
+    const snapshot=chatSnapshot.parse({online:false,models:[],threads:[],thread:null,changes:entries.slice(i*24,i*24+24),
+      history:{app:null,index:i,version,more:i<index}});
+    assert.equal(snapshot.history?.more,i<index);
+  }
+  assert.equal(chatRequest.safeParse({action:"changes",app:null,index:index+1,version}).success,false);
+});
+
+test("Work shows recovery and verification in the release that first contains each change",()=>{
+  const revisions=["a44c2510bc7692b26ca05ba4365536c52a88d60b","89d7ee07d999e208f0c0f76875ec62a7ce3085d8"];
+  const parents=new Map([[blue.revision,[]],[revisions[1],[blue.revision]],[revisions[0],[revisions[1]]],[green.revision,[revisions[0]]]]);
+  const entries=taskFeed().projectChanges([],{releases:[green,blue],parents,partial:false},true);
+  const edits=entries.filter(e=>"reviewedEdit" in e && e.reviewedEdit);
+  assert.deepEqual(Array.from(edits,e=>e.revision),revisions);
+  for(const edit of edits) {
+    assert.equal(edit.app,"estio");
+    assert.equal(edit.thread,null);
+    assert.ok("publishedIn" in edit && edit.publishedIn===green.revision);
+    assert.ok(edit.checks.includes("Offline"));
+  }
+});
 
 test("Work describes reviewed source edits only when the committed trail establishes their arrival", () => {
   const api=taskFeed();

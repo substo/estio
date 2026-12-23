@@ -262,7 +262,9 @@ function changeTimeline(rows: Row[], trail: ReleaseTrail, observed: ReturnType<t
     const { what, why, how, checks } = w.result;
     const verified = observed.get(w.head), state = action.stage;
     const movement = movements?.get(w.head);
-    if (verified) described.add(verified);
+    // A task describes its edit. Keep independent checks for the exact build,
+    // including shared releases that also need to appear in the other edition.
+    if (verified && !releaseDescription(verified)) described.add(verified);
     return [atRelease({ thread: row.threadId, app: row.app, ...(row.product ? {product:row.product} : {}), at: verified ? new Date(verified.at).toISOString() : action.at.toISOString(),
       ...(verified ? {publishedIn:verified.revision, serving:w.head === releases[0]?.revision || parents.has(w.head) ? true : parents.size ? false : undefined} : {}),
       ...(movement ? {inclusion:movement.change} : {}),

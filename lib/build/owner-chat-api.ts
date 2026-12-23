@@ -54,7 +54,9 @@ const browse = z.object({
   before: z.object({ updated: z.string().datetime({precision:3}), id: uuid }).strict().nullable(),
 }).strict();
 export type BrowseChats = z.infer<typeof browse>;
-const historyIndex = z.number().int().min(0).max(26); // 512 actions + 128 releases + 2 earlier records
+// 28 pages of 24 cover 512 actions, 128 releases, 2 earlier records
+// and up to 30 reviewed edits. The release catalog test checks this bound.
+const historyIndex = z.number().int().min(0).max(27);
 const changeRequest = z.object({
   product: chatProduct.optional(),
   action:z.literal("changes"), app:edition.nullable(), index:historyIndex, version:settingsVersion.nullable(),

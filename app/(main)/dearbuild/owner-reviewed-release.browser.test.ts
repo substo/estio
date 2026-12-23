@@ -86,6 +86,27 @@ test("Work shows reviewed external edits on publication, separates editions and 
       assert.equal(await button("Open task").count(),0);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     }
+    // Two changes can arrive together. Keep each explanation distinct and
+    // withhold both when the owner switches to the other edition.
+    const later={...earlier,revision:"d".repeat(40),buildId:"combined",at:"2026-12-23T16:00:00+00:00"};
+    const planner="a44c2510bc7692b26ca05ba4365536c52a88d60b";
+    const verify="89d7ee07d999e208f0c0f76875ec62a7ce3085d8";
+    await web.publishAfter(later,[later.revision+" "+planner,planner+" "+verify,verify+" "+release.revision,graph].join("\n"));
+    const notes=(await history("estio")).filter(c=>c.publishedIn===later.revision);
+    assert.deepEqual(notes.map(c=>c.revision),[planner,verify]);
+    assert.ok(!(await history("substo")).some(c=>c.publishedIn===later.revision));
+    for (const {button,region,page} of views) {
+      await button("Refresh changes").press("Enter");
+      for (const note of notes) {
+        const detail=region.locator("details").filter({hasText:note.what});
+        await detail.locator("summary").press("Enter");
+        for(const text of [note.why,note.how,note.checks]) await detail.getByText(text,{exact:true}).waitFor();
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      }
+      assert.equal(await button("Open task").count(),0);
+      await page.getByRole("combobox",{name:"Edition",exact:true}).selectOption("substo");
+      for(const note of notes) await region.getByText(note.checks,{exact:true}).waitFor({state:"detached"});
+    }
     assert.equal(await db.buildChatTurn.count(), 0);
     assert.equal(await relay(poll), null);
   });

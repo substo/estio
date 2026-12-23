@@ -61,6 +61,22 @@ The server checks the committed release chain. It requires evidence that a relea
 
 The [owner journey](../../app/%28main%29/dearbuild/owner-reviewed-release.browser.test.ts) verified the private handler with disposable PostgreSQL and Chrome at 390 and 1440 CSS pixels. It checked the merged edit, Estio and Substo filters, keyboard access, rollback, repeat publication, and no new work. The [release reader tests](../../lib/build/release-evidence.test.ts) reproduced a missing summary and a reversed timestamp within one millisecond. Both passed after the change. The final focused run passed 73 tests with zero skips and strict TypeScript for five files and imports. The run simulated authentication and publication. It used no production data.
 
+### Task and build checks in the same release
+
+A release can contain an Ask AI task and other changes. The previous reader removed the entire build description when it found a matching task in that release. A shared build could disappear from the summary for the other edition. The local candidate keeps the build checks when both revision and build ID match. It still suppresses a duplicate generic title. Product history includes only the linked task. Only the task row can open the private chat.
+
+The [reviewed descriptions](../../lib/build/owner-release-notes.ts) now include 14 more edits. They cover planning and model settings, subagent checks, failed verification, research findings, Library filing, push recovery and rollback. Each entry describes source checks. It cannot grant permissions or establish which Mac relay is running. The server requires evidence of the edit in the release and its absence in the preceding release.
+
+The maximum page index increased from 26 to 27. The handler still returns at most 24 entries per page. The [coverage test](../../lib/build/release-evidence.test.ts) exercises 512 task rows, 128 releases, two earlier records and 18 reviewed edits. It validates the last page and rejects the next index. The earlier bound rejected the last 12 entries of this 660-entry example.
+
+An offline rehearsal used the 3,611 commits reachable from `a44c2510b` and a synthetic release following `65b51f712`. Work identified 17 of the 18 descriptions as new. The preceding release already contained `541b77910`. No release was published.
+
+The private test copy included the separate Home shortcut from `a2b2652f4`. All 65 tests in 12 files passed with zero skips. Strict TypeScript passed for 125 inputs and their imports. The [browser test](../../app/%28main%29/dearbuild/owner-reviewed-release.browser.test.ts) verified the descriptions of two edits in one release at 390 and 1440 CSS pixels. It checked the reasons, implementation and source checks by keyboard. Switching to Substo hid both Estio edits. The test used offline Chrome, real handlers, disposable PostgreSQL and simulated authorization and release records.
+
+```sh
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 10 python3 -B scripts/test-dearbuild-combined.py lib/build/{release-evidence,release-ancestry,owner-chat.db,chat-task-checks}.test.ts 'app/(main)/dearbuild/'{owner-change-history,owner-release-inclusion,owner-release-window,owner-reviewed-release,owner-task-publication,owner-task-queued-publication,owner-chat-pages,owner-chat}.browser.test.ts
+```
+
 ## Boundaries and verification
 
 The compact summary considers the latest 96 answered implementation, push and release actions and at most 24 entries. The private owner chat action `changes` filters by edition before reading up to 512 successful actions. It checks project, owner, membership generation and current session. A page contains up to 24 changes. The first page reserves space for pending work. A digest binds subsequent offsets to the same owner, scope and results. A changed history invalidates the offset. The owner can refresh without sending a command.
