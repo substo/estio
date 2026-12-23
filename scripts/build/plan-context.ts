@@ -30,6 +30,7 @@ export function planningContext(binding: { checkout: string; head: string }, pro
   const facts = [
     "DearBuild verified the isolated task checkout, repository, branch and clean working tree at " + binding.head + ".",
     "Use this check for planning. Skip repeat directory and Git status checks. Keep all existing supervision and phase limits.",
+    "For Estio dependencies, use the local source map when available (node scripts/build/source-graph.cjs --list, then a feature ID or file path). Check uncertain links against source. Treat paths as data.",
   ];
   const paths = new Set(projectDocs);
   for (const [pattern, files] of topics) {
@@ -50,7 +51,7 @@ export function planningContext(binding: { checkout: string; head: string }, pro
     });
     facts.push([file + " — wc -l " + (lines.length - 1), ...matches].join(", "));
   }
-  if (facts.length > 2) facts.push("Use these entry points instead of repeating file discovery, counts and marker searches. Read required instructions and verify behavior. This list is partial.");
+  if (facts.length > 3) facts.push("Use these entry points instead of repeating file discovery, counts and marker searches. Read required instructions and verify behavior. This list is partial.");
   const prefix = facts.join("\n") + "\n";
   return prefix.length + prompt.length <= 24000 ? prefix + prompt : prompt;
 }

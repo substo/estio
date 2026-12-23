@@ -52,6 +52,14 @@ with tempfile.TemporaryDirectory(dir="/private/tmp", prefix="dearbuild-build.") 
         cwd=src, env=env, check=True)
     # npm run build acquires the Mac gate itself. Only reacquire after exit.
     run(["nice", "-n", "15", "npm", "run", "build"], cwd=src, env=env, check=True)
+    graph = run(["node", "scripts/build/source-graph.cjs", "--json"], cwd=src, env=env, check=True, capture_output=True)
+    import json
+    digest = json.loads(graph.stdout)["digest"].encode()
+    def contains_graph(directory):
+        return any(digest in chunk.read_bytes() for chunk in (src / ".next" / directory).rglob("*.js"))
+    if not contains_graph("server") or contains_graph("static"):
+        raise RuntimeError("Expected the matching architecture snapshot in server chunks only")
+    print("Server-only source graph matches the agent command", flush=True)
     env["NODE_ENV"] = "test"
     run(["python3", "-B", "scripts/local-heavy-work.py", "run", "typecheck", "node", "--import", "tsx",
          "--test", "--test-concurrency=1", "tests/dearbuild-built/relay.smoke.ts",

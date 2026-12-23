@@ -159,6 +159,10 @@ The local [pilot project boundary](2026-12-19-dearbuild/project-access.md) scope
 
 Auto-approved cards carry `approval.actor = "policy"` and `approval.auto = true`. They bind the same revisions as an owner approval and show "Approved by policy". The policy is `autoApprovable` and `autoApprovePolicy` in `lib/build/contract.ts`. It is evaluated on every new proposal (owner or review) by `autoDecide` in `lib/build/store.ts`. Widen it only after Watching shows good judgement.
 
+## App architecture
+
+Open **Product → App architecture** for the [interactive source map](2026-12-23-dearbuild/app-architecture.md). Select a feature or search by path. Follow **Uses** to a dependency. Follow **Used by** to a consumer. The source map identifies possible connections. It cannot confirm which branch ran in production.
+
 ## The experience map
 
 The product as users see it, not as files: **section › area › screen › feature**.

@@ -41,6 +41,10 @@ test("Built Estio accepts the planner heartbeat and keeps the owner workspace pr
     assert.deepEqual(JSON.parse(reply.data),{error:"Ask AI unavailable"});
   }
   assert.equal(await db.buildChatTurn.count(),0);
+  const graph = await visit("/api/build/owner-panels?view=architecture", site);
+  assert.equal(graph.status,403,"anonymous source graph");
+  assert.match(graph.cache ?? "",/no-store/);
+  assert.deepEqual(JSON.parse(graph.data), {error:"Forbidden"});
   // Requesting Library evidence never grants access to the owner's Home panel.
   const panel = await visit("/api/build/owner-panels?view=home", site, undefined,
     {...access, accept:"*/*", "x-dearbuild-library-read":"v1"});

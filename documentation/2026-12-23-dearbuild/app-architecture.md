@@ -1,0 +1,65 @@
+# App architecture
+
+## Find a connection
+
+Open **DearBuild → Product → App architecture**. Select **Studio → Import video**. The first path follows the form, API route, import service and Studio records table. Select a node to explore its other links. **Uses** goes downstream. **Used by** goes upstream. Each line number belongs to the source file that contains the reference.
+
+Use **Linked features** to see potential downstream effects of a change to the selected file. The search field accepts feature names and repository paths. Select a layer to browse all matching files. The chart supports keyboard navigation. Escape returns to Product.
+
+The chart uses the source catalog. A matching confirmed feature can supply its current name by permanent ID. The chart never assigns, confirms or renames a feature. Some catalog entries point to shared policy files. A separate starting file makes the main implementation easier to find. **Catalog reference** retains the original file when these differ.
+
+All editions includes the web and Build sources. A single edition starts from its own and shared catalog features. It follows their file dependencies. A shared file can import code for both editions. A source link does not grant access to either app.
+
+## Example from Studio
+
+```mermaid
+flowchart LR
+  F["Import video"] -->|entry| A["Library import form"]
+  A -->|POST| B["/api/studio/library/import"]
+  B -->|imports| C["lib/studio/library-import.ts"]
+  C -->|SQL| D[("studio.studio_records")]
+  L["Studio Library"] -->|entry| P["Library screen"]
+  P -->|imports| S["lib/studio/library.ts"]
+  S -->|SQL| D
+```
+
+The two paths meet at the records table. To check a schema change, inspect both readers and writers. The chart shows possible dependencies. It cannot certify which branch runs for a given request.
+
+## Agent workflow
+
+Use the same scanner on a trusted checkout with the repository TypeScript dependency available.
+
+```sh
+node scripts/build/source-graph.cjs --list
+node scripts/build/source-graph.cjs studio-source-import
+node scripts/build/source-graph.cjs 'app/api/studio/library/import/route.ts'
+node scripts/build/source-graph.cjs 'studio/studio_records'
+node scripts/build/source-graph.cjs --json
+```
+
+The feature query returns each starting file, its outgoing links, direct consumers, reachable API and data nodes, and related catalog features. The full graph uses tuples of target path, link type and one-based source line. A reverse lookup uses the consumer path instead. Type-only imports remain visible. Transitive impact excludes type-only imports. The graph walk handles cycles.
+
+Compare the digest with the dashboard scan before assuming a local checkout matches a release. The digest covers scanned sources, the schema, feature catalog and generated links. It does not certify publication. Inspect source and tests before changing a shared service. Treat file paths as data. Avoid executing repository commands from untrusted changes.
+
+## Scope and limits
+
+The Node server build uses a webpack loader to build the graph in memory. It scans TypeScript in app, components, lib, utils, scripts/build and the root middleware. It omits symlinks, test fixtures and typical test files. It extracts static imports, type references, literal lazy imports, direct fetch calls to exact API routes, common Prisma model expressions and Studio SQL references in tagged templates. Each file keeps the first line per target and link type.
+
+Layer labels use file conventions, directives and server-only imports. A screen can render on the server. A module can serve either side. Database references are inferred from syntax. The chart selects one short path of at most five nodes. The direct link lists retain alternate paths. Dynamic routing, wrappers, some aliases, implicit Next.js relationships, queue delivery, SQL functions, external services and native clients can be absent. A missing link alone cannot prove isolation.
+
+The existing private owner panel route checks the Estio pilot owner and session before and after each request. Responses use private no-store caching. The graph contains paths and link metadata. It excludes code snippets, credentials, query strings, comments and customer records. A missing build snapshot returns an unavailable result. The application never scans the production filesystem. Close and reopen the chart to recheck access. An idle chart has no continuous revocation feed.
+
+## Verification
+
+The source scan covered 40 catalog entries and 12,432 direct links across 2,983 code and data nodes in this candidate. It flagged 91 files for incomplete resolution. These counts change with the source tree.
+
+Focused TypeScript and 71 tests passed with no skips. Chrome followed the real Import video chain at 390 and 1440 pixels. Tests covered reverse navigation, search, empty results, edition mismatch, keyboard return and a late denial. The owner route tests used simulated authentication and disposable PostgreSQL. The browser fixture served the same scanner output over intercepted HTTP.
+
+Run the graph tests with the existing combined runner. The isolated production rehearsal also compares the scanner digest with server and public chunks.
+
+```sh
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 10 python3 -B scripts/test-dearbuild-combined.py \
+  scripts/build/{source-graph,chat-task-bridge}.test.ts lib/build/{owner-panels-api,owner-panels.db}.test.ts \
+  'app/(main)/dearbuild/'{owner-dashboard,owner-panels,owner-lookup}.browser.test.ts
+python3 -B scripts/test-dearbuild-built.py
+```

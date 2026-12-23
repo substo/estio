@@ -95,7 +95,14 @@ const nextConfig = {
   typescript: {
     ignoreBuildErrors: true,
   },
-  webpack: (config, { dev } = {}) => {
+  webpack: (config, { dev, isServer, nextRuntime } = {}) => {
+    // Generate the owner diagram from the exact sources being compiled. No
+    // generated checkout files and no source tree access on the live server.
+    if (isServer && nextRuntime !== "edge") config.module.rules.push({
+      test: /[\\/]lib[\\/]build[\\/]architecture-source\.json$/,
+      type: "json",
+      use: [require.resolve("./scripts/build/source-graph.cjs")],
+    });
     // Opt in for a constrained release build. Avoid writing multi-GiB compiler packs.
     if (dev === false && process.env.ESTIO_SKIP_WEBPACK_CACHE === '1') config.cache = false;
     config.resolve.alias = {

@@ -5,6 +5,7 @@ import { ownerLookup, type OwnerLookup } from "@/lib/build/owner-lookup-api";
 import type { OwnerPanel } from "@/lib/build/owner-panels-api";
 import { setupPreview, type SetupPreview } from "@/lib/build/pilot/setup-api";
 import { open } from "./offline-browser";
+import { architecture, scopeArchitecture } from "@/lib/build/architecture-api";
 
 type Product = OwnerLookup["products"][number];
 const products: Product[] = [
@@ -36,7 +37,8 @@ const setup: SetupPreview = {
   approved: [],
 };
 
-async function dashboard(t: TestContext, width: number, items = products, history = false, comparison = false, routing = false) {
+async function dashboard(t: TestContext, width: number, items = products, history = false, comparison = false, routing = false,
+  source?: () => Promise<{status?:number; json?:unknown}>) {
   const catalog = ownerLookup.parse({ mode: "lookup-only", products: items, ...(history ? {savedComments:true} : {}), ...(routing ? {commentRouting:true} : {}), ...(comparison ? {publicationComparison:true} : {}) });
   const calls: { path: string; input: unknown }[] = [];
   const browser = await open(t, {
@@ -60,6 +62,9 @@ async function dashboard(t: TestContext, width: number, items = products, histor
           const base = { mode: "lookup-only", app: app === "estio" || app === "substo" ? app : null } as const;
           const view = url.searchParams.get("view");
           switch (view) {
+            case "architecture":
+              assert.ok(source);
+              return route.fulfill(await source());
             case "home":
               return route.fulfill({ json: { ...base, view, attention, blockers: emptyGroup } satisfies OwnerPanel });
             case "work":
@@ -272,4 +277,53 @@ test("Lookup routing checks historical delivery without starting work", async t=
   assert.match(await tools.innerText(), /Propose and review guidance\s+Off/);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
   assert.equal(calls.filter(c=>c.path.endsWith("product-memory")).length,4);
+});
+
+for (const width of [390,1440]) test("Product traces the real Import video chain and rejects a late denial at "+width, async t => {
+  const snapshot = require("../../../scripts/build/source-graph.cjs").graph(process.cwd());
+  const graph = architecture.parse({...snapshot,app:null});
+  let attempts = 0;
+  let finish!: () => void;
+  const wait = new Promise<void>(resolve => { finish = resolve; });
+  const {page} = await dashboard(t,width,products,false,false,false,async () => {
+    attempts++;
+    if (attempts === 1) return {json:scopeArchitecture(graph,"substo")};
+    if (attempts === 2) return {json:graph};
+    await wait;
+    return {status:403};
+  });
+  await button(page,"Product").click();
+  assert.equal(attempts,0);
+  const trigger = button(page,"App architecture");
+  await trigger.focus();
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog",{name:"App architecture"});
+  await dialog.getByRole("alert").waitFor();
+  await button(page,"Try again").click();
+  await dialog.getByRole("region",{name:"System layers"}).getByRole("button",{name:/Back end/}).click();
+  await dialog.getByText(/files and data nodes/).waitFor();
+  await button(page,"All features").click();
+  await dialog.getByRole("button",{name:/^Studio\s*\d+ features/}).click();
+  await dialog.getByRole("button",{name:/^Import video/}).click();
+  const chain = dialog.getByRole("region",{name:"Source path"});
+  assert.match(await chain.innerText(),/library-import-form[\s\S]*API[\s\S]*library-import[\s\S]*studio_records/);
+  assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth+1));
+  await chain.getByRole("button",{name:/API/}).click();
+  await dialog.locator("code").getByText("app/api/studio/library/import/route.ts",{exact:true}).waitFor();
+  await dialog.getByRole("region",{name:"Used by"}).getByRole("button",{name:/Request.*library-import-form/}).click();
+  await dialog.locator("code").getByText(/library-import-form/).waitFor();
+  await dialog.getByRole("searchbox").fill("no-such-source-file");
+  await dialog.getByText("0 files and data nodes").waitFor();
+  await dialog.getByRole("searchbox").fill("studio/studio_records");
+  await dialog.getByRole("button",{name:/Data.*studio_records/}).click();
+  await dialog.locator("code").getByText("studio/studio_records",{exact:true}).waitFor();
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({state:"hidden"});
+  await page.waitForFunction(()=>document.activeElement?.textContent?.trim()==="App architecture");
+  assert.ok(await trigger.evaluate(el=>document.activeElement===el));
+  await trigger.click();
+  await dialog.getByRole("status").waitFor();
+  await page.keyboard.press("Escape");
+  finish();
+  await page.getByRole("alert").getByText("DearBuild access denied").waitFor();
 });

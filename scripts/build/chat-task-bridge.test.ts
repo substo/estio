@@ -766,6 +766,7 @@ test("planning supplies fixed research entry points and wc -l counts without rea
   const result=planningContext(binding,prompt);
   assert.ok(result.endsWith(prompt));
   const prefix=result.slice(0,-prompt.length);
+  assert.match(prefix,/node scripts\/build\/source-graph\.cjs --list/);
   assert.match(prefix,/AGENTS\.md .*wc -l 2\b/);
   assert.match(prefix,/how-the-app-works\.md .*wc -l 2.*Current work and release at line 2/);
   assert.match(prefix,/current-status\.md .*wc -l 1/);

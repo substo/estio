@@ -24,6 +24,7 @@ import { OwnerDashboardShell, ownerEditions, type OwnerView } from "./owner-dash
 import { PlaybookSource } from "./playbook-source";
 import { OwnerPanels } from "./owner-panels";
 import { OwnerProductMap } from "./owner-product-map";
+import { ArchitectureView } from "./architecture-view";
 import { LookupOverview, LookupPreview } from "./owner-lookup-evidence";
 import { LookupHistory, type HistoryVisit } from "./owner-lookup-history";
 import { parseLookup, useLookupRead, type LookupEdition, type LookupProduct } from "./owner-lookup-read";
@@ -372,6 +373,7 @@ export function OwnerLookupView({ initial, atlas, libraryLinks, pilotSetup, prod
               {listed.length} confirmed {listed.length === 1 ? "record" : "records"}
             </p>}
           </div>
+          {view === "product" && mapReady && <ArchitectureView key={app ?? "all"} app={app} product={product} products={products}/>}
           {view === "product" && mapReady && catalog.publicationComparison && <PublicationSummaryView read={compare} />}
           {catalog.savedComments && mapReady && review &&
             <LocateHost.Provider value={connect}><div hidden={app === "substo"}>{review}</div></LocateHost.Provider>}

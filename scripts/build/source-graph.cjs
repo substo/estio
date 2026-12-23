@@ -1,0 +1,173 @@
+// Static evidence only. The build and the local agent command use the same scanner.
+// Never import application code, copy snippets or serialize URL/query values.
+const fs = require("node:fs");
+const path = require("node:path");
+const crypto = require("node:crypto");
+const ts = require("typescript");
+
+const starts = {
+  "crm-pipeline": "app/(main)/admin/contacts/_components/pipeline-board.tsx",
+  "crm-deals": "app/(main)/admin/deals/actions.ts",
+  "crm-tasks": "app/(main)/admin/tasks/actions.ts",
+  "crm-translation": "app/(main)/admin/conversations/_components/use-chat-window-thread-translation.ts",
+  "website-publication": "app/(main)/settings/website/page.tsx",
+  "website-editor": "app/(main)/admin/content/pages/page.tsx",
+  "website-presentation": "app/(main)/admin/content/website/appearance/page.tsx",
+  "substo-public-address": "app/(main)/settings/website/domains/page.tsx",
+  "studio-source-import": "app/(main)/studio/_components/library-import-form.tsx",
+  "studio-source-search": "lib/studio/library-search.ts",
+  "studio-watch-channel": "app/(main)/studio/_components/trends-monitor.tsx",
+  "studio-source-summary": "lib/studio/library-summary.ts",
+};
+
+function graph(root, watch) {
+  const paths = [];
+  function walk(dir) {
+    const absolute = path.join(root,dir);
+    if (!fs.existsSync(absolute) || !fs.lstatSync(absolute).isDirectory()) return;
+    watch?.addContextDependency(absolute);
+    for (const entry of fs.readdirSync(absolute, { withFileTypes:true })) {
+      if (/^(?:__tests__|fixtures|node_modules|\.)/.test(entry.name)) continue;
+      const file = dir + "/" + entry.name;
+      if (entry.isDirectory()) walk(file);
+      if (entry.isFile() && /\.tsx?$/.test(file) && !/\.(test|spec|fixture|d)\./.test(file) &&
+          !/^(?:test-|offline-browser\.)/.test(entry.name)) paths.push(file);
+    }
+  }
+  for (const dir of ["app","components","lib","scripts/build","utils"]) walk(dir);
+  if (fs.existsSync(path.join(root,"middleware.ts"))) paths.push("middleware.ts");
+  paths.sort();
+  const hash = crypto.createHash("sha256");
+  function read(file) {
+    const full = path.join(root,file);
+    if (!fs.lstatSync(full).isFile()) throw Error("Invalid graph input");
+    watch?.addDependency(full);
+    const source = fs.readFileSync(full, "utf8");
+    hash.update(file).update("\0").update(source).update("\0");
+    return source;
+  }
+  const models = new Map(Array.from(read("prisma/schema.prisma").matchAll(/^model\s+(\w+)\s*\{/gm),
+    ([,model])=>[model[0].toLowerCase()+model.slice(1),model]));
+  const features = JSON.parse(read("lib/build/pilot/features.json"));
+  const files = new Set(paths);
+  const routes = new Map();
+  for (const file of paths) {
+    if (!file.startsWith("app/") || !file.endsWith("/route.ts")) continue;
+    const url = file.slice(3,-9).replace(/\/\([^/]+\)/g,"");
+    routes.set(url, routes.has(url) ? null : file);
+  }
+  const database = new Set();
+  const nodes = paths.map(file=>{
+    const source = ts.createSourceFile(file,read(file),ts.ScriptTarget.Latest,false);
+    const edges = new Map();
+    let partial = !!source.parseDiagnostics.length;
+    const link = (to,kind,node)=>{
+      if (!to) { partial=true; return; }
+      if (!files.has(to)) database.add(to);
+      const key = to+"|"+kind;
+      if (!edges.has(key)) edges.set(key,[to,kind,source.getLineAndCharacterOfPosition(node.getStart(source)).line+1]);
+    };
+    function resolve(ref,kind,node) {
+      if (!ref.startsWith(".") && !ref.startsWith("@/")) return;
+      const base = ref.startsWith("@/") ? ref.slice(2) : path.posix.join(path.posix.dirname(file),ref);
+      if (/\.(css|svg|json|png)$/.test(base)) return;
+      link(["",".ts",".tsx","/index.ts","/index.tsx"].map(ext=>base+ext).find(p=>files.has(p)),kind,node);
+    }
+    function visit(node) {
+      if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier) {
+        const clause = node.importClause;
+        const names = clause?.namedBindings ?? node.exportClause;
+        const types = clause?.isTypeOnly || node.isTypeOnly ||
+          (!clause?.name && names?.elements?.length && names.elements.every(e=>e.isTypeOnly));
+        resolve(node.moduleSpecifier.text,types ? "type" : "import",node);
+      }
+      if (ts.isCallExpression(node)) {
+        const arg = node.arguments[0];
+        const call = node.expression;
+        if (call.kind===ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(call) && call.text==="require")) {
+          if (arg && ts.isStringLiteralLike(arg)) resolve(arg.text,"lazy",node);
+          else partial = true;
+        }
+        if (ts.isIdentifier(call) && call.text==="fetch") {
+          const value = arg && ts.isStringLiteralLike(arg) ? arg.text :
+            arg && ts.isTemplateExpression(arg) && arg.head.text.includes("?") ? arg.head.text : null;
+          if (!value) partial=true;
+          else {
+            const local = value.replace(/^https:\/\/(?:estio\.co|substo\.com)(?=\/api\/)/,"");
+            if (local.startsWith("/api/")) link(routes.get(local.split(/[?#]/)[0].replace(/\/$/,"")),"fetch",node);
+          }
+        }
+      }
+      if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression) &&
+          ["prisma","db","tx"].includes(node.expression.text) && models.has(node.name.text))
+        link("Prisma/"+models.get(node.name.text),"model",node);
+      if (ts.isTaggedTemplateExpression(node) && /^(?:Prisma\.sql|[\w.]+\.\$(?:query|execute)Raw)$/.test(node.tag.getText(source))) {
+        const parts = ts.isTemplateExpression(node.template)
+          ? [node.template.head,...node.template.templateSpans.map(span=>span.literal)] : [node.template];
+        for (const part of parts) {
+          for (const [,table] of part.text.matchAll(/\b(?:FROM|JOIN|UPDATE|INTO)\s+studio\.([a-z_]\w*)\b/ig))
+            link("studio/"+table,"sql",part);
+          for (const [,table] of part.text.matchAll(/\b(?:FROM|JOIN|UPDATE|INTO)\s+(?:public\.)?"(\w+)"/ig)) {
+            if (models.get(table[0].toLowerCase()+table.slice(1))===table) link("Prisma/"+table,"sql",part);
+          }
+        }
+      }
+      ts.forEachChild(node,visit);
+    }
+    visit(source);
+    const directive = source.statements[0]?.expression?.text;
+    const layer = file.endsWith("/page.tsx") ? "Screen" : file.endsWith("/route.ts") ? "API" :
+      file.startsWith("scripts/") ? "Worker" : directive==="use server" ? "Server" :
+      file.endsWith(".tsx") || directive==="use client" ? "UI" :
+      source.statements.some(s=>s.moduleSpecifier?.text==="server-only") ? "Server" : "Module";
+    return {file,layer,partial,edges:[...edges.values()]};
+  });
+  for (const file of [...database].sort()) nodes.push({file,layer:"Data",partial:false,edges:[]});
+  const entries = features.map(({id,name,app,area,source})=>({
+    id:"pilot-20261220-"+id, name, app, area,
+    files:[...new Set([starts[id],source].filter(p=>files.has(p)))],
+  }));
+  hash.update(JSON.stringify(entries)).update(JSON.stringify(nodes));
+  return {version:1,digest:hash.digest("hex"),entries,nodes};
+}
+
+// This loader runs only in the Node server build. The placeholder stays empty
+// in environments without this compiler and cannot masquerade as a valid scan.
+module.exports = function() {
+  return JSON.stringify(graph(this.rootContext,this));
+};
+module.exports.graph = graph;
+
+if (require.main===module) {
+  const query = process.argv[2];
+  if (!query || query==="--help") {
+    console.log("node scripts/build/source-graph.cjs --list | --json | <feature-id> | <repo-path>\nLine numbers are in the importing file. Static evidence only. Check dynamic and runtime links separately.");
+  } else {
+    const data = graph(path.resolve(__dirname,"../.."));
+    const {entries,nodes,digest} = data;
+    if (query==="--json") console.log(JSON.stringify(data));
+    else if (query==="--list") console.log(JSON.stringify(entries,null,2));
+    else {
+      const feature = entries.find(e=>e.id===query || e.id==="pilot-20261220-"+query);
+      const byFile = new Map(nodes.map(n=>[n.file,n]));
+      const files = feature ? feature.files : byFile.has(query) ? [query] : [];
+      if (!files.length) {console.error("No source entry. Try --list or an exact repository path."); process.exitCode=1;}
+      else {
+        const reached = new Set(files);
+        for (const from of reached) for (const [to,kind] of byFile.get(from).edges) if (kind!=="type") reached.add(to);
+        const reverse = new Map();
+        for (const n of nodes) for (const [to,kind,line] of n.edges) {
+          if (!reverse.has(to)) reverse.set(to,[]);
+          reverse.get(to).push([n.file,kind,line]);
+        }
+        const used = new Set(files);
+        for (const to of used) for (const [from,kind] of reverse.get(to)??[]) if (kind!=="type") used.add(from);
+        console.log(JSON.stringify({digest,feature,scope:"Static source links. Transitive results exclude type-only edges. Verify runtime behavior separately.",
+          focus:files.map(f=>({...byFile.get(f),consumers:reverse.get(f)??[]})),
+          relatedFeatures:entries.filter(e=>e.files.some(f=>used.has(f))).map(e=>e.id),
+          reachable:[...reached].filter(f=>["API","Data"].includes(byFile.get(f).layer)),
+          partial:[...reached].some(f=>byFile.get(f).partial)},null,2));
+      }
+    }
+  }
+}

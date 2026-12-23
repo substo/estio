@@ -3,6 +3,8 @@ import test from "node:test";
 import { jobSpec } from "./contract";
 import { ownerPanel, playbookSourcesHeader } from "./owner-panels-api";
 import { origin, reviewFixture } from "./review-authority.test.fixture";
+import architectureSnapshot from "./architecture-source.json";
+import { architecture } from "./architecture-api";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
 const trial = "DEARBUILD_OWNER_LOOKUP_ONLY";
@@ -64,6 +66,21 @@ test("owner panels read the pilot ledger without expanding lookup authority", { 
   });
 
   await t.test("empty reads and invalid selectors do not create workspace state", async () => {
+    await expect(get("?view=architecture&projectId=other"), 400);
+    await expect(get("?view=architecture&app=both"), 400);
+    await expect(get("?view=architecture&app=estio&app=substo"), 400);
+    await expect(get("?view=architecture", { "sec-fetch-site":"cross-site" }), 403);
+    // The uncompiled application never reads the source tree to fill a missing snapshot.
+    await expect(get("?view=architecture"), 503);
+    // Populate only this isolated test module with the same data as the webpack loader.
+    const scan = require("../../scripts/build/source-graph.cjs").graph(process.cwd());
+    Object.assign(architectureSnapshot,scan);
+    const graph = architecture.parse(await expect(get("?view=architecture&app=substo"),200));
+    assert.equal(graph.digest,scan.digest);
+    assert.equal(graph.app,"substo");
+    assert.ok(graph.entries.some(e=>e.name==="Import video"));
+    assert.ok(graph.entries.every(e=>e.app!=="estio"));
+    await expect(get("?view=architecture", { "sec-fetch-site":"cross-site" }), 403);
     for (const query of ["", "?view=work&view=home", "?view=work&app=both", "?view=work&projectId=other", "?view=home&job=hidden"])
       await expect(get(query), 400);
     await expect(get("?view=work", { "x-build-project": "estio-pilot" }), 400);

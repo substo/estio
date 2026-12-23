@@ -3,6 +3,7 @@
  * both with every factory change. Client-safe: no Node imports.
  */
 export const ownerGuide = [
+  { title: "Trace a feature", text: "Open App architecture in Product. Pick an area and feature. Follow a file to see what it uses and what uses it. The chart shows static code links from this build." },
   { title: "Start a task", text: "Describe the result in Ask AI on Home. Review plan lets you change the plan before you approve the steps and models. Autonomous can start edits without waiting." },
   { title: "Find a plan", text: "Open Needs you on Home. Select Review plan and models for your request. Check the edition, steps and checks before you approve." },
   { title: "Change one model", text: "Open Change models for this plan. Select a model for a step or verification. Approve the plan to start work. Your saved preferences stay the same." },
