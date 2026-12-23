@@ -6,7 +6,7 @@ import { saveAndReopen } from "../dearbuild-ingress/delivery/capture-reopen.brow
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
 test("Locate transfers only the corrected control and refuses a superseded placement", {skip:!bin,timeout:65000}, async t => {
-  const fixture = await captureReopen(t,await reviewFixture(t,bin!),"estio",true);
+  const fixture = await captureReopen(t,await reviewFixture(t,bin!,"reported"),"estio",true);
   t.after(() => t.diagnostic(JSON.stringify({actions:fixture.actions,failures:fixture.failures})));
   const target = "studio.library.add-source-empty";
   const {db,failures,actions} = fixture;

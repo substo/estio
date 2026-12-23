@@ -4,7 +4,7 @@ import type { TestContext } from "node:test";
 import { isDeepStrictEqual } from "node:util";
 import { NextRequest } from "next/server";
 import { launchHeader } from "../../../lib/auth/dearbuild-review-http";
-import { locationId, member, origin, type reviewFixture } from "../../../lib/build/review-authority.test.fixture";
+import { installReviewLocks, locationId, member, origin, type reviewFixture } from "../../../lib/build/review-authority.test.fixture";
 import type { ReadLaunchAdmission, ReservedNoteEvidence } from "../../../lib/build/review-launch-evidence";
 import { originalFields } from "../../dearbuild-capture/report.fixture";
 import { pinCommand } from "../../../lib/build/review-pin-api";
@@ -25,6 +25,10 @@ export async function captureReopen(t: TestContext, fixture: Awaited<ReturnType<
   const { request, sql, db, authority, admin } = fixture;
   assert.equal(sql("-Atc", "SHOW listen_addresses").toString().trim(), "");
   sql("-c", member + '; UPDATE "BuildProjectMember" SET role=\'OWNER\'');
+  // The legacy capture uses the serving login before the switch to owner lookup.
+  if (corrections) sql("-c", `GRANT USAGE ON SCHEMA studio TO serving;
+    GRANT SELECT ON studio.platform_profile_deletions TO serving;
+    GRANT SELECT, UPDATE ON "Location", "UserLocationRole", "_LocationToUser", effects TO serving`);
   const env = process.env;
   process.env = { ...env, DEARBUILD_OWNER_IDENTITY_ENABLED: "1", DEARBUILD_OWNER_MEMORY_ENABLED: "1", DEARBUILD_REVIEW_ENABLED: "1",
     DEARBUILD_ASSOCIATION_REVIEW_KEY: randomBytes(32).toString("hex") };
@@ -46,12 +50,11 @@ export async function captureReopen(t: TestContext, fixture: Awaited<ReturnType<
     pageId: sourceFileId(file), pageRevision: 1, name: "Add source", purpose: "Import a video from a URL" }, admin);
 
   async function enableOwnerLookup() {
-    sql("-c", `CREATE ROLE estio_review_app LOGIN NOINHERIT;
-      GRANT USAGE ON SCHEMA studio TO estio_review_app;
-      GRANT SELECT ON studio.platform_profile_deletions, "BuildProject", "Location", "UserLocationRole", "_LocationToUser",
-        "User", "BuildProjectMember", "BuildOrigin", "BuildEdition", "BuildReviewTicket", "BuildReviewLaunch", effects TO estio_review_app;
-      GRANT UPDATE ON "Location", "User", "BuildProjectMember", "BuildOrigin", "BuildEdition", effects TO estio_review_app;
-      GRANT INSERT, DELETE, UPDATE ON "BuildReviewTicket", "BuildReviewLaunch" TO estio_review_app`);
+    installReviewLocks(sql);
+    sql("-c", `GRANT USAGE ON SCHEMA studio TO estio_review_app;
+      GRANT SELECT ON studio.platform_profile_deletions TO estio_review_app;
+      GRANT SELECT, UPDATE ON effects TO estio_review_app;
+      REVOKE UPDATE ON "Location", "UserLocationRole", "_LocationToUser" FROM serving`);
     Object.assign(process.env, {
       DEARBUILD_REVIEW_DB_PASSWORD: randomBytes(32).toString("hex"),
       DEARBUILD_OWNER_HISTORY_ENABLED: "1", DEARBUILD_OWNER_FILING_ENABLED: "1",
