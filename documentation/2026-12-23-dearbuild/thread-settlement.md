@@ -28,6 +28,14 @@ The control requires a task enrolled in automatic settlement. Earlier tasks, ord
 
 The relay reads the state after an uncertain reply. It never repeats the write. A pending request prevents a second browser from submitting that step. The server keeps this separate receipt inside the existing first-turn auto record. A filtered restore moves that record to review. An older Mac cannot collect the request. A new Mac omits the extension when an older server responds. No schema change or new OAuth scope is required.
 
+### Reopening checks on 23 December
+
+The candidate `7ca67f9bc` passed 97 focused tests with no skips. Strict TypeScript, Mac bundle generation and the Node syntax check passed. The [phone journey](../../app/(main)/dearbuild/owner-task-reopen.browser.test.ts) used the real handlers, disposable PostgreSQL, offline Chrome and simulated sign-in and T3. The Mac lost the reply after reopening. The next read confirmed the open thread. The owner separately requested verification on the same commit.
+
+A second browser could neither repeat the request nor send the blocked step while reopening was pending. [Revoking access](../../app/(main)/dearbuild/owner-task-reopen-revoked.browser.test.ts) before the final check prevented reopening. Publication by another task invalidated the offer for the release step. The tests did not operate on a live thread.
+
+The [isolated production build](../../scripts/test-dearbuild-built.py) generated all 103 static pages. The server source graph matched the agent command. Both compiled checks passed with no skips. Anonymous requests could not reopen a thread. A relay with no matching claim could not authorize reopening. The build skipped repository-wide type validation and reported the protobuf dynamic import warning in the KMS dependency. The focused run used its own strict type check.
+
 ## Why a thread stayed open
 
 The local candidate explains four reasons in **Chats** after task closure. The saved task result stays available in every case.

@@ -10,6 +10,8 @@ Updated 2026-11-08. This is the task/status source of truth; [architecture and d
 
 The [linked feature paths](2026-12-23-dearbuild/app-architecture.md) and [thread hold messages](2026-12-23-dearbuild/thread-settlement.md#why-a-thread-stayed-open) remain local. The first change passed 51 checks. The second passed 48 checks.
 
+The local [Reopen in T3 control](2026-12-23-dearbuild/thread-settlement.md#reopen-a-thread-from-dearbuild) lets the owner restore the original coding thread after early settlement. A separate action resumes work. The 97 checks used simulated T3. Production still requires **Unsettle** in T3.
+
 The [private Mac window](2026-12-23-dearbuild/review-session.md#private-mac-window) now has a local OpenSSH and Chrome test on both web slots. All 100 focused checks passed. Each browser saved one comment on the correct release. Withdrawal stopped further navigation. Production has no active Library route. The visible window and real owner sign-in still need verification.
 
 The [Library session candidate](2026-12-23-dearbuild/review-session.md) separates private TLS from the public listener. The Review login can save a comment without permission to change user, project or Location access. The [closed check](2026-12-23-dearbuild/review-session.md#verify-the-web-process-with-admission-closed) verifies the signer and running release without accepting browser connections. After admission opens, the listener checks the current generation before accepting a connection and at each renewal. The production Library listener stays off.
