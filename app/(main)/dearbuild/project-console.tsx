@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { FormButton } from "@/components/form";
 import type { ProjectClient, ProjectCommand, ProjectReply } from "@/scripts/build/projects/console";
+import type { RouteIssue } from "@/scripts/build/projects/project-pages";
 import type { QuestionContext } from "@/scripts/build/projects/question-context";
 
 type Detail = Extract<ProjectReply,{kind:"detail"}>["detail"];
@@ -389,6 +390,19 @@ function OwnerSettings({controls:c,detail,change,editorId}:{
   </>;
 }
 
+function PageConflicts({issues,action}:{issues:Record<string,RouteIssue>;action:"registration"|"updating"}) {
+  const messages={
+    repeatedParameter:"Use a different name for each parameter in this route.",
+    restPosition:"Put the catch-all parameter at the end of the route.",
+    parentOverlap:"An optional catch-all also matches the parent page. Keep only one.",
+    restConflict:"Use one catch-all pattern under this parent.",
+    parameterConflict:"Use the same parameter name at this position in all routes."
+  };
+  return <>{Object.entries(issues).map(([route,reason])=><p key={route}>
+    {reason==="duplicate" ? <>Resolve duplicate route {route} before {action}.</> : <><strong>{route}</strong> · {messages[reason]}</>}
+  </p>)}</>;
+}
+
 function MapCoverage({coverage}:{coverage:Extract<ProjectReply,{kind:"preview"}>["draft"]["coverage"]}) {
   const messages={
     empty:"This commit has no files. You can add features without linking a page.",
@@ -474,7 +488,7 @@ export function ProjectConsole({request}:{request:ProjectClient}) {
       <p>{view.draft.pages.length} proposed {view.draft.pages.length===1?"page":"pages"}. Connections start paused.</p>
       <MapCoverage coverage={view.draft.coverage}/>
       {view.draft.pages.map(p=><p key={p.route}>{p.name} · {p.route}</p>)}
-      {view.draft.gaps.map(route=><p key={route}>Resolve duplicate route {route} before registration.</p>)}
+      <PageConflicts issues={view.draft.issues} action="registration"/>
       <FormButton disabled={!!view.draft.gaps.length} onClick={()=>send({action:"confirm",token:view.token})}>Register project</FormButton>
     </>}
     {view?.kind==="pages" && <section className={group} aria-label="Page changes">
@@ -487,7 +501,7 @@ export function ProjectConsole({request}:{request:ProjectClient}) {
       {!view.changes.gaps.length && !view.changes.added.length && !view.changes.removed.length && <p>The proposed routes are unchanged.</p>}
       {view.changes.added.map(route=><p key={route}>Added · {route}</p>)}
       {view.changes.removed.map(route=><p key={route}>Removed · {route}</p>)}
-      {view.changes.gaps.map(route=><p key={route}>Resolve duplicate route {route} before updating.</p>)}
+      <PageConflicts issues={view.changes.issues} action="updating"/>
       {!!view.changes.linked.length && <p>Review these features before updating. Choose another page or select No page.</p>}
       {view.changes.linked.map(item=><p key={item.id}>
         <a className="underline" href={featureLink(view.project,item.id)}>{item.name} · {item.purpose}</a>

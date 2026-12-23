@@ -35,7 +35,9 @@ export async function reviewPageMap(db:PrismaClient,session:Session,project:stri
     const before=pages.parse(stored.pages);
     const review={project,generation,membership:stored.membership,source,previous:stored.revision,before,draft};
     const oldRoutes=new Set(before.map(p=>p.route));
-    const newRoutes=new Set(draft.pages.map(p=>p.route));
+    // A conflicting route is still present. Do not tell the owner to detach
+    // features from it while the repository needs a route correction.
+    const newRoutes=new Set([...draft.pages.map(p=>p.route),...draft.gaps]);
     const added=draft.pages.filter(p=>!oldRoutes.has(p.route)).map(p=>p.route);
     const removed=before.filter(p=>!newRoutes.has(p.route)).map(p=>p.route);
     const linked=await tx.$queryRaw<{id:string;name:string;purpose:string;route:string}[]>`
@@ -56,6 +58,6 @@ export async function reviewPageMap(db:PrismaClient,session:Session,project:stri
     await check(tx);
     requireMap(!approved || Date.now()<approved.expires);
     return {review,changes:{name:draft.brief.name,repository:draft.repository,previous:stored.revision,
-      revision:draft.revision,added,removed,linked,gaps:draft.gaps,total:draft.pages.length,coverage:draft.coverage}};
+      revision:draft.revision,added,removed,linked,gaps:draft.gaps,issues:draft.issues,total:draft.pages.length,coverage:draft.coverage}};
   });
 }

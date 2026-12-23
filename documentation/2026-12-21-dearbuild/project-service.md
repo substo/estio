@@ -292,7 +292,11 @@ The preview preserves dynamic route patterns. It omits App Router groups from th
 | Commit has no files | Register the empty project and add features without page links. |
 | No recognized pages | Check the selected repository. Other frameworks and custom file layouts can produce an empty list. |
 | Some names could not be mapped | Review the remaining proposals. Unsupported file names stay private. |
-| Duplicate route | Resolve the collision before registration or a map update. Two dynamic routes can differ only in parameter names. |
+| Duplicate route | Keep one page for each address. Check route groups and index files. |
+| Inconsistent parameters | Use the same parameter name at the same position under a shared parent. Use distinct names within a single route. |
+| Conflicting catch-all routes | Put the catch-all last. Use one pattern per parent. An optional catch-all already includes its parent page. |
+
+For example, `/catalog` and `/catalog/[[...parts]]` both match `/catalog`. To keep a separate parent page, use `/catalog/[...parts]` for its children. The console identifies the conflicting routes. It blocks registration and page updates until you resolve the conflict. Keep any existing feature links to the affected routes. A conflict alone does not remove a page.
 
 Use the next approved commit to update an existing project. Installing the scanner does not replace a saved map or change a device's permissions. The Estio operator map uses its existing reader.
 
@@ -341,3 +345,15 @@ The [populated upgrade](../../scripts/build/projects/page-map.db.test.ts) at `42
 A real second repository, signed-in accounts and physical device replacement still need separate acceptance.
 
 At `59e7d5537` the upgrade test verifies the response type before it reads the page list. All 15 project and release tests passed with zero skips. Strict TypeScript passed for 294 changed files and imports with the same instrumentation exclusion. This rerun includes the earlier 14 cases.
+
+### Page conflicts on 24 December 2026
+
+At `bf8164211` the [preview regression test](../../scripts/build/projects/onboard.test.ts) returned 13 conflicting page proposals. The corrected scanner excludes the affected routes and keeps six compatible routes. A separate local comparison agreed with the Next.js 15.5.10 route matcher on all 4,186 single routes and route pairs. It covered a root page and one or two levels of static, dynamic and catch-all segments. The check compared acceptance only. Applications with custom routing still need review.
+
+The [owner journey](../../scripts/build/projects/console.browser.test.ts) blocked a conflicting Catalog registration in Chrome and a direct confirmation through the handler. On a saved project the same conflict withheld the update and kept both feature links. The owner could still review an actual removal and confirm a corrected map. The original decision history stayed intact.
+
+All 24 project checks passed with zero skips. Focused strict TypeScript passed. The run used synthetic Git repositories, simulated identity, offline Chrome and disposable PostgreSQL. It did not enroll an external project or change the Estio dashboard.
+
+```sh
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B scripts/test-dearbuild-combined.py scripts/build/projects/*.test.ts
+```

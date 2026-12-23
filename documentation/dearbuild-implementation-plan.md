@@ -8,6 +8,8 @@ DearBuild helps a team explain a decision once. A later agent can find the goal,
 
 [Finish after push](2026-12-23-dearbuild/architecture-release.md#finish-after-push-and-work-summaries) reached production at `2847a4959`. Work includes five more descriptions for earlier releases. The [scanner correction](2026-12-24-dearbuild/architecture-evidence.md) for tasks 2.2 and 2.4 remains local.
 
+The [independent project preview](2026-12-21-dearbuild/project-service.md#page-conflicts-on-24-december-2026) now checks conflicts between dynamic routes before registration and updates. This local change covers 5.1 and 5.4. The saved project and agent permissions stay unchanged during review.
+
 ## Release checkpoint · 23 December 2026
 
 The [forward architecture lookup](2026-12-23-dearbuild/app-architecture.md#find-a-route-or-table) reached production at `cb677e73f` for 2.2 and 2.4. From one feature, owners and agents can trace indirect connections to API routes and tables. The agent can also ask for a path to any exact source file.

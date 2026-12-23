@@ -21,9 +21,52 @@ function candidate(path:string,app:boolean) {
   const route="/"+segments.join("/");
   const leaf=segments.at(-1);
   const name=leaf ? (optional.test(leaf) ? "All" : label(leaf) || leaf) : "Home";
-  // Two patterns with different parameter names can describe the same page.
-  const pattern=route.replace(/\[\[\.\.\.[\w-]+\]\]/g,"[[...]]").replace(/\[(\.\.\.)?[\w-]+\]/g,"[$1]");
-  return {route,name,pattern};
+  return {route,name};
+}
+
+export type RouteIssue="duplicate"|"repeatedParameter"|"restPosition"|"parentOverlap"|"restConflict"|"parameterConflict";
+
+// Two routes can conflict before their last segment. Collect all siblings
+// before reporting a conflict so the result does not depend on Git order.
+function routeProblems(pages:Map<string,string>,duplicates:Set<string>) {
+  const issues:Record<string,RouteIssue>={};
+  const slots=new Map<string,{segment:string;routes:string[];conflict:boolean}>();
+  for(const route of duplicates) issues[route]="duplicate";
+  for(const route of pages.keys()) {
+    const names=new Set<string>();
+    const parts=route.slice(1).split("/");
+    let parent="";
+    for(const [index,segment] of parts.entries()) {
+      if(segment.startsWith("[")) {
+        const name=segment.replace(/\W/g,"");
+        if(names.has(name)) issues[route]="repeatedParameter";
+        names.add(name);
+
+        const rest=segment.includes("...");
+        if(rest && index!==parts.length-1) {
+          issues[route]="restPosition";
+          break;
+        }
+        if(optional.test(segment) && pages.has(parent || "/")) {
+          issues[parent || "/"]=issues[route]="parentOverlap";
+        }
+        const key=parent+(rest?"/[...]":"/[]");
+        const slot=slots.get(key);
+        if(!slot) slots.set(key,{segment,routes:[route],conflict:false});
+        else {
+          slot.routes.push(route);
+          if(slot.segment!==segment) slot.conflict=true;
+        }
+      }
+      parent+="/"+segment;
+    }
+  }
+  for(const slot of slots.values()) {
+    if(!slot.conflict) continue;
+    const reason=slot.segment.includes("...") ? "restConflict" : "parameterConflict";
+    for(const route of slot.routes) issues[route]=reason;
+  }
+  return issues;
 }
 
 export function projectPages(tree:string) {
@@ -36,8 +79,7 @@ export function projectPages(tree:string) {
     if(/^100(?:644|755) blob [0-9a-f]{40}\t/.test(entry)) paths.push(path);
   }
   const pages=new Map<string,string>();
-  const patterns=new Map<string,string>();
-  const gaps=new Set<string>();
+  const duplicates=new Set<string>();
   let partial=false;
   for(const path of paths) {
     const match=/^(src\/)?(app|pages)\/([\s\S]+)$/.exec(path);
@@ -47,17 +89,13 @@ export function projectPages(tree:string) {
     const page=candidate(match[3],app);
     if(page===null) partial=true;
     if(!page) continue;
-    const previous=patterns.get(page.pattern);
-    if(previous) {
-      gaps.add(previous);
-      gaps.add(page.route);
-    }
-    patterns.set(page.pattern,page.route);
+    if(pages.has(page.route)) duplicates.add(page.route);
     pages.set(page.route,page.name);
     if(pages.size>500) throw Error("Review a smaller inventory");
   }
   const coverage:"empty"|"partial"|"recognized"|"unrecognized"=
     !tree ? "empty" : partial ? "partial" : pages.size ? "recognized" : "unrecognized";
-  return {coverage,pages:[...pages].filter(([route])=>!gaps.has(route)).map(([route,name])=>({route,name})),
-    gaps:[...gaps]};
+  const issues=routeProblems(pages,duplicates);
+  return {coverage,pages:[...pages].filter(([route])=>!issues[route]).map(([route,name])=>({route,name})),
+    gaps:Object.keys(issues),issues};
 }

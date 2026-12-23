@@ -36,6 +36,11 @@ test("owner registers a paused project, pairs, limits and revokes without exposi
   writeFileSync(checkout+"/pages/catalog/index.jsx","NEVER_RETURN_SOURCE");
   const duplicate=save("ambiguous catalog");
   git("rm","pages/catalog/index.jsx");
+  mkdirSync(checkout+"/pages/catalog",{recursive:true});
+  const optionalCatalog="pages/catalog/[[...parts]].tsx";
+  writeFileSync(checkout+"/"+optionalCatalog,"NEVER_RETURN_SOURCE");
+  const overlap=save("ambiguous optional catalog");
+  git("rm","--",":(literal)"+optionalCatalog);
   mkdirSync(checkout+"/app/catalog/@filters");
   writeFileSync(checkout+"/app/catalog/@filters/page.tsx","NEVER_RETURN_SOURCE");
   mkdirSync(checkout+"/pages/help",{recursive:true});
@@ -97,6 +102,14 @@ test("owner registers a paused project, pairs, limits and revokes without exposi
   await preview(duplicate);
   await page.getByText("Resolve duplicate route /catalog before registration.").waitFor();
   assert.ok(await page.getByRole("button",{name:"Register project"}).isDisabled());
+  await press("All projects");
+  await preview(overlap);
+  await page.getByText(/optional catch-all also matches/).first().waitFor();
+  assert.ok(await page.getByRole("button",{name:"Register project"}).isDisabled());
+  const blocked=await owner({action:"preview",source:repository,
+    brief:{name:"Shop",audience:"Visitors",outcome:"Find products",success:"View a result"}});
+  assert.ok(blocked.kind==="preview");
+  await assert.rejects(owner({action:"confirm",token:blocked.token}),/Review the project map/);
   await press("All projects");
   await preview(source.revision);
   await page.getByText("Catalog · /catalog").waitFor();
@@ -306,6 +319,28 @@ test("owner registers a paused project, pairs, limits and revokes without exposi
     sql("-c",`UPDATE build_directory.source SET revision='${revision}'`);
     return revision;
   };
+  // A conflict must not tell the owner to detach the two valid Catalog links.
+  mkdirSync(checkout+"/pages/catalog",{recursive:true});
+  writeFileSync(checkout+"/"+optionalCatalog,"NEVER_RETURN_SOURCE");
+  publish();
+  const conflict=await owner(review);
+  assert.ok(conflict.kind==="pages" && !conflict.token);
+  assert.deepEqual(conflict.changes.gaps.sort(),["/catalog","/catalog/[[...parts]]"]);
+  assert.deepEqual(conflict.changes.linked,[]);
+  assert.deepEqual(conflict.changes.removed,[]);
+  await press("All projects");
+  await press("Shop · OWNER");
+  await press("Review page changes");
+  await page.getByText(/optional catch-all also matches/).first().waitFor();
+  assert.equal(await page.getByText(/Missing page|Removed ·/).count(),0);
+  assert.equal(await page.getByRole("button",{name:"Update page map"}).count(),0);
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  assert.equal(scalar("SELECT generation FROM build_connection.profile"),previousGeneration);
+  assert.equal(scalar("SELECT count(*) FROM build_connection.page_history"),"0");
+  assert.equal(record(),earlier);
+  await press("Back to project");
+  await page.getByRole("button",{name:"Review page changes"}).waitFor();
+  git("rm","--",":(literal)"+optionalCatalog);
   git("rm","app/catalog/page.tsx");
   publish();
   const missing=await owner(review);

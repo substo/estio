@@ -69,3 +69,30 @@ test("distinguish an empty repository from files without recognized pages and re
   assert.deepEqual(draft.pages,[{name:"Home",route:"/"}]);
   assert.doesNotMatch(JSON.stringify(draft),/unsupported name|shadow/);
 });
+
+test("conflicting dynamic routes stay out of the preview in either directory order",t=>{
+  const {commit}=source(t);
+  const draft=commit(
+    "app/help/page.tsx","pages/help/[[...parts]].tsx",
+    "app/[[...home]]/page.tsx","pages/index.tsx",
+    "app/files/[...path]/page.tsx","pages/files/[[...slug]].ts",
+    "app/(shop)/org/[team]/members/page.tsx","pages/org/[org]/profile.tsx","pages/org/[team]/billing.tsx",
+    "app/orders/[id]/[id]/page.tsx","pages/items/[item-id]/[itemid].tsx",
+    "pages/users/[...rest]/details.tsx","pages/writers/[[...name]]/more.ts",
+    "app/blog/page.tsx","pages/blog/[...path].js","pages/blog/[slug].tsx",
+    "pages/team/[id]/a.tsx","app/team/[id]/b/page.tsx","pages/team/new.tsx"
+  )();
+  assert.equal(draft.issues["/help"],"parentOverlap");
+  assert.equal(draft.issues["/files/[...path]"],"restConflict");
+  assert.equal(draft.issues["/users/[...rest]/details"],"restPosition");
+  assert.equal(draft.issues["/org/[team]/members"],"parameterConflict");
+  assert.equal(draft.issues["/orders/[id]/[id]"],"repeatedParameter");
+  assert.deepEqual(draft.pages.map(p=>p.route).sort(),[
+    "/blog","/blog/[...path]","/blog/[slug]","/team/[id]/a","/team/[id]/b","/team/new"
+  ]);
+  assert.deepEqual(draft.gaps.sort(),[
+    "/","/[[...home]]","/files/[...path]","/files/[[...slug]]","/help","/help/[[...parts]]",
+    "/items/[item-id]/[itemid]","/orders/[id]/[id]","/org/[org]/profile","/org/[team]/billing",
+    "/org/[team]/members","/users/[...rest]/details","/writers/[[...name]]/more"
+  ].sort());
+});

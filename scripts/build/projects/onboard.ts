@@ -43,7 +43,7 @@ export function previewProject(checkout:string, value: Registration) {
 // Estio-only database constraint is independent and remains in force.
 export type CheckSession = (tx: Prisma.TransactionClient) => Promise<void>;
 export async function registerProject(db:PrismaClient, owner:string, checkout:string, approved:ReturnType<typeof previewProject>, check?:CheckSession) {
-  const {pages,gaps,coverage,...definition} = approved;
+  const {pages,gaps,coverage,issues: _issues,...definition} = approved;
   const verified = previewProject(checkout,definition);
   if (gaps.length || verified.gaps.length || coverage!==verified.coverage ||
       JSON.stringify(verified.pages)!==JSON.stringify(pages)) throw Error("Review the project map");
