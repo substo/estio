@@ -2,6 +2,7 @@ import "server-only";
 import { inquiryAnswers, validAnswers, type InquiryView } from "./chat-inquiry";
 import { isDeepStrictEqual } from "node:util";
 import { studioNavigationPreference } from "./studio-preferences";
+import { planningTrail } from "./architecture";
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
@@ -569,14 +570,20 @@ async function readExecutionChecks(tx: Tx, turn: Turn, remote: string, access?: 
 }
 
 function promptText(task: Workflow | null, threadId: string, app: Turn["app"], evidence: string,
-  question: string, research?: string, checks?: string) {
+  question: string, research?: string, checks?: string, trail?: string) {
   const message = task?.stage === "implement" ? "Implement only step " + (task.index + 1) + " of the current plan." : question;
-  return [
+  const lines = [
     task ? taskPrompt(task, threadId, checks) : "DearBuild Ask AI. Research and planning only. Do not edit files, start jobs, change settings, merge, spend or deploy.",
     "Answer in plain language. Keep private customer data and credentials out of the reply.",
     "Studio navigation preference: " + studioNavigationPreference,
-    "Edition: " + app, ...(research ? [research] : []), evidence.replace(chatStamp,""), "--- Owner message ---", message,
-  ].join("\n");
+    "Edition: " + app,
+  ];
+  const context = [...(research ? [research] : []), evidence.replace(chatStamp,""), "--- Owner message ---", message];
+  if (trail) {
+    const expanded = [...lines, trail, ...context].join("\n");
+    if (chatPrompt.shape.prompt.safeParse(expanded).success) return expanded;
+  }
+  return [...lines, ...context].join("\n");
 }
 
 // A retry within one tab keeps its IDs. A second tab or device creates new
@@ -1653,8 +1660,10 @@ export async function relayChat(input: RelayRequest, config: Policy, access?: Ta
       if (key) requireCurrent(turn.ordinal === 1 && turn.workflow?.stage === "plan" &&
         turn.workflow.options.mode === "review" && !turn.workflow.options.push);
       const research = key ? await researchForPlan(tx, turn, turn.policy, turn.app, turn.productId, turn.revision, key) : undefined;
+      const trail = turn.workflow?.stage === "plan" && guidance?.version
+        ? planningTrail(turn.projectId, turn.app, turn.productId) : undefined;
       return chatPrompt.parse({prompt:promptText(turn.workflow ? workflow.parse(turn.workflow) : null,
-        turn.threadId,turn.app,turn.evidence.replace(researchStamp,""),turn.question,research,checks)});
+        turn.threadId,turn.app,turn.evidence.replace(researchStamp,""),turn.question,research,checks,trail)});
     }
     requireCurrent(turn.t3Thread === input.thread && (!turn.t3Run || turn.t3Run===input.run));
     let completed: Workflow | undefined;
