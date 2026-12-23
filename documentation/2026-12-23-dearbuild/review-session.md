@@ -43,7 +43,7 @@ The command cannot open admission or authorize a browser. Keep the separate rele
 
 ## One authorized session after release acceptance
 
-The [opening module](../../scripts/review-opening.py) owns one gate cycle. The deployment script does not call it. It has no command-line action, HTTP route, default approval or installed host. The [browser rehearsal](../../tests/dearbuild-review-runtime/session.fixture.py) supplies a disposable host.
+The [opening module](../../scripts/review-opening.py) owns one gate cycle. The deployment script does not call it. The [separate operator](../../scripts/review-operator.py) supplies the approval and database connections. There is no HTTP action, default approval or installed production host. The [browser rehearsal](../../tests/dearbuild-review-runtime/session.fixture.py) supplies local files, a private database and a temporary signer.
 
 Follow the [operator checklist](../2026-12-20-dearbuild/publication-rehearsal.md#operator-checklist-for-a-future-authorized-integration) first. Keep other writers, including sharing, stopped independently. The database gate is shared. A private browser listener alone cannot isolate every writer.
 
@@ -51,7 +51,7 @@ A trusted host must supply all of the following inputs to `run`.
 
 - Use the installed guard and an independent lease for the accepted publication. Refresh that lease until final closure. Do not reuse the publication token. The module takes the exclusive operation lock. Keep deployment and other operators out for the full session.
 - Use the trusted supervisor, its protected files and a reserved socket. Follow the [Linux installation requirements](#linux-supervisor). Keep the external entry stop in place until the listener confirms readiness.
-- Give `consume` a single-use decision from the authorized operator. Match the complete `request` string, including the publication time, slot, revision, build ID, source fingerprint and listener bundle digest. Check identity, expiry and lease ownership independently. Atomically consume the decision before returning `True`. The string identifies the request. Possession of that string grants no permission.
+- Use the [signed approval](#signed-operator-approval) for one session. Match the complete `request` string, including the publication time, slot, revision, build ID, source fingerprint and listener bundle digest. Check identity, expiry and lease ownership independently. Atomically consume the decision before returning `True`. The string identifies the request. Possession of that string grants no permission.
 - Use the separate reader and operator logins. Supply the verified query function and a direct `transactions` connection to the same database. Pin the destination independently. Use a private service file and a clean environment. Never pass a password in arguments. Do not use a connection pool.
 - Bind `on_start` to withdrawal on operator shutdown. Keep the listener's readiness pipe private. A missing reply or an abnormal exit requires reconciliation.
 
@@ -60,6 +60,33 @@ The first signed check verifies the closed web process before approval. The oper
 The reader checks the committed generation independently. The listener rechecks that generation before accepting a browser. On withdrawal, the listener drains submitted Saves. The operator checks lease ownership, publication and generation before closing. A separate reader must confirm closure before success.
 
 On a lost reply, keep external entry stopped. An open may have committed. Never retry the operation to discover its result. Check ownership and reconcile the gate with a fresh reader. If ownership or the generation changed, the old operator cannot safely close the replacement. Obtain a fresh authorized close under the correct lease before reuse.
+
+## Signed operator approval
+
+The [approval verifier](../../scripts/review-approval.py) accepts one signed decision for one opening. This decision covers the private route only. Each person still needs current membership and a verified Library session. The operator cannot approve a Product rule by opening the route.
+
+### Installation boundary
+
+Keep this operation separate from deployment. No production installation or key enrollment has occurred.
+
+- Install the reviewed `review-operator.py`, `review-opening.py` and `review-approval.py` under the same root controls as the [Linux supervisor](#linux-supervisor). Verify the absolute paths for Node, PostgreSQL and OpenSSH. Check that the independent release guard and the Caddy configuration describe the serving process.
+- Keep `/var/lib/estio/review-approvals` root-owned with mode `0700` on a durable local volume. Use a private `allowed-signers` file with mode `0600`. Store one line containing `estio-review-operator ssh-ed25519 PUBLIC_KEY` and a final newline. Replace `PUBLIC_KEY` with the independently verified OpenSSH public key field. Omit comments and options.
+- Keep the dedicated operator signing key outside the web server, listener and deployment credentials. The key must differ from the ingress key. Verify its owner and the accepted release before enrollment. Key replacement invalidates pending checks. Stop entry and withdraw any active session separately.
+- Keep the journal across restarts. Each private receipt records the exact request, signer, signature and consumption time. The verifier creates each file exclusively and flushes the file and directory before a gate write. Keep incomplete receipts. Do not recover a session by restoring an earlier journal or deleting a receipt.
+
+### Host protocol
+
+Use the trusted host only after the [release checks](#one-authorized-session-after-release-acceptance) and explicit authorization. This command requires separate anonymous input and output pipes. Never invoke it from the web application.
+
+```sh
+/usr/bin/python3 -IBS /usr/local/lib/estio/review-operator.py "$REVISION" "$WEB_PORT" "$BUNDLE_SHA256"
+```
+
+1. Supply the independent lease token and one newline through the input pipe. Keep the lease heartbeat active until shutdown. Do not log either pipe.
+2. Read the one-line JSON challenge. Check the host, namespace, time limit, nonce, action, publication and bundle digest against independent evidence. Stop on any mismatch. The lease token stays on the server.
+3. For an approved session, sign the exact ASCII line including its final newline. Use OpenSSH signed messages with namespace `estio-private-library-opening-v1`. Send the complete armored signature as a single standard base64 line. Close the input pipe to decline without signing. A new process generates a different challenge.
+4. Require the exact line `ready` before allowing the private connection. Failure consumes any recorded approval. A signature can authorize a start for at most 120 seconds. Both the wall clock and the monotonic clock must pass. The operator rechecks the original lease owner, key and time before each startup write.
+5. On shutdown, withdraw external entry and send the operator SIGTERM. Require `closed` and exit status zero. The approval deadline does not cut off submitted Saves or prevent withdrawal. A missing acknowledgment requires independent reconciliation before the next attempt.
 
 ## Private web check
 
@@ -128,7 +155,18 @@ node --import tsx --test scripts/build/review-wire.test.ts scripts/build/review-
 python3 -B scripts/deploy-review-route.test.py
 python3 -IB scripts/review-session.test.py
 python3 -IB scripts/review-opening.test.py
+python3 -IBS scripts/review-approval.test.py
 ```
+
+### Signed approval and restart · 23 December
+
+Commit `ec71536fc` matches tree `ff3bf6f0c8ca3a676ab4f39c948405c5dec77383`. All 79 checks passed with zero skips. They included 12 approval tests, 13 opening tests, 10 supervisor tests, nine route tests and 35 session checks. The first focused TypeScript check rejected a missing test environment setting on the temporary signer. The corrected fixture passed strict TypeScript.
+
+The [approval tests](../../scripts/review-approval.test.py) held the nonce and clock constant to offer identical signed bytes to two processes. One recorded the approval. A third process after restart also refused reuse. The tests covered a changed scope, signer, namespace or lease owner, expiry, a clock rollback, private file permissions and a failed disk flush.
+
+The [browser test](../../tests/dearbuild-review-runtime/session.fixture.ts) used a temporary OpenSSH key and the same approval verifier and operator session as the host. A declined request created no receipt. A database identity mismatch consumed a valid signature but left the gate unchanged. Each local web slot then accepted a new signature, saved a comment and confirmed withdrawal. A fresh operator process received the earlier signature for its new challenge. Both slots rejected it without a new receipt, gate mutation or additional comment.
+
+The fixture selected the signing key automatically in the isolated test. Production requires independent human authorization. No production key, service, grant or route changed. The Linux installation, root checks, privilege change, independent live signature, private TLS path and signed-in owner acceptance remain unverified. The full application build below predates this operator-only change. The session checks used production-mode Next fixtures and disposable PostgreSQL. Existing Prisma, protobufjs and Node warnings remain.
 
 ### One opening and withdrawal · 23 December
 
