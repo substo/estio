@@ -6,11 +6,19 @@ Open [DearBuild](https://estio.co/dearbuild) and select **Product → App archit
 
 Keep active coding threads open. Closing a task in DearBuild can settle the verified T3 threads automatically. Use **Chats → Settle in T3** for an eligible older task. Settling in T3 alone does not close the DearBuild task. Use **Unsettle** before continuing an open task. The [settlement guide](thread-settlement.md) explains the checks.
 
-## Releases
+## Selected feature paths and recovery · 23 December
+
+The keeper accepted `2da871a370e945a4ac2d5c6d630f5321cd61ed31` on blue with build `yDIM6zj7eoMGAwJ11sX8r`. Green retired. Both health samples passed. The backup receipt matched, all required PM2 services were online and the migration ledger had no pending or unfinished entries. The release introduced no runtime grants.
+
+All 29 relay source files matched the canonical checkout. The installed bundle has SHA-256 `38ed732b152f6826b1c2dd866ffd649ce73779601d30006c22a754b200508ccf`. The private preflight found no pending work before or after the switch. The new relay confirmed all six model settings. At 15:22, 15:27 and 15:32 UTC the same process reported a fresh HTTP 200. Estio and Substo responded at each check. Companion 115 remained ready.
+
+The deployed dashboard asset matched the local build. Its server graph covered 40 features and 2,983 nodes. Anonymous architecture requests returned 403. The browser connection was unavailable for a signed-in production check. No live model call or thread settlement ran. [Receipt recovery](../2026-12-21-dearbuild/relay-restart.md#interrupted-turn-receipt) was tested with an isolated process.
+
+## Initial chart release · 23 December
 
 Both published branches reached `7318669e3c2d2b3aa5ac6aef3b1aa19a0643f935`. The green build is `U8_X2WXUDmKoIzTm3t5Oa`. The [migration](../../prisma/migrations/20261223040000_dearbuild_thread_settlement/migration.sql) adds a nullable settlement receipt to the first turn. Existing tasks received no automatic enrollment.
 
-The installed Mac bundle comes from local commit `f03200c52ef7901be97b4893843c69d2764f8d8b`. The web release excludes this commit. Its only changes to relay inputs are in [inventory](../../scripts/build/chat-delegation.ts) and [settlement](../../scripts/build/chat-settlement.ts). Carry these checks into future relay builds. All 29 source paths in the unmodified web revision matched the canonical checkout. The installed bundle has SHA-256 `fc53fa3112f0b2c54d13ceda5349732c374af7bfccc1db1df41321c982998a52`.
+The previous Mac bundle came from local commit `f03200c52ef7901be97b4893843c69d2764f8d8b`. Its changes to relay inputs were in [inventory](../../scripts/build/chat-delegation.ts) and [settlement](../../scripts/build/chat-settlement.ts). The later release includes both. The previous bundle had SHA-256 `fc53fa3112f0b2c54d13ceda5349732c374af7bfccc1db1df41321c982998a52`.
 
 ## Checks
 

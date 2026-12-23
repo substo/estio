@@ -6,7 +6,7 @@ DearBuild helps a team explain a decision once. A later agent can find the goal,
 
 ## Release checkpoint · 23 December 2026
 
-The [architecture release](2026-12-23-dearbuild/architecture-release.md) reached green at `7318669e3`. The updated Mac also checks the T3 inventory before settlement.
+The [source path and recovery release](2026-12-23-dearbuild/architecture-release.md) reached blue at `2da871a37`. The Mac runs the matching relay. A plan for a selected feature can include a static path through the web build. The Mac checks the T3 inventory before settlement.
 
 The [App architecture chart](2026-12-23-dearbuild/app-architecture.md) makes source relationships visible in Product. It extends 2.2 and 2.4 with a build-specific view. Agents can query the same links in their checkout. Section 4.5 still requires separate before and after evidence to claim a release impact.
 
@@ -158,7 +158,7 @@ The [duplicate task checks](2026-12-21-dearbuild/task-questions.md#repeated-task
 
 The [combined local rehearsal](2026-12-21-dearbuild/full-application.md#latest-release-and-full-access--22-december-2026) verified the Home shortcut and relay changes together. The verified task remains on its own unpublished branch.
 
-The [production web release](current-status.md) uses `7318669e3`. The Mac relay uses `f03200c52` with the existing Full access grant. The table separates local checks from remaining production tests. Keep each optional capability closed until it passes its own acceptance.
+The [production web release](current-status.md) and Mac relay use `2da871a37` with the existing Full access grant. The table separates local checks from remaining production tests. Keep each optional capability closed until it passes its own acceptance.
 
 | Owner outcome | Candidate evidence | Next proof |
 | --- | --- | --- |

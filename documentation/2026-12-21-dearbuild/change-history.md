@@ -28,6 +28,10 @@ The release keeper reported these historical production results in the owner thr
 | `a83487859f7c973b1f79e759bb852e5731466635` | `po7Xg-LsIFDzqa2NkuVWR` | Restored Work history on the canonical build. Both post-switch health checks passed. |
 | `0be6f4144290d2d7c711d60d47d3591f50d1b80f` | `Zro41UVjWv5xiHNJJq8hM` | The owner granted Mac access separately. Settings reported Full access for new tasks. |
 | `65b51f7120fbed3795fe98c097e3e896cffbf19a` | `vbw14fJa2_IvLC0omkt26` | Home opened the original Ask AI review from Needs you on both signed-in layouts. |
+| `2730d79e15c89e7eb16000ff83c1d8c81f565df4` | `9qUOJC4zP_FRsKys32Xg1` | [Astra input](../2026-12-23-dearbuild/astra-release.md). The web and Mac agreed on all six models and reasoning levels. |
+| `79178d22d26f583e2eb766d7680c8fa5fcc61165` | `1QNkdojuVnCqwAg8o2OZO` | [Model changes and second review](../2026-12-23-dearbuild/plan-release.md). Both health samples passed. |
+| `7318669e3c2d2b3aa5ac6aef3b1aa19a0643f935` | `U8_X2WXUDmKoIzTm3t5Oa` | [Architecture and thread settlement](../2026-12-23-dearbuild/architecture-release.md). The migration applied once. |
+| `2da871a370e945a4ac2d5c6d630f5321cd61ed31` | `yDIM6zj7eoMGAwJ11sX8r` | [Selected feature paths and restart recovery](../2026-12-23-dearbuild/architecture-release.md). The matching relay passed three idle checks. |
 
 See [Ask AI tasks](../2026-12-20-dearbuild/ask-ai-tasks.md) and [Mac connections](../2026-12-20-dearbuild/mac-connections.md). The fourth release affected both editions. The others changed DearBuild on Estio. None of these checks ran an AI task. The two older [dashboard acceptance records](../2026-12-20-dearbuild/owner-dashboard-chat.md) remain available independently of this catalog.
 

@@ -47,7 +47,7 @@ Compare the digest with the dashboard scan before assuming a local checkout matc
 
 The deployed relay at the time of the chart release gives task planners the general source map command. New tasks use a separate checkout from `origin/release/studio-go-live`. **Ask only** uses a pinned checkout. That checkout can predate the chart.
 
-The local follow-up adds one short path from the web build to the planning prompt. The owner must first select a confirmed feature. The server checks the owner, current product revision, edition and guidance before it releases the prompt. The chart and the prompt use the same path selection. Each link gives the line number in the previous file. The lookup command uses the stable catalog ID, so a rename keeps the same target.
+The release at `2da871a37` adds one short path from the web build to the planning prompt. The owner must first select a confirmed feature. The server checks the owner, current product revision, edition and guidance before it releases the prompt. The chart and the prompt use the same path selection. Each link gives the line number in the previous file. The lookup command uses the stable catalog ID, so a rename keeps the same target.
 
 For **Import video**, the planner can check the local sources with `node scripts/build/source-graph.cjs pilot-20261220-studio-source-import`. Check the files before relying on the example. The web build can differ from the task checkout. Use the actual checkout for the plan.
 
@@ -59,7 +59,7 @@ The isolated production build at `9ef507b20` passed both compiled checks. The gr
 
 ## Scope and limits
 
-The Node server build uses a webpack loader to build the graph in memory. It scans TypeScript in app, components, lib, utils, scripts/build and the root middleware. It omits symlinks, test fixtures and typical test files. It extracts static imports, type references, literal lazy imports, direct fetch calls to exact API routes, common Prisma model expressions and Studio SQL references in tagged templates. Each file keeps the first line per target and link type.
+The Node server build uses a webpack loader to build the graph in memory. It scans TypeScript in app, components, lib, utils, scripts/build and the root middleware. It omits symlinks, test fixtures and typical test files. It extracts static imports, type references, literal lazy imports, requests to identifiable route handlers, common Prisma model expressions and Studio SQL references in tagged templates. Each file keeps the first line per target and link type.
 
 Layer labels use file conventions, directives and server-only imports. A screen can render on the server. A module can serve either side. Database references are inferred from syntax. The chart selects one short path of at most five nodes. The direct link lists retain alternate paths. Dynamic routing, wrappers, some aliases, implicit Next.js relationships, queue delivery, SQL functions, external services and native clients can be absent. A missing link alone cannot prove isolation.
 
@@ -90,4 +90,33 @@ This test uses simulated Clerk, fixture certificates and disposable PostgreSQL. 
 
 ```sh
 python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B tests/dearbuild-review-runtime/run.py --reported-browser
+```
+
+## Additional request links
+
+The local scanner at `4a2f6df1a` found 120 distinct caller and handler pairs. The scan at `2da871a37` found 72. All 72 remain. The 48 additional links cover 29 calling files and 40 handlers. Both scans contained 40 catalog features and 2,983 nodes. These counts describe the checked revisions only.
+
+In **Product → App architecture**, search for **Watched channels**. Follow the request to **monitors** and select **Used by** to return to the calling component. The component calls a shared Trends client. A link belongs to the caller that supplies the path. Other consumers of that client do not inherit all its destinations.
+
+The same lookup works from a trusted checkout.
+
+```sh
+node scripts/build/source-graph.cjs studio-watch-channel
+node scripts/build/source-graph.cjs 'app/(main)/studio/(tenant)/uploads/api/route.ts'
+node scripts/build/source-graph.cjs 'app/api/admin/conversations/scheduled-messages/[id]/route.ts'
+```
+
+- Route groups do not appear in the request path. Studio handlers under an action directory show the action name in the chart.
+- A complete encoded parameter can match a single route segment. An unknown value that could select a literal sibling prevents a match. Unencoded substitutions, catch-all patterns and uncertain helper calls can remain unresolved.
+- The scanner recognizes a named import of a function that forwards a path argument after a fixed API prefix. It checks the function body and the argument at the call site. The request line belongs to that caller.
+- The output contains source paths and line numbers. It excludes argument values and queries. Inspect the handler before assuming how a request behaves.
+
+The [signed browser test](../../tests/dearbuild-review-runtime/signed.browser.test.ts) verified the original import, the Trends helper and the uploads route on both local slots. All 25 checks passed with simulated Clerk, TLS Caddy, stock Next.js, Chrome and disposable PostgreSQL. The [dashboard test](../../app/%28main%29/dearbuild/owner-dashboard.browser.test.ts) checked the chart at 390 and 1440 CSS pixels.
+
+At `f08143d06`, all 72 checks passed across eleven files with zero skips. Strict TypeScript passed for those files and their imports. Both editions received the Watched channels path for an authorized selection. Work listed the three recent DearBuild builds in order. A different build ID withheld the description. These checks used private fixtures. They sent no live prompt and made no deployment.
+
+```sh
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B scripts/test-dearbuild-combined.py \
+  scripts/build/{source-graph,chat-task-bridge}.test.ts lib/build/{owner-panels-api,owner-panels.db,release-evidence,owner-chat.db}.test.ts \
+  'app/(main)/dearbuild/'{owner-change-history,owner-product-selection,owner-product-revision,owner-dashboard,owner-panels}.browser.test.ts
 ```

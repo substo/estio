@@ -53,11 +53,11 @@ To resume monitoring, the server checks the claim, project policy, released thre
 
 The Mac checks the original project, checkout directories, Git metadata, branch, allowed model, turn receipt and conversation record. An edit may be in progress. Only implementation may advance the commit. The relay rechecks the clean checkout and final result before reporting completion. Delegated work keeps its original child list. Owner pauses, prior approvals and authorization checks still apply to the next step.
 
-### Interrupted turn receipt · local candidate, 23 December 2026
+### Interrupted turn receipt
 
-The installed relay at `f03200c52` writes the turn receipt before the encrypted start. A process exit between these writes can leave an accepted task without a monitor. This version cannot reconstruct that run from its turn file alone.
+The previous relay at `f03200c52` wrote the turn receipt before the encrypted start. A process exit between these writes can leave an accepted task without a monitor. This version cannot reconstruct that run from its turn file alone.
 
-The candidate records the authenticated start first. The temporary `recordingStart` field identifies the interval before the relay finishes the turn receipt. A restart requires current server permission and the original checkout and conversation. The relay accepts only the precise pre-send reservation or the exact started receipt. It writes the receipt when necessary, clears the temporary field and monitors the original run. A second interruption keeps the same run and deadline. This mechanism cannot repair a missing file or an older uncertain send.
+The [deployed relay](../2026-12-23-dearbuild/architecture-release.md) at `2da871a37` records the authenticated start first. The temporary `recordingStart` field identifies the interval before the relay finishes the turn receipt. A restart requires current server permission and the original checkout and conversation. The relay accepts only the precise pre-send reservation or the exact started receipt. It writes the receipt when necessary, clears the temporary field and monitors the original run. A second interruption keeps the same run and deadline. This mechanism cannot repair a missing file or an older uncertain send.
 
 Keep the current relay installed until its active and pending result files clear. Use the same rule before rollback. Earlier versions reject the temporary field. Never remove a checkpoint to make a preflight pass.
 

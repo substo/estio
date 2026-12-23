@@ -4,7 +4,9 @@ Updated 2026-11-08. This is the task/status source of truth; [architecture and d
 
 ## DearBuild owner workflow (23 December 2026, production)
 
-The [architecture and thread release](2026-12-23-dearbuild/architecture-release.md) runs on green at `7318669e3`. Open **Product → App architecture** for feature dependencies. The Mac relay uses `f03200c52`, which also checks pins and pending work in the T3 project list. Preserve this local change during the next relay update. Closed older tasks require an explicit settlement request. The installation did not submit a task or organize an existing thread.
+The [source path and recovery release](2026-12-23-dearbuild/architecture-release.md) runs on blue at `2da871a37`. The Mac relay matches that revision. Open **Product → App architecture** for feature dependencies. A new plan can include the source path for a selected feature. The Mac checks for pinned threads and unfinished work before settlement. Older closed tasks still require an explicit settlement request. The release check sent no prompt and settled no thread.
+
+The [additional request links](2026-12-23-dearbuild/app-architecture.md#additional-request-links) and the summaries for the latest three builds are local changes. They require a separate release.
 
 ## DearBuild plan approval (23 December 2026, previous releases)
 
