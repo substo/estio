@@ -19,7 +19,7 @@ const html = `<!doctype html><html lang="en"><meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>DearBuild · Offline · Sample data</title><link rel="stylesheet" href="/fixture.css">
   <body spellcheck="false"><header style="background:#111;color:white;padding:10px 16px;font:14px/1.5 system-ui">
-    <strong>Offline · Sample data · Read only</strong> &nbsp; Choose an edition. Ask a Library question.
+    <strong>Offline · Sample data · Read only</strong> &nbsp; Open Product. Choose an edition. Ask a Library question.
     Close this window to discard your draft.
   </header><div id="root"></div><script type="module" src="/fixture.js"></script></body></html>`;
 
@@ -39,7 +39,7 @@ async function verify(page: Page) {
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   const draft = page.getByRole("textbox", { name: "Question", exact: true });
   const preview = page.getByRole("region", { name: "Ask a question" });
-  const edition = page.getByRole("combobox", { name: "Edition" });
+  const edition = page.getByRole("combobox", { name: "Edition", exact: true });
   await page.getByText("Offline · Sample data · Read only").waitFor();
   assert.equal(await page.evaluate(() => "dearBuildFixture" in window || navigator.onLine), false);
   await edition.selectOption("estio");
@@ -93,12 +93,14 @@ test("local owner trial", async t => {
   try {
     await runTrial(t, {
       interactive, contents, html: () => html, handle: lookupOnly(dispatch),
-      ready: page => page.getByRole("textbox", { name: "Question", exact: true }).waitFor(),
+      ready: page => page.getByRole("button", { name: "Product", exact: true }).waitFor(),
       async verify(page) {
+        await page.getByRole("button", { name: "Product", exact: true }).press("Enter");
         await verify(page);
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
         await page.setViewportSize({ width: 1440, height: 844 });
         await page.reload();
+        await page.getByRole("button", { name: "Product", exact: true }).press("Enter");
         assert.equal(await page.getByRole("textbox", { name: "Question", exact: true }).inputValue(), "");
         await verify(page);
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 1440);

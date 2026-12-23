@@ -13,7 +13,7 @@ Wait for **Offline · Disposable sample data · Local approvals only**. Use inve
 3. Choose **Preview submission**. Check the Estio audience and all four fields. Choose **Share with project** to save them in the sample. The rule stays pending.
 4. Expand **Add source · Pending**. Choose **Review proposal**, then **Accept proposal**. Write a review reason. Choose **Preview review**. Check the rule and reason. Choose **Confirm acceptance** within ten minutes of this preview.
 5. Wait for **Acceptance saved**. Press Escape. Choose **Switch to lookup only**. This closes writing for this session.
-6. Choose **Estio**. Ask “What should happen if I add the same video URL twice?” Choose **Preview guidance**. If the match is weak, select **Add source** and preview again.
+6. Open **Product**. Choose **Estio**. Ask “What should happen if I add the same video URL twice?” Choose **Preview guidance**. If the match is weak, select **Add source** and preview again.
 7. Expand **Reason and citations**. Open **Accepted revision** 2. Choose **Close history**. Open **Original feedback** 1. Check your project text. The private Library comment stays out of guidance.
 
 Close the window or press Control-C to discard the database and browser profile. The window closes after 20 minutes. Reloading clears unfinished text. Start a new trial to try another decision.

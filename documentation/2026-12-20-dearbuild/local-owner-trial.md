@@ -10,7 +10,7 @@ From another checkout that includes the trial, use `python3 scripts/dearbuild-ow
 
 Wait for a private Chrome window labelled **Offline · Sample data · Read only**. Setup waits for other Estio builds. The trial uses the existing checkout dependencies, local Chrome and PostgreSQL 17 tools. It needs no sign-in, service or credentials.
 
-1. Choose **Estio**. Leave the product closed.
+1. Open **Product**. Choose **Estio**. Leave the feature unselected.
 2. Enter **What should happen if I add the same video URL twice?** Choose **Preview guidance**.
 3. Check the suggestion for **Import video**. The Estio sample asks to reuse the source and preserve human notes.
 4. Expand **Reason and citations**. Open the accepted decision at revision 4. Choose **Close history**. Open the original feedback at revision 1.

@@ -45,7 +45,7 @@ function documentFor(step: Step) {
       body:not([data-step="accepted"]) main .accepted { display:none }
     </style>
     <body spellcheck="false" data-step="${step}"><header id="trial">${label}</header>
-    ${step === "lookup" ? '<p style="padding:12px;text-align:center">Read only · Choose Estio. Ask about Add source. Expand Reason and citations.</p>' : ""}
+    ${step === "lookup" ? '<p style="padding:12px;text-align:center">Read only · Open Product. Choose Estio. Ask about Add source. Expand Reason and citations.</p>' : ""}
     <div id="root"></div><script type="module" src="/fixture.js"></script></body></html>`;
 }
 
@@ -261,15 +261,17 @@ async function verify(page: Page, { db, fixture, post }: Owner) {
   await page.keyboard.press("Escape");
   await dialog.waitFor({ state: "hidden" });
   await press("Switch to lookup only");
+  await press("Product");
   await field("Question").waitFor();
   await blocked(guidancePath, { action: "pending", eventId });
   await blocked(sharePath, { action: "confirm", consent: "share-with-project", reviewRef, reviewed });
   await blocked("/api/build/product-memory", { action: "read-review-note", eventId });
   await blocked("/api/build/product-memory", { action: "write" });
   await page.reload();
+  await press("Product");
   await field("Question").waitFor();
   assert.equal(await button("Saved comments").count(), 0);
-  const edition = page.getByRole("combobox", { name: "Edition" });
+  const edition = page.getByRole("combobox", { name: "Edition", exact: true });
   const preview = page.getByRole("region", { name: "Ask a question" });
   await edition.selectOption("estio");
   await field("Question").fill(question);
