@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { z } from "zod";
 import { administer, command, listProjects, readProject } from "./connector";
-import { ownerWork } from "./work";
+import { ownerWork, workReceipt } from "./work";
 import { offerQuestion, type QuestionChannel, type QuestionHistory } from "./console-question";
 import type { QuestionReceipt } from "./question-receipts";
 import { projectQuestionContext } from "./question-context";
@@ -20,6 +20,7 @@ export type Session = {
 const select = z.object({action:z.literal("open"),project:projectId,feature:z.string().uuid().optional(),page:z.string().regex(/^[a-f0-9]{64}$/).optional()}).strict();
 const request = z.discriminatedUnion("action",[
   select,
+  z.object({action:z.literal("work-receipt"),project:projectId,generation:z.string().uuid(),event:z.string().uuid()}).strict(),
   z.object({action:z.literal("ask"),project:projectId,token:z.string().uuid(),
     includeContext:z.literal(true).optional(),
     question:z.string().min(1).max(8000).refine(q=>!!q.trim() && !/[\0\ud800-\udfff]/u.test(q))}).strict(),
@@ -126,6 +127,13 @@ export async function projectConsole(db:PrismaClient,authorize:(tx?:Prisma.Trans
       return {kind:"detail",detail,answer,question:value.question,
         invitation:answer.status==="withheld"?latestInvitation():undefined,
         included:value.includeContext && answer.status==="answered" ? selected.value.summary.context : undefined} as const;
+    }
+    if(value.action==="work-receipt") {
+      proposal=undefined;
+      const {project,generation,event}=value;
+      const receipt=await workReceipt(db,project,user,generation,event,confirmSession);
+      requireValid(!visit.aborted);
+      return {kind:"work-receipt",project,generation,event,receipt} as const;
     }
     if(value.action==="review-pages") {
       proposal=undefined;

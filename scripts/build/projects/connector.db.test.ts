@@ -150,6 +150,9 @@ test("isolated onboarding, independent devices, signed receipts and revocation",
     // attach a new event to work whose payload is past retention.
     await operator.$executeRaw`UPDATE build_connection.entry SET observed=now()-interval '31 days'
       WHERE project=${project} AND operation='register-work'`;
+    const aged=await inspect({action:"work-receipt",project,generation,event:sharedWork});
+    assert.ok(aged.kind==="work-receipt" && aged.receipt?.outcome===null);
+    assert.equal(sql("-Atc","SELECT payload IS NOT NULL FROM build_connection.entry WHERE project='"+project+"' AND event='"+sharedWork+"'").toString().trim(),"t");
     assert.deepEqual(await call(request(work,sharedWork)),one);
     await assert.rejects(exchange(connector,request({operation:"receive-event",work:sharedWork,feedback:"Too late"})));
     const redacted=await administer(db,project,owner,{action:"export"});
@@ -217,6 +220,17 @@ test("isolated onboarding, independent devices, signed receipts and revocation",
   assert.deepEqual(opened.detail.history,before);
   await assert.rejects(recovered({action:"open",project:second}));
 
+  // Both projects used the same registration ID. Only the original T3
+  // receipt is visible to the restored owner, without the expired text.
+  const lookup={action:"work-receipt",project:first,generation:opened.detail.controls.generation,event:sharedWork} as const;
+  const receipt=await recovered(lookup);
+  assert.ok(receipt.kind==="work-receipt" && receipt.receipt);
+  assert.equal(receipt.receipt.harness,"t3");
+  assert.equal(receipt.receipt.outcome,null);
+  await assert.rejects(recovered({...lookup,project:second,generation:count("SELECT generation FROM build_connection.profile WHERE project='"+second+"'")}));
+  await assert.rejects(recovered({...lookup,generation:enabled.generation}));
+  const missing=await recovered({...lookup,event:randomUUID()});
+  assert.ok(missing.kind==="work-receipt" && missing.receipt===null);
   const ledger=await administer(reopened,first,"alice",{action:"export"});
   assert.ok(Array.isArray(ledger.records));
   const registrations=ledger.records.filter(row=>row.operation==="register-work");

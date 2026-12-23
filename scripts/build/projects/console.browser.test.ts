@@ -206,7 +206,7 @@ test("owner registers a paused project, pairs, limits and revokes without exposi
   await report({...check,passed:false});
   for(let n=1;n<=19;n++) await report({...task,outcome:"Other request "+n});
   await administer(db,project,"alice",{action:"revoke",id:device!});
-  await administer(db,project,"alice",{...policy,paused:true});
+  const paused=await administer(db,project,"alice",{...policy,paused:true});
   const snapshot=JSON.stringify(await owner({action:"open",project}));
   assert.match(snapshot,/Unlinked request/);
   assert.match(snapshot,/"partial":true/);
@@ -216,6 +216,37 @@ test("owner registers a paused project, pairs, limits and revokes without exposi
   assert.doesNotMatch(scoped,/private-thread|Previous comment|Unlinked request/);
   assert.ok(!scoped.includes(receipt) && !scoped.includes(work));
   for(const secret of ["private-thread","Previous comment",work,receipt]) assert.ok(!snapshot.includes(secret));
+  // The registration is outside the 20 visible rows. Looking it up must
+  // work with the device revoked and the project paused.
+  const lookup={action:"work-receipt",project,generation:paused.generation,event:work} as const;
+  const counts=()=>sql("-Atc","SELECT (SELECT count(*) FROM build_connection.audit),count(*) FROM build_connection.entry").toString();
+  const baseline=counts();
+  await assert.rejects(owner({...lookup,generation}));
+  await assert.rejects(owner({...lookup,event:"invalid"}));
+  const result=await owner(lookup);
+  assert.ok(result.kind==="work-receipt" && result.receipt);
+  assert.equal(result.receipt.harness,"external");
+  assert.equal(result.receipt.outcome,task.outcome);
+  assert.deepEqual(Object.keys(result.receipt).sort(),["harness","outcome","registered"]);
+  for(const secret of ["private-thread","Keep the first match","Other request",receipt,device!])
+    assert.ok(!JSON.stringify(result).includes(secret));
+  await press("Back to project");
+  const lookupField=page.getByLabel("Registration event ID");
+  const draft=page.getByLabel("Feature name");
+  await draft.fill("Unsaved suggestion");
+  await page.getByText("Find a work receipt").press("Enter");
+  await lookupField.fill(work.toUpperCase());
+  await press("Check receipt");
+  const registration=page.getByText("Work registered · External");
+  await registration.waitFor();
+  await page.getByText(task.outcome,{exact:true}).waitFor();
+  assert.equal(await draft.inputValue(),"Unsaved suggestion");
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await lookupField.fill(receipt);
+  assert.equal(await registration.count(),0);
+  await press("Check receipt");
+  await page.getByText(/No matching registration/).waitFor();
+  assert.equal(counts(),baseline);
   await link.click();
   const recent=page.getByRole("region",{name:"Recent work"});
   await recent.getByText("Show one match").press("Enter");
@@ -282,6 +313,8 @@ test("owner registers a paused project, pairs, limits and revokes without exposi
   await reviewer.page.getByText("Selected page · /catalog").waitFor();
   assert.equal(new URL(reviewer.page.url()).hash,"");
   assert.equal(await reviewer.page.getByText("View private export").count(),0);
+  assert.equal(await reviewer.page.getByText("Find a work receipt").count(),0);
+  await assert.rejects(reader(lookup));
   const readerLinks=reviewer.page.getByRole("region",{name:"Selected page"}).getByRole("link");
   assert.equal(await readerLinks.count(),2);
   const originalLink=readerLinks.filter({hasText:"Find one item"});

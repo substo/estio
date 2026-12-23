@@ -153,6 +153,31 @@ At `5372e7e7a`, the three project tests and 11 release evidence tests passed wit
 python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B scripts/test-dearbuild-combined.py scripts/build/projects/*.test.ts lib/build/release-evidence.test.ts
 ```
 
+## Check a work receipt after a restore
+
+In the private project console, open the project as its owner. Expand **Recent project work → Find a work receipt**. Enter the registration event ID from the agent's original `register-work` request. Choose **Check receipt**. Keep the same ID even when two requests have identical titles. The ID from a guidance read or reported check identifies a different event.
+
+The console checks one project and one registration. It works while the project is paused and after a device is revoked. It keeps unsaved feature edits. It sends no prompt, registers no work and issues no device access.
+
+| Result | Next step |
+| --- | --- |
+| Work registered | Compare the connection type, time and outcome with the original request. Check the current decision before continuing. Registration alone cannot confirm implementation or release. |
+| Text expired | Match the original event ID and time against the trusted receipt. The console keeps the connection type and hides expired text. |
+| No matching registration | Check the project and event ID. A restored copy can predate the request. Reconcile with the original connection before any retry. |
+| Cannot confirm | Reopen the project with current owner access. Check the same ID again. |
+
+Keep both devices paused during recovery. Use the private export only when you need a wider comparison. A second project can use the same event ID independently.
+
+### Receipt verification on 24 December 2026
+
+The [restore test](../../scripts/build/projects/work-receipt.db.test.ts) started two local MCP processes with T3 and external profiles. Both read one project decision. They submitted the same registration ID concurrently. One succeeded. The other connection used its own ID for a separate registration. A correction blocked new work against the original decision. An exact retry recovered the original receipt.
+
+After a private backup and restore, the earlier login failed. The operator restored only the owner's membership. Both devices stayed revoked. The owner recovered both receipts by ID while the project stayed paused. Both registrations showed earlier guidance. No Build job or conversation started.
+
+The [project isolation test](../../scripts/build/projects/connector.db.test.ts) checked matching registration IDs across two projects and expired text before and after the retention sweep. The [phone test](../../scripts/build/projects/console.browser.test.ts) checked a registration outside the latest 20, draft preservation, keyboard use and reviewer denial. The event and audit counts did not change during lookup.
+
+All 25 project checks, focused strict TypeScript and Git whitespace checks passed. The run used offline Chrome, synthetic accounts, local Git and disposable PostgreSQL. It did not enroll production devices or contact a model. As with other private console views, a result already displayed can remain visible until the next access check.
+
 ## Link work to a decision
 
 Use this procedure in the independent project console. The Estio pilot has its own workflow.
@@ -176,7 +201,7 @@ The example IDs are fictional. Both HTTP and MCP use this shape. The read expire
 
 Retry an uncertain submission with the same registration event and body. A corrected rule does not invalidate the original registration receipt. Check the current rule before continuing. Never remove the link to work around a refusal. Older devices can register unlinked work. A matching title or discussion never creates a link.
 
-Open a project to see its 20 latest retained registrations. Open a feature to see its own 20 latest registrations, including work under a previous name. Expand a row to compare the original decision number and feature revision with the latest records. The latest feedback and the latest reported check can come from different times. A reported pass does not establish deployment. Reopen to refresh. Use the private export for earlier events.
+Open a project to see its 20 latest retained registrations. Open a feature to see its own 20 latest registrations, including work under a previous name. Expand a row to compare the original decision number and feature revision with the latest records. The latest feedback and the latest reported check can come from different times. A reported pass does not establish deployment. Reopen to refresh. Use [Find a work receipt](#check-a-work-receipt-after-a-restore) for an earlier registration.
 
 Only the owner sees this section. The console excludes expired registrations before the retention sweep runs. It also excludes feedback and checks for those registrations. A device revocation stops new submissions. It preserves earlier reports until expiry.
 

@@ -1,4 +1,5 @@
 import type { PrismaClient } from "@prisma/client";
+import type { CheckSession } from "./onboard";
 import { body } from "./device-contract";
 
 type Registration = {
@@ -64,4 +65,34 @@ export async function ownerWork(db:PrismaClient,project:string,user:string,membe
     };
   });
   return {items,partial:rows.length>20};
+}
+
+// A restored project can have no active devices. Match the registration by
+// project and event, even after its text expires. Never read the thread or
+// return another operation's receipt for the same ID.
+export async function workReceipt(
+  db:PrismaClient,project:string,user:string,generation:string,event:string,
+  check:CheckSession,
+) {
+  return db.$transaction(async tx=>{
+    const [row]=await tx.$queryRaw<{
+      registered:Date|null; harness:"t3"|"external"|null; outcome:string|null;
+    }[]>`
+      SELECT e.observed AS registered,d.harness,
+        CASE WHEN e.observed>=statement_timestamp()-make_interval(days=>p.retention_days)
+          THEN e.payload->>'outcome' END AS outcome
+      FROM build_connection.profile p
+      JOIN "BuildProjectMember" m ON m."projectId"=p.project
+      LEFT JOIN build_connection.entry e ON e.project=p.project AND e.event=${event}::uuid
+        AND e.operation='register-work'
+      LEFT JOIN build_connection.device d ON d.project=p.project AND d.id=e.device
+      WHERE p.project=${project} AND p.generation=${generation}::uuid AND m."userId"=${user}
+        AND m.role='OWNER' AND m."revokedAt" IS NULL
+      FOR SHARE OF p,m`;
+    if(!row) throw Error("Project access changed");
+    await check(tx);
+    if(!row.registered) return null;
+    if(!row.harness) throw Error("Invalid work history");
+    return {registered:row.registered.toISOString(),harness:row.harness,outcome:row.outcome};
+  });
 }

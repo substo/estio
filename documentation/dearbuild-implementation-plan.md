@@ -10,6 +10,8 @@ DearBuild helps a team explain a decision once. A later agent can find the goal,
 
 The [independent project preview](2026-12-21-dearbuild/project-service.md#page-conflicts-on-24-december-2026) now checks conflicts between dynamic routes before registration and updates. This local change covers 5.1 and 5.4. The saved project and agent permissions stay unchanged during review.
 
+The private project console has a local [registration check](2026-12-21-dearbuild/project-service.md#check-a-work-receipt-after-a-restore) for 5.3 through 5.5. Owners can check one receipt while both connections remain paused after recovery.
+
 ## Release checkpoint · 23 December 2026
 
 The [forward architecture lookup](2026-12-23-dearbuild/app-architecture.md#find-a-route-or-table) reached production at `cb677e73f` for 2.2 and 2.4. From one feature, owners and agents can trace indirect connections to API routes and tables. The agent can also ask for a path to any exact source file.

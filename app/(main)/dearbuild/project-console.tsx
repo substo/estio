@@ -217,7 +217,41 @@ function FeatureDecision({view,send,change,back}:{view:FeatureView;send:(input:P
   </section>;
 }
 
-function RecentWork({detail}:{detail:Detail}) {
+type ReceiptReply=Extract<ProjectReply,{kind:"work-receipt"}>;
+function FindWorkReceipt({detail,busy,reply,send,clear}:{
+  detail:Detail;busy:boolean;reply?:ReceiptReply;send:(input:ProjectCommand)=>void;clear:()=>void;
+}) {
+  const {controls,project}=detail;
+  if(!controls) return null;
+  const {generation}=controls;
+  const result=reply?.project===project && reply.generation===generation ? reply : undefined;
+  const receipt=result?.receipt;
+  return <details onToggle={event=>{if(!event.currentTarget.open) clear();}}>
+    <summary className="cursor-pointer">Find a work receipt</summary>
+    <form className="mt-2 grid gap-2" onSubmit={event=>{
+      event.preventDefault();
+      const id=String(new FormData(event.currentTarget).get("event")).trim().toLowerCase();
+      send({action:"work-receipt",project,generation,event:id});
+    }}>
+      <label>Registration event ID
+        <input className={field} name="event" autoComplete="off" spellCheck={false} required readOnly={busy}
+          pattern={identifier} maxLength={36} title="Enter the 36-character registration ID."
+          onChange={event=>{event.currentTarget.value=event.currentTarget.value.toLowerCase();clear();}}/>
+      </label>
+      <FormButton type="submit" disabled={busy}>Check receipt</FormButton>
+    </form>
+    {result && <div role="status" className="mt-3 grid gap-1">
+      {receipt ? <>
+        <strong>Work registered · {receipt.harness==="t3"?"T3 Code":"External"}</strong>
+        <time dateTime={receipt.registered}>{new Date(receipt.registered).toLocaleString()}</time>
+        <p>{receipt.outcome??"The registration text has expired."}</p>
+        <p>This confirms registration only. Check progress before continuing.</p>
+      </> : <p>No matching registration in this project. A backup can miss later work. Check the original connection before retrying.</p>}
+    </div>}
+  </details>;
+}
+
+function RecentWork({detail,children}:{detail:Detail;children?:React.ReactNode}) {
   if(!detail.controls) return null;
   const {items,partial}=detail.controls.work;
   const time=(at:string)=><time dateTime={at}>{new Date(at).toLocaleString()}</time>;
@@ -244,6 +278,7 @@ function RecentWork({detail}:{detail:Detail}) {
         </details>)}
       {partial && <p>Showing the 20 most recent registrations. Open the private export for older records.</p>}
     </>}
+    {children}
   </section>;
 }
 
@@ -415,7 +450,8 @@ function MapCoverage({coverage}:{coverage:Extract<ProjectReply,{kind:"preview"}>
 
 // A trusted host supplies one private session. Changing it discards all local state.
 export function ProjectConsole({request}:{request:ProjectClient}) {
-  const [view,setView]=useState<ProjectReply>();
+  const [view,setView]=useState<Exclude<ProjectReply,ReceiptReply>>();
+  const [receipt,setReceipt]=useState<ReceiptReply>();
   const [busy,setBusy]=useState(false);
   const [failed,setFailed]=useState(false);
   const [asking,setAsking]=useState(false);
@@ -427,19 +463,30 @@ export function ProjectConsole({request}:{request:ProjectClient}) {
     setAsking(input.action==="ask");
     setBusy(true);
     setFailed(false);
-    setView(undefined);
+    setReceipt(undefined);
+    // A receipt check stays on the project so unsaved edits survive.
+    if(input.action!=="work-receipt") setView(undefined);
     try {
       let result=await request(input);
       if(id!==active.current) return;
       if(result.kind==="registered") result=await request({action:"open",project:result.project});
       if(id===active.current) {
+        if(result.kind==="work-receipt") {
+          if(input.action!=="work-receipt" || result.project!==input.project ||
+            result.generation!==input.generation || result.event!==input.event) throw Error();
+          setReceipt(result);
+          return;
+        }
         const hash=result.kind==="detail" && result.detail.target ?
           featureLink(result.detail.project,result.detail.target.id) : "";
         if(location.hash!==hash) history.replaceState(null,"",location.pathname+hash);
         setView(result);
       }
     } catch {
-      if(id===active.current) setFailed(true);
+      if(id===active.current) {
+        setView(undefined);
+        setFailed(true);
+      }
     } finally {
       if(id===active.current) setBusy(false);
     }
@@ -523,7 +570,9 @@ export function ProjectConsole({request}:{request:ProjectClient}) {
         Go to feature editor
       </FormButton>}
       <ProjectMap detail={view.detail} send={send} focusEditor={()=>document.getElementById(editorId)?.focus()}/>
-      {!view.detail.target && <RecentWork detail={view.detail}/>}
+      {!view.detail.target && <RecentWork detail={view.detail}>
+        <FindWorkReceipt detail={view.detail} busy={busy} reply={receipt} send={send} clear={()=>setReceipt(undefined)}/>
+      </RecentWork>}
       {view.detail.controls && <OwnerSettings editorId={editorId} detail={view.detail} controls={view.detail.controls} change={command=>send({
         action:"manage",project:view.detail.project,generation:view.detail.controls!.generation,command
       })}/>}
