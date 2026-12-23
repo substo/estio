@@ -6,7 +6,9 @@ DearBuild helps a team explain a decision once. A later agent can find the goal,
 
 ## Candidate checkpoint · 23 December 2026
 
-The local candidate uses [Astra 6.3 high for intake and planning](2026-12-21-dearbuild/implementation-progress.md#planning-and-implementation-models) by default. Each implementation step gets a separate model recommendation based on difficulty. Saved settings take priority.
+The [accepted release](2026-12-23-dearbuild/astra-release.md) uses [Astra 6.3 High for intake and planning](2026-12-21-dearbuild/implementation-progress.md#planning-and-implementation-models) by default. Each implementation step gets a separate model recommendation based on difficulty. Saved settings take priority.
+
+The [local review controls](2026-12-23-dearbuild/one-plan-models.md) let the owner change the model for any proposed step or verification before approval. This change awaits release.
 
 The [Astra question check](2026-12-21-dearbuild/full-application.md#astra-questions-and-existing-history--23-december-2026) verified a separate permission for ordinary questions. The web service and Mac must both opt in. The original conversation policy stays unchanged.
 
@@ -134,7 +136,7 @@ The [duplicate task checks](2026-12-21-dearbuild/task-questions.md#repeated-task
 
 The [combined local rehearsal](2026-12-21-dearbuild/full-application.md#latest-release-and-full-access--22-december-2026) verified the Home shortcut and relay changes together. The verified task remains on its own unpublished branch.
 
-The [accepted web release](current-status.md) is `65b51f712`. The Mac relay runs the model readback fix from `3b5350792` with the existing Full access grant. The table separates local checks from remaining production tests. Keep each optional capability closed until it passes its own acceptance.
+The [accepted web release](current-status.md) and Mac relay use `2730d79e1`. The existing Full access grant remains in effect. The table separates local checks from remaining production tests. Keep each optional capability closed until it passes its own acceptance.
 
 | Owner outcome | Candidate evidence | Next proof |
 | --- | --- | --- |

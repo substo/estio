@@ -2,9 +2,15 @@
 
 Updated 2026-11-08. This is the task/status source of truth; [architecture and decisions](how-the-app-works.md) owns product rules. Historical checkpoints do not override this page.
 
-## DearBuild owner workflow (22 December 2026, production)
+## DearBuild owner workflow (23 December 2026, production)
 
-The Mac now runs the relay fix from `3b5350792` with the existing grant. [One replacement Full access task](2026-12-21-dearbuild/relay-rollout.md#full-access-verification) completed planning, implementation and verification in one T3 thread. Signed-in Work showed the **Latest release** shortcut as a local commit, `a2b2652f4`. Verification passed. The task stopped before push. The original conversation still shows uncertain delivery and was left untouched.
+The keeper accepted [`2730d79e1` on green](2026-12-23-dearbuild/astra-release.md). The web service and Mac relay now use Astra 6.3 High by default for new questions and plans. Existing conversations retain their settings. The planner recommends a model for each step. The previous Full access grant remains in effect for new tasks.
+
+The four migrations completed. The keeper verified the backup, both health samples and the retirement of blue. The relay reported all six reasoning options. The release check sent no live model request.
+
+## DearBuild owner workflow (22 December 2026, previous release)
+
+The Mac ran the relay fix from `3b5350792` with the existing grant. [One replacement Full access task](2026-12-21-dearbuild/relay-rollout.md#full-access-verification) completed planning, implementation and verification in one T3 thread. Signed-in Work showed the **Latest release** shortcut as a local commit, `a2b2652f4`. Verification passed. The task stopped before push. The original conversation still shows uncertain delivery and was left untouched.
 
 The release keeper accepted `65b51f712` on blue with build `vbw14fJa2_IvLC0omkt26`. Green retired. Both health samples passed. No migrations were pending or unfinished. A signed-in check at 390 and 1280 CSS pixels found the Estio review once under **Home → Needs you**. Opening it kept automatic push off. The check sent no prompt and made no approval.
 
