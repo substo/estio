@@ -41,7 +41,11 @@ test("Built Estio accepts the planner heartbeat and keeps the owner workspace pr
     assert.deepEqual(JSON.parse(reply.data),{error:"Ask AI unavailable"});
   }
   assert.equal(await db.buildChatTurn.count(),0);
-  const graph = await visit("/api/build/owner-panels?view=architecture", site);
+  const graphUrl = "/api/build/owner-panels?view=architecture";
+  const navigation = await visit(graphUrl,site);
+  assert.equal(navigation.status,307,"anonymous HTML navigation redirects to sign in");
+  assert.doesNotMatch(navigation.data,/architecture-source|library-import-form/);
+  const graph = await visit(graphUrl,site,undefined,{...access,accept:"*/*"});
   assert.equal(graph.status,403,"anonymous source graph");
   assert.match(graph.cache ?? "",/no-store/);
   assert.deepEqual(JSON.parse(graph.data), {error:"Forbidden"});
