@@ -154,6 +154,51 @@ with socket.socket(fileno=3) as control, socket.socket(fileno=4) as server:
             self.assertEqual(replacement.getsockname(), address)
             replacement.listen()
 
+    def check_closed(self, *, output="checked", change=None, samples=("t","t")):
+        self.listener.write_text("""
+import json, socket, sys
+assert sys.argv[1:] == ['3002','--check-closed']
+with socket.socket(fileno=3) as control, socket.socket(fileno=4) as unused:
+    assert unused.family == socket.AF_UNIX and not unused.getsockname()
+    envelope = control.makefile("rb").read()
+    assert b"independent-review" not in envelope
+    route = json.loads(envelope)
+    assert set(route) == {"revision", "slot", "buildId", "at", "fingerprint"}
+    assert route["slot"] == "green"
+print(%r)
+""" % output)
+        digest = hashlib.sha256(self.listener.read_bytes()).hexdigest()
+        replies = list(samples)
+        def query(role, statement):
+            self.assertEqual((role, statement), (operator["READER"], operator["CHECK"]))
+            result = replies.pop(0)
+            if change and not replies:
+                change()
+            return result
+        token = "independent-review"
+        with self.fixture.hold(token, self.revision), session["bind_local"](session["PRIVATE_REVIEW_PORT"]) as bound:
+            session["check_closed"](operator, self.root, self.revision, "3002",
+                lambda: self.fixture.guard.check(token, self.revision), query, bound, self.files,
+                Path(sys.executable), self.listener, digest, os.getuid(), os.getgid())
+            with socket.socket() as test:
+                test.settimeout(1)
+                self.assertNotEqual(test.connect_ex(bound.getsockname()), 0)
+            self.assertEqual(replies, [])
+
+    def test_check_closed_requires_an_exact_acknowledgement_and_no_listener(self):
+        self.check_closed()
+        for output in ("", "ready", "checked\nextra"):
+            with self.assertRaises(RuntimeError):
+                self.check_closed(output=output)
+
+    def test_check_closed_requires_continuous_closure_and_the_original_release(self):
+        for samples in (("f",), ("t","f")):
+            with self.assertRaises(RuntimeError):
+                self.check_closed(samples=samples)
+        marker = self.fixture.build / "estio-published"
+        with self.assertRaises(RuntimeError):
+            self.check_closed(change=lambda: marker.write_text("0"*40 + "\n"))
+
     def test_bind_conflict_leaves_other_service_intact(self):
         with session["bind_local"](0) as active:
             active.listen()

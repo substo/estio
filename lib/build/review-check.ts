@@ -9,7 +9,7 @@ import type { Publication } from "./release-publication";
 import { reviewDatabase } from "./review-database";
 import { readReviewPublication } from "./review-publication-admission";
 
-type Pending = { challenge: string; valid: (p: Publication) => boolean; used: boolean };
+type Pending = { challenge: string; closed: boolean; valid: (p: Publication) => boolean; used: boolean };
 const name = Symbol.for("estio.review.check.v1");
 const shared = globalThis as typeof globalThis & { [name]?: AsyncLocalStorage<Pending | null> };
 const local = shared[name] ??= new AsyncLocalStorage<Pending | null>();
@@ -31,7 +31,9 @@ export function checkObserver(key: KeyObject, loaded: (p: Publication, port: Web
       if (fields.get("host") !== "estio.co" || fields.get("connection") !== "close" ||
           fields.get("cache-control") !== "no-store" || !fields.has(checkHeader)) return;
       const now = Date.now();
-      const challenge = verifyCheck(key, port, fields.get(checkHeader)!, now);
+      const token = fields.get(checkHeader)!;
+      const closed = token.startsWith("closed.");
+      const challenge = verifyCheck(key, port, closed ? token.slice(7) : token, now, closed);
       if (!challenge) return;
       for (const [id, expires] of seen) if (now > expires) seen.delete(id);
       if (seen.has(challenge) || seen.size >= 128) return;
@@ -39,7 +41,7 @@ export function checkObserver(key: KeyObject, loaded: (p: Publication, port: Web
       delete req.headers[checkHeader];
       const index = rawHeaders.findIndex((v,i) => !(i%2) && v.toLowerCase() === checkHeader);
       rawHeaders.splice(index, 2);
-      local.enterWith({ challenge, used: false, valid: p => loaded(p, port) &&
+      local.enterWith({ challenge, closed, used: false, valid: p => loaded(p, port) &&
         !req.aborted && !socket.destroyed && res.socket === socket && !res.headersSent });
     } catch { /* Ordinary version responses remain available. */ }
   };
@@ -52,10 +54,23 @@ export async function reviewCheckReceipt(buildId: string | null) {
   try {
     const [row] = await reviewDatabase().$queryRaw<{ ready: boolean }[]>`SELECT review_access.ready() AS ready`;
     if (row?.ready !== true) return;
-    const gate = await readReviewPublication(async () => {
-      const local = await readLocalReleaseEvidence();
-      return local.status === "local-match" ? local.current : null;
-    });
+    const serving = async () => {
+      const evidence = await readLocalReleaseEvidence();
+      return evidence.status === "local-match" ? evidence.current : null;
+    };
+    if (check.closed) {
+      // Only a successful query can report a closed gate. A missing grant,
+      // connection failure or stale artifact cannot produce a receipt.
+      const [row] = await reviewDatabase().$queryRaw<{ closed: boolean }[]>`
+        SELECT review_admission.sample(true) IS NULL AS closed`;
+      if (row?.closed !== true) return;
+      const current = await serving();
+      if (current && current.buildId === buildId && check.valid(current) &&
+          ownerReviewEnabled() && recentCheck(check.challenge, Date.now()))
+        return checkReceipt(check.challenge, "closed", current);
+      return;
+    }
+    const gate = await readReviewPublication(serving);
     if (gate && gate.serving.buildId === buildId && check.valid(gate.serving) &&
         ownerReviewEnabled() && recentCheck(check.challenge, Date.now()))
       return checkReceipt(check.challenge, gate.generation, gate.serving);

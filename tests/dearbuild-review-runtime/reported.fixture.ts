@@ -1,3 +1,5 @@
+import assert from "node:assert/strict";
+import { checkClosedWeb } from "../../scripts/build/review-check";
 import { generateKeyPairSync, randomBytes } from "node:crypto";
 import { rmSync, existsSync } from "node:fs";
 import { setTimeout as wait } from "node:timers/promises";
@@ -50,6 +52,13 @@ export async function startReported(t: TestContext, runtime: Awaited<ReturnType<
     process.env.REVIEW_BROWSER_SIGNED === "1" ? "default" : "127.0.0.1",
   );
   for (let attempts = 0; attempts < 100 && !existsSync(startup); attempts++) await wait(50);
+  if (process.env.REVIEW_BROWSER_SIGNED === "1") {
+    // Observe the running process using only the signed nonce. The operator
+    // must not open even a disposable gate based on startup.json alone.
+    const {at,buildId,fingerprint,revision,slot} = publication;
+    const frame = JSON.stringify({at,buildId,fingerprint,revision,slot}) + "\n";
+    assert.equal(await checkClosedWeb(frame, port, privateKey), true);
+  }
   const generation = await open(ticket);
   return { publication, generation, privateKey, close };
 }

@@ -1,21 +1,35 @@
 import { randomBytes, sign, type KeyObject } from "node:crypto";
 import { get } from "node:http";
 import { checkHeader, checkMessage, checkReceipt, receiptHeader, recentCheck, type WebPort } from "../../lib/auth/review-check";
+import { publication, type Publication } from "../../lib/build/release-publication";
 import { destination } from "./review-wire";
 
 // Only the supervisor can request this probe. Never forward a browser request,
 // follow a redirect or pass any part of the private operator frame to Next.
 export async function checkServingWeb(line: string, port: WebPort, key: KeyObject) {
   const { generation, routed } = destination(line, port);
+  return probe(port, key, generation, routed);
+}
+
+export async function checkClosedWeb(line: string, port: WebPort, key: KeyObject) {
+  const routed = publication.parse(JSON.parse(line));
+  const {at,buildId,fingerprint,revision,slot} = routed;
+  if (line !== JSON.stringify({at,buildId,fingerprint,revision,slot}) + "\n" ||
+      (slot === "blue" ? 3001 : 3002) !== port) return false;
+  return probe(port, key, "closed", routed);
+}
+
+async function probe(port: WebPort, key: KeyObject, generation: string, routed: Publication) {
+  const closed = generation === "closed";
   const challenge = Date.now() + "." + randomBytes(16).toString("hex");
-  const signature = sign(null, checkMessage(port, challenge), key).toString("base64url");
+  const signature = sign(null, checkMessage(port, challenge, closed), key).toString("base64url");
   const receipt = checkReceipt(challenge, generation, routed);
   const signal = AbortSignal.timeout(8000);
   return new Promise<boolean>(resolve => {
     const req = get({
       host: "127.0.0.1", port, agent: false, signal, path: "/api/version",
       headers: { host: "estio.co", connection: "close", "cache-control": "no-store",
-        [checkHeader]: challenge + "." + signature },
+        [checkHeader]: (closed ? "closed." : "") + challenge + "." + signature },
     }, reply => {
       reply.on("error", () => resolve(false));
       const reject = () => { resolve(false); reply.destroy(); };

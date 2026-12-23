@@ -83,7 +83,7 @@ os.execv(sys.argv[6],sys.argv[6:])
 """
 
 
-def start_listener(wire, listener, files, node, bundle, slot, uid, gid):
+def start_listener(wire, listener, files, node, bundle, slot, uid, gid, *, check_only=False):
     require(uid > 0 and gid > 0 and len(files) == 3)
     credentials = {}
     if os.geteuid() == 0:
@@ -97,8 +97,10 @@ def start_listener(wire, listener, files, node, bundle, slot, uid, gid):
             high = fcntl.fcntl(fd, fcntl.F_DUPFD_CLOEXEC, 10)
             stack.callback(os.close, high)
             sources.append(high)
-        return subprocess.Popen([sys.executable, "-IBS", "-c", BOOT, *map(str,sources), node, bundle, slot],
-                                stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd="/", env={},
+        mode = ["--check-closed"] if check_only else []
+        return subprocess.Popen([sys.executable, "-IBS", "-c", BOOT, *map(str,sources), node, bundle, slot, *mode],
+                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE if check_only else None,
+                                stderr=subprocess.DEVNULL, cwd="/", env={},
                                 start_new_session=True, pass_fds=sources, umask=0o077, **credentials)
 
 
@@ -143,12 +145,54 @@ def supervise(operator, root, revision, slot, lease, query, listener, files,
         require(child.returncode == 0)
 
 
+def check_closed(operator, root, revision, slot, lease, query, listener, files,
+                 node, bundle, digest, uid, gid):
+    """Observe the private destination under the lease without accepting a connection."""
+    require(slot in SLOTS and listener.getsockname() == ("127.0.0.1", PRIVATE_REVIEW_PORT))
+    # Darwin exposes the constant but rejects this option. The installed
+    # supervisor is Linux-only. The Mac fixture checks connection refusal.
+    if sys.platform != "darwin":
+        require(listener.getsockopt(socket.SOL_SOCKET, socket.SO_ACCEPTCONN) == 0)
+    require(node.is_absolute() and bundle.is_absolute() and not bundle.is_symlink())
+    require(re.fullmatch("[0-9a-f]{64}", digest) and hashlib.sha256(bundle.read_bytes()).hexdigest() == digest)
+
+    def sample():
+        lease()
+        result = operator["_destination"](root, revision)
+        require(result[0]["slot"] == SLOTS[slot])
+        require(query(operator["READER"], operator["CHECK"]) == "t")
+        require(operator["_destination"](root, revision) == result)
+        lease()
+        return result
+
+    before = sample()
+    peer, wire = socket.socketpair()
+    # Keep the actual bound descriptor in the operator. Supply a disconnected
+    # socket in its place so even a mismatched bundle cannot use the port.
+    with peer, wire, socket.socket(socket.AF_UNIX) as unused:
+        child = start_listener(wire, unused, files, node, bundle, slot, uid, gid, check_only=True)
+        try:
+            wire.close()
+            peer.settimeout(3)
+            peer.sendall((json.dumps(before[0], separators=(",", ":"), sort_keys=True) + "\n").encode("ascii"))
+            peer.shutdown(socket.SHUT_WR)
+            output, _ = child.communicate(timeout=15)
+            require(child.returncode == 0 and output == b"checked\n")
+        finally:
+            if child.poll() is None:
+                child.kill()
+                child.wait()
+            child.stdout.close()
+    require(sample() == before)
+
+
 def main():
+    check_only = len(sys.argv) == 5 and sys.argv[4] == "--check-closed"
     require(sys.platform == "linux" and os.getuid() == os.geteuid() == 0 and
-            sys.flags.isolated and sys.flags.no_site and len(sys.argv) == 4)
+            sys.flags.isolated and sys.flags.no_site and (len(sys.argv) == 4 or check_only))
     os.umask(0o077)
     resource.setrlimit(resource.RLIMIT_CORE, (0,0))
-    revision, slot, digest = sys.argv[1:]
+    revision, slot, digest = sys.argv[1:4]
     # Keep the lease and the listener's readiness line on separate anonymous pipes.
     require(private_pipe(0, os.O_RDONLY) != private_pipe(1, os.O_WRONLY))
     line = sys.stdin.buffer.readline(130)
@@ -172,9 +216,14 @@ def main():
             signal.signal(sig, withdraw)
 
     with bind_local(PRIVATE_REVIEW_PORT) as listener:
-        supervise(operator, Path("/home/martin"), revision, slot,
-                  lambda: installed_guard.check(token, revision), operator["production_query"],
-                  listener, files, node, BUNDLE, digest, account.pw_uid, account.pw_gid, stop_with_operator)
+        args = (operator, Path("/home/martin"), revision, slot,
+                lambda: installed_guard.check(token, revision), operator["production_query"],
+                listener, files, node, BUNDLE, digest, account.pw_uid, account.pw_gid)
+        if check_only:
+            check_closed(*args)
+            print("checked", flush=True)
+        else:
+            supervise(*args, stop_with_operator)
 
 
 if __name__ == "__main__":

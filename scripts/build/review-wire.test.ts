@@ -118,6 +118,7 @@ test("the private web check has a separate purpose, short lifetime and exact slo
   assert.equal(verifyCheck(verifier, 3001, proof, now - 1), undefined);
   assert.equal(verifyCheck(verifier, 3001, proof, now + 10001), undefined);
   assert.equal(verifyCheck(verifier, 3002, proof, now), undefined);
+  assert.equal(verifyCheck(verifier, 3001, proof, now, true), undefined);
   assert.equal(verifyCheck(verifier, 3001, proof + "=", now), undefined);
   assert.equal(verifyWire(verifier, proof, rawHeaders, "GET https://estio.co/dearbuild", 3001, now), null);
   const receipt = checkReceipt(challenge, route.generation, route.routed);

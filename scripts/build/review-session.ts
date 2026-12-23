@@ -5,6 +5,7 @@ import { createPrivateKey, X509Certificate } from "node:crypto";
 import { once } from "node:events";
 import { closeSync, fstatSync, readSync } from "node:fs";
 import { Socket } from "node:net";
+import { checkClosedWeb } from "./review-check";
 import { createReviewListener } from "./review-listener";
 import { privateReviewPort } from "./review-wire";
 import { supervisedReview } from "./review-supervisor";
@@ -26,7 +27,8 @@ function material(fd: number) {
 
 async function serve() {
   const slot = process.argv[2];
-  requireInput(process.getuid?.() && process.argv.length === 3 && (slot === "3001" || slot === "3002"));
+  const checkOnly = process.argv.length === 4 && process.argv[3] === "--check-closed";
+  requireInput(process.getuid?.() && (process.argv.length === 3 || checkOnly) && (slot === "3001" || slot === "3002"));
   requireInput(fstatSync(3).isSocket() && fstatSync(4).isSocket());
   const control = new Socket({ fd: 3, readable: true, writable: true });
   requireInput(!control.remoteFamily && !control.localAddress);
@@ -41,7 +43,24 @@ async function serve() {
   const key = material(6);
   requireInput(leaf.checkPrivateKey(createPrivateKey(key)));
 
-  const route = supervisedReview(control, slot === "3001" ? 3001 : 3002, signer, "private");
+  const port = slot === "3001" ? 3001 : 3002;
+  if (checkOnly) {
+    // The operator owns the bound socket throughout this check. No listen(),
+    // HTTP forwarding or operator opening is possible in this process.
+    closeSync(4);
+    key.fill(0);
+    control.setTimeout(5000, () => control.destroy());
+    let line = "";
+    for await (const bytes of control) {
+      requireInput(Buffer.isBuffer(bytes) && line.length + bytes.length <= 1024);
+      line += bytes.toString("latin1");
+    }
+    requireInput(await checkClosedWeb(line, port, signer));
+    requireInput(Date.now() < Date.parse(leaf.validTo));
+    process.stdout.write("checked\n");
+    return;
+  }
+  const route = supervisedReview(control, port, signer, "private");
   const listener = createReviewListener({ cert, key }, route, "private");
   key.fill(0);
   const { server } = listener;

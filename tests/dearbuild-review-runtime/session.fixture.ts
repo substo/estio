@@ -103,6 +103,13 @@ export async function verifySession(t: TestContext, runtime: Runtime, slot: Slot
     assert.ok(port > 1024 && port <= 65535);
     assert.equal(port === privateReviewPort, scenario !== "port");
     const status = await lines.next();
+    if (scenario === "check-closed") {
+      assert.equal(status.value, "checked");
+      assert.deepEqual(await exit, [0, null]);
+      assert.equal((await lines.next()).done, true);
+      assert.equal(errors, 0);
+      return;
+    }
     if (scenario !== "valid" && scenario !== "drain" && scenario !== "revoke") {
       if (!status.done) {
         operator.kill("SIGUSR1");
@@ -132,6 +139,9 @@ export async function verifySession(t: TestContext, runtime: Runtime, slot: Slot
     finally { chmodSync(cert, 0o600); }
   });
 
+  await t.test("the closed check refuses an already open gate", async () => {
+    await launch("check-open");
+  });
   const session = await launch("valid");
   assert.ok(session);
   const { browser } = await connectBrowser(t, fixture, { port: session.port, ca: readFileSync(cert) });
@@ -176,6 +186,17 @@ export async function verifySession(t: TestContext, runtime: Runtime, slot: Slot
     assert.ok(replacement);
     await close();
     await replacement.withdraw();
+  });
+  await t.test("the private operator verifies the serving process before opening without changing admission", async () => {
+    const snapshot = () => runtime.sql("-Atc",
+      "SELECT xmin::text, generation IS NULL, challenge IS NOT NULL FROM review_admission.gate").toString().trim();
+    const closed = snapshot();
+    assert.match(closed, /^\d+\|t\|t$/);
+    await launch("check-wrong-signer");
+    await launch("check-closed");
+    assert.equal(snapshot(), closed);
+    const socket = createConnection(privateReviewPort, "127.0.0.1");
+    await assert.rejects(once(socket, "connect"), { code: "ECONNREFUSED" });
   });
   assert.equal(await db.buildReviewNote.count(), before + 1);
   runtime.assertNoWork();

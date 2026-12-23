@@ -18,12 +18,13 @@ observations = []
 
 
 def query(role, statement):
-    assert role == "estio_review_app" and statement == "SELECT review_admission.sample(false)"
+    assert role == "estio_review_app"
+    assert statement in ("SELECT review_admission.sample(false)", operator["CHECK"])
     sample = subprocess.check_output([psql, "-XwAt", "-h", directory, "-p", "55439",
                                       "-U", role, "-d", "postgres", "-c", statement],
                                      env={}, timeout=5, text=True)
     observations.append(bool(sample.strip()))
-    return sample
+    return sample.strip()
 
 
 supervisor = runpy.run_path("scripts/review-session.py")
@@ -36,7 +37,7 @@ if scenario == "slot":
 if scenario == "key":
     files[-1] = files[-2]
 
-if scenario == "unenrolled signer":
+if scenario in ("unenrolled signer", "check-wrong-signer"):
     files[-1] = Path(root) / "other.der"
 
 # Preload the same offline connection guard without editing the session bundle.
@@ -54,9 +55,15 @@ def on_start(withdraw):
 
 
 try:
-    supervisor["supervise"](operator, Path(root).parent, revision, slot, lambda: None, query,
-                            listener, files, Path(node), wrapper, hashlib.sha256(wrapper.read_bytes()).hexdigest(),
-                            os.getuid(), os.getgid(), on_start)
+    args = (operator, Path(root).parent, revision, slot, lambda: None, query,
+            listener, files, Path(node), wrapper, hashlib.sha256(wrapper.read_bytes()).hexdigest(),
+            os.getuid(), os.getgid())
+    if scenario.startswith("check-"):
+        with listener:
+            supervisor["check_closed"](*args)
+        print("checked", flush=True)
+    else:
+        supervisor["supervise"](*args, on_start)
 except (RuntimeError, ValueError, OSError):
     if scenario == "drain" and len(observations) >= 3 and observations[0] and not observations[-1]:
         sys.exit(0)

@@ -8,8 +8,8 @@ export const checkHeader = "x-estio-review-check";
 export const receiptHeader = "x-estio-review-ready";
 export type WebPort = 3001 | 3002;
 
-export function checkMessage(port: WebPort, challenge: string) {
-  return Buffer.from(`estio.library.check.v1\0GET /api/version\0${port}\0${challenge}`, "ascii");
+export function checkMessage(port: WebPort, challenge: string, closed = false) {
+  return Buffer.from(`estio.library.${closed ? "closed" : "check"}.v1\0GET /api/version\0${port}\0${challenge}`, "ascii");
 }
 
 export function recentCheck(challenge: string, now: number) {
@@ -18,12 +18,12 @@ export function recentCheck(challenge: string, now: number) {
   return age >= 0 && age <= 10000;
 }
 
-export function verifyCheck(key: KeyObject, port: WebPort, token: string, now: number) {
+export function verifyCheck(key: KeyObject, port: WebPort, token: string, now: number, closed = false) {
   const challenge = token.slice(0, 46);
   if (!recentCheck(challenge, now) || token[46] !== "." || token.length !== 133) return;
   const signature = Buffer.from(token.slice(47), "base64url");
   if (signature.length === 64 && signature.toString("base64url") === token.slice(47) &&
-      verify(null, checkMessage(port, challenge), key, signature)) return challenge;
+      verify(null, checkMessage(port, challenge, closed), key, signature)) return challenge;
 }
 
 // Compare independently observed data. The response exposes no generation,
