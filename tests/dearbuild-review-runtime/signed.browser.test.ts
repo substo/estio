@@ -367,7 +367,7 @@ test("signed browser Review through stock Next", async (t) => {
           await page.keyboard.press("Escape");
           await dialog.waitFor({state:"hidden"});
           assert.equal(await db.buildReviewNote.count(),before);
-          assert.equal(await db.buildChatTurn.count(),0);
+          runtime.assertNoWork();
           assert.deepEqual(events.filter(e=>e.startsWith("visit ")),["visit none"]);
         } finally { await page.close(); }
       });
@@ -586,17 +586,7 @@ test("signed browser Review through stock Next", async (t) => {
         }
       });
       assert.deepEqual(await db.buildReviewNote.findFirst({ where: { eventId: original.eventId } }), original);
-      assert.deepEqual(
-        await Promise.all([
-          db.buildJob.count(),
-          db.buildTalk.count(),
-          db.buildMemoryEvent.count(),
-          db.buildReviewNoteAssociation.count(),
-          db.buildReviewGuidanceConsent.count(),
-          db.buildRoutingInbox.count(),
-        ]),
-        Array(6).fill(0),
-      );
+      runtime.assertNoWork();
       assert.equal(events.filter(e => e === "ingress rejected").length, 1);
       assert.ok(!events.some((e) => e.startsWith("Page error")));
       assert.equal(snapshot(), initial);

@@ -6,7 +6,7 @@ import { Prisma, type ContactAccessScope, type UserRole } from "@prisma/client";
 import { cookies, headers } from "next/headers";
 import { z } from "zod";
 import { ACTIVE_LOCATION_COOKIE } from "../auth/active-location";
-import { reportHeader, reviewEnabled, reviewInput, sameReviewHeaders } from "../auth/dearbuild-review-http";
+import { reportHeader, reportedReviewMode, reviewEnabled, reviewInput, sameReviewHeaders } from "../auth/dearbuild-review-http";
 import { getHostBrandConfig, resolveHostBrand } from "../auth/host-brand";
 import { resolveTenantContext } from "../auth/tenant-context";
 import { reviewDatabase } from "./review-database";
@@ -172,6 +172,10 @@ export async function checkReviewHostAccess(userId: string, locationId: string, 
   const studio = await studioContext(actor, locationId);
   requireReview(renderedRole === undefined || studio.role === renderedRole);
   const scope = { actor, locationId, target: pilot, ...studio };
+  if (reportedReviewMode() === "reported") {
+    const [row] = await reviewDatabase().$queryRaw<{ ready: boolean }[]>`SELECT review_access.ready() AS ready`;
+    requireReview(row?.ready === true);
+  }
   const initial = await authorityRows(reviewDatabase(), scope, "host");
   await checkOperator(reviewDatabase(), actor, "before");
   sameRows(initial, await authorityRows(reviewDatabase(), scope, "host"));
@@ -179,7 +183,17 @@ export async function checkReviewHostAccess(userId: string, locationId: string, 
 
 async function verifyRows(tx: Prisma.TransactionClient, binding: TicketBinding, lock: boolean,
   accessMode: "read" | "write") {
-  const phase = lock ? "lock" : "before";
+  // Reported sessions use a restricted login. Lock first, then repeat
+  // both full reads in fresh snapshots on this same transaction. Missing
+  // operator installation or authorization must never fall back to SQL locks.
+  const restricted = lock && reportedReviewMode() === "reported";
+  if (restricted) {
+    const [row] = await tx.$queryRaw<{ locked: boolean }[]>`
+      SELECT review_access.lock_authority(${binding.actor.internalUserId}, ${binding.actor.clerkUserId},
+        ${binding.locationId}, ${binding.access === "member"}) AS locked`;
+    requireReview(row?.locked === true);
+  }
+  const phase = lock && !restricted ? "lock" : "before";
   await checkOperator(tx, binding.actor, phase);
   sameRows(binding, await authorityRows(tx, binding, phase, accessMode));
   // A missing tombstone cannot be row-locked. Share the profile deletion

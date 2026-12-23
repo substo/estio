@@ -8,7 +8,7 @@ import test from "node:test";
 import { PrismaClient, type Prisma } from "@prisma/client";
 import { launchHeader } from "../auth/dearbuild-review-http";
 import type { Publication } from "./release-publication";
-import { body, locationId, member, origin, reviewFixture } from "./review-authority.test.fixture";
+import { body, installReviewLocks, locationId, member, origin, reviewFixture, team } from "./review-authority.test.fixture";
 import { reportHeader } from "../auth/dearbuild-review-http";
 import { webFixture } from "./serving-review-evidence.test.fixture";
 
@@ -24,7 +24,7 @@ const proofHeader = "x-dearbuild-review-proof";
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 const random = () => randomBytes(32).toString("hex");
 test("the actual page and POST require a signed request for this release", { skip: !bin }, async t => {
-  const { sql, url, request, ambient } = await reviewFixture(t, bin!, "admission");
+  const { sql, url, request, ambient, blocked } = await reviewFixture(t, bin!, "reported");
   const web = await webFixture(t);
   const enabled = "DEARBUILD_REVIEW_ENABLED", previous = process.env[enabled];
   t.after(() => { if (previous === undefined) delete process.env[enabled]; else process.env[enabled] = previous; });
@@ -39,11 +39,14 @@ test("the actual page and POST require a signed request for this release", { ski
   }
   run(`${member}; GRANT USAGE ON SCHEMA studio TO estio_review_app;
     GRANT SELECT ON studio.platform_profile_deletions, "Location", "UserLocationRole", "_LocationToUser" TO estio_review_app;
-    GRANT UPDATE ON "Location" TO estio_review_app;
     GRANT USAGE ON SCHEMA review_admission TO estio_review_app, estio_review_operator;
     GRANT EXECUTE ON FUNCTION review_admission.sample(boolean) TO estio_review_app;
     GRANT EXECUTE ON FUNCTION review_admission.claim_ingress(text,text,bigint) TO estio_review_app;
     GRANT EXECUTE ON FUNCTION review_admission.close_gate(), review_admission.open_gate(uuid,text) TO estio_review_operator`);
+  run(`GRANT USAGE ON SCHEMA studio TO serving;
+    GRANT SELECT ON studio.platform_profile_deletions, "Location", "UserLocationRole", "_LocationToUser" TO serving;
+    REVOKE ALL ON "BuildReviewLaunch","BuildReviewTicket","BuildReviewNote" FROM serving`);
+  installReviewLocks(sql);
   const operator = new PrismaClient({ datasourceUrl: url.replace("estio_review_app@", "estio_review_operator@") });
   t.after(() => operator.$disconnect());
   const close = async (tx: Prisma.TransactionClient = operator) =>
@@ -190,6 +193,80 @@ test("the actual page and POST require a signed request for this release", { ski
     incoming("open","");
     assert.equal(await reportedDocument({path:"/dearbuild",searchParams:{}}),null);
     run(`GRANT EXECUTE ON FUNCTION ${claim} TO estio_review_app`);
+  });
+  await t.test("the Review login can lock the actual access path but cannot edit its authorization", async () => {
+    const client = reviewDatabase();
+    const hold = async (tx: Prisma.TransactionClient, byTeam: boolean, clerk = "clerk", location = locationId) => {
+      const [row] = await tx.$queryRaw<{ locked: boolean }[]>`
+        SELECT review_access.lock_authority('private-admin', ${clerk}, ${location}, ${byTeam}) AS locked`;
+      return row.locked;
+    };
+    const tables = ['"User"', '"BuildProjectMember"', '"BuildOrigin"', '"BuildEdition"', '"Location"',
+      '"UserLocationRole"', '"_LocationToUser"'];
+    for (const table of tables) {
+      assert.equal(run(`SELECT has_any_column_privilege('estio_review_app','${table}','INSERT,UPDATE')
+        OR has_table_privilege('estio_review_app','${table}','DELETE,TRUNCATE,TRIGGER')`), "f");
+    }
+    await assert.rejects(client.$executeRaw`UPDATE "User" SET "platformRole"='STANDARD'`, /permission denied/);
+    await assert.rejects(client.$executeRaw`UPDATE "Location" SET "isPlatformMaster"=false`, /permission denied/);
+    await assert.rejects(client.$queryRaw`SELECT phone FROM "User"`, /permission denied/);
+    await assert.rejects(client.$queryRaw`SELECT "isPlatformMaster" FROM "Location"`, /permission denied/);
+    await assert.rejects(client.$queryRaw`SELECT * FROM "BuildTalk"`, /permission denied/);
+    assert.equal(await hold(client, true), false);
+    assert.equal(await hold(client, false, "other"), false);
+    assert.equal(await hold(client, false, "clerk", "foreign"), false);
+    const check = (byTeam: boolean) => client.$transaction(async tx => {
+      assert.equal(await hold(tx, byTeam), true);
+      for (const table of tables.slice(0, byTeam ? 7 : 5)) {
+        const where = table === '"Location"' ? " WHERE id='private-location'" : "";
+        assert.throws(() => run(`SELECT 1 FROM ${table}${where} FOR UPDATE NOWAIT`), /could not obtain lock/);
+      }
+      if (!byTeam) assert.throws(() => run("SET lock_timeout='100ms'; " + team), /lock timeout/);
+    });
+    await check(false);
+    run(team);
+    assert.equal(await hold(client, false), false);
+    await check(true);
+    run('DELETE FROM "_LocationToUser"');
+    assert.equal(await hold(client, true), false);
+    assert.equal(await hold(client, false), false);
+    run('DELETE FROM "UserLocationRole"');
+    run('UPDATE "BuildProjectMember" SET "revokedAt"=now()');
+    assert.equal(await hold(client, false), false);
+    run('UPDATE "BuildProjectMember" SET "revokedAt"=NULL');
+  });
+  await t.test("missing lock access or excess authority rolls back the launch", async () => {
+    const attempt = () => post("begin", "library-v1:" + hash("library-v1:" + random()));
+    const operation = "review_access.lock_authority(text,text,text,boolean)";
+    const visible = async () => {
+      incoming("open","");
+      return !!await reportedDocument({path:"/dearbuild",searchParams:{}});
+    };
+    assert.equal(await visible(), true);
+    const before = run('SELECT count(*) FROM "BuildReviewLaunch"');
+    run(`REVOKE EXECUTE ON FUNCTION ${operation} FROM estio_review_app`);
+    assert.equal((await attempt()).status, 403);
+    assert.equal(await visible(), false);
+    run(`GRANT EXECUTE ON FUNCTION ${operation} TO estio_review_app`);
+    run('GRANT UPDATE ("role") ON "UserLocationRole" TO estio_review_app');
+    assert.equal((await attempt()).status, 403);
+    assert.equal(await visible(), false);
+    run('REVOKE UPDATE ("role") ON "UserLocationRole" FROM estio_review_app');
+    run(`GRANT EXECUTE ON FUNCTION ${operation} TO PUBLIC`);
+    assert.equal((await attempt()).status, 403);
+    assert.equal(await visible(), false);
+    run(`REVOKE EXECUTE ON FUNCTION ${operation} FROM PUBLIC`);
+    assert.equal(await visible(), true);
+    assert.equal(run('SELECT count(*) FROM "BuildReviewLaunch"'), before);
+  });
+  await t.test("replacing membership while the final lock waits rolls back an otherwise valid launch", async () => {
+    const before = run('SELECT count(*) FROM "BuildReviewLaunch"');
+    const response = await blocked('SELECT 1 FROM "BuildProjectMember" FOR UPDATE',
+      () => post("begin", "library-v1:" + hash("library-v1:" + random())), async tx => {
+        await tx.$executeRaw`UPDATE "BuildProjectMember" SET role=role WHERE "userId"='private-admin'`;
+      });
+    assert.equal(response.status, 403);
+    assert.equal(run('SELECT count(*) FROM "BuildReviewLaunch"'), before);
   });
   const seed=random(), commitment=hash("library-v1:"+seed), start="library-v1:"+commitment;
   await t.test("wrong original, changed bytes and stale generation deny Begin",async()=>{

@@ -4,7 +4,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFileSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
-import { member, reviewFixture } from "../../lib/build/review-authority.test.fixture";
+import { installReviewLocks, member, reviewFixture, team } from "../../lib/build/review-authority.test.fixture";
 import { publication as schemaPublication, type Publication } from "../../lib/build/release-publication";
 import { provisionGuidance, seedFeature } from "./signed-guidance.fixture";
 import { artifact, template } from "./artifact.fixture";
@@ -35,10 +35,11 @@ export async function setup(t: TestContext, browser: boolean | "reported" = fals
   sql("-c", member + `; UPDATE "BuildProjectMember" SET role='OWNER';
     GRANT USAGE ON SCHEMA studio TO estio_review_app;
     GRANT SELECT ON studio.platform_profile_deletions, "Location", "UserLocationRole", "_LocationToUser" TO estio_review_app;
-    GRANT UPDATE ON "Location" TO estio_review_app;
+    ${browser === "reported" ? "" : 'GRANT UPDATE ON "Location" TO estio_review_app;'}
     GRANT USAGE ON SCHEMA review_admission TO estio_review_app, estio_review_operator;
     GRANT EXECUTE ON FUNCTION review_admission.sample(boolean) TO estio_review_app;
     GRANT EXECUTE ON FUNCTION review_admission.close_gate(), review_admission.open_gate(uuid,text) TO estio_review_operator;`);
+  if (browser === "reported") installReviewLocks(sql);
   const feature = story ? await seedFeature(seed) : undefined;
   // Production Studio checks recovery on every access. Exercise the real empty-ledger branch.
   const ledger = readFileSync("prisma/migrations/20261219235000_knowledge_v2_erasure_ledger/migration.sql", "utf8");
@@ -83,6 +84,9 @@ export async function setup(t: TestContext, browser: boolean | "reported" = fals
   }
 
   async function prepare(port: Slot) {
+    // The second session uses an actual team assignment. The first uses
+    // platform authority, which has to exclude a concurrent team insertion.
+    if (process.env.REVIEW_SESSION_SIGNED === "1" && port === 3002) sql("-c", team);
     const ticket = await close();
     fixture.selectSlot(port);
     const publication: Publication = schemaPublication.parse({ revision: process.env.REVIEW_TREE, ...artifact(fixture.cwd),
@@ -114,5 +118,14 @@ export async function setup(t: TestContext, browser: boolean | "reported" = fals
     }
     return { publication, ticket, open, close };
   }
-  return { feature, guidance, fixture, db, sql, url:webUrl, ready, prepare };
+  // Read unrelated work counts as the disposable test operator. Do not
+  // grant the actual capture login access to chats or project memory.
+  function assertNoWork() {
+    const counts = sql("-Atc", `SELECT (SELECT count(*) FROM "BuildJob"), (SELECT count(*) FROM "BuildTalk"),
+      (SELECT count(*) FROM "BuildMemoryEvent"), (SELECT count(*) FROM "BuildReviewNoteAssociation"),
+      (SELECT count(*) FROM "BuildReviewGuidanceConsent"), (SELECT count(*) FROM "BuildRoutingInbox"),
+      (SELECT count(*) FROM "BuildChatTurn")`);
+    assert.equal(counts.toString().trim(), "0|0|0|0|0|0|0");
+  }
+  return { feature, guidance, fixture, db, sql, url:webUrl, ready, prepare, assertNoWork };
 }

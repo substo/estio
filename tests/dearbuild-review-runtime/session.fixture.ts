@@ -101,6 +101,5 @@ export async function verifySession(t: TestContext, runtime: Runtime, slot: Slot
     await replacement.withdraw();
   });
   assert.equal(await db.buildReviewNote.count(), before + 1);
-  assert.deepEqual(await Promise.all([db.buildJob.count(), db.buildTalk.count(), db.buildMemoryEvent.count(),
-    db.buildReviewNoteAssociation.count(), db.buildRoutingInbox.count()]), [0, 0, 0, 0, 0]);
+  runtime.assertNoWork();
 }

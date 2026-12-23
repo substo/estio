@@ -22,11 +22,7 @@ export async function provisionGuidance(t: TestContext, seed: Seed) {
   seed.sql("-c", "SET ROLE fixture_owner", "-f", "scripts/build/guidance-access.sql");
   seed.sql("-c", `GRANT EXECUTE ON FUNCTION guidance_evidence.lock_project(), guidance_evidence.lock_owner(text),
       guidance_evidence.receipt(uuid) TO estio_guidance_review;
-    REVOKE EXECUTE ON FUNCTION fixture_project(),fixture_owner_lock(text),fixture_receipt(uuid) FROM estio_guidance_review;
-    GRANT SELECT ON ALL TABLES IN SCHEMA public TO estio_review_app;
-    GRANT UPDATE ON "User","BuildProjectMember","BuildOrigin","BuildEdition" TO estio_review_app;
-    GRANT INSERT,DELETE,UPDATE ON "BuildReviewTicket","BuildReviewLaunch" TO estio_review_app;
-    GRANT INSERT ON "BuildReviewNote" TO estio_review_app;`);
+    REVOKE EXECUTE ON FUNCTION fixture_project(),fixture_owner_lock(text),fixture_receipt(uuid) FROM estio_guidance_review;`);
   const secret = () => randomBytes(32).toString("hex");
   const ring = (id: string) => ({ active: { id, hex: secret() }, verifyOnly: [] });
   async function checkIngress() {

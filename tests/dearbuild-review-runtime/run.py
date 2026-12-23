@@ -37,7 +37,7 @@ with tempfile.TemporaryDirectory(prefix="dearbuild-suite.", dir="/tmp") as direc
                                        "lib", "prisma", "middleware.ts", "app", "components", "tailwind.config.ts",
                                        "tests/dearbuild-ingress/delivery", "tests/dearbuild-picker/review-page-bundle.ts",
                                        "tsconfig.json", "package.json", "Caddyfile", "scripts/deploy-server-guard.py", "scripts/deploy-review-admission.py",
-                                       "scripts/review-session.py", "scripts/build", "utils"])
+                                       "scripts/review-session.py", "scripts/dearbuild-release-graph.cjs", "scripts/build", "utils"])
     subprocess.run(["tar", "-xf", "-", "-C", root], input=archive, check=True)
     os.chdir(root)
     mods = root / "node_modules"
@@ -103,7 +103,7 @@ with tempfile.TemporaryDirectory(prefix="dearbuild-suite.", dir="/tmp") as direc
 
     Path("focused.json").write_text('''{"extends":"./tsconfig.json","compilerOptions":{"strict":true,
       "incremental":false,"noEmit":true},"include":["tests/dearbuild-review-runtime/*.ts",
-      "lib/build/serving-review-evidence.db.test.ts","lib/build/review-publication-admission.db.test.ts",
+      "lib/build/reported-runtime.db.test.ts","lib/build/serving-review-evidence.db.test.ts","lib/build/review-publication-admission.db.test.ts",
       "middleware.ts","app/api/build/review/route.ts","app/api/build/product-memory/route.ts","scripts/build/review-forward.test.ts",
       "scripts/build/review-session.ts","scripts/build/review-wire.test.ts",
       "tests/dearbuild-ingress/delivery/reserved*.fixture.ts*","lib/ops/process-diagnostics.ts"]}''')
@@ -137,7 +137,7 @@ with tempfile.TemporaryDirectory(prefix="dearbuild-suite.", dir="/tmp") as direc
             check("/browser.test.ts")
         del env["REVIEW_BROWSER_SLOT"]
     if regressions or combined:
-        tests = ["serving-review-evidence.db", "review-publication-admission.db", "review-reserved-note.db",
+        tests = ["reported-runtime.db", "serving-review-evidence.db", "review-publication-admission.db", "review-reserved-note.db",
                  "review-launch.db", "review-launch-http.db", "review-document-binding.db", "review-grant.db",
                  "review-authority.db", "review-host-gate.db", "review-note-transaction.db", "review-note-storage.db",
                  "release-evidence"]

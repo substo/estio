@@ -28,8 +28,10 @@ function locationColumns() {
   }).join(",");
 }
 
-export async function reviewFixture(t: TestContext, bin: string, restrictedOwner: boolean | "admission" = false) {
-  const fixture = await buildTestDatabase(t, bin, restrictedOwner);
+export async function reviewFixture(t: TestContext, bin: string, restrictedOwner: boolean | "admission" | "reported" = false) {
+  const fixture = restrictedOwner === "reported"
+    ? await buildTestDatabase(t, bin, "admission", "serving")
+    : await buildTestDatabase(t, bin, restrictedOwner);
   const { sql } = fixture;
   const admin = await buildTestAdmin(t, fixture, "private-admin");
   const session = Object.assign(admin.session, { sessionId: "private-session", tokenType: "session_token", isAuthenticated: true });
@@ -99,4 +101,32 @@ export async function reviewFixture(t: TestContext, bin: string, restrictedOwner
 
   return { ...fixture, ...admin, blocked, session, request, select: (...ids: string[]) => { selected = ids; },
     ambient: () => ambient, authority: await import("./review-authority") };
+}
+
+// Simulate the separate operator installation after the synthetic account
+// and Location rows exist. Never give the Review login a write to either.
+export function installReviewLocks(sql: Awaited<ReturnType<typeof reviewFixture>>["sql"]) {
+  const operation = "review_access.lock_authority(text,text,text,boolean)";
+  sql("-c", `
+    ALTER DEFAULT PRIVILEGES FOR ROLE fixture_owner REVOKE EXECUTE ON FUNCTIONS FROM serving;
+    GRANT SELECT, UPDATE ON "Location", "UserLocationRole", "_LocationToUser" TO fixture_owner;
+    ALTER DEFAULT PRIVILEGES FOR ROLE fixture_owner REVOKE ALL ON TABLES FROM estio_review_app;
+    REVOKE ALL ON ALL TABLES IN SCHEMA public FROM estio_review_app;
+    GRANT SELECT (id,"authRealm","clerkId","platformRole",xmin) ON "User" TO estio_review_app;
+    GRANT SELECT (id,"authRealm","createdAt",xmin) ON "Location" TO estio_review_app;
+    GRANT SELECT ("projectId","userId",role,"revokedAt","reviewVersion",xmin) ON "BuildProjectMember" TO estio_review_app;
+    GRANT SELECT ("projectId",origin,"editionKey",environment,xmin) ON "BuildOrigin" TO estio_review_app;
+    GRANT SELECT ("projectId",key,xmin) ON "BuildEdition" TO estio_review_app;
+    GRANT SELECT (id,"userId","locationId",role,"contactAccessScope","createdAt",xmin) ON "UserLocationRole" TO estio_review_app;
+    GRANT SELECT ("A","B",xmin) ON "_LocationToUser" TO estio_review_app;
+    GRANT SELECT, INSERT, UPDATE, DELETE ON "BuildReviewTicket","BuildReviewLaunch" TO estio_review_app;
+    GRANT SELECT, INSERT ON "BuildReviewNote" TO estio_review_app;`);
+  sql("-c", "SET ROLE fixture_owner", "-f", "scripts/build/review-access.sql");
+  for (const login of ["serving", "estio_review_app", "estio_review_operator"]) {
+    for (const fn of ["review_access.ready()", operation]) {
+      assert.equal(sql("-Atc", `SELECT has_function_privilege('${login}', '${fn}', 'EXECUTE')`).toString().trim(), "f");
+    }
+  }
+  sql("-c", `GRANT USAGE ON SCHEMA review_access TO estio_review_app;
+    GRANT EXECUTE ON FUNCTION review_access.ready(), ${operation} TO estio_review_app`);
 }
