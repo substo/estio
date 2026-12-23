@@ -27,7 +27,9 @@ The two paths meet at the records table. To check a schema change, inspect both 
 
 ## Agent workflow
 
-Use the same scanner on a trusted checkout with the repository TypeScript dependency available.
+Use the scanner in the trusted checkout you want to inspect. The command reads that checkout's files, including uncommitted changes.
+
+A new T3 worktree can lack installed packages. When Node cannot find TypeScript, the command looks up the registered `release/studio-go-live` checkout in the same repository. Both lockfiles must specify the same TypeScript version and integrity value. The installed package must report that version. This is a dependency compatibility check. It requires a trusted release checkout. The command does not install dependencies, create links or change Git state. The server build uses its own dependencies.
 
 ```sh
 node scripts/build/source-graph.cjs --list
@@ -62,4 +64,16 @@ python3 -B scripts/local-heavy-work.py run typecheck nice -n 10 python3 -B scrip
   scripts/build/{source-graph,chat-task-bridge}.test.ts lib/build/{owner-panels-api,owner-panels.db}.test.ts \
   'app/(main)/dearbuild/'{owner-dashboard,owner-panels,owner-lookup}.browser.test.ts
 python3 -B scripts/test-dearbuild-built.py
+```
+
+## New task checkouts and signed browser verification
+
+A fresh source archive reproduced the missing TypeScript dependency. Four of the five retained task worktrees also lacked a resolvable local compiler at inspection. The CLI test creates a disposable repository and linked task checkout. It traces the task's own files with the release compiler. It refuses a mismatched lockfile and an unrelated branch. The revised command returned the same complete graph as the original scanner with explicitly supplied dependencies. Three graph checks passed with focused TypeScript.
+
+The [signed browser test](../../tests/dearbuild-review-runtime/signed.browser.test.ts) opens Product through the private TLS listener on both local slots. Its small Next application uses the complete staged graph as the input to the real owner route. Chrome checked the private response, matching digest, Import video path and reverse reference. No new chat turn or saved note appeared during chart browsing. The entire signed suite passed 25 checks without skips. The first run exposed an outdated assertion that counted one dashboard visit. The chart and Review now each have a separate direct visit.
+
+This test uses simulated Clerk, fixture certificates and disposable PostgreSQL. The full build test separately checks that webpack emits the same graph as the CLI in server code only. Neither test establishes live owner access.
+
+```sh
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B tests/dearbuild-review-runtime/run.py --reported-browser
 ```

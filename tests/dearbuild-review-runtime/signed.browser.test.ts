@@ -5,6 +5,7 @@ import { once } from "node:events";
 import { channel } from "node:diagnostics_channel";
 import { ClientRequest } from "node:http";
 import { recentReviewNotes, reviewNoteDetail } from "../../lib/build/review-history-api";
+import { architecture } from "../../lib/build/architecture-api";
 import { readFileSync } from "node:fs";
 import { request as tlsRequest } from "node:https";
 import { createReviewListener } from "../../scripts/build/review-listener";
@@ -329,6 +330,36 @@ test("signed browser Review through stock Next", async (t) => {
         return;
       }
       const before = await db.buildReviewNote.count();
+      await t.test("the private owner can trace an import from Product through the compiled panel", async () => {
+        const page = await context.newPage();
+        try {
+          await page.goto(home);
+          await button(page,"Product").press("Enter");
+          const [response] = await Promise.all([
+            page.waitForResponse(r => r.url() === "https://estio.co/api/build/owner-panels?view=architecture"),
+            button(page,"App architecture").press("Enter"),
+          ]);
+          assert.equal(response.status(),200);
+          assert.equal(response.headers()["cache-control"],"private, no-store");
+          const graph = architecture.parse(await response.json());
+          assert.equal(graph.app,null);
+          const dialog = page.getByRole("dialog",{name:"App architecture"});
+          await dialog.getByText("Build scan " + graph.digest.slice(0,8),{exact:false}).waitFor();
+          await dialog.getByRole("searchbox").fill("Import video");
+          await dialog.getByRole("button",{name:/^Import video/}).press("Enter");
+          const trail = dialog.getByRole("region",{name:"Source path"});
+          assert.match(await trail.innerText(), /library-import-form[\s\S]*API[\s\S]*library-import[\s\S]*studio_records/);
+          await trail.getByRole("button",{name:/API/}).press("Enter");
+          await dialog.locator("code").getByText("app/api/studio/library/import/route.ts",{exact:true}).waitFor();
+          await dialog.getByRole("region",{name:"Used by"}).getByRole("button",{name:/Request.*library-import-form/}).press("Enter");
+          await dialog.locator("code").getByText(/library-import-form/).waitFor();
+          await page.keyboard.press("Escape");
+          await dialog.waitFor({state:"hidden"});
+          assert.equal(await db.buildReviewNote.count(),before);
+          assert.equal(await db.buildChatTurn.count(),0);
+          assert.deepEqual(events.filter(e=>e.startsWith("visit ")),["visit none"]);
+        } finally { await page.close(); }
+      });
       await t.test("ordinary Library visits never receive Review controls", async () => {
         const ordinary = await context.newPage();
         await ordinary.goto("https://estio.co/studio/library");
@@ -429,7 +460,7 @@ test("signed browser Review through stock Next", async (t) => {
       await opener.close();
       assert.deepEqual(
         events.filter((e) => e.startsWith("visit ")),
-        ["visit none"],
+        ["visit none", "visit none"], // Separate direct visits to the chart and the Review launcher.
       );
 
       await t.test("a lost response needs an explicit retry of the original report", async () => {

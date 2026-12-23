@@ -37,10 +37,7 @@ with tempfile.TemporaryDirectory(prefix="dearbuild-suite.", dir="/tmp") as direc
                                        "lib", "prisma", "middleware.ts", "app", "components", "tailwind.config.ts",
                                        "tests/dearbuild-ingress/delivery", "tests/dearbuild-picker/review-page-bundle.ts",
                                        "tsconfig.json", "package.json", "Caddyfile", "scripts/deploy-server-guard.py", "scripts/deploy-review-admission.py",
-                                       "scripts/build/review-wire.ts", "scripts/build/review-supervisor.ts", "scripts/build/review-listener.ts",
-                                       "scripts/build/review-session.ts", "scripts/review-session.py",
-                                       "scripts/build/guidance-access.sql", "scripts/build/guidance-share-locks.sql",
-                                       "scripts/build/review-forward.ts", "scripts/build/review-forward.test.ts"])
+                                       "scripts/review-session.py", "scripts/build", "utils"])
     subprocess.run(["tar", "-xf", "-", "-C", root], input=archive, check=True)
     os.chdir(root)
     mods = root / "node_modules"

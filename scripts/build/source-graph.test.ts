@@ -1,11 +1,46 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { architecture, scopeArchitecture } from "../../lib/build/architecture-api";
 import { sourceLinks } from "../../lib/build/architecture-links";
 
 const { graph } = require("./source-graph.cjs");
+
+test("A fresh task checkout uses its own files and the registered release compiler only when locks agree", t => {
+  const root = mkdtempSync("/tmp/graph-agent-");
+  t.after(() => rmSync(root,{recursive:true,force:true}));
+  const release = join(root,"release"), task = join(root,"task");
+  const env = {PATH:process.env.PATH,HOME:root,GIT_CONFIG_NOSYSTEM:"1",GIT_CONFIG_GLOBAL:"/dev/null"};
+  const git = (...args:string[]) => execFileSync("git",args,{cwd:root,env,stdio:"pipe"});
+  git("init","-b","release/studio-go-live",release);
+  git("-C",release,"-c","user.name=Fixture","-c","user.email=test@example.invalid","commit","--allow-empty","-m","fixture");
+  git("-C",release,"worktree","add","--detach",task,"HEAD");
+  mkdirSync(join(task,"scripts/build"),{recursive:true});
+  mkdirSync(join(task,"prisma"));
+  mkdirSync(join(task,"lib/build/pilot"),{recursive:true});
+  const script=join(task,"scripts/build/source-graph.cjs");
+  copyFileSync("scripts/build/source-graph.cjs",script);
+  writeFileSync(join(task,"prisma/schema.prisma"),"model Item {}");
+  writeFileSync(join(task,"lib/build/pilot/features.json"),"[]");
+  writeFileSync(join(task,"lib/example.ts"),"db.item.findMany()");
+  const locked = JSON.stringify({packages:{"node_modules/typescript":{version:require("typescript").version,integrity:"fixture"}}});
+  for (const dir of [release,task]) writeFileSync(join(dir,"package-lock.json"),locked);
+  symlinkSync(resolve("node_modules"),join(release,"node_modules"));
+  const run = () => spawnSync(process.execPath,[script,"--json"],{cwd:task,env,encoding:"utf8"});
+  const result=run();
+  assert.equal(result.status,0,result.stderr);
+  const snapshot = architecture.parse({...JSON.parse(result.stdout),app:null});
+  assert.deepEqual(snapshot.nodes.map(n=>n.file),["lib/example.ts","Prisma/Item"]);
+  writeFileSync(join(task,"package-lock.json"),locked.replace("fixture","changed"));
+  const mismatch=run();
+  assert.notEqual(mismatch.status,0);
+  assert.match(mismatch.stderr,/locked TypeScript/);
+  writeFileSync(join(task,"package-lock.json"),locked);
+  git("-C",release,"branch","-m","unrelated");
+  assert.notEqual(run().status,0);
+});
 
 test("Local map keeps type, lazy, HTTP, Prisma and SQL evidence separate without exporting code", t => {
   const root = mkdtempSync("/tmp/source-map-");

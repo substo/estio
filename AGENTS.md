@@ -15,7 +15,7 @@ Provider-neutral Next.js route exports such as `maxDuration` are execution hints
 
 Read [architecture and decisions](documentation/how-the-app-works.md) and [current status and tasks](documentation/current-status.md) first. For the software factory (Build at `/admin/platform/build`), read [software factory](documentation/software-factory.md). Historical checkpoints are evidence, not current instructions. Knowledge work must follow [documentation/knowledge-v2-architecture.md](documentation/knowledge-v2-architecture.md) and update [documentation/knowledge-v2-progress.md](documentation/knowledge-v2-progress.md). Where v2 conflicts with the older [knowledge-architecture-proposal.md](documentation/knowledge-architecture-proposal.md), v2 wins. Studio has no legacy URL compatibility requirement; preserve data/media and recovery safeguards.
 
-For cross-layer changes, consult the [source graph](documentation/2026-12-23-dearbuild/app-architecture.md). Run `node scripts/build/source-graph.cjs --list` in a trusted checkout with dependencies. Pass a feature ID or repository path to trace consumers and dependencies. Verify dynamic links against source and tests.
+For cross-layer changes, consult the [source graph](documentation/2026-12-23-dearbuild/app-architecture.md). Run `node scripts/build/source-graph.cjs --list` in the trusted task checkout. Pass a feature ID or repository path to trace consumers and dependencies. A linked checkout can use the registered release checkout’s matching TypeScript dependency. Verify dynamic links against source and tests.
 
 ## AI workflow capabilities
 

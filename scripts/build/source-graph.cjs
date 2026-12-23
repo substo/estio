@@ -3,7 +3,37 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
-const ts = require("typescript");
+
+// A new T3 worktree can be clean and have no installed packages. Use only
+// the registered release checkout of this repository, and only for the CLI.
+function compiler(root) {
+  let local;
+  try { local = require.resolve("typescript"); }
+  catch (error) {
+    if (error.code !== "MODULE_NOT_FOUND" || require.main !== module) throw error;
+    const unavailable = () => { throw Error("Source map needs the locked TypeScript dependency. Check the release checkout or install project dependencies."); };
+    const git = require("node:child_process").execFileSync;
+    const lock = dir => JSON.parse(fs.readFileSync(path.join(dir,"package-lock.json"),"utf8")).packages["node_modules/typescript"];
+    try {
+      const listing = git("git",["--no-optional-locks","worktree","list","--porcelain","-z"],{
+        cwd:root,encoding:"utf8",timeout:5000,stdio:["ignore","pipe","ignore"],
+        env:{PATH:process.env.PATH,HOME:process.env.HOME,GIT_NO_LAZY_FETCH:"1"},
+      });
+      const matches = listing.split("\0\0").map(row=>row.split("\0")).filter(row=>
+        row.includes("branch refs/heads/release/studio-go-live") && row[0].startsWith("worktree ") &&
+        !row.some(line=>line.startsWith("prunable")));
+      if (matches.length!==1) unavailable();
+      const release = fs.realpathSync(matches[0][0].slice(9));
+      const expected = lock(root), actual = lock(release);
+      if (release === root || !expected?.integrity || expected.integrity!==actual?.integrity ||
+          expected.version!==actual.version) unavailable();
+      const pkg = path.join(release,"node_modules/typescript");
+      if (JSON.parse(fs.readFileSync(path.join(pkg,"package.json"),"utf8")).version!==expected.version) unavailable();
+      local = path.join(pkg,"lib/typescript.js");
+    } catch { unavailable(); }
+  }
+  return require(local);
+}
 
 const starts = {
   "crm-pipeline": "app/(main)/admin/contacts/_components/pipeline-board.tsx",
@@ -21,6 +51,7 @@ const starts = {
 };
 
 function graph(root, watch) {
+  const ts = compiler(root);
   const paths = [];
   function walk(dir) {
     const absolute = path.join(root,dir);

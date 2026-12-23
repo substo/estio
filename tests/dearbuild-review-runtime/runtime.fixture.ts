@@ -54,6 +54,10 @@ export function build(t: TestContext, mode: "browser" | "review" | "guidance" | 
     write("app/api/build/review/route.ts",readFileSync("app/api/build/review/route.ts"));
     write("app/layout.jsx","export default function Layout({children}) {return <html><body>{children}</body></html>}");
     if (signedBrowser) {
+      // This small Next fixture copies only the entry routes. Scan the complete
+      // staged application before compiling the restricted server instead.
+      const graph = require("../../scripts/build/source-graph.cjs").graph(process.cwd());
+      write("lib/build/architecture-source.json",JSON.stringify(graph));
       for (const dir of ["components", "app/(main)/_review", "app/(main)/studio/_components"]) {
         cpSync(dir,join(cwd,dir),{recursive:true});
       }
