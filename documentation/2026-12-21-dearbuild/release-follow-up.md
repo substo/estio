@@ -50,6 +50,18 @@ python3 -B scripts/local-heavy-work.py run typecheck nice -n 10 python3 -B scrip
   'app/(main)/dearbuild/'{owner-task-invalid-edit,owner-change-history,owner-chat,owner-dashboard,owner-chat-tasks,owner-task-relay,owner-task-model-setup,owner-task-recovery,owner-task-recheck,owner-task-verify-setup,owner-task-expiry,owner-task-lost-reply,owner-task-autonomous,owner-task-stop-verify,owner-task-late-result,owner-task-replan-models,owner-task-publication,owner-task-queued-publication,owner-task-availability,owner-task-finish-local,owner-task-close,owner-task-duplicate,owner-task-invalid-plan,owner-task-invalid-verification,owner-task-stop-edit,owner-task-access,owner-task-failed-handoff}.browser.test.ts lib/build/{owner-chat.db,owner-panels-api,owner-panels.db,release-ancestry,release-evidence,chat-task-checks}.test.ts scripts/build/{chat-preflight,chat-task-bridge,t3-mcp}.test.ts
 ```
 
+## Close a failed task
+
+Open the failure in **Home → Needs you** or **Chats**. Read the report and check the commit. Choose **Close failed task** and **Confirm closure** to stop here. Choose **Keep open** or press Escape if you want to retry or revise the plan.
+
+The task leaves active work. Chats keeps the failure report. Work keeps any failed verification. The Mac keeps local changes. Closure is final. You can submit the same request again as a new task. Closure sends no command to T3.
+
+The server checks the current owner, thread, plan, completed steps and commit. It allows closure only after a completed edit or verification reports failure. A held edit with a changed commit needs the exact report for both commits. Pending questions, uncertain delivery, unconfirmed delegation and release failures remain ineligible. A concurrent recheck and closure cannot both succeed. After a lost reply, the browser checks the saved result.
+
+The [owner test](../../app/%28main%29/dearbuild/owner-task-close-failed.browser.test.ts) exercises Home at 390 pixels and Chats at 1440 pixels. It checks keyboard use, draft preservation, a lost reply, stale receipts and a new request with the same wording. A third case at 768 pixels checks a concurrent recheck and loss of owner access.
+
+On 23 December 2026, an isolated copy of tree `a343d98e46c66d3e3555b0f3bc286c27f55df3c7` with the unpublished Home shortcut `a2b2652f4` passed 114 checks across 33 files with zero skips. Strict TypeScript passed for 182 inputs and their imports. The run used Chrome, disposable PostgreSQL and simulated sign-in, relay and publication. The existing Prisma SetNull warning remains. No live task was closed.
+
 ## Review an unsent request
 
 Open the task in **Home → Needs you** or **Chats**. If the Mac did not receive the request, compare the commit, edits and checks again. Choose **Push task branch** to authorize that push. For deployment, check the release details and select the approval box again. Then choose **Request deployment**. Neither action runs automatically after a stop.

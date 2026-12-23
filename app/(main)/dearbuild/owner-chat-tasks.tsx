@@ -80,7 +80,8 @@ export function TaskReport({ w, change, outdated, comparison, retryFullRequest }
       </details>
       {missingChildEvidence(w) && <p role="alert">T3 could not confirm a fresh subagent working alone with the planned model settings. Further steps stopped. Request a revised plan.</p>}
       {w.delegation==="confirmed" && <p className="text-form-muted">{w.stage==="verify"?"Fresh reviewer":"Subagent"} · T3 confirmed the model</p>}
-      {w.declined && <strong>{w.stage==="verify" ? "Finished locally. No push was requested." : !result.ok ? "Request closed. The conversation stays in Chats." :
+      {w.declined && <strong>{!result.ok && (w.stage==="implement" || w.stage==="verify") ?
+        "Task closed. The failed result stays in Chats." : w.stage==="verify" ? "Finished locally. No push was requested." : !result.ok ? "Request closed. The conversation stays in Chats." :
         w.revising ? "Revised plan declined. Earlier work stays in this chat." : "Plan declined. No changes started."}</strong>}
       {!w.declined && (result.question ? <div className="rounded-xl bg-form-soft p-3"><strong>{outdated ? "Earlier question" : "AI needs your answer"}</strong>
         <p>{result.question}</p></div> : !result.ok && <strong>Stopped for review</strong>)}

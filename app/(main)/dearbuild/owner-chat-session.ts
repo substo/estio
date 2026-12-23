@@ -369,13 +369,19 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
     return endTask({action:"finish-local",threadId,turnId,head});
   }
 
-  function endTask(input:Extract<ChatRequest,{action:"decline"|"close-request"|"finish-local"}>) {
+  function closeFailed(threadId:string, turnId:string, head:string, stage:"implement"|"verify") {
+    return endTask({action:"close-failed",threadId,turnId,head,stage});
+  }
+
+  function endTask(input:Extract<ChatRequest,{action:"decline"|"close-request"|"finish-local"|"close-failed"}>) {
     const {action,threadId,turnId,head} = input;
     return run(action, async signal => {
       setNotice("");
       const confirmed = (data:ChatSnapshot) => {
         const latest=data.thread?.turns.at(-1);
-        return latest?.id === turnId && latest.workflow?.stage === (action==="finish-local" ? "verify" : "plan") &&
+        const stage = action==="close-failed" ? input.stage : action==="finish-local" ? "verify" : "plan";
+        return latest?.id === turnId && latest.workflow?.stage === stage &&
+          (action!=="close-failed" || latest.workflow.result?.ok===false) &&
           (head === null ? latest.status==="blocked" && latest.workflow.cancelled :
             latest.status==="answered" && latest.workflow.head === head && latest.workflow.declined);
       };
@@ -652,5 +658,5 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
 
   return { snapshot, request, failedFiling, interrupted, releaseNotice, defaults, saveDefaults, availability, threads, busy, recovery: !!recovery, notice,
     taskRecovery: !!recovery?.input.task,
-    watching: watch?.id, refresh, read, send, decline, closeRequest, finishLocal, pause, answer, checkSend, duplicate, openExisting };
+    watching: watch?.id, refresh, read, send, decline, closeRequest, finishLocal, closeFailed, pause, answer, checkSend, duplicate, openExisting };
 }

@@ -8,7 +8,7 @@ import type { PlanningOffer } from "@/lib/build/routing-clarification-api";
 import { LibrarySample } from "./library-sample";
 import { matchesLibraryRule } from "@/lib/build/library-check-api";
 import { askLaunchTitle, chatRequest, researchExcerpt, taskWording, type TaskDefaults } from "@/lib/build/owner-chat-api";
-import { advance, pushCheck, conversationLimit, defaults, delayedTaskLabel, labels, routeLabel, routes, taskLaunchTitle, taskText, type Command, type Preferences } from "@/lib/build/chat-task";
+import { advance, pushCheck, failedExecutionChecks, conversationLimit, defaults, delayedTaskLabel, labels, routeLabel, routes, taskLaunchTitle, taskText, type Command, type Preferences } from "@/lib/build/chat-task";
 import { PlanRuleCheck } from "./owner-plan-rules";
 import { UpdatedTaskProduct } from "./owner-task-product";
 import { planRules } from "./plan-rule-comparison";
@@ -419,6 +419,12 @@ export function OwnerChat({ attentionHost, ruleRecorded, planning, cancelPlannin
     const w=turn.workflow;
     if (!w || w.cancelled || w.declined) return null;
     const turns=session.threads[id]?.turns;
+    if (turn.status==="answered" && turns?.at(-1)?.id===turn.id && w.head &&
+        (w.stage==="implement" || w.stage==="verify") && failedExecutionChecks(turns.slice(0,-1),w)) {
+      const {head,stage}=w;
+      return <FinishLocal key={"close-" + turn.id} failed head={head} disabled={staleDetail || !!session.busy || session.recovery}
+        finish={()=>void session.closeFailed(id,turn.id,head,stage)} />;
+    }
     if (w.stage === "verify" && w.head && w.modelPlan && turns && pushCheck(turns)?.planned) {
       const head=w.head;
       return <FinishLocal key={"finish-" + turn.id} head={head} disabled={staleDetail || !!session.busy || session.recovery}
@@ -1041,7 +1047,7 @@ const turnStatus: Record<ChatTurn["status"], string> = {
   blocked: "The Mac could not answer this question.",
 };
 
-function FinishLocal({head,disabled,finish}:{head:string; disabled:boolean; finish:()=>void}) {
+function FinishLocal({head,disabled,finish,failed=false}:{head:string; disabled:boolean; finish:()=>void; failed?:boolean}) {
   const [confirm,setConfirm]=useState(false);
   const open=useRef<HTMLButtonElement>(null);
   const cancel=useRef<HTMLButtonElement>(null);
@@ -1051,13 +1057,14 @@ function FinishLocal({head,disabled,finish}:{head:string; disabled:boolean; fini
     if(confirm && event.key==="Escape"){event.preventDefault();leave();}
   }}>
     <FormButton ref={open} size="sm" disabled={disabled} aria-expanded={confirm}
-      onClick={()=>setConfirm(!confirm)}>Finish locally</FormButton>
-    {confirm && <div role="group" aria-label="Finish without pushing" className="space-y-2 rounded-lg bg-form-soft p-3 text-sm">
-      <p>Keep commit <code>{head.slice(0,12)}</code> on the Mac and close this task without pushing?
+      onClick={()=>setConfirm(!confirm)}>{failed ? "Close failed task" : "Finish locally"}</FormButton>
+    {confirm && <div role="group" aria-label={failed ? "Close without continuing" : "Finish without pushing"} className="space-y-2 rounded-lg bg-form-soft p-3 text-sm">
+      <p>{failed ? <>Close this task after the failure at <code>{head.slice(0,12)}</code>? Any local work stays on the Mac.</> :
+        <>Keep commit <code>{head.slice(0,12)}</code> on the Mac and close this task without pushing?</>}
         {" "}The conversation stays in Chats. You cannot resume this task.</p>
       <div className="flex flex-wrap gap-2">
         <FormButton ref={cancel} size="sm" disabled={disabled} onClick={leave}>Keep open</FormButton>
-        <FormButton size="sm" disabled={disabled} onClick={()=>{leave();finish();}}>Confirm finish</FormButton>
+        <FormButton size="sm" disabled={disabled} onClick={()=>{leave();finish();}}>{failed ? "Confirm closure" : "Confirm finish"}</FormButton>
       </div>
     </div>}
   </div>;

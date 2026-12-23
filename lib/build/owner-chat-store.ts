@@ -15,7 +15,7 @@ import { confirmedProductSubject } from "./product-identity-store";
 import { reviewScopes } from "./owner-scope-review";
 import { type TaskAccess, handoffReviewHeader, fullRequestHeader, taskAccessHeader, needsProduct, revisionMessage, updateProductMessage, selectionMessage, scopeMessage, scopeReviewHeader, linkedCommits, linkedCommitsHeader, releaseGapsHeader, pushPublicationHeader, inclusionHeader, reviewedEditHeader, activityHeader, relatedCounts, relatedWorkHeader, existingTask, taskWording, researchExcerpt, taskDefaults, chatGuidance, chatModel, chatSnapshot, type ChatRequest, type ExistingTask, type ContextChange } from "./owner-chat-api";
 import { chatPrompt, chatAssignment, type PreflightRequest, type RelayRequest } from "./owner-chat-protocol";
-import { heldEditReport, handoffRequest, executionChecks, mayInterrupt, separatePublicationHead, delayedTaskLabel, failedReleaseHead, unconfirmedPushHead, unconfirmedReleaseHead, pushCheck, releaseCheck, missingChildEvidence, needsChild, requiresSubagents, advance, conversationLimit, revisionRequest, turnsNeeded, canAutomate, requiredRoutes, validatePlan, nextCommand, reportText, routes, taskText, workflow, type Workflow, type Route } from "./chat-task";
+import { heldEditReport, handoffRequest, executionChecks, failedExecutionChecks, mayInterrupt, separatePublicationHead, delayedTaskLabel, failedReleaseHead, unconfirmedPushHead, unconfirmedReleaseHead, pushCheck, releaseCheck, missingChildEvidence, needsChild, requiresSubagents, advance, conversationLimit, revisionRequest, turnsNeeded, canAutomate, requiredRoutes, validatePlan, nextCommand, reportText, routes, taskText, workflow, type Workflow, type Route } from "./chat-task";
 import { taskPrompt, changes, publishedLookup, readPublicationStatus } from "./chat-task-server";
 
 type Tx = Prisma.TransactionClient;
@@ -116,7 +116,8 @@ function taskStatus(value: Turn["workflow"], status: string, wasPublished?: (com
       : ({plan:"Planning",verify:"Verifying",push:"Pushing branch",ship:"Requesting release"})[w.stage];
     return {state:"running", label:step};
   }
-  if (w.declined) return {state:"done", label:w.stage==="verify" ? "Finished locally" :
+  if (w.declined) return {state:"done", label:(w.stage==="implement" || w.stage==="verify") && w.result?.ok===false
+    ? "Closed after failure" : w.stage==="verify" ? "Finished locally" :
     w.result?.ok === false ? "Request closed" : "Plan declined"};
   if (w.result?.question) return attention("Answer a question");
   if (w.paused) return attention("Paused · Revise the plan");
@@ -531,7 +532,7 @@ async function researchForPlan(tx: Tx, o: Identity, policy: string, app: Turn["a
 // Read the plan and up to six edits from the same authorized thread. The
 // caller locks the current turn. No receipt can come from an earlier plan
 // after a correction, even if the owner kept the same step titles.
-async function readExecutionChecks(tx: Tx, turn: Turn, remote: string, access?: TaskAccess) {
+async function readExecutionChecks(tx: Tx, turn: Turn, remote: string, access?: TaskAccess, closingFailure = false) {
   const task = workflow.parse(turn.workflow);
   const count = task.stage === "verify" ? await planSpan(tx,turn,turn.threadId,turn.ordinal-1) : 1 + task.index;
   requireCurrent(count > 0 && count <= conversationLimit);
@@ -554,7 +555,8 @@ async function readExecutionChecks(tx: Tx, turn: Turn, remote: string, access?: 
       (row.t3Run && saved.result && reportText(saved.result) === row.answer)));
     return {status:row.status,workflow:saved};
   });
-  const checks = executionChecks(receipts,task);
+  if (closingFailure) requireCurrent(turn.t3Run && !delivered.some(row=>row.t3Run===turn.t3Run));
+  const checks = closingFailure ? failedExecutionChecks(receipts,task) : executionChecks(receipts,task);
   requireCurrent(checks);
   return checks;
 }
@@ -966,22 +968,27 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
           AND policy=${config.policy} AND status='queued' AND claim IS NULL AND workflow IS NOT NULL`;
       requireCurrent(count === 1);
     }
-    if (input.action === "finish-local") {
+    if (input.action === "finish-local" || input.action === "close-failed") {
       requireCurrent(follow && config.tasks);
       // Serialize with the exact push or revision the other device might approve.
-      const [verified] = await tx.$queryRaw<Turn[]>`SELECT * FROM "BuildChatTurn"
+      const [last] = await tx.$queryRaw<Turn[]>`SELECT * FROM "BuildChatTurn"
         WHERE ${scope(o)} AND "threadId"=${input.threadId}::uuid AND id=${input.turnId}::uuid
           AND policy=${config.policy} AND "accountVersion"=${o.accountVersion} FOR UPDATE`;
-      const w = verified?.workflow;
-      requireCurrent(w?.stage==="verify" && w.head===input.head && w.modelPlan && w.result?.ok &&
-        verified.status==="answered" && verified.t3Thread && verified.t3Run && verified.answer===reportText(w.result));
+      const w = last?.workflow;
+      requireCurrent(w && w.head===input.head && w.modelPlan && w.result &&
+        last.status==="answered" && last.t3Thread && last.t3Run && last.answer===reportText(w.result));
+      if (input.action==="close-failed") {
+        requireCurrent(w.stage===input.stage && !w.result.ok && !last.askInput);
+        await readExecutionChecks(tx,last,last.t3Thread,last.taskAccess ?? undefined,true);
+      } else requireCurrent(w.stage==="verify" && w.result.ok);
       const [later] = await tx.$queryRaw<{id:string}[]>`SELECT id FROM "BuildChatTurn"
-        WHERE "threadId"=${verified.threadId}::uuid AND ordinal>${verified.ordinal} LIMIT 1`;
+        WHERE "threadId"=${last.threadId}::uuid AND ordinal>${last.ordinal} LIMIT 1`;
       requireCurrent(!later);
       if (!w.declined) {
-        requireCurrent(await matchesHandoff(tx,o,verified.threadId,verified.ordinal,config.policy,verified.app,w));
+        if (input.action==="finish-local")
+          requireCurrent(await matchesHandoff(tx,o,last.threadId,last.ordinal,config.policy,last.app,w));
         await tx.$executeRaw`UPDATE "BuildChatTurn" SET workflow=workflow || '{"declined":true}'::jsonb,
-          updated=clock_timestamp() WHERE id=${verified.id}::uuid`;
+          updated=clock_timestamp() WHERE id=${last.id}::uuid`;
       }
     }
     if (input.action === "close-request") {

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { advance, defaults, executionChecks, nextCommand, pushCheck, releaseCheck, verificationRequest, canAutomate,
+import { advance, defaults, executionChecks, failedExecutionChecks, heldEditReport, nextCommand, pushCheck, releaseCheck, verificationRequest, canAutomate,
   handoffRequest, separatePublicationHead, unconfirmedPushHead, unconfirmedReleaseHead,
   routeIds, workflow, type Report, type Workflow } from "./chat-task";
 
@@ -32,6 +32,27 @@ const verify = advance(nextCommand(changed)!,changed,true);
 const verified = complete(verify,changed.head!);
 const pushed = complete(advance(nextCommand(verified)!,verified),changed.head!);
 const sequence = [task,edited,changed].map(receipt);
+
+test("A failed task can close only against its own approved steps and confirmed delivery",()=>{
+  const failure = {...verified.result!,ok:false};
+  const failed = {...verified,result:failure};
+  assert.equal(failedExecutionChecks(sequence,failed),tests);
+  assert.equal(failedExecutionChecks(sequence.slice(1),failed),undefined);
+  for (const other of [verified,pushed,task,verify,{...failed,head:first},{...failed,base:changed.head},
+    {...failed,waiting:true},{...failed,cancelled:true},{...failed,interrupt:"requested"},
+    {...failed,modelPlan:undefined},{...failed,delegation:"unconfirmed"}] as Workflow[])
+    assert.equal(failedExecutionChecks(sequence,other),undefined);
+  const closed = {...failed,declined:true} as const;
+  assert.equal(verificationRequest(closed),undefined);
+  assert.equal(nextCommand(closed),undefined);
+  assert.equal(pushCheck([...sequence,receipt(closed)]),undefined);
+  const held = {...edited,result:heldEditReport(edit,edited.head!)!};
+  assert.equal(failedExecutionChecks([receipt(task)],held),tests);
+  assert.equal(failedExecutionChecks([receipt(task)],{...held,result:failure}),undefined);
+  const delegated = {...second,result:failure};
+  assert.equal(failedExecutionChecks(sequence.slice(0,2),delegated),undefined);
+  assert.equal(failedExecutionChecks(sequence.slice(0,2),{...delegated,delegation:"confirmed"}),tests);
+});
 
 test("Only an owner can renew an unsent push or deployment on the verified branch",()=>{
   const ready=[...sequence,receipt(verified)];

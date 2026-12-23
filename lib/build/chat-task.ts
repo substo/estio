@@ -328,6 +328,25 @@ export function executionChecks(previous: readonly Receipt[], task: Workflow) {
   return plan.result.checks;
 }
 
+// A closed failure stays failed. Resolve the incoming edit head from the
+// previous receipt because a held direct edit can leave a new local commit.
+export function failedExecutionChecks(previous: readonly Receipt[], task: Workflow) {
+  if ((task.stage !== "implement" && task.stage !== "verify") || !task.modelPlan || !task.head ||
+      task.result?.ok !== false || !validatePlan(task,task.result) || task.cancelled || task.inquiry || task.waiting ||
+      (task.interrupt && task.interrupt !== "finished") ||
+      (needsChild(task) ? task.delegation !== "confirmed" : !!task.delegation)) return;
+  if (task.stage === "verify") return executionChecks(previous,task);
+  const head = previous.at(-1)?.workflow?.head;
+  if (!head) return;
+  const incoming = {...task,head};
+  if (head !== task.head) {
+    const held = heldEditReport(incoming,task.head);
+    if (!held || task.result.what !== held.what || task.result.why !== held.why ||
+        task.result.how !== held.how || task.result.checks !== held.checks || task.result.question) return;
+  }
+  return executionChecks(previous,incoming);
+}
+
 function checkedSequence(turns: readonly Receipt[], stage: "push" | "ship") {
   const last = turns.at(-1)?.workflow;
   const afterEdits = stage === "ship" ? 2 : 1;
