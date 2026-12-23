@@ -4,13 +4,15 @@
 
 DearBuild helps a team explain a decision once. A later agent can find the goal, the applicable decisions, the last verified behavior and the open work. A person can give feedback on the real product and see where it went. The first proof is Studio Library → Add source. The first host is Estio at `/dearbuild`. No new domain is required.
 
-## Candidate checkpoint · 23 December 2026
+## Release checkpoint · 23 December 2026
+
+The [architecture release](2026-12-23-dearbuild/architecture-release.md) reached green at `7318669e3`. The updated Mac also checks the T3 inventory before settlement.
 
 The [App architecture chart](2026-12-23-dearbuild/app-architecture.md) makes source relationships visible in Product. It extends 2.2 and 2.4 with a build-specific view. Agents can query the same links in their checkout. Section 4.5 still requires separate before and after evidence to claim a release impact.
 
-The [thread settlement candidate](2026-12-23-dearbuild/thread-settlement.md) keeps the coding conversation open through the last owner decision. After closure, the idle Mac checks the original task and any delegated threads before settling them. Historical work requires an explicit owner action.
+The [thread settlement workflow](2026-12-23-dearbuild/thread-settlement.md) keeps the coding conversation open through the last owner decision. After closure, the idle Mac checks the original task and any delegated threads before settling them. Historical work requires an explicit owner action.
 
-The [Mac relay candidate](2026-12-21-dearbuild/task-questions.md#answer-while-the-agent-works) lets the owner answer an ordinary question while the assigned agent or its reviewer still works. Native command permissions stay in T3 Code. The phone journey uses simulated T3 and requires a separate idle relay upgrade for live use.
+The [Mac relay](2026-12-21-dearbuild/task-questions.md#answer-while-the-agent-works) lets the owner answer an ordinary question while the assigned agent or its reviewer still works. Native command permissions stay in T3 Code. The phone journey used simulated T3. The next live task must still verify the complete interaction.
 
 The [Library measurement collector](2026-12-21-dearbuild/library-check.md#check-one-release-throughout-the-measurement) checks one publication across the original import, second import and retry. A third request invalidates the sample. Production still requires a separate test Location, verified browser requests and independent signers.
 
@@ -156,7 +158,7 @@ The [duplicate task checks](2026-12-21-dearbuild/task-questions.md#repeated-task
 
 The [combined local rehearsal](2026-12-21-dearbuild/full-application.md#latest-release-and-full-access--22-december-2026) verified the Home shortcut and relay changes together. The verified task remains on its own unpublished branch.
 
-The [accepted web release](current-status.md) and Mac relay use `79178d22d`. The existing Full access grant remains in effect. The table separates local checks from remaining production tests. Keep each optional capability closed until it passes its own acceptance.
+The [production web release](current-status.md) uses `7318669e3`. The Mac relay uses `f03200c52` with the existing Full access grant. The table separates local checks from remaining production tests. Keep each optional capability closed until it passes its own acceptance.
 
 | Owner outcome | Candidate evidence | Next proof |
 | --- | --- | --- |

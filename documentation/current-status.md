@@ -4,6 +4,10 @@ Updated 2026-11-08. This is the task/status source of truth; [architecture and d
 
 ## DearBuild owner workflow (23 December 2026, production)
 
+The [architecture and thread release](2026-12-23-dearbuild/architecture-release.md) runs on green at `7318669e3`. Open **Product → App architecture** for feature dependencies. The Mac relay uses `f03200c52`, which also checks pins and pending work in the T3 project list. Preserve this local change during the next relay update. Closed older tasks require an explicit settlement request. The installation did not submit a task or organize an existing thread.
+
+## DearBuild plan approval (23 December 2026, previous releases)
+
 The keeper accepted [`79178d22d` on blue](2026-12-23-dearbuild/plan-release.md). The idle Mac relay switched to the same revision. Owners can change individual model choices during approval and request a second review before push. An expired reservation allows a new plan only after confirmed non-delivery. No migration was pending or unfinished. Private Library Review stays off.
 
 The earlier release [`2730d79e1` on green](2026-12-23-dearbuild/astra-release.md) set Astra 6.3 High as the default for new questions and plans. Existing conversations retain their settings. The planner recommends a model for each step. The previous Full access grant remains in effect for new tasks.
