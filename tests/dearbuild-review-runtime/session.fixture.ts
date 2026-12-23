@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { generateKeyPairSync, randomBytes, sign } from "node:crypto";
+import { createHash, generateKeyPairSync, randomBytes, sign, X509Certificate } from "node:crypto";
 import { get, type IncomingMessage } from "node:http";
 import { checkHeader, checkMessage, checkReceipt, receiptHeader } from "../../lib/auth/review-check";
 import { execFileSync, spawn } from "node:child_process";
@@ -10,7 +10,7 @@ import { hostname } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import type { TestContext } from "node:test";
-import type { Page } from "playwright";
+import { chromium, type Page } from "playwright";
 import type { setup } from "./database.fixture";
 import { startReported } from "./reported.fixture";
 import type { Slot } from "./runtime.fixture";
@@ -19,6 +19,41 @@ import { privateReviewPort } from "../../scripts/build/review-wire";
 import { connectBrowser } from "./tunnel.fixture";
 
 type Runtime = Awaited<ReturnType<typeof setup>>;
+
+async function macWindow(t: TestContext, cert: string, slot: Slot) {
+  const bridge = spawn("/usr/bin/python3", ["-IBS", "tests/dearbuild-review-runtime/browser-route.fixture.py", cert],
+    { stdio: ["ignore", "pipe", "pipe"], timeout: 60000 });
+  const finished = once(bridge, "close");
+  t.after(async () => {
+    if (bridge.exitCode === null && bridge.signalCode === null) bridge.kill();
+    await finished;
+  });
+  let error = "";
+  bridge.stderr.on("data", (chunk: Buffer) => { error = (error + chunk).slice(-1800); });
+  const lines = createInterface({ input: bridge.stdout })[Symbol.asyncIterator]();
+  const first = await lines.next();
+  assert.ok(!first.done, "Private route failed " + error);
+  const flags = JSON.parse(first.value) as string[];
+  assert.equal(flags.length, 2);
+  assert.match(flags[0], /^--host-resolver-rules=MAP estio\.co:443 127\.0\.0\.1:\d+$/);
+  assert.equal(flags[1], "--disable-quic");
+  // Only the disposable test certificate is trusted here. Deny all external DNS.
+  const key = new X509Certificate(readFileSync(cert)).publicKey.export({ format: "der", type: "spki" });
+  const pin = createHash("sha256").update(key).digest("base64");
+  const browser = await chromium.launch({ channel: "chrome", args: [
+    flags[0] + ", MAP * ~NOTFOUND, EXCLUDE 127.0.0.1", flags[1], "--no-proxy-server",
+    "--disable-gpu", "--disable-background-networking", "--ignore-certificate-errors-spki-list=" + pin] });
+  t.after(() => browser.close());
+  const context = await browser.newContext({ viewport: slot === 3001 ? { width: 390, height: 844 } : { width: 1360, height: 940 } });
+  context.setDefaultTimeout(9500);
+  await context.addCookies([{ name:"active_location_id", value:"private-location", url:"https://estio.co/", secure:true, httpOnly:true }]);
+  const page = await context.newPage();
+  return { page, async verifyClosed() {
+    assert.deepEqual(await finished, [0, null], error);
+    assert.equal((await lines.next()).value, "closed");
+    await assert.rejects(page.goto("https://estio.co/dearbuild", { timeout: 5000 }), /ERR_CONNECTION_REFUSED|ERR_CONNECTION_CLOSED/);
+  } };
+}
 
 export async function verifySession(t: TestContext, runtime: Runtime, slot: Slot,
   issueCertificate: (fixture: Runtime["fixture"]) => void, begin: (page: Page) => Promise<Page>) {
@@ -250,8 +285,13 @@ export async function verifySession(t: TestContext, runtime: Runtime, slot: Slot
     const active = await current();
     assert.match(active ?? "", /^[0-9a-f]{32}$/);
     assert.notEqual(active, generation);
-    const next = await context.newPage();
-    const editor = await begin(next);
+    const mac = await macWindow(t, cert, slot);
+    const editor = await begin(mac.page);
+    assert.equal(mac.page.url(), "https://estio.co/dearbuild");
+    assert.equal(editor.url(), "https://estio.co/studio/library");
+    const pulse = await mac.page.evaluate(async () =>
+      (await fetch("/.well-known/estio-review", { method: "HEAD", cache: "no-store" })).status);
+    assert.equal(pulse, 400);
     await editor.getByRole("button", { name: "Save comment" }).press("Enter");
     await editor.getByText("Comment saved.").waitFor();
     await editor.getByRole("button", { name: "Done", exact: true }).press("Enter");
@@ -259,6 +299,7 @@ export async function verifySession(t: TestContext, runtime: Runtime, slot: Slot
     await editor.close();
     assert.equal(await current(), active);
     await managed.withdraw();
+    await mac.verifyClosed();
     assert.equal(await current(), null);
     assert.equal(await db.buildReviewNote.count(), before + 2);
     const original = await db.buildReviewNote.findFirstOrThrow({ orderBy: { recordedAt: "desc" } });

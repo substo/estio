@@ -88,6 +88,39 @@ Use the trusted host only after the [release checks](#one-authorized-session-aft
 4. Require the exact line `ready` before allowing the private connection. Failure consumes any recorded approval. A signature can authorize a start for at most 120 seconds. Both the wall clock and the monotonic clock must pass. The operator rechecks the original lease owner, key and time before each startup write.
 5. On shutdown, withdraw external entry and send the operator SIGTERM. Require `closed` and exit status zero. The approval deadline does not cut off submitted Saves or prevent withdrawal. A missing acknowledgment requires independent reconciliation before the next attempt.
 
+## Private Mac window
+
+The [Mac launcher](../../scripts/review-browser.py) is a local candidate for an authorized owner. It does not install a listener, open admission, enroll a key or change the public web route. Production setup remains pending.
+
+1. Use a standard Mac account with Google Chrome. Use a direct network connection. Do not change managed proxy settings. Keep the dedicated profile separate from your usual Chrome profile.
+2. Run `/usr/bin/python3 -IBS scripts/review-browser.py --sign-in` from the reviewed checkout. This opens the public DearBuild page with a dedicated profile under `~/.estio-library/Chrome`. Sign in there. Quit that Chrome instance fully before the private session. A profile lock blocks reuse.
+3. Require an independently approved SSH account for this device. Restrict `estio_review_tunnel` to local TCP forwarding to `127.0.0.1:18443` only. Disable shell sessions, commands, remote forwarding, agent forwarding, stream sockets, X11 and TTY allocation. Keep all operator, signing and database permissions separate.
+4. Verify the destination address and host key independently. The Mac requires a dedicated `~/.estio-library/id_ed25519` identity for batch authentication and a single pinned line in `~/.estio-library/known_hosts`. Use the alias `estio-library`, key type `ssh-ed25519`, the verified key and a final newline. Require owner-only directories and regular, private files with one link each. Do not reuse deployment keys.
+5. Wait for the operator to confirm readiness. Run `/usr/bin/python3 -IBS scripts/review-browser.py --review`. The process checks a trusted TLS certificate for estio.co. Chrome checks TLS independently. Stop on any certificate error, missing session or unexpected destination.
+6. Quit the dedicated instance when finished. Require the operator to withdraw the session and verify closure independently. Check Saved comments after an uncertain Save. Closing a window can leave an accepted comment.
+
+The private window maps only `estio.co:443` to the temporary local forward. HTTPS keeps the original host and port. Other applications retain their normal network settings. The launcher checks one persistent TLS connection. The private listener answers a cookie-free HEAD check without issuing an admission proof or contacting Next. Withdrawal closes the connection. The launcher ends its browser and forward without reconnecting. This check proves route availability only. The web application still verifies the owner, Location, session and release.
+
+### Local Mac route checks · 23 December
+
+The [OpenSSH fixture](../../tests/dearbuild-review-runtime/browser-route.fixture.py) used temporary SSH keys, a local certificate and a loopback server. OpenSSH checked a disposable public key in a temporary directory under the Mac user's home. The fixture removed the directory after each run. It did not use the owner's SSH settings.
+
+The [Chrome journey](../../tests/dearbuild-review-runtime/session.fixture.ts) exercised blue at 390 px and green at 1360 px. Both rejected a wrong host key. Both accepted an authorized tunnel. The browser kept the original DearBuild and Library URLs. A browser HEAD request with cookies received 400. Each session saved one additional reviewer-reported comment on the correct release. The operator closed admission and the tunnel. A new navigation failed. Reusing the earlier approval left the database unchanged.
+
+The browser used a temporary Playwright profile and a pin for the test certificate. Only the fixture used these overrides. The visible profile, production certificate, real sign-in, SSH account, lease and production listener remain unverified.
+
+All 100 focused checks passed with zero skips. The session runner also passed strict targeted TypeScript. The existing Prisma SetNull warning and protobufjs build warning remain.
+
+| Command | Passed |
+| --- | ---: |
+| `python3 -B tests/dearbuild-review-runtime/run.py --reported-session` | 35 |
+| `/usr/bin/python3 -IBS scripts/review-browser.test.py` | 9 |
+| `python3 -IB scripts/review-session.test.py` | 10 |
+| `python3 -IB scripts/deploy-review-route.test.py` | 9 |
+| `python3 -IBS scripts/review-approval.test.py` | 12 |
+| `python3 -IB scripts/review-opening.test.py` | 13 |
+| `node --import tsx --test scripts/build/review-wire.test.ts scripts/build/review-forward.test.ts` | 12 |
+
 ## Private web check
 
 The [supervisor](../../scripts/build/review-supervisor.ts) checks the selected web process before the first private connection and on each renewal. The normal session requires the same open generation. The closed check uses a separate signed message. Neither check can substitute for the other.

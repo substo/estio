@@ -30,6 +30,15 @@ export function createReviewListener(tls: { cert: Buffer; key: Buffer }, route: 
     if (!req.url?.startsWith("/") || req.url.startsWith("//") || req.url.includes("#") ||
         !["GET", "HEAD", "POST"].includes(req.method ?? "")) return refuse(res, 400);
 
+    // A Mac route keeps one TLS connection for its entire lifetime. This
+    // local pulse never reaches Next, creates no proof and accepts no cookie.
+    if (transport === "private" && req.method === "HEAD" && req.url === "/.well-known/estio-review") {
+      if (req.rawHeaders.length !== 6 || req.headers.connection !== "keep-alive" ||
+          req.headers["cache-control"] !== "no-store") return refuse(res, 400);
+      res.writeHead(204, { "Cache-Control": "private, no-store", "X-Estio-Review-Route": "1" });
+      return res.end();
+    }
+
     // Match the exact raw target. Never normalize a path into a signed
     // request or fall back to ordinary traffic when signing fails.
     const target = req.method + " https://estio.co" + req.url;
