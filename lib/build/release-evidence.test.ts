@@ -428,6 +428,25 @@ function taskFeed(trail?:ReleaseTrail) {
   return api;
 }
 
+test("Work ties the Astra default to the exact Estio release and separates it from live AI use", async()=>{
+  const release={...green,revision:"2730d79e15c89e7eb16000ff83c1d8c81f565df4",buildId:"9qUOJC4zP_FRsKys32Xg1"};
+  const trail={releases:[release,blue],parents:new Map([[blue.revision,[]],[release.revision,[blue.revision]]]),partial:false};
+  const api=taskFeed(trail);
+  const history=await api.changes([],{history:{app:"estio"}});
+  const note=history.entries.find(entry=>entry.revision===release.revision);
+  assert.ok(note);
+  assert.match(note.what,/Astra 6\.3 High/);
+  assert.match(note.how,/each step/);
+  assert.match(note.checks,/No live AI request/);
+  assert.equal(note.thread,null);
+  const other=await api.changes([],{history:{app:"substo"}});
+  assert.ok(!other.entries.some(entry=>entry.revision===release.revision));
+  for (const mismatch of [{...release,buildId:"other"}, {...release,revision:"c".repeat(40)}]) {
+    const entries=api.projectChanges([],{...trail,releases:[mismatch,blue]});
+    assert.ok(!entries.some(entry=>entry.what===note.what));
+  }
+});
+
 test("A merged task cannot hide the verified release checks for both editions",async()=>{
   const task=require("./chat-task");
   const release={...green,revision:"0eb3d98894f1eb9b2f003e03669774fb1b4b2779",buildId:"5t44mfCZeNpgAW_yyyG24"};

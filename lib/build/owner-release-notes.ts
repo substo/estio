@@ -164,6 +164,15 @@ export const reviewedEdits: readonly Omit<Note, "buildId">[] = [
 
 const notes: readonly Note[] = [
   {
+    revision: "2730d79e15c89e7eb16000ff83c1d8c81f565df4",
+    buildId: "9qUOJC4zP_FRsKys32Xg1",
+    app: "estio",
+    what: "Start new questions and plans with Astra 6.3 High",
+    why: "The first model needs to assess the whole request before it assigns work.",
+    how: "The planner chooses a model for each step. Saved preferences and existing chats keep their settings.",
+    checks: "The web and Mac checks confirmed all six model settings. No live AI request ran during release checks.",
+  },
+  {
     revision: "65b51f7120fbed3795fe98c097e3e896cffbf19a",
     buildId: "vbw14fJa2_IvLC0omkt26",
     app: "estio",
