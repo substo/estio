@@ -16,53 +16,61 @@ type Delegated = {
 };
 
 const key = z.string().regex(/^[^\s\x00-\x1f]{1,500}$/);
+const activeStatus=z.enum(["running","waiting"]);
+const activeRun=z.object({
+  runId:key,model:key,executedModel:key.nullish(),providerInstanceId:z.literal("codex"),
+  status:activeStatus,completedAt:z.null(),
+});
 const detail = z.object({
   thread:z.object({
     threadId:key, projectId:key, activeRunId:key, latestRunId:key, model:key,
     runtimeMode:taskMode, interactionMode:z.enum(["default","plan"]),
-    providerInstanceId:z.literal("codex"), parentThreadId:key.nullable(), status:z.literal("waiting"),
+    providerInstanceId:z.literal("codex"), parentThreadId:key.nullable(), status:activeStatus,
     archived:z.literal(false), settled:z.literal(false), snoozed:z.literal(false),
     worktreePath:z.string(), branch:z.string(), runCount:z.number().int(),
     pendingRequestCount:z.number().int().positive(), pendingQuestionRequestIds:z.array(key).min(1).max(256),
     readOnly:z.never().nullish(),
   }),
+  recentRuns:z.tuple([activeRun]).optional(),
 });
 const childDetail=z.object({
   thread:detail.shape.thread.extend({
     ...settledWork,relationshipToParent:z.literal("subagent"),createdBy:z.literal("agent"),
     createdAt:z.string().datetime({offset:true}).transform(s=>Date.parse(s)),runCount:z.literal(1),
   }),
-  recentRuns:z.tuple([z.object({
-    runId:key,model:key,executedModel:key.nullish(),providerInstanceId:z.literal("codex"),
-    status:z.literal("waiting"),completedAt:z.null(),requestedAt:z.string().datetime({offset:true}).transform(s=>Date.parse(s)),
+  recentRuns:z.tuple([activeRun.extend({
+    requestedAt:z.string().datetime({offset:true}).transform(s=>Date.parse(s)),
   })]),
 });
 // A supervised run can keep running while commands wait for permission.
-// The count is only a notice. Never fetch the command, expose its ID, or
-// turn this signal into an answerable question.
+// The count alone is only a notice. A form requires a complete, separate
+// set of ordinary question IDs in the very same observation.
 const activeInput=z.object({
   thread:detail.shape.thread.omit({pendingQuestionRequestIds:true}).extend({
-    parentThreadId:z.null(), status:z.enum(["running","waiting"]),
+    parentThreadId:z.null(),
   }),
-  recentRuns:z.tuple([z.object({
-    runId:key,model:key,executedModel:key.nullish(),providerInstanceId:z.literal("codex"),
-    status:z.enum(["running","waiting"]),completedAt:z.null(),
-  })]),
+  recentRuns:z.tuple([activeRun]),
 });
 
-export async function runningInputPending(target:Target,call:Call):Promise<boolean> {
+function activeParent(target:Target,result:unknown) {
+  const {thread:t,recentRuns:[run]}=activeInput.parse(result);
+  return t.runtimeMode===boundMode(target) && t.threadId===target.thread && t.projectId===target.projectId &&
+    t.interactionMode===(target.askOnly?"plan":"default") && t.model===target.model &&
+    t.runCount===target.count && t.worktreePath===target.checkout && t.branch===target.branch &&
+    t.activeRunId===target.run && t.latestRunId===target.run && run.runId===target.run &&
+    run.status===t.status && run.model===target.model && (run.executedModel==null || run.executedModel===target.model);
+}
+
+export async function inspectRunningInput(target:Target,call:Call,canAsk:()=>boolean) {
   try {
-    const {thread:t,recentRuns:[run]}=activeInput.parse(await call("t3_thread_read",{
+    const result=await call("t3_thread_read",{
       threadId:target.thread,view:"messages",limit:1,runLimit:1,maxCharsPerItem:1,
-    }));
-    return t.runtimeMode===boundMode(target) && t.threadId===target.thread && t.projectId===target.projectId &&
-      t.interactionMode===(target.askOnly?"plan":"default") && t.model===target.model &&
-      t.runCount===target.count && t.worktreePath===target.checkout && t.branch===target.branch &&
-      t.activeRunId===target.run && t.latestRunId===target.run && run.runId===target.run &&
-      run.model===target.model && (run.executedModel==null || run.executedModel===target.model);
+    });
+    if (!activeParent(target,result)) return;
+    return {question:detail.safeParse(result).success && canAsk() ? await inspect(target,call,undefined,result) : undefined};
   } catch {
     // A missed observation must not terminate or re-send an acknowledged run.
-    return false;
+    return;
   }
 }
 const inquiry = z.object({
@@ -78,20 +86,24 @@ const answerReceipt = z.object({ok:z.literal(true),ref:z.string(),answers:inquir
 
 // Only user_input is available through t3_pending_request. Never render
 // native command permissions, private prompts, previews or credential forms.
-async function observe(target:Target, call:Call, child?:Delegated) {
+async function observe(target:Target, call:Call, child?:Delegated, initial?:unknown) {
   const threadId=child?.binding.thread ?? target.thread;
-  const result=await call("t3_thread_read",{
+  const result=initial ?? await call("t3_thread_read",{
     threadId, view:"messages", limit:1, runLimit:1, maxCharsPerItem:1,
   });
-  const {thread:t}=detail.parse(result);
+  const {thread:t,recentRuns}=detail.parse(result);
   const run=child?.binding.run ?? target.run;
   if (t.runtimeMode!==boundMode(target) || t.interactionMode!==(target.askOnly ? "plan" : "default") || t.threadId!==threadId || t.projectId!==target.projectId || t.activeRunId!==run ||
       t.latestRunId!==run || t.model!==target.model || t.parentThreadId!==(child?target.thread:null) || t.runCount!==(child?1:target.count) ||
       t.worktreePath!==target.checkout || t.branch!==target.branch) return;
   if(child) {
     const {thread,recentRuns:[span]}=childDetail.parse(result);
-    if(target.askOnly || thread.createdAt!==child.binding.createdAt || span.requestedAt<thread.createdAt ||
+    if(target.askOnly || thread.createdAt!==child.binding.createdAt || span.status!==thread.status || span.requestedAt<thread.createdAt ||
       span.runId!==run || span.model!==target.model || (span.executedModel!=null && span.executedModel!==target.model)) return;
+  } else if (t.status==="running" || recentRuns) {
+    // Older waiting threads can omit run metadata. Never ignore a conflicting
+    // run when the request moves from running to waiting between heartbeats.
+    if (!activeParent(target,result)) return;
   }
   // The pending list can be reordered between heartbeats. Keep one stable
   // request until it clears. Do not mix in permissions or skip a form that
@@ -136,8 +148,8 @@ export async function inspectDelegatedInquiry(target:Target & {route:Route},call
   return {question:binding.readOnly || binding.noticeOnly?undefined:await inspect(target,call,{role,baseline,binding,route:target.route})};
 }
 
-async function inspect(target:Target,call:Call,child?:Delegated) {
-  const item=await observe(target,call,child).catch(()=>undefined);
+async function inspect(target:Target,call:Call,child?:Delegated,initial?:unknown) {
+  const item=await observe(target,call,child,initial).catch(()=>undefined);
   if (!item) return;
   const {offer,entry}=item;
   let consumed=false;

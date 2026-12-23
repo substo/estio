@@ -7,7 +7,7 @@ export const ownerGuide = [
   { title: "Find a plan", text: "Open Needs you on Home. Select Review plan and models for your request. Check the edition, steps and checks before you approve." },
   { title: "Change one model", text: "Open Change models for this plan. Select a model for a step or verification. Approve the plan to start work. Your saved preferences stay the same." },
   { title: "Find a repeated task", text: "If the same request is open, choose Open existing task. Changing the mode or model cannot approve an earlier plan. Describe a different outcome to start separate work." },
-  { title: "Answer a question", text: "Answer task questions in Home or Chats. If the Mac disconnects, wait for an update in the same chat. Only T3 Code can accept command permissions." },
+  { title: "Answer a question", text: "Select Answer in DearBuild under Needs you or open the chat. The agent can keep working while you answer. Your answer does not approve the plan. Only T3 Code can accept command permissions." },
   { title: "Review a result", text: "An external report in Work describes work done elsewhere. Opening it starts no work. Product rules guide future tasks. Approving a rule does not approve an implementation plan." },
   { title: "Get a second opinion", text: "Leave automatic push off. After verification passes, choose Get a second opinion before push. A fresh reviewer checks the same commit. A failed review blocks push." },
   { title: "Release a change", text: "Review plan requires approval to push. Autonomous can push if you opt in. Both modes require separate approval to request deployment." },

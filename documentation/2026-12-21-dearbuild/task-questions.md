@@ -40,6 +40,29 @@ The Mac records that observation in the encrypted active-run file. If the server
 
 After a restore, pending replies in both chat modes are cleared. Reconcile the original T3 request before continuing. A database restore cannot prove whether T3 collected an answer. Keep the recovered instance disconnected until an operator verifies access.
 
+### Answer while the agent works
+
+Open **Home → Needs you → Answer in DearBuild** or use the original chat. A question can appear while T3 still shows the agent as running. Answer once. The same question can stay on screen as the agent pauses. Your answer does not approve the plan or start an edit.
+
+The candidate relay checks ordinary questions in Ask only, planning, implementation and verification. It checks the assigned run or one verified delegated implementer or reviewer. The pending count must match the unique question IDs. The relay checks the run again before it sends an answer. A different run, model, checkout or question invalidates the reply. A change from running to waiting alone preserves the question reference.
+
+Command permissions and mixed queues still need T3 Code. A pending count alone can only show a notice. Push and deployment keep their existing controls. The web page receives no private T3 request IDs.
+
+The regression tests reproduced the missed questions for the assigned agent and a delegated agent. A separate test reproduced a stale reply after the run changed. The 390 px Chrome test sent one answer through the owner handler and Mac bridge. It checked the original plan before approving edits. It used simulated T3, simulated sign-in, a local Git repository and disposable PostgreSQL.
+
+Run these checks in zsh from the committed candidate. The original run tested an archive of the staged source with a focused strict TypeScript check. The relay bundle also passed the Node syntax check.
+
+```zsh
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 10 python3 -B scripts/test-dearbuild-combined.py \
+  'app/(main)/dearbuild/'{owner-dashboard,owner-task-relay,owner-chat-tasks,owner-chat-journey,owner-task-autonomous,owner-task-interrupt,owner-task-lost-reply,owner-task-second-review}.browser.test.ts \
+  lib/build/owner-chat.db.test.ts \
+  scripts/build/{chat-inquiry,chat-task-bridge,chat-delegation,chat-active,chat-preflight,t3-mcp}.test.ts
+```
+
+All 69 checks passed with zero skips. The run did not contact the live relay or submit a model request.
+
+Install the new relay only when idle. Publish the matching Settings help with the web release. Neither change needs a new grant or migration.
+
 ## When the answer form is missing
 
 A current T3 request can require native input. DearBuild shows the original task title, such as **DearBuild task · 1234abcd**. Open that task in T3 Code. Check the command or request before you respond. No pilot setup proposal or external work result can authorize that command.

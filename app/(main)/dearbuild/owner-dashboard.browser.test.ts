@@ -208,6 +208,7 @@ for (const width of [390, 1440]) test(`Home groups confirmed records and keeps a
   await page.getByText(/A fresh reviewer checks the same commit/).waitFor();
   await page.getByText(/choose Open existing task/).waitFor();
   await page.getByText(/Only T3 Code can accept command permissions/).waitFor();
+  await page.getByText(/Your answer does not approve the plan/).waitFor();
   await page.getByText(/Choose an edition and open Linked chats and changes/).waitFor();
   await page.getByText(/A release request alone does not confirm publication/).waitFor();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));

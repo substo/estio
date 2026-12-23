@@ -101,6 +101,7 @@ const activeChildInput=z.object({
   thread:runningChild.extend({
     worktreePath:z.string(),branch:z.string(),runCount:z.literal(1),activeRunId:id,
     pendingRequestCount:z.number().int().positive(),archived:z.literal(false),
+    pendingQuestionRequestIds:z.unknown(),
   }),
   recentRuns:z.tuple([executed.extend({status:z.literal("running"),completedAt:z.null(),executedModel:id.nullish()})]),
 });
@@ -120,9 +121,9 @@ export async function waitingDelegate(target:Target & {run:string;count:number},
     !baseline.every(key=>current.has(key))) return;
   const row=childWithInput.parse(current.get(childThreadId));
   if(row.runtimeMode!==boundMode(target) || row.model!==target.model || row.createdAt<span.requestedAt || row.latestRunId===target.run) return;
+  let noticeOnly=false;
   if(row.status==="running") {
-    // The list alone cannot prove that a running child needs input. Only
-    // return a notice after a fresh read of the one assigned run.
+    // The list alone cannot prove that a running child needs input.
     const {thread:c,recentRuns:[r]}=activeChildInput.parse(await call("t3_thread_read",{
       threadId:childThreadId,view:"messages",limit:1,runLimit:1,maxCharsPerItem:1,
     }));
@@ -131,9 +132,12 @@ export async function waitingDelegate(target:Target & {run:string;count:number},
       c.activeRunId!==row.latestRunId || c.latestRunId!==row.latestRunId || r.runId!==row.latestRunId ||
       r.requestedAt<c.createdAt || c.model!==target.model || r.model!==target.model ||
       (r.executedModel!=null && r.executedModel!==target.model)) return;
+    const ids=z.array(id).max(256).safeParse(c.pendingQuestionRequestIds);
+    noticeOnly=c.readOnly===true || !ids.success || ids.data.length!==c.pendingRequestCount ||
+      new Set(ids.data).size!==ids.data.length;
   }
   return {thread:childThreadId,run:row.latestRunId,taskId,createdAt:row.createdAt,readOnly:row.readOnly===true,
-    ...(row.status==="running"?{noticeOnly:true}:{})};
+    ...(noticeOnly?{noticeOnly:true}:{})};
 }
 
 export async function watchDelegation(target:Target & {route:Route},call:Call,baseline?:string[]|null) {

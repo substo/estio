@@ -103,6 +103,8 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
   let origin: ReturnType<typeof offlineTaskRef>;
   let selection = {instanceId:"codex",model:models[0],options:{reasoningEffort:"medium"}};
   let branch = "", launches = 0;
+  const runningQuestion=scenario==="review" && !throughVerification;
+  let planningReads=0, planningAnswers=0;
   const sent: {model:string; effort:string; message:string}[] = [];
   // Simulate T3 and the remote Git response. Keep real claim, release,
   // completion, Git revision checks and the relay's on-disk conversation binding.
@@ -143,11 +145,27 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
         assert.equal(args.threadId,threadId);
         if (args.modelSelection) selection=args.modelSelection as typeof selection;
         return {...thread,modelSelection:selection};
+      case "t3_pending_request":
+        assert.ok(runningQuestion && count===1 && planningReads>0);
+        assert.equal(args.threadId,threadId);
+        assert.equal(args.requestId,"private-scope");
+        if(args.action==="read") return {requestId:args.requestId,questions:[{id:"screen",header:"Scope",
+          question:"Which screens should I check?",allowCustomAnswer:false,options:[
+            {label:"Phone and desktop",description:"Compare both layouts",value:"private-both"},
+            {label:"Only phone",description:"Check the narrow layout",value:"private-narrow"}]}]};
+        assert.equal(args.action,"respond");
+        assert.deepEqual(args.answers,{screen:"private-both"});
+        assert.equal(++planningAnswers,1);
+        return {sequence:4};
       case "t3_thread_read":
         if (reviewer && args.threadId===reviewer.threadId)
           return {thread:reviewer,recentRuns:[{runId:"review-run",requestedAt:at(3),completedAt:at(4),status:"completed",
             model:selection.model,executedModel:selection.model,providerInstanceId:"codex"}]};
         assert.equal(args.threadId,threadId);
+        if (runningQuestion && planningReads && !planningAnswers && count===1 && args.maxCharsPerItem===1)
+          return {thread:{...thread,status:"running",activeRunId:run,
+            pendingRequestCount:1,pendingQuestionRequestIds:["private-scope"]},
+            recentRuns:[{runId:run,status:"running",providerInstanceId:"codex",model:selection.model,completedAt:null}]};
         if (stopMode && count===stopAt && args.maxCharsPerItem===1)
           return {thread:{...thread,status:"running",activeRunId:scenario==="swapped-stop" ? "unrelated" : run}};
         return {thread,recentRuns:run?[{runId:run,status:"completed",requestedAt:at(1),completedAt:at(5),model:sent[count-1].model,
@@ -209,6 +227,20 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
       case "t3_thread_wait":
         assert.equal(args.untilDelegatedWorkSettled,true);
         assert.equal(args.runId,run);
+        if (runningQuestion && count===1 && !planningAnswers) {
+          assert.ok(++planningReads<=2,"The relay must collect the answer on the next heartbeat");
+          if (planningReads===2) {
+            await page.clock.runFor(3500);
+            const form=page.getByRole("form",{name:"Answer in DearBuild"});
+            await form.getByText("Which screens should I check?").waitFor({timeout:5000});
+            assert.equal(await button("Approve plan and models").count(),0);
+            assert.doesNotMatch(await page.locator("body").innerText(),/private-scope|private-both|Only T3 Code can accept/);
+            await form.getByRole("radio",{name:/Phone and desktop/}).check();
+            await button("Send answer to T3").press("Enter");
+            await page.getByText(/Answer saved/).waitFor({timeout:5000});
+          }
+          return {timedOut:true,status:"running",runId:run};
+        }
         if (stopMode && count===stopAt) {
           if (++beats===2) {
             await page.clock.runFor(3500);
@@ -296,6 +328,7 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
     assert.deepEqual(replay,["resume","stop"]);
   } else assert.equal(await poll(),true);
   assert.ok(sent[0].message.includes(question));
+  if (runningQuestion) assert.equal(planningAnswers,1);
   assert.match(sent[0].message,/<table at line 1/);
   assert.equal(git("-C",tree,"rev-parse","HEAD"),baseline);
   if (unusable) {

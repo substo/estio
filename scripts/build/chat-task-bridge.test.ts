@@ -365,7 +365,7 @@ test("One isolated task across models, delegated work and restart in " + runtime
     const child={...thread,parentThreadId:threadId,threadId:"child",createdBy:"agent",createdAt:at(2),
       relationshipToParent:"subagent",runCount:1,latestRunId:"child-run"};
     const asking=count===3 && waiting;
-    const waitingChild={...child,status:"waiting",activeRunId:"child-run",
+    const waitingChild={...child,status:runtimeMode==="full-access"?"running":"waiting",activeRunId:"child-run",
       pendingRequestCount:1,pendingQuestionRequestIds:["private-child-question"]};
     switch(tool) {
       case "t3_project_list": return {projects:[{id:projectId,workspaceRoot:root}],nextCursor:null};
@@ -424,15 +424,18 @@ test("One isolated task across models, delegated work and restart in " + runtime
         return {sequence:12};
       case "t3_thread_read":
         if(asking) return args.threadId==="child"
-          ? {thread:waitingChild,recentRuns:[{runId:"child-run",status:"waiting",requestedAt:at(3),
+          ? {thread:waitingChild,recentRuns:[{runId:"child-run",status:waitingChild.status,requestedAt:at(3),
               completedAt:null,providerInstanceId:"codex",model:selected.model}]}
           : {thread:{...thread,status:"running",activeRunId:run,
               pendingBackgroundTasks:[{kind:"subagent",childThreadId:"child",taskId:"assignment",awaited:true}]},
             recentRuns:[{runId:run,status:"running",requestedAt:at(1),completedAt:null,providerInstanceId:"codex",model:selected.model}]};
         if (args.threadId==="child") return {thread:child,recentRuns:[{runId:"child-run",status:"completed",
           requestedAt:at(3),completedAt:at(4),providerInstanceId:"codex",model:selected.model,executedModel:selected.model}]};
-        if (waiting) return {thread:{...thread,status:"waiting",activeRunId:run,
-          pendingRequestCount:pending.length,pendingQuestionRequestIds:pending}};
+        if (waiting) {
+          const status=replies===0?"running":"waiting";
+          return {thread:{...thread,status,activeRunId:run,pendingRequestCount:pending.length,pendingQuestionRequestIds:pending},
+            recentRuns:[{runId:run,status,model:selected.model,providerInstanceId:"codex",completedAt:null}]};
+        }
         if (preparing > 0) {
           assert.equal(count, 0);
           assert.equal(released, 0);
@@ -468,7 +471,7 @@ test("One isolated task across models, delegated work and restart in " + runtime
         }
         if (count===1 && replies<2) {
           waiting=true;
-          return {runId:run,status:"waiting",timedOut:false};
+          return replies===0 ? {runId:run,status:"running",timedOut:true} : {runId:run,status:"waiting",timedOut:false};
         }
         return {runId:run,status:"completed",timedOut:false};
       default:throw Error(tool);

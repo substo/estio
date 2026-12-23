@@ -1,7 +1,7 @@
 import { boundMode, checkMode, taskMode, type BoundMode, type TaskMode } from "./chat-access";
 import { activeChat, exclusivePoll, maxBranchRechecks, type ActiveChat } from "./chat-active";
 import { delegationBaseline, settledWork, watchDelegation } from "./chat-delegation";
-import { inspectDelegatedInquiry, inspectInquiry, runningInputPending } from "./chat-inquiry";
+import { inspectDelegatedInquiry, inspectInquiry, inspectRunningInput } from "./chat-inquiry";
 import { chatReceipt } from "./chat-receipt";
 import { setTimeout as sleep } from "node:timers/promises";
 import { lstatSync, realpathSync } from "node:fs";
@@ -492,10 +492,14 @@ async function followRun(config:Connection,call:Call,relay:Relay,running:ActiveC
         const target={runtimeMode:running.runtimeMode,turn:ticket.id,thread,run,model:task.model,count,
           checkout:project.checkout,branch:start.branch,projectId:project.projectId};
         const owner=w?target:{...target,askOnly:true as const};
-        const direct=waiting && (!w || ["plan","implement","verify"].includes(w.stage))
-          ? await inspectInquiry(owner,call) : undefined;
-        const pending=result.timedOut && (result.runId==null || result.runId===run) &&
-          (result.status==null || result.status==="running") && await runningInputPending(owner,call);
+        const answerable=!w || ["plan","implement","verify"].includes(w.stage);
+        const activeInput=result.timedOut && (result.runId==null || result.runId===run) &&
+          (result.status==null || result.status==="running")
+          ? await inspectRunningInput(owner,call,()=>result.runId===run && result.status==="running" && answerable &&
+              (!!w || JSON.stringify(checkoutBinding(project))===JSON.stringify(start)))
+          : undefined;
+        const pending=!!activeInput;
+        const direct=waiting && answerable ? await inspectInquiry(owner,call) : activeInput?.question;
         // A parent blocked on an awaited child may still report "running".
         // Only the approved delegated step can surface a child request.
         const child=!direct && !pending && result.runId===run && w && needsChild(w) && running.children &&

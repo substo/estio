@@ -1,7 +1,7 @@
 import test from "node:test";
 import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
-import { inspectDelegatedInquiry, inspectInquiry, runningInputPending } from "./chat-inquiry";
+import { inspectDelegatedInquiry, inspectInquiry, inspectRunningInput } from "./chat-inquiry";
 
 const target={thread:"thread",run:"run",model:"gpt-6.2-sol",route:"sol-medium" as const,count:2,projectId:"project",checkout:"/path",turn:"turn",branch:"branch"};
 const thread={threadId:target.thread,projectId:target.projectId,model:target.model,providerInstanceId:"codex",
@@ -34,14 +34,15 @@ test("a running task with pending commands reports only a notice for its own act
   for (const askOnly of [true,false]) {
     const calls:string[]=[];
     async function notice(change={},span={}) {
-      const observed=await runningInputPending(askOnly?{...target,askOnly:true}:target,async(name,args)=>{
+      const observed=await inspectRunningInput(askOnly?{...target,askOnly:true}:target,async(name,args)=>{
         calls.push(name);
         assert.deepEqual(args,{threadId:target.thread,view:"messages",limit:1,runLimit:1,maxCharsPerItem:1});
         return {thread:{...thread,status:"running",pendingRequestCount:3,pendingQuestionRequestIds:undefined,
             interactionMode:askOnly?"plan":"default",...change},recentRuns:[{...run,...span}]};
-      });
+      },()=>true);
       assert.deepEqual(calls.splice(0),["t3_thread_read"]);
-      return observed;
+      assert.equal(observed?.question,undefined);
+      return !!observed;
     }
     assert.equal(await notice(),true);
     for (const change of [{pendingRequestCount:0},{pendingRequestCount:-1},{activeRunId:"other"},
@@ -55,7 +56,67 @@ test("a running task with pending commands reports only a notice for its own act
       assert.equal(await notice({},change),false);
     }
   }
-  assert.equal(await runningInputPending(target,async()=>{throw Error("transport lost");}),false);
+  assert.equal(await inspectRunningInput(target,async()=>{throw Error("transport lost");},()=>true),undefined);
+});
+
+test("running Ask only and task questions keep one receipt when the run starts waiting",async()=>{
+  for (const askOnly of [false,true]) {
+    const owner=askOnly?{...target,askOnly:true as const}:target;
+    let status="running", writes=0;
+    const call=async(name:string,args:Record<string,unknown>)=>{
+      assert.equal(args.threadId,target.thread);
+      if(name==="t3_thread_read")return {thread:{...thread,status,interactionMode:askOnly?"plan":"default"},
+        recentRuns:[{runId:target.run,model:target.model,providerInstanceId:"codex",status,completedAt:null}]};
+      assert.equal(name,"t3_pending_request");
+      if(args.action==="read")return {requestId:"ticket",questions:[question]};
+      assert.deepEqual(args,{action:"respond",threadId:target.thread,requestId:"ticket",answers:{screens:["Phone"]}});
+      writes++;
+      return {sequence:4};
+    };
+    const active=(await inspectRunningInput(owner,call,()=>true))?.question;
+    assert.ok(active);
+    status="waiting";
+    assert.deepEqual((await inspectInquiry(owner,call))?.offer,active.offer);
+    assert.equal(await active.respond({ok:true,ref:active.offer.ref,answers:[[0]]}),true);
+    assert.equal(writes,1);
+  }
+});
+
+test("a running question requires complete request coverage and fresh run evidence before each answer",async()=>{
+  const live={...thread,status:"running"};
+  const run={runId:target.run,model:target.model,providerInstanceId:"codex",status:"running",completedAt:null};
+  let state={thread:live,recentRuns:[run]};
+  let reads=0, writes=0;
+  const call=async(name:string,args:Record<string,unknown>)=>{
+    if(name==="t3_thread_read")return state;
+    if(args.action==="read"){
+      reads++;
+      return {requestId:"ticket",questions:[question]};
+    }
+    writes++;
+    return {sequence:4};
+  };
+  const open=(enabled=true)=>inspectRunningInput(target,call,()=>enabled);
+  assert.deepEqual(await open(false),{question:undefined});
+  for (const change of [{pendingRequestCount:2},{pendingQuestionRequestIds:[]},
+    {pendingRequestCount:2,pendingQuestionRequestIds:["ticket","ticket"]}]) {
+    state={thread:{...live,...change},recentRuns:[run]};
+    assert.deepEqual(await open(),{question:undefined});
+  }
+  assert.equal(reads,0);
+  for (const changed of [
+    {thread:{...live,pendingRequestCount:2},recentRuns:[run]},
+    {thread:live,recentRuns:[{...run,runId:"other"}]},
+    {thread:live,recentRuns:[{...run,executedModel:"other"}]},
+    {thread:{...live,status:"waiting"},recentRuns:[{...run,status:"waiting",runId:"other"}]},
+  ]) {
+    state={thread:live,recentRuns:[run]};
+    const active=(await open())?.question;
+    assert.ok(active);
+    state=changed;
+    assert.equal(await active.respond({ok:true,ref:active.offer.ref,answers:[[1]]}),false);
+  }
+  assert.equal(writes,0);
 });
 
 test("the relay preserves existing answer references for both Ask only and task restarts",async()=>{
@@ -213,6 +274,33 @@ test("a running child can signal native input without releasing any form or answ
   state.run.runId="stale";
   assert.equal(await open(),undefined);
   assert.equal(state.reads,0);
+  assert.equal(state.writes,0);
+});
+
+test("the assigned running child can ask in DearBuild before it enters the waiting state",async()=>{
+  for (const role of ["implementation","verification"] as const) {
+    const {open,state}=delegatedFixture();
+    state.child.status=state.run.status="running";
+    const item=(await open([],role))?.question;
+    assert.ok(item);
+    state.child.status=state.run.status="waiting";
+    assert.deepEqual((await open([],role))?.question?.offer,item.offer);
+    assert.equal(await item.respond({ok:true,ref:item.offer.ref,answers:[[1]]}),true);
+    assert.equal(state.writes,1);
+  }
+});
+
+test("a running child cannot combine its question with an approval or a changed assignment",async()=>{
+  const {open,state}=delegatedFixture();
+  state.child.status=state.run.status="running";
+  state.child.pendingRequestCount=2;
+  assert.deepEqual(await open(),{question:undefined});
+  assert.equal(state.reads,0);
+  state.child.pendingRequestCount=1;
+  const item=(await open())?.question;
+  assert.ok(item);
+  state.task.taskId="different";
+  assert.equal(await item.respond({ok:true,ref:item.offer.ref,answers:[[0]]}),false);
   assert.equal(state.writes,0);
 });
 
