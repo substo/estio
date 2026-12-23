@@ -36,11 +36,12 @@ Before changing the model, the Mac records the settings' previous and requested 
 
 The Mac verifies the selected model and reasoning level before prompt release and checks them again after release. The server independently rechecks authorization at release. A failed setup that reaches the server's stop handler before release leaves an unsent record. A lost stop response can still leave the task uncertain. The relay never sends a stopped turn automatically.
 
-The relay must have the exact T3 response that reports a started run. It stores a private encrypted record in the existing scoped Ask AI directory. This happens after the local turn receipt and before the first wait. The record contains the assignment, original checkout identity, accepted thread and run, expected count, prior child identifiers, deadline and attempted answer digests. It omits the prompt, answer values and raw provider messages.
+The relay must have the exact T3 response that reports a started run. It stores a private encrypted record in the existing scoped Ask AI directory. The record contains the assignment, original checkout identity, accepted thread and run, expected count, prior child identifiers, deadline and attempted answer digests. It omits the prompt, answer values and raw provider messages.
 
 | Interruption | Next relay action |
 | --- | --- |
 | Before the local checkpoint, including a lost send response | No automatic send. The owner checks the original conversation if delivery is uncertain. |
+| After the encrypted start and before the first wait, with the local recovery change below | Recheck the authorized run. Complete only its matching turn receipt. Continue monitoring the existing run. |
 | During a wait or heartbeat | Request the read-only resume check. Resume monitoring only after the current claim and local evidence agree. |
 | During a final result read | Keep the acknowledged run. Recheck the assignment and read the complete result again. Never repeat the original prompt or command. |
 | After attempting a question response | Withhold that question from another automatic response. The owner may need to check T3. |
@@ -51,6 +52,18 @@ The relay must have the exact T3 response that reports a started run. It stores 
 To resume monitoring, the server checks the claim, project policy, released thread, current owner and product. The last update must be less than 15 minutes old. The check neither updates the heartbeat nor collects an answer. The original observation deadline also applies. Ask only has 12 minutes and a task step has 90 minutes from the original acknowledgement. A restart cannot extend either deadline.
 
 The Mac checks the original project, checkout directories, Git metadata, branch, allowed model, turn receipt and conversation record. An edit may be in progress. Only implementation may advance the commit. The relay rechecks the clean checkout and final result before reporting completion. Delegated work keeps its original child list. Owner pauses, prior approvals and authorization checks still apply to the next step.
+
+### Interrupted turn receipt · local candidate, 23 December 2026
+
+The installed relay at `f03200c52` writes the turn receipt before the encrypted start. A process exit between these writes can leave an accepted task without a monitor. This version cannot reconstruct that run from its turn file alone.
+
+The candidate records the authenticated start first. The temporary `recordingStart` field identifies the interval before the relay finishes the turn receipt. A restart requires current server permission and the original checkout and conversation. The relay accepts only the precise pre-send reservation or the exact started receipt. It writes the receipt when necessary, clears the temporary field and monitors the original run. A second interruption keeps the same run and deadline. This mechanism cannot repair a missing file or an older uncertain send.
+
+Keep the current relay installed until its active and pending result files clear. Use the same rule before rollback. Earlier versions reject the temporary field. Never remove a checkpoint to make a preflight pass.
+
+The [phone recovery test](../../app/%28main%29/dearbuild/owner-task-recovery.browser.test.ts) terminates an isolated relay process immediately before the implementation receipt rename and immediately after the verification receipt rename. The old implementation failed the first restart. The corrected relay resumed both runs without repeating a prompt. The owner reviewed the failed check and approved the revised plan. The [checkpoint tests](../../scripts/build/chat-active.test.ts) reject substituted IDs, unexpected fields and revoked permission.
+
+The broader run at `1fa277ccf` passed 101 tests across 20 files with zero skips. Strict TypeScript passed for these files, the relay entry point and their imports. The relay bundle passed a syntax check and rejected a missing preflight build ID. Only `chat-active.ts` and `owner-chat-bridge.ts` changed in the 29 project inputs since the Mac installation. Tests used local PostgreSQL, Chrome, temporary Git repositories and simulated T3. The existing Prisma SetNull warning remains. No permission, schema or protocol change is required.
 
 ## Read a completed run after a disconnect
 
