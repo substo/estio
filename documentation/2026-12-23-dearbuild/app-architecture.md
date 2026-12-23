@@ -43,6 +43,20 @@ The feature query returns each starting file, its outgoing links, direct consume
 
 Compare the digest with the dashboard scan before assuming a local checkout matches a release. The digest covers scanned sources, the schema, feature catalog and generated links. It does not certify publication. Inspect source and tests before changing a shared service. Treat file paths as data. Avoid executing repository commands from untrusted changes.
 
+## What the planner receives
+
+The deployed relay at the time of the chart release gives task planners the general source map command. New tasks use a separate checkout from `origin/release/studio-go-live`. **Ask only** uses a pinned checkout. That checkout can predate the chart.
+
+The local follow-up adds one short path from the web build to the planning prompt. The owner must first select a confirmed feature. The server checks the owner, current product revision, edition and guidance before it releases the prompt. The chart and the prompt use the same path selection. Each link gives the line number in the previous file. The lookup command uses the stable catalog ID, so a rename keeps the same target.
+
+For **Import video**, the planner can check the local sources with `node scripts/build/source-graph.cjs pilot-20261220-studio-source-import`. Check the files before relying on the example. The web build can differ from the task checkout. Use the actual checkout for the plan.
+
+An unconfirmed suggestion, missing scan, unknown feature or mismatched edition supplies no path. The server omits the path if it would exceed the prompt limit. It preserves the owner’s question and existing evidence. The extra path stays out of the poll response, **Ask only**, implementation and verification requests. It grants no permission to edit or execute work.
+
+The [rename test](../../app/%28main%29/dearbuild/owner-product-revision.browser.test.ts) reproduced the missing lookup before the fix. With the change, all 45 focused checks passed. The [selection test](../../app/%28main%29/dearbuild/owner-product-selection.browser.test.ts) verified that an ambiguous request receives the path only after the owner chooses a feature. The [compiled test](../../tests/dearbuild-built/task.smoke.ts) checked the original question, the complete Import video path and refusal of a second prompt release.
+
+The isolated production build at `9ef507b20` passed both compiled checks. The graph digest matched the CLI and stayed out of browser chunks. Strict TypeScript passed for ten test entries and their imports after setting `NODE_ENV` in the clean checkout fixture. All three scanner checks passed again, including a lookup by permanent ID without local packages. No tests were skipped. Verification used simulated sign-in, a T3 fixture and disposable PostgreSQL. The build retained the protobufjs dependency warning. No production prompt or task ran.
+
 ## Scope and limits
 
 The Node server build uses a webpack loader to build the graph in memory. It scans TypeScript in app, components, lib, utils, scripts/build and the root middleware. It omits symlinks, test fixtures and typical test files. It extracts static imports, type references, literal lazy imports, direct fetch calls to exact API routes, common Prisma model expressions and Studio SQL references in tagged templates. Each file keeps the first line per target and link type.
