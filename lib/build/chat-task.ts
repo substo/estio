@@ -109,6 +109,23 @@ export function needsChild(w: Workflow) {
   return delegatedStep(w) || (w.stage === "verify" && w.options.independent === true);
 }
 
+// Only an observed direct run on an approved step can use this receipt.
+// The Mac verifies Git ancestry and the tree before reporting a new head.
+export function heldEditReport(w: Workflow, head: string): Report | undefined {
+  const step = w.modelPlan?.steps[w.index];
+  if (w.stage !== "implement" || !w.head || !w.base || !step || step.delegate ||
+      step.route !== w.route || w.modelPlan?.steps.length !== w.steps.length) return;
+  const changed = head !== w.head;
+  return {
+    ok:false, steps:[],
+    what:changed ? "A local commit needs review." : "No new commit was recorded.",
+    why:"T3 finished, but DearBuild could not confirm the edit from its report.",
+    how:"Request a new plan to check the work before any more edits.",
+    checks:(changed ? "Local change from " + w.head + " to " + head + "." : "The commit stayed at " + head + ".") +
+      " Verification and push are blocked.",
+  };
+}
+
 // Stopping a parent does not establish that its delegated work stopped.
 export function mayInterrupt(w:Workflow) {
   return ["plan","implement","verify"].includes(w.stage) && !needsChild(w) && !w.result;

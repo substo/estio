@@ -3,7 +3,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { z } from "zod";
-import { report, validatePlan, revision, routes, taskBranch, taskLaunchTitle, type Route, type Workflow } from "../../lib/build/chat-task";
+import { heldEditReport, report, validatePlan, revision, routes, taskBranch, taskLaunchTitle, type Route, type Workflow } from "../../lib/build/chat-task";
 import { localGit } from "../../lib/build/worker-diagnostics";
 import { readPrivateJson, writePrivateJson } from "../../lib/build/worker-storage";
 import type { Assignment } from "../../lib/build/owner-chat-protocol";
@@ -119,8 +119,22 @@ export function taskResult(w: Workflow, checkout: string, branch: string, before
   try { value = JSON.parse(text.trim().replace(/^```(?:json)?\s*|\s*```$/g, "")); }
   catch { value = undefined; }
   const parsed = report.safeParse(value);
-  // The caller has already checked the completed run, binding, clean tree
-  // and model. Only an unchanged plan or verification can fail locally.
+  // The caller has checked the completed run, binding, clean tree and model.
+  // A new commit alone never proves that the approved edit succeeded.
+  if (w.stage === "implement") {
+    const head = revision.parse(after);
+    check(w.head === before);
+    if (head !== before) {
+      localGit(checkout, "merge-base", "--is-ancestor", before, head);
+      localGit(checkout, "diff", "--check", before, head);
+      check(localGit(checkout, "diff", "--name-only", before, head).trim());
+    }
+    if (parsed.success && validatePlan(w, parsed.data) && parsed.data.ok === (head !== before))
+      return {head,result:parsed.data};
+    const result = heldEditReport(w,head);
+    check(result);
+    return {head,result};
+  }
   // Never send rejected output to the server or infer success from prose.
   if (!parsed.success || !validatePlan(w, parsed.data)) {
     check(after === before);
@@ -143,12 +157,7 @@ export function taskResult(w: Workflow, checkout: string, branch: string, before
   }
   const result = parsed.data;
   const head = revision.parse(after);
-  if (w.stage === "implement" && result.ok) {
-    check(head !== before);
-    localGit(checkout, "merge-base", "--is-ancestor", before, head);
-    localGit(checkout, "diff", "--check", before, head);
-    check(localGit(checkout, "diff", "--name-only", before, head).trim());
-  } else check(head === before);
+  check(head === before);
   if (w.stage === "push" && result.ok) verifyRemote(checkout, branch, head);
   return { head, result };
 }

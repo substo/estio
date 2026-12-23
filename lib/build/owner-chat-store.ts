@@ -15,7 +15,7 @@ import { confirmedProductSubject } from "./product-identity-store";
 import { reviewScopes } from "./owner-scope-review";
 import { type TaskAccess, handoffReviewHeader, fullRequestHeader, taskAccessHeader, needsProduct, revisionMessage, updateProductMessage, selectionMessage, scopeMessage, scopeReviewHeader, linkedCommits, linkedCommitsHeader, releaseGapsHeader, pushPublicationHeader, inclusionHeader, reviewedEditHeader, activityHeader, relatedCounts, relatedWorkHeader, existingTask, taskWording, researchExcerpt, taskDefaults, chatGuidance, chatModel, chatSnapshot, type ChatRequest, type ExistingTask, type ContextChange } from "./owner-chat-api";
 import { chatPrompt, chatAssignment, type PreflightRequest, type RelayRequest } from "./owner-chat-protocol";
-import { handoffRequest, executionChecks, mayInterrupt, separatePublicationHead, delayedTaskLabel, failedReleaseHead, unconfirmedPushHead, unconfirmedReleaseHead, pushCheck, releaseCheck, missingChildEvidence, needsChild, requiresSubagents, advance, conversationLimit, revisionRequest, turnsNeeded, canAutomate, requiredRoutes, validatePlan, nextCommand, reportText, routes, taskText, workflow, type Workflow, type Route } from "./chat-task";
+import { heldEditReport, handoffRequest, executionChecks, mayInterrupt, separatePublicationHead, delayedTaskLabel, failedReleaseHead, unconfirmedPushHead, unconfirmedReleaseHead, pushCheck, releaseCheck, missingChildEvidence, needsChild, requiresSubagents, advance, conversationLimit, revisionRequest, turnsNeeded, canAutomate, requiredRoutes, validatePlan, nextCommand, reportText, routes, taskText, workflow, type Workflow, type Route } from "./chat-task";
 import { taskPrompt, changes, publishedLookup, readPublicationStatus } from "./chat-task-server";
 
 type Tx = Prisma.TransactionClient;
@@ -1509,7 +1509,11 @@ export async function relayChat(input: RelayRequest, config: Policy, access?: Ta
       const { result, head, executedModel } = input.completion;
       requireCurrent(executedModel === undefined || executedModel === turn.model);
       requireCurrent(validatePlan(w, result));
-      if (w.stage !== "plan" || w.revising) requireCurrent(w.stage === "implement" && result.ok ? head !== w.head : head === w.head);
+      if (w.stage === "implement") {
+        // Only the exact Mac hold receipt can advance a failed step's commit.
+        requireCurrent(result.ok ? head !== w.head :
+          head === w.head || isDeepStrictEqual(result,heldEditReport(w,head)));
+      } else if (w.stage !== "plan" || w.revising) requireCurrent(head === w.head);
       requireCurrent(needsChild(w) || !input.completion.delegation);
       const delegation = needsChild(w) ? input.completion.delegation ?? "unconfirmed" : undefined;
       completed = { ...w, interrupt:w.interrupt && w.interrupt!=="available" ? "finished" : undefined, directOnly:undefined, modelReported:executedModel ? true : undefined, delegation, inquiry: undefined, waiting: undefined, modelPlan: result.modelPlan ?? w.modelPlan, result, head, base: w.base ?? head, steps: w.stage === "plan" ? result.steps : w.steps };

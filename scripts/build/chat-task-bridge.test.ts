@@ -194,6 +194,51 @@ test("Changed effort, runtime or invalid evidence stops the task",async () => {
   assert.throws(()=>taskResult({...planned(),stage:"implement"},"","",a,a,JSON.stringify(response)));
 });
 
+test("only direct approved edits can hold an unreadable or contradictory result on a checked commit", t => {
+  const {checkout, git, commit} = taskRepo(t);
+  const head = () => git("-C",checkout,"rev-parse","HEAD");
+  const before = head();
+  const w: Workflow = {...planned(),stage:"implement",head:before,base:before,
+    steps:response.steps,index:0,modelPlan:response.modelPlan,route:"astra-medium"};
+  const edit = {...response,steps:[],modelPlan:undefined};
+  const run = (text:string, workflow=w) => taskResult(workflow,checkout,"",before,head(),text);
+  const failed = JSON.stringify({...edit,ok:false,what:"Needs a label"});
+  assert.equal(run(failed).result.what,"Needs a label");
+  for (const text of ["private-output", JSON.stringify({...edit,what:"private-output"})]) {
+    const outcome=run(text);
+    assert.equal(outcome.result.ok,false);
+    assert.equal(outcome.head,before);
+    assert.doesNotMatch(JSON.stringify(outcome),/private-output/);
+    assert.equal(nextCommand({...w,...outcome}),undefined);
+  }
+  writeFileSync(checkout+"/local.txt","local edit\n");
+  git("-C",checkout,"add","local.txt");
+  commit(checkout);
+  const after = head();
+  assert.equal(run(JSON.stringify(edit)).result.ok,true);
+  for (const text of ["private-output",failed,JSON.stringify(response)]) {
+    const outcome=run(text);
+    assert.equal(outcome.result.ok,false);
+    assert.equal(outcome.head,after);
+    assert.doesNotMatch(JSON.stringify(outcome),/private-output|Needs a label|Rename heading/);
+    const held={...w,...outcome};
+    assert.equal(nextCommand(held),undefined);
+    const next=advance(revisionRequest(held)!,held);
+    assert.equal(next.head,after);
+    assert.equal(next.base,before);
+    assert.equal(next.options.mode,"review");
+    assert.equal(next.options.push,false);
+    assert.throws(()=>run(text,{...w,index:1,route:"sol-medium"}));
+    assert.throws(()=>run(text,{...w,modelPlan:undefined}));
+    assert.throws(()=>run(text,{...w,head:after}));
+  }
+  assert.throws(()=>taskResult({...w,head:after},checkout,"",after,before,"bad"));
+  writeFileSync(checkout+"/local.txt","trailing whitespace  \n");
+  git("-C",checkout,"add","local.txt");
+  commit(checkout);
+  assert.throws(()=>run("bad"));
+});
+
 test("an unreadable verification on the expected commit blocks push and requires fresh owner review", () => {
   const head = "a".repeat(40), other = "b".repeat(40);
   const w: Workflow = {...planned(), stage:"verify", head, base:other,

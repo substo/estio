@@ -208,15 +208,19 @@ export function TaskAction({ chooseIn, products, w, choices, profile, disabled, 
   if (!request) return action;
   if (!hasRoom(request)) return <>{action}{review}{checkAgain}{(!next || hasRoom(next)) && limit}</>;
   const unsentWork = unsent && (w.stage === "implement" || w.stage === "verify");
+  const heldEdit = latest?.status === "answered" && w.stage === "implement" && w.result?.ok === false &&
+    !w.result.question && !w.guidance?.review && !w.guidanceChanged && !w.paused;
   if (!editing) return <div className="space-y-2">
     {action}
     {review}
     {checkAgain}
     {showRecovery && control}
-    {unsentWork && <>
+    {(unsentWork || heldEdit) && <>
       <p className="text-sm">Keep the original request and check any completed work. Review the new plan before edits. Automatic push stays off.</p>
       <FormButton variant="primary" size="sm" disabled={disabled || !available} onClick={() =>
-        submit(request,"Review the completed work and plan the remaining steps for my original request. Wait for my approval.")}>
+        submit(request,heldEdit
+          ? "Inspect the full local diff first. Plan only the remaining work for my original request. Wait for my approval."
+          : "Review the completed work and plan the remaining steps for my original request. Wait for my approval.")}>
         Request a new plan
       </FormButton>
     </>}
@@ -268,8 +272,9 @@ export function TaskAction({ chooseIn, products, w, choices, profile, disabled, 
 function HandoffSummary({ thread, proof, deploying }: {
   thread: Thread; proof: NonNullable<ReturnType<typeof releaseCheck>>; deploying:boolean;
 }) {
-  const earlier = thread.turns.slice(0,-proof.edits.length-(proof.retries ?? 0)-(deploying ? 2 : 1)).flatMap(({status,workflow:w}) =>
-    status==="answered" && w?.stage==="implement" && w.result?.ok && w.head && w.base===proof.base
+  const earlier = thread.turns.slice(0,-proof.edits.length-(proof.retries ?? 0)-(deploying ? 2 : 1)).flatMap(({status,workflow:w},i) =>
+    status==="answered" && w?.stage==="implement" && w.result && w.head && w.base===proof.base &&
+      (w.result.ok || (thread.turns[i-1]?.workflow?.head && thread.turns[i-1].workflow?.head !== w.head))
       ? [{head:w.head,what:w.result.what}] : []);
   return <section aria-label={deploying ? "Release review" : "Push review"} className="min-w-0 space-y-2 [overflow-wrap:anywhere]">
     <h4 className="font-semibold">{deploying ? "Ready to request deployment" : "Ready to push"}</h4>

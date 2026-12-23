@@ -9,6 +9,27 @@
 
 Autonomous tasks use the same checks. A successful first verification can proceed to an authorized automatic push. A failed verification ends automatic progress. A deployment request still needs separate approval.
 
+## Recover an unreadable edit report
+
+If a direct edit finishes without a usable report, DearBuild stops the task. It shows the local commit or states that the commit did not change. Choose **Request a new plan** on Home or in Chats. The planner must inspect the full local change and propose the remaining steps. Check the revised plan and models before approving. Verification covers the full change from the original base. Review earlier edits before a separate push or release request.
+
+The Mac must observe completion on the expected T3 run. It checks the thread, model settings, task checkout, clean tree and original commit. A changed commit must descend from the previous commit and pass the same nonempty diff and whitespace checks as a successful edit. The relay discards unusable text. It also holds reports that claim success without a commit or failure with a new commit. The server accepts a changed commit on a failed step only with the exact report for those two revisions.
+
+An unconfirmed delivery stays blocked. This recovery does not cover delegated edits, invalid Git evidence or dirty working trees. A valid failure report on an unchanged commit keeps its original details. Install the web handler before upgrading the relay. The old handler rejects failed edits with a changed commit. No migration or additional grant is required.
+
+### Edit recovery checks on 23 December
+
+The [phone test](../../app/%28main%29/dearbuild/owner-task-invalid-edit.browser.test.ts) reproduced a completed edit that the old relay rejected. The corrected relay reported one held commit. The handler rejected altered receipts, a premature check and a push. Replaying the exact receipt recorded no additional work. The owner used the keyboard to request a new plan in Chats and clicked to approve it. The verifier checked the original base through the correction. Push review listed the earlier commit. The rejected text stayed out of the stored results, browser and subsequent prompts.
+
+The temporary combined run used tree `5bda3c780c09086a8023b755b2e5cb5ee734a68c` with the separate Home shortcut from `a2b2652f4`. All 129 tests in 33 files passed with zero skips. Strict TypeScript passed for 170 inputs and imports. The run used offline Chrome, simulated sign-in and T3, local Git fixtures and disposable PostgreSQL. Prisma retained its existing SetNull warning. The running Mac relay and live web service stayed unchanged.
+
+Run the same selection in a checkout with both changes.
+
+```sh
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 10 python3 -B scripts/test-dearbuild-combined.py \
+  'app/(main)/dearbuild/'{owner-task-invalid-edit,owner-change-history,owner-chat,owner-dashboard,owner-chat-tasks,owner-task-relay,owner-task-model-setup,owner-task-recovery,owner-task-recheck,owner-task-verify-setup,owner-task-expiry,owner-task-lost-reply,owner-task-autonomous,owner-task-stop-verify,owner-task-late-result,owner-task-replan-models,owner-task-publication,owner-task-queued-publication,owner-task-availability,owner-task-invalid-plan,owner-task-invalid-verification,owner-task-stop-edit,owner-task-access,owner-task-failed-handoff}.browser.test.ts lib/build/{owner-chat.db,owner-panels-api,owner-panels.db,release-ancestry,release-evidence,chat-task-checks}.test.ts scripts/build/{chat-preflight,chat-task-bridge,t3-mcp}.test.ts
+```
+
 ## Recover an unsent verification
 
 If the Mac stops during verification setup, open the task on Home or in Chats. Compare the planned checks with the recorded edit. Choose **Run planned checks** to use the original commit range, model and reviewer requirement. The owner can still request a new plan if the edit needs changes.
