@@ -6,7 +6,7 @@ import { taskWorkspace } from "./owner-task.test.fixture";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
 test("Finish locally preserves the checked commit and rules out a later push from a stale tab", {skip:!bin}, async t=>{
-  const {session,relay,poll,db,post,model,sql}=await taskWorkspace(t,bin!);
+  const {session,relay,poll,db,post,legacySettlement,model,sql}=await taskWorkspace(t,bin!);
   const base="a".repeat(40), head="b".repeat(40);
   const answer:Report={ok:true,what:"Checked the phone layout",why:"Use the full width",how:"Stack the controls",checks:"Checked at 390px",steps:[]};
   const plan:Report={...answer,what:"Plan the layout",checks:"Check at 390px",steps:[{title:"Stack controls",difficulty:"easy"}],
@@ -117,12 +117,30 @@ test("Finish locally preserves the checked commit and rules out a later push fro
     const ticket={id:target.id,claim:target.claim,conversation:target.conversation};
     await relay({...ticket,action:"settle-check",id:randomUUID()},409);
     assert.deepEqual(await relay({...ticket,action:"settle-check"}),target);
-    await relay({...ticket,action:"settle-result",settled:width===1440});
+    await relay({...ticket,action:"settle-result",settled:true,hold:"pinned"},400);
+    await relay({...ticket,action:"settle-result",settled:false,hold:"private thread name"},400);
+    await relay({...ticket,action:"settle-result",settled:width===1440,...(width===390?{hold:"pinned"}:{})});
     await relay({...ticket,action:"settle-result",settled:true},409);
     assert.equal(await next(),null);
     await button("Check status").press("Enter");
-    await page.getByText(width===390?/T3 settlement unconfirmed/:/T3 thread settled/).waitFor({timeout:5000});
+    await page.getByText(width===390?/Mac found a pinned T3 thread/:/T3 thread settled/).waitFor({timeout:5000});
     assert.equal(await button("Check and settle in T3").count(),width===390?1:0);
+    if (width===390) {
+      const legacy=await (await legacySettlement(threadId)).json();
+      assert.equal(legacy.thread.settlement,"review");
+      assert.ok(!("settlementHold" in legacy.thread));
+      assert.equal(await page.getByText(/T3 settlement unconfirmed/).count(),0);
+      assert.equal(await next(),null);
+      await button("Check and settle in T3").press("Enter");
+      await button("Check status").waitFor();
+      assert.equal(await page.getByText(/Mac found a pinned T3 thread/).count(),0);
+      const again=await next();
+      assert.notEqual(again.claim,target.claim);
+      await relay({...ticket,action:"settle-result",settled:false,hold:"busy"},409);
+      await relay({...ticket,claim:again.claim,action:"settle-result",settled:true});
+      await button("Check status").press("Enter");
+      await page.getByText(/T3 thread settled/).waitFor();
+    }
     assert.deepEqual(await row(),saved);
     assert.equal((await active()).length,0);
     if(width===1440) await button("Home").click();

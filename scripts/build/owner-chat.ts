@@ -2,7 +2,7 @@
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { z } from "zod";
-import { chatModel, taskAccessHeader, type TaskAccess } from "../../lib/build/owner-chat-api";
+import { chatModel, settlementDetailHeader, taskAccessHeader, type TaskAccess } from "../../lib/build/owner-chat-api";
 import { checkRelay, PreflightError } from "./chat-preflight";
 import { buildId, type RelayRequest, type PreflightRequest } from "../../lib/build/owner-chat-protocol";
 import { privateDirectory, workerStorage } from "../../lib/build/worker-storage";
@@ -79,7 +79,12 @@ async function main() {
     }
     phase = "relay configuration";
     const key = z.string().regex(/^[a-f0-9]{64}$/).parse(process.env.DEARBUILD_CHAT_RELAY_SECRET);
+    // Older servers validate strict request bodies. Attach diagnostic codes
+    // only for a claim that advertised support. Never retry a report.
+    let detailClaim: string | undefined;
     const relay = async (input: RelayRequest | PreflightRequest, access?: TaskAccess) => {
+      if (input.action === "settle-next") detailClaim = undefined;
+      if (input.action === "settle-result" && input.claim !== detailClaim) input = {...input,hold:undefined};
       const signal = AbortSignal.timeout(15000);
       const stage = "web " + input.action;
       const response = await fetch("https://estio.co/api/build/chat-relay", {
@@ -89,6 +94,8 @@ async function main() {
       if (response.status !== 200) failure(new Error("Relay rejected the request"), stage + " (HTTP " + response.status + ")");
       try {
         const data: unknown = await response.json();
+        if (input.action === "settle-next" && data && response.headers.get(settlementDetailHeader)==="v1")
+          detailClaim = z.object({claim:z.string().uuid()}).parse(data).claim;
         if (input.action === "stop" || input.action === "finish") z.object({ ok: z.literal(true) }).strict().parse(data);
         return data;
       } catch (error) {

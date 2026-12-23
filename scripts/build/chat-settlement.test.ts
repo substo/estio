@@ -16,6 +16,7 @@ function fixture(t:TestContext) {
   const local={runtimeMode:job.access,task:true,branch,checkout:"/task",model:job.model,
     thread:job.thread,run:job.run,count:3};
   const writes:string[]=[],settled=new Set<string>(),reports:boolean[]=[];
+  const holds:string[]=[];
   const controls={extra:false,child:false,lost:false,noChange:false,changed:false};
   const patch:Record<string,unknown>={};
   const listed:Record<string,unknown>={},listedChild:Record<string,unknown>={};
@@ -52,13 +53,14 @@ function fixture(t:TestContext) {
       if(input.action==="settle-check") return controls.changed?{...job,run:"new"}:job;
       assert.equal(input.action,"settle-result");
       reports.push(input.settled);
+      if(input.hold) holds.push(input.hold);
     },async thread=>{
       writes.push(thread);
       if(!controls.noChange) settled.add(thread);
       if(controls.lost) throw Error("lost reply");
     });
   }
-  return {run,job,local,controls,patch,listed,listedChild,afterChild,settled,reports,writes};
+  return {run,job,local,controls,patch,listed,listedChild,afterChild,settled,reports,writes,holds};
 }
 
 // T3 can expose these signals in the project inventory only. A normal
@@ -74,14 +76,29 @@ for (const flag of [{pinned:true},{waitingForInput:true},{blockedOnThreadWait:tr
       await f.run();
       assert.deepEqual(f.writes,[],role);
       assert.deepEqual(f.reports,[false]);
+      const hold=flag.pinned ? "pinned" : flag.snoozed ? "snoozed" : flag.waitingForInput ? "waiting" :
+        flag.blockedOnThreadWait || flag.pendingBackgroundTasks ? "busy" : null;
+      assert.deepEqual(f.holds,hold?[hold]:[]);
     }
   });
 }
+test("An unrelated run or incomplete inventory cannot explain a hold",async t=>{
+  for (const change of [{latestRunId:"new"},{parentThreadId:"other"},{pendingBackgroundTasks:null},{settled:true}]) {
+    const f=fixture(t);
+    Object.assign(f.listed,{pinned:true,...change});
+    await f.run();
+    assert.deepEqual(f.writes,[]);
+    assert.deepEqual(f.holds,[]);
+    assert.deepEqual(f.reports,[false]);
+  }
+});
+
 test("A parent pinned during child settlement stays open",async t=>{
   const f=fixture(t);
   f.controls.child=true;
   f.afterChild.pinned=true;
   await f.run();
+  assert.deepEqual(f.holds,["pinned"]);
   assert.deepEqual(f.writes,["reviewer"]);
   assert.deepEqual(f.reports,[false]);
 });

@@ -15,7 +15,7 @@ import { currentLibraryCheck, checkedBriefing } from "./library-check";
 import { confirmedProductSubject } from "./product-identity-store";
 import { reviewScopes } from "./owner-scope-review";
 import { type TaskAccess, handoffReviewHeader, fullRequestHeader, taskAccessHeader, needsProduct, revisionMessage, updateProductMessage, selectionMessage, scopeMessage, scopeReviewHeader, linkedCommits, linkedCommitsHeader, releaseGapsHeader, pushPublicationHeader, inclusionHeader, reviewedEditHeader, activityHeader, relatedCounts, relatedWorkHeader, existingTask, taskWording, researchExcerpt, taskDefaults, chatGuidance, chatModel, chatSnapshot, type ChatRequest, type ExistingTask, type ContextChange } from "./owner-chat-api";
-import { settlementHeader } from "./owner-chat-api";
+import { settlementDetailHeader, settlementHeader, settlementHold, type SettlementHold } from "./owner-chat-api";
 import { chatPrompt, settlementJob, chatAssignment, type PreflightRequest, type RelayRequest } from "./owner-chat-protocol";
 import { heldEditReport, handoffRequest, executionChecks, failedExecutionChecks, mayInterrupt, separatePublicationHead, delayedTaskLabel, failedReleaseHead, unconfirmedPushHead, unconfirmedReleaseHead, pushCheck, releaseCheck, missingChildEvidence, needsChild, requiresSubagents, advance, conversationLimit, revisionRequest, turnsNeeded, canAutomate, requiredRoutes, validatePlan, nextCommand, reportText, routes, taskText, workflow, type Workflow, type Route } from "./chat-task";
 import { taskPrompt, changes, publishedLookup, readPublicationStatus } from "./chat-task-server";
@@ -1108,6 +1108,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
       }
     }
     let settlement:string|undefined;
+    let hold: SettlementHold | undefined;
     const supportsSettlement=follow && config.tasks && request?.headers.get(settlementHeader)==="v1";
     if(input.action==="settle-task") requireCurrent(supportsSettlement);
     if(supportsSettlement && (input.action==="read" || input.action==="settle-task" || input.action==="finish-local" ||
@@ -1122,6 +1123,8 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
       const target=first && await settlementTarget(tx,first,config);
       if(target) {
         const state=settlementState.nullable().parse(first.t3Settlement);
+        if(input.action==="read" && request?.headers.get(settlementDetailHeader)==="v1" && state?.state==="review")
+          hold=state.hold;
         settlement=!state?"available":state.state==="settled"?"settled":
           state.state==="review" || (state.state==="checking" && Date.now()-state.at>=checkWindow)?"review":"pending";
       }
@@ -1296,7 +1299,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
               ? head => completed.has(head) : statusLookup?.wasPublished, follow, inclusion ? statusLookup?.included : undefined) : undefined,
         };
       }),
-      thread: selected ? { id: selected, ...(settlement ? {settlement} : {}),
+      thread: selected ? { id: selected, ...(settlement ? {settlement} : {}), ...(hold ? {settlementHold:hold} : {}),
         ...(showAccess && recorded.size===1 ? {taskAccess:[...recorded][0]} : {}),
         productOutdated:productOutdated ? true : undefined,
         publication: recent?.publication, turns: turns.map(({evidence,app,askInput,taskAccess: _access,...t}) => ({ ...t,
@@ -1336,7 +1339,8 @@ function admittedCatalog(input: PreflightRequest | Extract<RelayRequest, {action
 // T3 organization is independent of task delivery. Only the original task's
 // first row holds the receipt. Never change task status, ordering or evidence.
 const settlementState=z.discriminatedUnion("state",[
-  z.object({state:z.enum(["auto","requested","review","settled"]),at:z.number().optional()}),
+  z.object({state:z.enum(["auto","requested","settled"]),at:z.number().optional()}),
+  z.object({state:z.literal("review"),hold:settlementHold.optional()}),
   z.object({state:z.literal("checking"),claim:z.string().uuid(),at:z.number()}),
 ]);
 type FirstTurn=Identity & Pick<Turn,"threadId"|"id"|"t3Thread"|"policy"|"taskAccess"> & {t3Settlement:unknown};
@@ -1404,7 +1408,8 @@ async function organizeTask(tx:Tx,config:Policy,input:Extract<RelayRequest,{acti
   const target=await settlementTarget(tx,first,config);
   requireCurrent(target && target.id===input.id);
   if(input.action==="settle-check") return settlementJob.parse({...target,claim:input.claim});
-  await saveSettlement(tx,first,{state:input.settled?"settled":"review"});
+  requireCurrent(!input.settled || !input.hold);
+  await saveSettlement(tx,first,input.settled ? {state:"settled"} : {state:"review",hold:input.hold});
   return {ok:true};
 }
 

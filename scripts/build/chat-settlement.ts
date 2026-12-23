@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 import { readPrivateJson } from "../../lib/build/worker-storage";
 import { taskBranch } from "../../lib/build/chat-task";
 import { settlementJob, type RelayRequest } from "../../lib/build/owner-chat-protocol";
+import type { SettlementHold } from "../../lib/build/owner-chat-api";
 import { taskMode } from "./chat-access";
 import { settledWork, taskChildren } from "./chat-delegation";
 
@@ -23,6 +24,13 @@ const listed=z.object({
   status:z.enum(["completed","interrupted","cancelled"]),snoozed:z.literal(false),
   pinned:z.literal(false),waitingForInput:z.literal(false),blockedOnThreadWait:z.literal(false),
   pendingBackgroundTasks:z.tuple([]),
+});
+// This schema can only explain a refusal. It must never authorize a write.
+// Attribute a hold only to an exact thread, parent and recorded run.
+const protectedRow = z.object({
+  threadId:id,parentThreadId:id.nullable(),latestRunId:id,settled:z.literal(false),
+  pinned:z.boolean(),snoozed:z.boolean(),waitingForInput:z.boolean(),
+  blockedOnThreadWait:z.boolean(),pendingBackgroundTasks:z.array(z.unknown()),
 });
 const idle=z.object({
   thread:z.object({
@@ -52,6 +60,7 @@ export async function settleClosedTask(config:Config,call:Call,relay:Relay,settl
   const {conversation,id,claim}=job;
   const ticket={conversation,id,claim};
   let settled=false;
+  let hold: SettlementHold | undefined;
   try {
     const local=binding.parse(readPrivateJson(path.join(config.directory,
       job.stopped ? id+".stopped.json" : conversation+".json")));
@@ -72,7 +81,23 @@ export async function settleClosedTask(config:Config,call:Call,relay:Relay,settl
       const inventory=new Map<string,z.infer<typeof listed>>();
       for (const item of members) {
         const root=item===local;
-        const row=listed.parse(root ? parent : found.get(item.thread));
+        const source = root ? parent : found.get(item.thread);
+        const parsed = listed.safeParse(source);
+        if (!parsed.success) {
+          const protectedThread = protectedRow.safeParse(source);
+          if (protectedThread.success) {
+            const row = protectedThread.data;
+            if (row.threadId===item.thread && row.latestRunId===item.run &&
+                row.parentThreadId===(root?null:local.thread) && !done.has(item.thread)) {
+              if (row.pinned) hold="pinned";
+              else if (row.snoozed) hold="snoozed";
+              else if (row.waitingForInput) hold="waiting";
+              else if (row.blockedOnThreadWait || row.pendingBackgroundTasks.length) hold="busy";
+            }
+          }
+          throw Error("T3 task settlement needs review");
+        }
+        const row=parsed.data;
         check(row.threadId===item.thread && row.latestRunId===item.run &&
           row.parentThreadId===(root?null:local.thread) &&
           (root && stopped?row.status!=="completed":row.status==="completed") &&
@@ -118,5 +143,5 @@ export async function settleClosedTask(config:Config,call:Call,relay:Relay,settl
     for(const item of members) check(await state(item,final));
     settled=true;
   } catch { /* Leave the task result alone and surface a separate review. */ }
-  await relay({action:"settle-result",...ticket,settled});
+  await relay({action:"settle-result",...ticket,settled,...(hold && !settled ? {hold} : {})});
 }

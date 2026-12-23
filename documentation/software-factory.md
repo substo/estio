@@ -1,12 +1,12 @@
 # DearBuild software factory
 
-Finish coding tasks in DearBuild. The [Mac relay candidate](2026-12-23-dearbuild/thread-settlement.md) settles the verified T3 threads after closure or confirmed publication. For earlier closed tasks, open **Chats** and select **Settle in T3**. Settling directly in T3 leaves the DearBuild job open and can block its next step.
+Finish coding tasks in DearBuild. The [Mac relay](2026-12-23-dearbuild/thread-settlement.md) settles the verified T3 threads after closure or confirmed publication. For earlier closed tasks, open **Chats** and select **Settle in T3**. Settling directly in T3 leaves the DearBuild job open and can block its next step.
 
 The owner dashboard puts Ask AI questions and decisions first in **Home → Needs you**. Select **Review plan and models** beside the matching request to open the original chat. Check the edition, steps and models there. Approve the proposal or [change individual models for this plan](2026-12-23-dearbuild/one-plan-models.md) before approving it. Edits require explicit approval in Review plan mode. **Work** lists more tasks. External reports and Product rules stay separate from task approval.
 
 To keep a second review available, leave automatic push off. After verification passes, choose **Get a second opinion before push**. A fresh reviewer checks the same commit. A failed review blocks push. Opening the model selector starts no work. The [23 December release](2026-12-23-dearbuild/plan-release.md) includes both controls.
 
-Select **Answer in DearBuild** under **Needs you** or open the original chat. The [updated Mac relay](2026-12-21-dearbuild/task-questions.md#answer-while-the-agent-works) can show an ordinary question while the agent continues working. Answering does not approve the plan. Only T3 Code can accept command permissions. The relay change awaits installation.
+Select **Answer in DearBuild** under **Needs you** or open the original chat. The [updated Mac relay](2026-12-21-dearbuild/task-questions.md#answer-while-the-agent-works) can show an ordinary question while the agent continues working. Answering does not approve the plan. Only T3 Code can accept command permissions.
 
 The one place to read before working on Estio's software factory. It explains what it is, how it works, what the system decides, and where it is heading. DearBuild shows a short version under Settings › How DearBuild works, from `lib/build/factory-guide.ts`; keep the two in step. Operational setup, safety fences and test evidence are in [Build workspace](build-workspace.md). Current release state is in [current status](current-status.md).
 

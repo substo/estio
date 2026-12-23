@@ -1,7 +1,7 @@
 import { inquiryOffer } from "./chat-inquiry";
 import { z } from "zod";
 import { delegation, route, workflow, revision, report } from "./chat-task";
-import { chatAnswer, chatModel } from "./owner-chat-api";
+import { chatAnswer, chatModel, settlementHold } from "./owner-chat-api";
 
 const uuid = z.string().uuid();
 const remote = z.string().min(1).max(500).regex(/^[^\s\x00-\x1f]+$/);
@@ -18,7 +18,7 @@ export const chatRelayRequest = z.discriminatedUnion("action", [
   z.object({ action: z.literal("poll"), settleTasks:z.literal(true).optional(), astraInput: z.literal(true).optional(), modelCheck: z.literal(true).optional(), subagents: z.literal(true).optional(), planner: z.literal(true).optional(), taskProtocol: z.literal(2).optional(), routes: z.array(route).max(6).optional(), models: z.array(chatModel).min(1).max(16) }).strict(),
   z.object({action:z.literal("settle-next")}).strict(),
   settlementTicket.extend({action:z.literal("settle-check")}).strict(),
-  settlementTicket.extend({action:z.literal("settle-result"),settled:z.boolean()}).strict(),
+  settlementTicket.extend({action:z.literal("settle-result"),settled:z.boolean(),hold:settlementHold.optional()}).strict(),
   z.object({ action: z.literal("resume"), ...ticket, thread: remote, run: remote.optional() }).strict(),
   z.object({ action: z.literal("check-finish"), ...ticket, ...activeRun.shape }).strict(),
   z.object({ action: z.literal("check-model"), ...ticket, ...activeRun.shape }).strict(),

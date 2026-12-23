@@ -1086,9 +1086,10 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
       await button("Check status").waitFor({timeout:5000});
       assert.equal(await poll(),false);
       assert.deepEqual(settlements,[],"A pin visible only in the project list protects both threads");
-      assert.deepEqual(await receipt(),{state:"review"});
+      assert.deepEqual(await receipt(),{state:"review",hold:"pinned"});
       await button("Check status").press("Enter");
-      await page.getByText(/T3 settlement unconfirmed/).waitFor({timeout:5000});
+      await page.getByText(/The Mac found a pinned T3 thread.*unpin it in T3 first/).waitFor({timeout:5000});
+      assert.equal(await page.getByText(/T3 settlement unconfirmed/).count(),0);
       reviewerPinned=false;
       assert.equal(await poll(),false);
       assert.deepEqual(settlements,[],"Removing a pin cannot itself authorize a retry");

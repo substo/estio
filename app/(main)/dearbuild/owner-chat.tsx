@@ -419,12 +419,18 @@ export function OwnerChat({ attentionHost, ruleRecorded, planning, cancelPlannin
   function settlementControl(id:string,latest:ChatTurn) {
     const thread=session.threads[id];
     if(!latest.workflow || !thread?.settlement || staleDetail || thread.turns.at(-1)?.id!==latest.id) return null;
+    const reason = thread.settlementHold && ({
+      pinned:"The Mac found a pinned T3 thread. Keep it pinned to leave it open. To settle it, unpin it in T3 first.",
+      snoozed:"The Mac found a snoozed T3 thread. Wait for the snooze to end before checking again.",
+      waiting:"A T3 thread was waiting for input. Resolve the request before checking again.",
+      busy:"A T3 thread was waiting for other work. Check again when that work finishes.",
+    })[thread.settlementHold];
     return <div className="flex flex-wrap items-center gap-2 text-sm text-form-muted">
           <span role="status">{({
             available:"Task closed. Keep this chat and settle its thread in T3.",
             pending:"Waiting for the Mac to settle this T3 thread.",
             settled:"T3 thread settled. This chat stays available.",
-            review:"T3 settlement unconfirmed. The task result stays saved.",
+            review:reason ? "Task closed. " + reason : "T3 settlement unconfirmed. The task result stays saved.",
           })[thread.settlement]}</span>
           {thread.settlement==="pending" ?
             <FormButton size="sm" disabled={!!session.busy} onClick={()=>void session.read(id)}>Check status</FormButton> :

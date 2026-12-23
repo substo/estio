@@ -15,6 +15,9 @@ export function askLaunchTitle(conversation:string) { return "DearBuild · " + c
 export const taskAccess = z.enum(["approval-required", "full-access"]);
 export type TaskAccess = z.infer<typeof taskAccess>;
 export const settlementHeader="x-dearbuild-thread-settlement";
+export const settlementDetailHeader="x-dearbuild-settlement-detail";
+export const settlementHold=z.enum(["pinned","snoozed","waiting","busy"]);
+export type SettlementHold=z.infer<typeof settlementHold>;
 export const taskAccessHeader = "x-dearbuild-task-access";
 export const fullRequestHeader = "x-dearbuild-full-request";
 export const chatModel = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$/);
@@ -248,6 +251,7 @@ export const chatSnapshot = z.object({
   busy: z.literal(true).optional(), online: z.boolean(), models: z.array(chatModel).max(16), threads: z.array(summary).max(50),
   thread: z.object({
     settlement:z.enum(["available","pending","settled","review"]).optional(),
+    settlementHold:settlementHold.optional(),
     taskAccess: taskAccess.optional(),
     productOutdated: z.literal(true).optional(),
     id: uuid, turns: z.array(turn).min(1).max(50),
@@ -256,6 +260,7 @@ export const chatSnapshot = z.object({
       .refine(p => !p.inclusion || (p.included !== "unknown" &&
         validInclusion(p.inclusion,p.head,p.at,p.included === "yes"))).optional(),
   }).strict().refine(value => {
+    if (value.settlementHold && value.settlement!=="review") return false;
     if (value.turns.length !== 1 && value.turns.some(t => t.retryFullRequest)) return false;
     if (value.taskAccess && value.turns.some(turn => !turn.workflow)) return false;
     if (value.turns.slice(0,-1).some(turn => turn.change || turn.canReapprove)) return false;

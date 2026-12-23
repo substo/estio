@@ -16,6 +16,25 @@ Open **Chats** to see a task after closure. Choose **Settle in T3** for an earli
 
 The separate Mac checkout cleanup can use T3 settlement as one eligibility check. It requires its own enrollment and verifies integration into the pushed release. This relay does not enroll a checkout for removal. A local-only commit still needs protection.
 
+## Why a thread stayed open
+
+The local candidate explains four reasons in **Chats** after task closure. The saved task result stays available in every case.
+
+| Last Mac check | Next action |
+| --- | --- |
+| Pinned | Keep the pin to leave the thread open. Unpin it in T3 before requesting settlement. |
+| Snoozed | Wait for the snooze to end. |
+| Waiting for input | Resolve the outstanding request in T3. |
+| Waiting for other work | Let that work finish. |
+
+Choose **Check and settle in T3** after resolving the hold. The Mac checks again. It leaves an already settled thread alone.
+
+The Mac can report a reason for a verified parent or child. Missing evidence or a changed run leaves settlement unconfirmed. The browser receives no thread identifiers. Older browsers retain the general message. The Mac sends a reason only when the server advertised support for that claim. The change needs a separate web release and Mac update.
+
+### Local verification on 23 December
+
+All 48 focused checks passed with zero skips. The phone journey verified the saved pin reason in PostgreSQL and the recovery message in Chats. Removing the pin alone did not retry settlement. After the owner requested another check, the relay confirmed the child before settling the parent. The desktop journey retained the existing success message. An older client received the general review state. Invalid reasons, conflicting results and stale claims failed. The tests used local Chrome, disposable PostgreSQL and simulated identity and T3. Strict focused TypeScript, relay bundling and the Node syntax check passed. No live thread changed.
+
 ## How it works
 
 The [migration](../../prisma/migrations/20261223040000_dearbuild_thread_settlement/migration.sql) adds one nullable receipt to the first coding turn. It has no default or historical backfill. A capable relay marks new tasks at the first claim. Older tasks require an explicit owner request. A new browser requests the status separately through a version header. The private dashboard never receives a T3 ID, receipt key or checkout path.

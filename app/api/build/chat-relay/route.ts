@@ -1,4 +1,4 @@
-import { taskAccess, taskAccessHeader } from "@/lib/build/owner-chat-api";
+import { settlementDetailHeader, taskAccess, taskAccessHeader } from "@/lib/build/owner-chat-api";
 import { getRuntimeBuildId } from "@/lib/runtime/build-id";
 import { relayHttpRequest, preflightResult } from "@/lib/build/owner-chat-protocol";
 import { ChatConflict, chatPolicy, relayAllowed, relayChat, inspectRelay } from "@/lib/build/owner-chat-store";
@@ -21,7 +21,10 @@ export async function POST(request: Request) {
       const result = await inspectRelay(input, config);
       return Response.json(preflightResult.parse({ ...result, buildId: await getRuntimeBuildId() }), { headers });
     }
-    return Response.json(await relayChat(input, config, access.data), { headers });
+    if (input.action === "settle-result" && input.settled && input.hold) return fail(400);
+    return Response.json(await relayChat(input, config, access.data), {
+      headers: input.action === "settle-next" ? {...headers,[settlementDetailHeader]:"v1"} : headers,
+    });
   } catch (error) {
     return fail(error instanceof ChatConflict ? 409 : 503);
   }
