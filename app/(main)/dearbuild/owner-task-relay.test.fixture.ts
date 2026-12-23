@@ -10,7 +10,7 @@ import { runChatPoll } from "../../../scripts/build/owner-chat-bridge";
 import { offlineTaskRef, taskRepo } from "../../../scripts/build/chat-task-repo.test.fixture";
 import { taskWorkspace } from "./owner-task.test.fixture";
 
-export async function phoneRelease(t: TestContext, bin: string, scenario: "review-finding" | "second-review" | "select-models" | "reverted-edits" | "late-revoked" | "late-waiting" | "late-read" | "late-result" | "review" | "failed-handoff" | "lost-reply" | "auto" | "recovery" | "lost-claim" | "model-setup" | "verify-setup" | "unusable-edit" | "unusable-plan" | "unusable-verification" | "verify-again" | "external" | "queued-publication" | "interrupt" | "late-stop" | "swapped-stop" | "stop-edit" | "stop-verify" | "branch-recovered" | "branch-mismatch" | "branch-outage",
+export async function phoneRelease(t: TestContext, bin: string, scenario: "review-settlement" | "review-finding" | "second-review" | "select-models" | "reverted-edits" | "late-revoked" | "late-waiting" | "late-read" | "late-result" | "review" | "failed-handoff" | "lost-reply" | "auto" | "recovery" | "lost-claim" | "model-setup" | "verify-setup" | "unusable-edit" | "unusable-plan" | "unusable-verification" | "verify-again" | "external" | "queued-publication" | "interrupt" | "late-stop" | "swapped-stop" | "stop-edit" | "stop-verify" | "branch-recovered" | "branch-mismatch" | "branch-outage",
   throughVerification?: Awaited<ReturnType<typeof taskWorkspace>>) {
   if (throughVerification) assert.equal(scenario,"review");
   const failed = scenario === "failed-handoff";
@@ -42,13 +42,18 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
   const models = ["gpt-6.2-sol","gpt-6.3-astra"];
   const selectModels = scenario === "select-models";
   const finding = scenario === "review-finding";
-  const secondReview = finding || scenario === "second-review";
+  const closeReview = scenario === "review-settlement";
+  const secondReview = closeReview || finding || scenario === "second-review";
   const lostClaim = scenario === "lost-claim";
   const full = lostClaim || secondReview || selectModels || reverted || badEdit || scenario === "verify-setup" || checkBranch || lateRead || scenario === "late-result" || scenario === "review" || scenario === "auto" || scenario === "model-setup" || badVerification;
   const runtimeMode = full ? "full-access" : "approval-required";
   const settlements:string[]=[];
+  let reviewerPinned = closeReview;
   const config = {root, checkout, directory, projectId, tasks:true, models, fullAccess:full,
-    settle:scenario==="review" && !throughVerification ? async(target:string)=>{settlements.push(target);} : undefined,
+    settle:(scenario==="review" || closeReview) && !throughVerification ? async(target:string)=>{
+      settlements.push(target);
+      if (target==="reviewer") throw Error("T3 lost the response after settling the reviewer");
+    } : undefined,
     interrupt:stopMode ? async (...ids:string[]) => {
       stops.push(ids);
       throw Error("T3 lost the stop receipt");
@@ -116,9 +121,10 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
     const thread = {threadId, projectId, providerInstanceId:"codex", model:selection.model,
       runtimeMode,interactionMode:"default",parentThreadId:null,settled:settlements.includes(threadId),
       snoozed:false,latestRunId:run,status:run?"completed":"idle",itemCount:count*2,runCount:count,
-      archived:false,activeRunId:null,pendingRequestCount:0,pendingBackgroundTasks:[],worktreePath:tree,branch};
+      archived:false,activeRunId:null,pendingRequestCount:0,worktreePath:tree,branch};
     const at = (seconds:number) => new Date(seconds*1000).toISOString();
     const reviewer = secondReview && count === 4 ? {...thread,parentThreadId:threadId,threadId:"reviewer",
+      settled:settlements.includes("reviewer"),
       createdBy:"agent",createdAt:at(2),relationshipToParent:"subagent",runCount:1,latestRunId:"review-run"} : undefined;
     switch (tool) {
       case "t3_project_list": return {projects:[{id:projectId, workspaceRoot:root}],nextCursor:null};
@@ -136,9 +142,16 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
         return {threadId,projectId,runId:null};
       // T3 advertises delegation, but its child inventory is incomplete in
       // the autonomous case. This task must still finish without a child.
-      case "t3_thread_list":
-        if (reviewer && args.includeSubagents) return {threads:[thread,reviewer],total:2,nextCursor:null};
-        return {threads:[thread],total:automatic && args.includeSubagents ? 2 : 1,nextCursor:null};
+      case "t3_thread_list": {
+        // The installed host reports pins, background work and input waits
+        // in the project inventory. Individual thread reads omit those fields.
+        const flags={pinned:false,pendingBackgroundTasks:[],blockedOnThreadWait:false,waitingForInput:false};
+        const parent={...thread,...flags};
+        if (reviewer && args.includeSubagents) return {
+          threads:[parent,{...reviewer,...flags,pinned:reviewerPinned}],total:2,nextCursor:null,
+        };
+        return {threads:[parent],total:automatic && args.includeSubagents ? 2 : 1,nextCursor:null};
+      }
       case "t3_thread_configure":
         if (reviewer && args.threadId===reviewer.threadId) {
           assert.deepEqual(args,{threadId:reviewer.threadId});
@@ -1049,6 +1062,38 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
     await review.getByText(results[3].checks,{exact:true}).waitFor({timeout:5000});
     await review.getByText("Earlier passing checks on this commit (1)").press("Enter");
     await review.getByText(/Inspected the committed component/).waitFor({timeout:5000});
+    if (closeReview) {
+      assert.deepEqual(settlements,[],"A passing check alone cannot close either thread");
+      await button("Finish locally").press("Enter");
+      await button("Confirm finish").press("Enter");
+      await page.getByText("Finished locally. No push was requested.",{exact:true}).waitFor({timeout:5000});
+      const receipt=async()=> (await db.buildChatTurn.findFirstOrThrow({where:{threadId:id,ordinal:1}})).t3Settlement;
+      await button("Check status").waitFor({timeout:5000});
+      assert.equal(await poll(),false);
+      assert.deepEqual(settlements,[],"A pin visible only in the project list protects both threads");
+      assert.deepEqual(await receipt(),{state:"review"});
+      await button("Check status").press("Enter");
+      await page.getByText(/T3 settlement unconfirmed/).waitFor({timeout:5000});
+      reviewerPinned=false;
+      assert.equal(await poll(),false);
+      assert.deepEqual(settlements,[],"Removing a pin cannot itself authorize a retry");
+      await button("Check and settle in T3").press("Enter");
+      await button("Check status").waitFor({timeout:5000});
+      assert.equal(await poll(),false);
+      assert.deepEqual(settlements,["reviewer",threadId],"Read the lost child result before settling the parent");
+      assert.deepEqual(await receipt(),{state:"settled"});
+      await button("Check status").press("Enter");
+      await page.getByText(/T3 thread settled/).waitFor({timeout:5000});
+      assert.equal(await button("Push task branch").count(),0);
+      assert.equal(await poll(),false);
+      assert.deepEqual(settlements,["reviewer",threadId]);
+      assert.equal(sent.length,4);
+      assert.equal(launches,1);
+      assert.equal(await db.buildChatTurn.count(),4);
+      assert.equal(await db.buildJob.count(),0);
+      assert.equal(git("-C",tree,"rev-parse","HEAD"),changed);
+      return;
+    }
   }
   origin=offlineTaskRef(t,directory,branch);
   results.push({...base,what:"Recorded branch",checks:"Check the exact ref.",steps:[]});
