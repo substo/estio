@@ -97,6 +97,52 @@ test("A crash between checkpoint writes only retries the exact finish",async t=>
   assert.equal(finish.read(),undefined);
 });
 
+test("Only a recorded start can finish a matching reservation after reauthorization",async t=>{
+  const {config,secret,active,pending,file,sent,directory}=setup(t);
+  const {task,thread}=pending;
+  const staged={...pending,recordingStart:true as const};
+  const reservation={thread,turn:task.id};
+  const conversation=directory+"/"+task.conversation+".json";
+  writePrivateJson(conversation,{reserved:task.id},"create");
+  assert.throws(()=>active.save({...staged,interrupt:"attempted"}));
+  assert.throws(()=>active.save({...staged,branchReadFailures:1}));
+  const actions:string[]=[];
+  let t3=0;
+  const call=async()=>{ t3++; throw Error("T3 inspection unavailable"); };
+  const relay=async(input:{action:string})=>{ actions.push(input.action); return {ok:true}; };
+  const resume=()=>runChatPoll(config,call,relay,secret);
+  for(const [state,local] of [
+    [pending,reservation],
+    [staged,{...reservation,turn:randomUUID()}],
+    [staged,{...reservation,thread:"other-thread"}],
+    [staged,{...reservation,runId:pending.run}],
+    [staged,{...sent,runId:"swapped"}],
+  ] as const) {
+    active.save(state);
+    writePrivateJson(file,local,"replace");
+    await assert.rejects(resume(),/Unverified/);
+    assert.deepEqual(actions.splice(0),["resume","stop"]);
+    assert.equal(active.read(),undefined);
+    assert.deepEqual(JSON.parse(readFileSync(file,"utf8")),local);
+  }
+  writePrivateJson(file,reservation,"replace");
+  active.save(staged);
+  await assert.rejects(runChatPoll(config,call,async input=>{
+    assert.equal(input.action,"resume");
+    return {ok:false};
+  },secret),/no longer authorized/);
+  assert.equal(t3,0);
+  assert.equal(active.read(),undefined);
+  assert.deepEqual(JSON.parse(readFileSync(file,"utf8")),reservation);
+
+  active.save(staged);
+  await assert.rejects(resume(),/T3 inspection unavailable/);
+  assert.equal(t3,1);
+  assert.deepEqual(actions,["resume"]);
+  assert.deepEqual(active.read(),staged);
+  assert.deepEqual(JSON.parse(readFileSync(file,"utf8")),reservation);
+});
+
 test("After sleep the Mac checks permission before sending only the completed result", async t => {
   const { config, secret, pending, directory, active }=setup(t);
   const { task, thread, run }=pending;
