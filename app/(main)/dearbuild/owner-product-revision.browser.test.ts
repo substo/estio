@@ -4,11 +4,15 @@ import {randomUUID} from "node:crypto";
 import {defaults,reportText,revisionRequest,type Report} from "@/lib/build/chat-task";
 import {chatSnapshot,updateProductMessage} from "@/lib/build/owner-chat-api";
 import {taskWorkspace} from "./owner-task.test.fixture";
+import snapshot from "@/lib/build/architecture-source.json";
 
 const bin=process.env.DEARBUILD_TEST_PG_BIN;
 test("a rename before edits keeps the original chat and requires a new plan and approval",
   {skip:!bin,timeout:90000},async t=>{
   const {session,relay,poll,plannerModel:model,post,db,sql}=await taskWorkspace(t,bin!);
+  // Match the production loader using only the isolated test tree.
+  const graph = require("../../../scripts/build/source-graph.cjs").graph(process.cwd());
+  Object.assign(snapshot,graph);
   await relay(poll);
   const threadId=randomUUID(),id="pilot-20261220-studio-source-import",head="b".repeat(40);
   const first={action:"send",threadId,turnId:randomUUID(),previous:null,model,app:"estio",
@@ -18,7 +22,12 @@ test("a rename before edits keeps the original chat and requires a new plan and 
   assert.equal((await submit(first)).status,200);
   const initial=await relay(poll);
   const ticket={id:initial.id,claim:initial.claim,thread:"original-thread"};
-  await relay({...ticket,action:"release"});
+  const lookup = "node scripts/build/source-graph.cjs " + id;
+  const firstPrompt = (await relay({...ticket,action:"release"})).prompt;
+  assert.ok(firstPrompt.includes(lookup));
+  assert.match(firstPrompt,/library-import-form\.tsx.*fetch.*app\/api\/studio\/library\/import\/route\.ts.*lib\/studio\/library-import\.ts.*sql.*studio\/studio_records/);
+  assert.ok(firstPrompt.endsWith(first.question));
+  assert.doesNotMatch(firstPrompt,/crm-contacts|studio-source-search/);
   const query="Which screens need this change?";
   const ask:Report={ok:false,what:"Check scope",why:"Avoid guessing",how:"Ask",checks:"Pending",steps:[],question:query};
   const run=randomUUID();
@@ -74,6 +83,7 @@ test("a rename before edits keeps the original chat and requires a new plan and 
   assert.equal(next.workflow.guidance.label,"Save video");
   const second={...ticket,id:next.id,claim:next.claim};
   const {prompt}=await relay({...second,action:"release"});
+  assert.ok(prompt.includes(lookup));
   assert.ok(prompt.includes(answer) && prompt.includes(updateProductMessage(1,2)));
   const result:Report={ok:true,what:"Align title",why:"Readability",how:"Adjust heading",checks:"Check both sizes",
     steps:[{title:"Fix heading",difficulty:"easy"}],modelPlan:{steps:[{route:"sol-low",reason:"One change",delegate:false}],
@@ -94,14 +104,14 @@ test("a rename before edits keeps the original chat and requires a new plan and 
   assert.deepEqual(rows.map(row=>row.revision),[1,2,2]);
   // A later rename cannot transfer a task that has already started edits.
   const work={id:edit.id,claim:edit.claim,thread:ticket.thread};
-  await relay({...work,action:"release"});
+  assert.ok(!(await relay({...work,action:"release"})).prompt.includes(lookup));
   const changed:Report={ok:true,what:"Aligned title",why:"Readability",how:"Adjusted heading",checks:"Checked both sizes",steps:[]};
   const edited="a".repeat(40);
   await relay({...work,action:"finish",run:randomUUID(),answer:reportText(changed),completion:{head:edited,result:changed}});
   const verify=await relay(poll);
   assert.equal(verify.workflow.stage,"verify");
   const check={id:verify.id,claim:verify.claim,thread:ticket.thread};
-  await relay({...check,action:"release"});
+  assert.ok(!(await relay({...check,action:"release"})).prompt.includes(lookup));
   await relay({...check,action:"finish",run:randomUUID(),answer:reportText(changed),completion:{head:edited,result:changed}});
   assert.equal(await relay(poll),null);
   const verified=(await read()).thread!.turns.at(-1)!;
