@@ -284,6 +284,18 @@ The preview preserves dynamic route patterns. It omits App Router groups from th
 
 Use the next approved commit to update an existing project. Installing the scanner does not replace a saved map or change a device's permissions. The Estio operator map uses its existing reader.
 
+### Find features by page
+
+Use **Find a feature or page** to search names, purposes and routes. The search uses the project already open in the console. It ignores case. A matching feature also shows its page. Each count includes all confirmed features on that route, even when the search hides some features.
+
+Select **Unlinked pages only** to find pages without confirmed features. Open a page to see every confirmed feature on its exact route. Check the purpose when names repeat. Open a feature to see its current revision and decision. The console checks access again when you open the page or feature.
+
+Only owners see **Add feature to this page**. This moves focus to the feature form. Check the page and purpose before you confirm. Browsing, searching and opening the form save nothing.
+
+The [console test](../../scripts/build/projects/console.browser.test.ts) reproduced the missing page detail before this change. It then verified a phone owner and desktop reviewer with two features named Product search. Both links kept their identity. Correcting one feature removed only its warning. The other warning still blocked the update. The saved commit and decisions stayed unchanged during correction.
+
+The project suites and release evidence tests passed all 38 checks with zero skips. Strict TypeScript passed on 125 changed inputs and imports. This local run included the separate Home shortcut in a temporary test tree. It used offline Chrome, synthetic accounts, local Git and disposable PostgreSQL. Prisma retained the existing `SetNull` warning. Live enrollment and physical devices were outside the test.
+
 ### Independent map verification
 
 The [three scanner tests](../../scripts/build/projects/onboard.test.ts) failed on the earlier reader. The [Chrome test](../../scripts/build/projects/console.browser.test.ts) reviewed an empty commit, a repository without recognized pages and two conflicting catalog files. Registration remained disabled for the conflict. A later preview offered Catalog and Help. It excluded the parallel filter panel and the private API file. The database had no project profile before the owner confirmed.
@@ -301,8 +313,8 @@ python3 -B scripts/local-heavy-work.py run typecheck python3 -B scripts/test-dea
 This applies only to the separate project console. New independent installations include [page-map.sql](../../scripts/build/projects/page-map.sql). For an earlier installation with decision support, stop both services and back up the isolated database. Run this file once as its operator with `psql -X -1 -v ON_ERROR_STOP=1` against the dedicated socket and `dearbuild_projects`. Do not apply it to Estio. The services check the history table and role permissions on connection.
 
 1. Check the trusted checkout and its remote. Pin the approved commit in the owner's directory source. Keep the existing repository and site identity.
-2. Open the project as its owner. Select **Review page changes** under **Proposed pages**. Compare the saved and proposed commits, added routes and removed routes. The reader uses committed file names. A page list cannot establish deployment or behavior.
-3. Resolve duplicate routes in the source before confirmation. If a removed page has a confirmed feature, review the feature first. Remove or change its page link explicitly. This can require a separate decision review.
+2. Open the project as its owner. Select **Review page changes** above the search field. Compare the saved and proposed commits, added routes and removed routes. The reader uses committed file names. A page list cannot establish deployment or behavior.
+3. Resolve duplicate routes in the source before confirmation. For each missing page, open the affected feature by name and purpose. Select **Go to feature editor**. Choose a remaining page or **No page**. Review and confirm the correction. Repeat **Review page changes**. The update stays unavailable while any feature links to a missing page. A changed feature can require a separate decision review.
 4. Select **Update page map** within five minutes or return to the project without saving. The console repeats the repository and permission checks. Another update or a changed source cancels the offer. After an uncertain response, reopen the project and check **Saved commit**.
 5. Replace the connection profile on each authorized device. The update invalidates the previous generation and previous page links. The owner can export earlier maps. Feature links, decisions and work history remain intact.
 

@@ -38,10 +38,10 @@ export async function reviewPageMap(db:PrismaClient,session:Session,project:stri
     const newRoutes=new Set(draft.pages.map(p=>p.route));
     const added=draft.pages.filter(p=>!oldRoutes.has(p.route)).map(p=>p.route);
     const removed=before.filter(p=>!newRoutes.has(p.route)).map(p=>p.route);
-    const linked=await tx.$queryRaw<{name:string;route:string}[]>`
-      SELECT name,route FROM (SELECT DISTINCT ON (id) name,route FROM build_connection.feature
+    const linked=await tx.$queryRaw<{id:string;name:string;purpose:string;route:string}[]>`
+      SELECT id,name,purpose,route FROM (SELECT DISTINCT ON (id) id,name,purpose,route FROM build_connection.feature
         WHERE project=${project} ORDER BY id,version DESC) f
-      WHERE route IS NOT NULL AND route<>ALL(${[...newRoutes]}::text[]) ORDER BY route,name`;
+      WHERE route IS NOT NULL AND route<>ALL(${[...newRoutes]}::text[]) ORDER BY route,name,purpose,id`;
     if(approved) {
       requireMap(!linked.length && !draft.gaps.length && isDeepStrictEqual(review,approved.review));
       await tx.$executeRaw`INSERT INTO build_connection.page_history(project,generation,revision,pages,replaced_by,actor)

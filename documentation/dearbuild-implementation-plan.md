@@ -459,6 +459,8 @@ The test used two discussions about **Import video**. One preserves notes when r
 
 The [owner recovery example](2026-12-21-dearbuild/project-service.md#owner-example-from-a-goal-through-recovery) follows a Library feature through a rename, corrected decision, backup, isolated restore and device replacement. Only one owner regains access in the test. The pilot database stays separate.
 
+The [independent project console](2026-12-21-dearbuild/project-service.md#find-features-by-page) connects each proposed page to its confirmed features. Owners and reviewers can search the current map and find unlinked pages. A removed page blocks an update until the owner resolves each affected feature. Each link opens the feature by its stable ID.
+
 **Exit checks.** Pair two synthetic projects with overlapping routes, names and thread identifiers. Verify no cross-project results, events or assets. Revoke a device during work and confirm new actions stop. Restore a backup and reconcile receipts without duplicate dispatch. Exercise a second repository before opening access.
 
 **Recovery.** Disable external onboarding and revoke project connectors. Preserve each project's data and audit history. Keep Estio's private entry functional.

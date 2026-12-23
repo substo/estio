@@ -246,7 +246,68 @@ function RecentWork({detail}:{detail:Detail}) {
   </section>;
 }
 
-function OwnerSettings({controls:c,detail,change}:{detail:Detail;controls:NonNullable<Detail["controls"]>;change:(value:Manage)=>void}) {
+function ProjectMap({detail,send,focusEditor}:{
+  detail:Detail;send:(input:ProjectCommand)=>void;focusEditor:()=>void;
+}) {
+  const [query,setQuery]=useState("");
+  const [unlinked,setUnlinked]=useState(false);
+  const {features,pages,project,selected,controls}=detail;
+  const link=(feature:Detail["features"][number])=>
+    <a key={feature.id} className="underline" href={featureLink(project,feature.id)}
+      onClick={e=>{if(e.currentTarget.hash===location.hash) send({action:"open",project,feature:feature.id});}}>
+      {feature.name} · {feature.purpose}
+    </a>;
+  if(selected) {
+    const matches=features.filter(feature=>feature.route===selected.route);
+    return <section className={group} aria-label="Selected page">
+      <h3 className="font-semibold">Selected page · {selected.route}</h3>
+      {matches.length ? matches.map(link) : <p>No confirmed features on this page.</p>}
+      {controls && <FormButton onClick={focusEditor}>Add feature to this page</FormButton>}
+      <FormButton onClick={()=>send({action:"open",project})}>Back to project</FormButton>
+    </section>;
+  }
+  const term=query.trim().toLowerCase();
+  const matches=(value:string)=>value.toLowerCase().includes(term);
+  const counts=new Map<string,number>();
+  const matchedRoutes=new Set<string>();
+  const results=features.filter(({name,purpose,route})=>matches(name)||matches(purpose)||matches(route??""));
+  for(const {route} of features) if(route) counts.set(route,(counts.get(route)??0)+1);
+  for(const {route} of results) if(route) matchedRoutes.add(route);
+  const routes=pages.filter(page=>(!unlinked||!counts.has(page.route)) &&
+    (matches(page.name)||matches(page.route)||matchedRoutes.has(page.route)));
+  return <>
+    {controls?.changed && <FormButton onClick={()=>send({action:"review-pages",project,generation:controls.generation})}>
+      Review page changes
+    </FormButton>}
+    {!!(pages.length||features.length) && <label>Find a feature or page
+      <input className={field} type="search" value={query} onChange={event=>setQuery(event.target.value)}
+        placeholder="Name, purpose or route"/>
+    </label>}
+    {!!pages.length && !!counts.size && <label><input type="checkbox" checked={unlinked}
+      onChange={event=>setUnlinked(event.target.checked)}/> Unlinked pages only</label>}
+    {!unlinked && <>
+      <h3>Confirmed features</h3>
+      {results.length ? results.map(link) : <p>{term?"No matching features.":"No confirmed features yet."}</p>}
+    </>}
+    <h3>Proposed pages</h3>
+    <p>Saved commit · {detail.revision}</p>
+    {routes.map(page=>{
+      const count=counts.get(page.route)??0;
+      return <div key={page.id} className="grid min-w-0 items-center gap-1 sm:grid-cols-[1fr_auto]">
+        <FormButton style={{whiteSpace:"normal",minWidth:0}} aria-describedby={page.id}
+          onClick={()=>send({action:"open",project,page:page.id})}>
+          {page.name} · {page.route}
+        </FormButton>
+        <span id={page.id} className="text-sm text-form-muted">{count===0?"Unlinked":count===1?"1 feature":count+" features"}</span>
+      </div>;
+    })}
+    {!routes.length && <p role="status">{term?"No matching pages.":unlinked?"All pages have features.":"No proposed pages."}</p>}
+  </>;
+}
+
+function OwnerSettings({controls:c,detail,change,editorId}:{
+  detail:Detail;controls:NonNullable<Detail["controls"]>;change:(value:Manage)=>void;editorId:string;
+}) {
   const [pending,setPending] = useState<Manage>();
   const [device,setDevice] = useState("");
   return <>
@@ -257,7 +318,7 @@ function OwnerSettings({controls:c,detail,change}:{detail:Detail;controls:NonNul
         route:String(f.get("route"))||null,previous:detail.target?{id:detail.target.id,version:detail.target.version}:null});
     }}>
       <h3>{detail.target?"Edit feature":"Add feature"}</h3>
-      <label>Feature name<input className={field} name="name" required maxLength={100} defaultValue={detail.target?.name}/></label>
+      <label>Feature name<input id={editorId} className={field} name="name" required maxLength={100} defaultValue={detail.target?.name}/></label>
       <label>Purpose<input className={field} name="purpose" required maxLength={500} defaultValue={detail.target?.purpose}/></label>
       <label>Page<select className={field} name="route" defaultValue={detail.target?.route??detail.selected?.route??""}>
         <option value="">No page</option>{detail.pages.map(p=><option key={p.id}>{p.route}</option>)}
@@ -346,6 +407,7 @@ export function ProjectConsole({request}:{request:ProjectClient}) {
   const [asking,setAsking]=useState(false);
   const active=useRef(0);
   const heading=useRef<HTMLHeadingElement>(null);
+  const editorId=useId();
   async function send(input:ProjectCommand) {
     const id=++active.current;
     setAsking(input.action==="ask");
@@ -426,7 +488,11 @@ export function ProjectConsole({request}:{request:ProjectClient}) {
       {view.changes.added.map(route=><p key={route}>Added · {route}</p>)}
       {view.changes.removed.map(route=><p key={route}>Removed · {route}</p>)}
       {view.changes.gaps.map(route=><p key={route}>Resolve duplicate route {route} before updating.</p>)}
-      {view.changes.linked.map((item,i)=><p key={i}>Review {item.name} first. Its page {item.route} is missing.</p>)}
+      {!!view.changes.linked.length && <p>Review these features before updating. Choose another page or select No page.</p>}
+      {view.changes.linked.map(item=><p key={item.id}>
+        <a className="underline" href={featureLink(view.project,item.id)}>{item.name} · {item.purpose}</a>
+        {" · Missing page "}{item.route}
+      </p>)}
       <FormButton onClick={()=>send({action:"open",project:view.project})}>Back to project</FormButton>
       {view.token && <>
         <p>Features and decisions stay unchanged. Replace the connection profile on each device after this update.</p>
@@ -439,19 +505,12 @@ export function ProjectConsole({request}:{request:ProjectClient}) {
       })}/>
       {view.detail.target ? <RecentWork detail={view.detail}/> :
         <p>{view.detail.brief.audience} · {view.detail.brief.outcome} · {view.detail.brief.success}</p>}
-      <h3>Confirmed features</h3>
-      {view.detail.features.map(f=><a key={f.id} className="underline" href={featureLink(view.detail.project,f.id)}
-        onClick={e=>{if(e.currentTarget.hash===location.hash) void send({action:"open",project:view.detail.project,feature:f.id});}}>
-        {f.name} · {f.purpose}
-      </a>)}
-      <h3>Proposed pages</h3>
-      <p>Saved commit · {view.detail.revision}</p>
-      {view.detail.controls?.changed && <FormButton onClick={()=>send({action:"review-pages",
-        project:view.detail.project,generation:view.detail.controls!.generation})}>Review page changes</FormButton>}
-      {view.detail.pages.map(p=><FormButton key={p.id} onClick={()=>send({action:"open",project:view.detail.project,page:p.id})}>{p.name} · {p.route}</FormButton>)}
-      {view.detail.selected && <p>Selected page · {view.detail.selected.route}</p>}
+      {view.detail.target && view.detail.controls && <FormButton onClick={()=>document.getElementById(editorId)?.focus()}>
+        Go to feature editor
+      </FormButton>}
+      <ProjectMap detail={view.detail} send={send} focusEditor={()=>document.getElementById(editorId)?.focus()}/>
       {!view.detail.target && <RecentWork detail={view.detail}/>}
-      {view.detail.controls && <OwnerSettings detail={view.detail} controls={view.detail.controls} change={command=>send({
+      {view.detail.controls && <OwnerSettings editorId={editorId} detail={view.detail} controls={view.detail.controls} change={command=>send({
         action:"manage",project:view.detail.project,generation:view.detail.controls!.generation,command
       })}/>}
     </>}

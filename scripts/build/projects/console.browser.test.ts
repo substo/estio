@@ -109,6 +109,12 @@ test("owner registers a paused project, pairs, limits and revokes without exposi
   const project=sql("-Atc","SELECT project FROM build_connection.profile").toString().trim();
   await press("Catalog · /catalog");
   await page.getByText("Selected page · /catalog").waitFor();
+  const selectedPage=page.getByRole("region",{name:"Selected page"});
+  await selectedPage.getByText("No confirmed features on this page.").waitFor();
+  await press("Add feature to this page");
+  assert.ok(await page.getByLabel("Feature name").evaluate(el=>el===document.activeElement));
+  const pageChoice=page.getByRole("combobox",{name:"Page",exact:true});
+  assert.equal(await pageChoice.inputValue(),"/catalog");
   await page.getByLabel("Feature name").fill("Search");
   await page.getByLabel("Purpose").fill("Find one item");
   await press("Review feature");
@@ -133,6 +139,27 @@ test("owner registers a paused project, pairs, limits and revokes without exposi
   await press("Back to project");
   await page.getByText("Add feature",{exact:true}).waitFor();
   assert.equal(new URL(page.url()).hash,"");
+  const search=page.getByRole("searchbox",{name:"Find a feature or page"});
+  await search.fill("FIND ONE");
+  assert.equal(await link.count(),1);
+  const catalog=page.getByRole("button",{name:"Catalog · /catalog",exact:true});
+  const help=page.getByRole("button",{name:"Help · /help",exact:true});
+  assert.equal(await catalog.count(),1);
+  assert.equal(await help.count(),0);
+  await search.fill("");
+  const unlinked=page.getByRole("checkbox",{name:"Unlinked pages only"});
+  await unlinked.check();
+  assert.equal(await catalog.count(),0);
+  assert.equal(await link.count(),0);
+  assert.equal(await help.count(),1);
+  await unlinked.uncheck();
+  await search.fill("/catalog");
+  assert.equal(await help.count(),0);
+  assert.equal(await link.count(),1);
+  await catalog.press("Enter");
+  await selectedPage.waitFor();
+  assert.equal(await selectedPage.getByRole("link").getAttribute("href"),copied);
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await link.press("Enter");
   await page.getByText("Add decision",{exact:true}).click();
   await page.getByLabel("Project rule").fill("Keep the original item.");
@@ -209,6 +236,10 @@ test("owner registers a paused project, pairs, limits and revokes without exposi
   await press("Invite Bob");
   await press("Confirm change");
   await page.getByText("Remove Bob").waitFor();
+  const {featureId:second}=await administer(db,project,"alice",{
+    action:"feature",name:"Product search",purpose:"Compare items",route:"/catalog",previous:null
+  });
+  assert.ok(second && second!==feature);
   for(let n=0;n<16;n++) await administer(db,project,"alice",{
     action:"feature",name:"Additional feature "+n,purpose:"Other work",route:null,previous:null
   });
@@ -238,6 +269,17 @@ test("owner registers a paused project, pairs, limits and revokes without exposi
   await reviewer.page.getByText("Selected page · /catalog").waitFor();
   assert.equal(new URL(reviewer.page.url()).hash,"");
   assert.equal(await reviewer.page.getByText("View private export").count(),0);
+  const readerLinks=reviewer.page.getByRole("region",{name:"Selected page"}).getByRole("link");
+  assert.equal(await readerLinks.count(),2);
+  const originalLink=readerLinks.filter({hasText:"Find one item"});
+  assert.equal(await originalLink.getAttribute("href"),copied);
+  assert.equal(await readerLinks.filter({hasText:"Compare items"}).getAttribute("href"),copied.replace(feature,second));
+  assert.equal(await reviewer.page.getByRole("button",{name:"Add feature to this page"}).count(),0);
+  await originalLink.press("Enter");
+  await reviewer.page.getByText("Product search · Withdrawn").waitFor();
+  assert.equal(await reviewer.page.getByLabel("Feature name").count(),0);
+  await reviewer.press("Back to project");
+  await reviewer.page.getByText("Confirmed features").waitFor();
   await openLink(copied.replace(project,"project-"+randomUUID()));
   await guest.page.getByRole("alert").filter({hasText:/Cannot confirm/}).waitFor();
   await all.click();
@@ -268,7 +310,34 @@ test("owner registers a paused project, pairs, limits and revokes without exposi
   publish();
   const missing=await owner(review);
   assert.ok(missing.kind==="pages" && !missing.token);
-  assert.deepEqual(missing.changes.linked,[{name:"Product search",route:"/catalog"}]);
+  assert.deepEqual(missing.changes.linked.sort((a,b)=>a.purpose.localeCompare(b.purpose)),[
+    {id:second,name:"Product search",purpose:"Compare items",route:"/catalog"},
+    {id:feature,name:"Product search",purpose:"Find one item",route:"/catalog"}
+  ]);
+  await press("All projects");
+  await press("Shop · OWNER");
+  await press("Review page changes");
+  const affected=page.getByRole("region",{name:"Page changes"}).getByRole("link",{name:"Product search · Find one item"});
+  assert.equal(await affected.getAttribute("href"),copied);
+  assert.equal(await page.getByRole("button",{name:"Update page map"}).count(),0);
+  await affected.press("Enter");
+  await page.getByText("Product search · Withdrawn").waitFor();
+  assert.equal(await pageChoice.inputValue(),"/catalog");
+  await press("Review page changes");
+  await page.getByRole("link",{name:"Product search · Compare items"}).press("Enter");
+  await press("Go to feature editor");
+  assert.ok(await page.getByLabel("Feature name").evaluate(el=>el===document.activeElement));
+  assert.equal(new URL(page.url()).hash,copied.replace(feature,second));
+  await pageChoice.selectOption("/help");
+  await press("Review feature");
+  await press("Confirm change");
+  await page.getByText("Feature revision 2 · /help").waitFor();
+  await press("Review page changes");
+  assert.equal(await affected.getAttribute("href"),copied);
+  assert.equal(await page.getByRole("link").count(),1);
+  assert.equal(await page.getByRole("button",{name:"Update page map"}).count(),0);
+  assert.equal(record(),earlier);
+  assert.equal(scalar("SELECT revision FROM build_connection.profile"),source.revision);
   git("restore","--source="+source.revision,"--","app/catalog/page.tsx");
   writeFileSync(checkout+"/pages/orders.js","NEVER_RETURN_SOURCE");
   publish();
