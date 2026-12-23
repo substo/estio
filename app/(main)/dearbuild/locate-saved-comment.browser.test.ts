@@ -204,7 +204,7 @@ test("owner document loss cancels preparation and leaves the filing draft and it
   await prepared(page, 0);
   await press("Review filing");
   const association = "/api/build/review-note-association";
-  await call(page, 2, association, { action: "review", eventId: main.eventId });
+  await call(page, 2, association, { action: "review", compare: true, eventId: main.eventId });
   const feature = { id: "feature-abcdef01-2345-4678-9abc-000000000001", revision: 1 };
   const filingReview = associationReviewFor(main.eventId).parse({ status: "review", eventId: main.eventId, current: null,
     choices: { status: "suggestion", eventId: main.eventId, partial: false, reason: "linked-name", candidates: [

@@ -70,6 +70,21 @@ The local candidate lets the owner remove a mistaken link from the shared Studio
 
 Only links created here have a removal action. An earlier link that still needs review can also be removed. Removing a link leaves the feature, original comments, decisions and filing history intact. It does not reassign any original or start work. Linking the same feature again creates a fresh link. Review old filings against the current link before relying on them.
 
+## Check a filing after a Library change
+
+1. Open **Saved comments**. Select the original and choose **Review filing**. Use **Refresh filing** if the panel is already open.
+2. Read the saved request and check the current choices. If the inventory is incomplete, check the page links in Settings first.
+3. If the same feature and revision are available, select **Use previous details** to copy the saved choice, classification, reason and intended result. The button appears only with an empty form. It cannot replace a draft.
+4. Check the feature purpose and your wording. Select **Confirm filing** to add one revision. To leave the previous filing intact, go back without confirming.
+
+Removing the last link leaves the original and its history available. The owner can leave the filing in place or remove the assignment. A replacement link needs a new review even if the feature name and revision are identical. A confirmation does not transfer a prior plan, start a task or approve a decision.
+
+The [owner reader](../../lib/build/review-note-association.ts) accepts `compare: true` only for review. It checks the complete saved comparison in the same snapshot used for new choices. This includes the inventory revision and the individual links. Earlier requests keep their response format. The browser withholds the filing shortcuts if the comparison is missing, stale or unavailable. It checks again before displaying results. The screen does not poll while idle.
+
+The [phone test](../../app/%28main%29/dearbuild/owner-library-links.browser.test.ts) reproduced a stale guidance shortcut on `99dbd75a5`. The updated test kept an unsent draft and restored keyboard focus. Reusing the details made no request. Confirmation added one revision and preserved the original. Another link replacement during a delayed read withheld guidance even though the feature, revision and link description stayed the same.
+
+All 219 tests in 30 files passed with zero skips. Strict TypeScript passed for 162 inputs and their imports, including the Locate fixture declaration. The run used offline Chrome, disposable PostgreSQL and simulated sign-in. No production check or new migration ran for this change.
+
 ## Access and recovery
 
 The [setup handler](../../app/api/build/pilot-setup/route.ts) requires the existing lookup, setup, history and filing gates, the configured filing key and the production Review environment. The additional switch `DEARBUILD_OWNER_LIBRARY_LINKS_ENABLED=1` defaults off. No live switch changed. The handler requires one eligible pilot owner. It checks the account and session before and after each operation.

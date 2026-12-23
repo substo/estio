@@ -6,6 +6,8 @@ DearBuild helps a team explain a decision once. A later agent can find the goal,
 
 ## Candidate checkpoint · 23 December 2026
 
+[Check a filing after a Library change](2026-12-22-dearbuild/library-feature-work.md#check-a-filing-after-a-library-change) in Saved comments. The local candidate checks the original link and the other choices before it shows guidance or work. The owner can reuse the previous details and confirm a new revision. Earlier filings stay in history.
+
 [Correct a Library feature link](2026-12-22-dearbuild/library-feature-work.md#correct-a-library-feature-link) in Settings lets an owner remove a mistaken shared link. The local candidate preserves existing filings and records each removal. Re-linking requires a new review. The switch stays off.
 
 [Recovery after a disconnect](2026-12-21-dearbuild/relay-restart.md#read-a-completed-run-after-a-disconnect) can retrieve a completed direct task after the Mac misses its first result read. The local candidate pauses recovered work before follow-up or push. The web handler must support this check before the Mac upgrade.

@@ -321,7 +321,7 @@ test("one Add source pin reaches lookup-only Workspace and a separately authoriz
   await dialog.locator("li button").first().press("Enter");
   assert.deepEqual((await next(memory)).input, { action: "read-review-note", eventId: saved.eventId });
   await button("Review filing").press("Enter");
-  assert.deepEqual((await next(filing)).input, { action: "review", eventId: saved.eventId });
+  assert.deepEqual((await next(filing)).input, { action: "review", compare: true, eventId: saved.eventId });
   await button("Back to features").press("Enter");
   assert.equal(await button("Check delivery").count(), 0);
   await button("Project guidance").press("Enter");

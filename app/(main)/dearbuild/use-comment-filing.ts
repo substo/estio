@@ -154,7 +154,7 @@ export function useCommentFiling({ eventId, filing, canRequest, missing }: Filin
         setBusy("review");
         heading.current?.focus();
       }
-      const value = await filing.send({ action: "review", eventId });
+      const value = await filing.send({ action: "review", compare: true, eventId });
       if (!active()) return;
       const snapshot = associationReviewFor(eventId, filing.minimumRevision(eventId)).parse(value);
       if (!snapshot) return unavailable();

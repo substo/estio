@@ -21,6 +21,18 @@ const result = { status: "review", eventId, current, choices, options: [file, un
 const schema = associationReviewFor(eventId);
 const snapshot = schema.parse(result);
 
+test("filing comparison needs a saved assignment and matching evidence for a positive result", () => {
+  const saved = { ...result, current: { ...current, target } };
+  assert.equal(schema.parse({ ...saved, comparison: "matched" })?.comparison, "matched");
+  assert.equal(schema.parse({ ...saved, comparison: "stale" })?.comparison, "stale");
+  assert.equal(schema.parse({ ...saved, options: [], comparison: "unknown" })?.comparison, "unknown");
+  for (const invalid of [
+    { ...result, comparison: "stale" }, { ...saved, comparison: "unknown" },
+    { ...saved, options: [], comparison: "matched" }, { ...saved, comparison: "verified" },
+    { ...saved, current: { ...current, target: { ...target, revision: 4 } }, comparison: "matched" },
+  ]) assert.equal(schema.safeParse(invalid).success, false);
+});
+
 test("only complete, correctly ordered options for this event, head and candidate revisions are usable", () => {
   assert.deepEqual(snapshot, result);
   assert.equal(schema.parse(null), null);

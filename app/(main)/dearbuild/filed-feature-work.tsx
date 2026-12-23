@@ -59,11 +59,11 @@ function FeatureWork({ product, work, review, missing, session, filing }: Props)
       const active = () => available() && !signal.aborted;
       if (!active()) throw Error("Filing unavailable");
       try {
-        const value = await filing.send({ action: "review", eventId });
+        const value = await filing.send({ action: "review", compare: true, eventId });
         if (!active()) throw Error("Filing unavailable");
         const latest = associationReviewFor(eventId, observations.minimum(eventId)).parse(value);
         if (!latest) missing();
-        if (!latest || !current || latest.current?.revision !== current.revision ||
+        if (latest?.comparison !== "matched" || !current || latest.current?.revision !== current.revision ||
             latest.current.disposition !== current.disposition || latest.current.target?.id !== product.id ||
             latest.current.target.revision !== product.revision || latest.choices.partial ||
             !latest.choices.candidates.some(f => f.id === product.id && f.revision === product.revision &&

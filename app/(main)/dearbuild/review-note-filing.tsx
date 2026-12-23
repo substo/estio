@@ -50,6 +50,7 @@ function Change({ item, review }: { item: FilingItem; review: Review }) {
 
 function Choices({ review, editor }: { review: Review; editor: Editor }) {
   const group = useId();
+  const previousChoice = useRef<HTMLInputElement>(null);
   const [option, choose] = useState<Review["options"][number]>();
   const [disposition, classify] = useState<FilingItem["disposition"]>();
   const { reason, outcome } = editor.record.draft;
@@ -60,14 +61,25 @@ function Choices({ review, editor }: { review: Review; editor: Editor }) {
     ...option, eventId: review.eventId, disposition, ...(reason.trim() && { reason }), ...(outcome.trim() && { outcome }),
   });
   const canRemove = review.current?.target && remove?.action === "unfile";
+  const saved = review.current;
+  const previous = review.comparison === "stale" && saved?.target ? review.options.find(o =>
+    o.target?.id === saved.target?.id && o.target?.revision === saved.target?.revision) : undefined;
   if (!review.options.length || (!candidates.length && !canRemove)) {
     return <p role="status">{review.choices.partial ? "The feature list is incomplete." : "No verified choices are available."} You can’t change the filing now.</p>;
   }
   return <div className="space-y-3">
+    {previous && saved && !option && !disposition && !reason && !outcome &&
+      <FormButton size="sm" onClick={() => {
+        choose(previous);
+        classify(saved.disposition);
+        editor.edit({ reason: saved.reason ?? "", outcome: saved.outcome ?? "" });
+        previousChoice.current?.focus();
+      }}>Use previous details</FormButton>}
     <fieldset className="min-w-0 space-y-2">
       <legend className="font-medium">Where does this Estio comment belong?</legend>
       {candidates.map((candidate, i) => <label key={candidate.id} className="fm-check">
-        <input type="radio" name={group} checked={option === review.options[i]} onChange={() => choose(review.options[i])} />
+        <input type="radio" name={group} ref={previous === review.options[i] ? previousChoice : undefined}
+          checked={option === review.options[i]} onChange={() => choose(review.options[i])} />
         <FeatureName feature={candidate} reference={needsReference(candidate, review)} />
       </label>)}
       {canRemove && <label className="fm-check">
@@ -136,6 +148,11 @@ function FilingPanel({ editor, session, filing, missing }: { editor: Editor } & 
     {review && <>
       <h4 className="font-medium">Current filing</h4>
       {review.current ? <Change item={review.current} review={review} /> : <p>Unfiled · No changes yet</p>}
+      {review.current?.target && review.comparison !== "matched" && <p role="status">
+        {review.comparison !== "stale" ? "We couldn’t verify the Library link. Refresh filing to check again."
+          : !review.choices.candidates.length ? "No features are linked. Keep the saved filing or remove the assignment below."
+          : "Library details changed. Check the choices below and confirm the filing again before using it for guidance or work."}
+      </p>}
       {session && !busy && !pending && !history && <FiledFeatureContext
         review={review} session={session} filing={filing} missing={missing} />}
       {review.current && <FormButton ref={editor.historyButton} size="sm" aria-expanded={!!history}

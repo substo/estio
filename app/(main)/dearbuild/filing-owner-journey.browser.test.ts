@@ -28,7 +28,7 @@ test("the original owner files, recovers a lost reply after removal, corrects an
   const select = (name: string) => filing.getByRole("radio", { name: new RegExp("^" + name) }).press("Space");
   const why = filing.getByRole("textbox", { name: "Why (optional)" });
   const result = filing.getByRole("textbox", { name: "Intended result (optional)" });
-  const read = { action: "review", eventId };
+  const read = { action: "review", compare: true, eventId };
   const query = { action: "unfiled-review-notes", from: null } as const;
   async function checkUnfiled(revision: number | null) {
     const page = unfiledNotesFor(query).parse(await post(memory,query));

@@ -86,7 +86,7 @@ test("the original owner files the reported selection once through Workspace", {
   }
 
   await press("Review filing");
-  const review = { action: "review", eventId };
+  const review = { action: "review", compare: true, eventId };
   const snapshot = associationReviewFor(eventId).parse(await read(review, filing));
   assert.ok(snapshot);
   assert.equal(snapshot.current, null);
@@ -105,6 +105,7 @@ test("the original owner files the reported selection once through Workspace", {
   assert.equal(command.disposition, "idea");
   assert.equal(associationReceiptFor(command).parse(write.output)?.revision, 1);
   const refreshed = associationReviewFor(eventId, 1).parse(await read(review, filing));
+  assert.equal(refreshed?.comparison, "matched");
   assert.partialDeepStrictEqual(refreshed?.current, { revision: 1, disposition: "idea", target: feature });
   await saved.getByText("Change 1 was saved.").waitFor();
   await page.keyboard.press("Escape");

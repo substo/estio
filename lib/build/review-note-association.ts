@@ -6,7 +6,7 @@ import { BuildForbidden, validBuildCredential } from "./project-access";
 import { associationRequest, type LibraryAssociationRequest } from "./review-note-association-api";
 import {
   appendReviewNoteAssociation, associationCommand, AssociationConflict, associationEvidenceDigest,
-  latestReviewNoteAssociation, reviewNoteAssociationHistory, reviewNoteAssociationRetry,
+  compareFilingEvidence, latestReviewNoteAssociation, reviewNoteAssociationHistory, reviewNoteAssociationRetry,
   type AssociationChange, type AssociationScope,
 } from "./review-note-association-storage";
 import { libraryAssociationSnapshot } from "./review-note-features";
@@ -85,13 +85,16 @@ async function operate(tx: Prisma.TransactionClient, context: Context, input: Li
     const head = await latestReviewNoteAssociation(tx, scope);
     const { choices, review, identity } = await libraryAssociationSnapshot(tx, scope.projectId, note);
     const options: ReturnType<typeof offer>[] = [];
+    let digest: string | undefined;
     if (review && identity && head?.revision !== 2147483647) {
-      const digest = associationEvidenceDigest(scope, review);
+      digest = associationEvidenceDigest(scope, review);
       const proof = Buffer.concat([Buffer.from(digest), freshness(context, head, identity)]);
       for (const { id, revision } of choices.candidates) options.push(offer(context, head, proof, { id, revision }));
       options.push(offer(context, head, proof, null));
     }
-    return { status: "review", eventId, current: head && visible(head), choices, options } as const;
+    const comparison = input.compare && head?.featureId ? compareFilingEvidence(head, review, digest) : undefined;
+    return { status: "review", eventId, current: head && visible(head), choices, options,
+      ...(comparison && { comparison }) } as const;
   }
 
   const proof = verify(context, input);

@@ -158,7 +158,7 @@ test("filing edits keep the draft and require a new routing comparison", async t
   const draft = dialog.getByRole("textbox", { name: "Intended result (optional)" });
   async function openFiling(index: number) {
     await press("Review filing");
-    await call(page, index, filing, { action: "review", eventId });
+    await call(page, index, filing, { action: "review", compare: true, eventId });
     await reply(page, index, 200, associationReviewFor(eventId).parse(review));
     await draft.waitFor();
   }

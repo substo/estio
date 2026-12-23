@@ -215,7 +215,7 @@ test("the owner rechecks a historical filing and reads a third-page original thr
   await read({ action: "read-review-note", eventId: newest.eventId });
   await button("Review filing").press("Enter");
   const review = await next(filing);
-  assert.deepEqual(review.input, { action: "review", eventId: newest.eventId });
+  assert.deepEqual(review.input, { action: "review", compare: true, eventId: newest.eventId });
   await saved.getByRole("radio", { name: /^Search saved sources/ }).press("Space");
   await saved.getByRole("radio", { name: /^Idea/ }).press("Space");
   await button("Confirm filing").press("Enter");

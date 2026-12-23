@@ -104,7 +104,7 @@ async function visit(t: TestContext, owner: Owner, width: number) {
 
   async function reviewDraft() {
     await press("Review filing");
-    await next(filing, { action: "review", eventId });
+    await next(filing, { action: "review", compare: true, eventId });
     await input.waitFor();
     return input;
   }

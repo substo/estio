@@ -12,7 +12,7 @@ const memory = "/api/build/product-memory";
 const otherRecordedAt = "2026-12-20T12:00:00.123Z";
 const recordedAt = "2026-12-20T13:00:00.123Z";
 const target = { id: importVideo.id, revision: 1 };
-const read = { action: "review", eventId };
+const read = { action: "review", compare: true, eventId };
 const history = { action: "history", eventId };
 const routing = { action: "read-review-note-routing", eventId };
 const preview = (classificationRevision: number) => ({ action: "preview-review-note-routing", eventId, classificationRevision });

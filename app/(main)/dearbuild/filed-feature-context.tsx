@@ -40,7 +40,7 @@ export function FiledFeatureContext({ review, session, filing, missing }: {
     else if (read.pageTurn) heading.current?.focus();
   }, [read]);
   useLayoutEffect(() => () => { operation.current = null; }, []);
-  if (!current?.target || !feature) return null;
+  if (!current?.target || !feature || review.comparison !== "matched") return null;
   const target = { id: feature.id, revision: feature.revision, app: "estio" } as const;
   const changed = current.revision < observations.minimum(eventId) || read?.state === "changed" ||
     (!!read && read.version !== version);
@@ -92,11 +92,11 @@ export function FiledFeatureContext({ review, session, filing, missing }: {
       if (row ? row.classificationRevision !== current.revision || row.featureRevision !== target.revision ||
           row.disposition !== current.disposition : after === null && !page.next && !page.incomplete) return stale();
 
-      const value = await filing.send({ action: "review", eventId });
+      const value = await filing.send({ action: "review", compare: true, eventId });
       if (!active()) return;
       const latest = associationReviewFor(eventId, observations.minimum(eventId)).parse(value);
       if (!latest) return missing();
-      if (latest.current?.revision !== current.revision || latest.current.target?.id !== target.id ||
+      if (latest.comparison !== "matched" || latest.current?.revision !== current.revision || latest.current.target?.id !== target.id ||
           latest.current.target.revision !== target.revision || !latest.choices.candidates.some(f =>
             f.id === feature.id && f.revision === feature.revision && f.name === feature.name && f.app === feature.app) ||
           page.items.some(item => item.classificationRevision < observations.minimum(item.eventId))) return stale();

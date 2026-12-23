@@ -1,7 +1,7 @@
 import "server-only";
 import type { BuildReviewNoteAssociation, Prisma } from "@prisma/client";
 import { BuildForbidden } from "./project-access";
-import { AssociationConflict, associationEvidenceDigest, type AssociationScope } from "./review-note-association-storage";
+import { AssociationConflict, associationEvidenceDigest, compareFilingEvidence, type AssociationScope } from "./review-note-association-storage";
 import { libraryAssociationSnapshot } from "./review-note-features";
 import { withLibraryReviewNote, type ReviewHistoryEntry, type SavedNote } from "./review-note-history";
 import { ownerRoutingAuditEnabled, ownerRoutingEnabled } from "./owner-filing-access";
@@ -34,8 +34,7 @@ async function classification(tx: Tx, scope: AssociationScope, note: SavedNote):
   let comparison: "matched" | "stale" | "unknown" = "unknown";
   if (review) {
     try {
-      comparison = associationEvidenceDigest(scope, review) === head.evidenceDigest &&
-        review.choices.candidates.some(c => c.id === featureId && c.revision === featureRevision) ? "matched" : "stale";
+      comparison = compareFilingEvidence(head, review, associationEvidenceDigest(scope, review));
     } catch (error) {
       if (!(error instanceof AssociationConflict)) throw error;
     }

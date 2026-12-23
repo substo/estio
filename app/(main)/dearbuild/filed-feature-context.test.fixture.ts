@@ -12,7 +12,7 @@ const filing = "POST /api/build/review-note-association";
 const target = { id: importVideo.id, revision: 1, app: "estio" } as const;
 const overview = { action: "overview", target };
 const requests = { action: "feature-comments", target, after: null };
-const check = { action: "review", eventId: note.eventId };
+const check = { action: "review", compare: true, eventId: note.eventId };
 const related = {
   eventId: "abcdef01-2345-4678-9abc-000000000022", comment: "Keep the earlier human summary.",
   goal: "Keep that summary when the same URL is added again.",

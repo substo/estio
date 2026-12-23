@@ -59,6 +59,18 @@ export function associationEvidenceDigest(owner: AssociationScope, review: Assoc
   return evidence(scope.parse(owner), review).digest;
 }
 
+// Both owner views compare the entire snapshot, including the identity of
+// each Library link. Re-linking the same feature can leave its name unchanged.
+export function compareFilingEvidence(
+  head: Pick<BuildReviewNoteAssociation, "featureId" | "featureRevision" | "evidenceDigest">,
+  review: AssociationReview | null, digest: string | undefined,
+) {
+  if (!review || !digest) return "unknown";
+  return digest === head.evidenceDigest && review.choices.candidates.some(
+    c => c.id === head.featureId && c.revision === head.featureRevision,
+  ) ? "matched" : "stale";
+}
+
 // The command includes the reviewed digest. Replaying a historical receipt
 // needs no new graph lookup, even if a link was removed or a feature renamed.
 function columns(owner: AssociationScope, input: AssociationChange) {

@@ -537,7 +537,7 @@ test("the index ignores malformed successes and a late 404 closes Product memory
 });
 
 const removal = { ...routing, current: { revision: 5, disposition: "undecided", target: null } } satisfies RoutingStatus;
-const reviewRequest = { action: "review", eventId } as const;
+const reviewRequest = { action: "review", compare: true, eventId } as const;
 
 async function selectSavedComment({ page, expect }: Awaited<ReturnType<typeof start>>) {
   const saved = page.getByRole("dialog", { name: "Saved comments" });

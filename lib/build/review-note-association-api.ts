@@ -27,7 +27,7 @@ const confirmation = { eventId, disposition, reason: prose.optional(), outcome: 
 const write = z.discriminatedUnion("action", [file.extend(confirmation), unfile.extend(confirmation)]);
 const history = z.object({ action: z.literal("history"), eventId, beforeRevision: revision.optional() }).strict();
 export const associationRequest = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("review"), eventId }).strict(), history, ...write.options,
+  z.object({ action: z.literal("review"), eventId, compare: z.literal(true).optional() }).strict(), history, ...write.options,
 ]);
 export type LibraryAssociationRequest = z.infer<typeof associationRequest>;
 export type LibraryAssociationCommand = z.infer<typeof write>;
@@ -37,9 +37,16 @@ const item = z.object({
 }).strict();
 const review = z.object({
   status: z.literal("review"), eventId, current: item.nullable(), choices: reviewNoteFeatureChoices,
+  comparison: z.enum(["matched", "stale", "unknown"]).optional(),
   options: z.array(option).max(pageFeatureLimit + 1),
-}).strict().refine(({ eventId, current, choices, options }) => {
+}).strict().refine(({ eventId, current, choices, options, comparison }) => {
   if (choices.eventId !== eventId) return false;
+  if (comparison) {
+    const saved = current?.target;
+    if (!saved || (comparison === "unknown") !== !options.length) return false;
+    if (comparison === "matched" && !choices.candidates.some(c =>
+      c.id === saved.id && c.revision === saved.revision)) return false;
+  }
   // Even a complete display can lack verifiable write evidence.
   if (!options.length) return true;
   const { candidates } = choices;

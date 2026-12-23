@@ -233,6 +233,14 @@ test("private association middleware and owner POST on disposable PostgreSQL", {
   await t.test("one correction wins, explicit removal survives a delayed original retry", async () => {
     const snapshot = await read();
     assert.equal(snapshot.current?.revision, 1);
+    assert.ok(!("comparison" in snapshot));
+    const compared = associationReviewFor(eventId).parse(await check(json({ ...review, compare: true })));
+    assert.equal(compared?.comparison, "matched");
+    assert.deepEqual(compared?.current, snapshot.current);
+    for (const invalid of [{ ...review, compare: false }, { ...first, compare: true }, { ...history, compare: true }]) {
+      await check(json(invalid), 400);
+    }
+    assert.equal(await count(), 1);
     assert.deepEqual(snapshot.current?.target, first.target);
     assert.equal(snapshot.current?.reason, first.reason);
     const corrections = [choose(snapshot, search.id, "Search by title"), choose(await read(), search.id, "Search by URL")];
