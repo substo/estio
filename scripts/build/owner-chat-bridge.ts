@@ -221,6 +221,27 @@ function resultReader(call:Call, unavailable:()=>void):Call {
   };
 }
 
+// A process exit can leave the authenticated start beside either the original
+// reservation or the completed turn receipt. Never infer a run from a file
+// name, a T3 listing, or a reservation alone.
+function turnReceipt(directory:string, running:ActiveChat) {
+  const {task,thread,run} = running;
+  const file=path.join(directory,"turn-"+task.id+".json");
+  const local=readPrivateJson(file);
+  const started=z.object({threadId:z.literal(thread),runId:z.literal(run),delivery:z.literal("started")}).strict();
+  if (started.safeParse(local).success) return;
+  verify(running.recordingStart &&
+    z.object({thread:z.literal(thread),turn:z.literal(task.id)}).strict().safeParse(local).success);
+  return file;
+}
+
+function recordStart(directory:string, running:ActiveChat, active:ReturnType<typeof activeChat>) {
+  const file=turnReceipt(directory,running);
+  if (file) writePrivateJson(file,{threadId:running.thread,runId:running.run,delivery:"started"},"replace");
+  delete running.recordingStart;
+  active.save(running);
+}
+
 async function poll(config:Connection, call:Call, relay:Relay, receiptKey?:string) {
   if (!receiptKey) {
     for (const name of ["active-chat.json","pending-chat-finish.json"])
@@ -235,7 +256,7 @@ async function poll(config:Connection, call:Call, relay:Relay, receiptKey?:strin
     // A crash between saving the result and retiring the active run can
     // leave both checkpoints. Only the exact finish may take precedence.
     if (pending) {
-      verify(pending.interrupt!=="observed" && pending.task.id===saved.id && pending.task.claim===saved.claim &&
+      verify(!pending.recordingStart && pending.interrupt!=="observed" && pending.task.id===saved.id && pending.task.claim===saved.claim &&
         pending.thread===saved.thread && pending.run===saved.run);
       active!.clear();
     }
@@ -300,9 +321,7 @@ async function poll(config:Connection, call:Call, relay:Relay, receiptKey?:strin
       const current=readBinding(project,w ? start.branch : undefined);
       verify(JSON.stringify({...current,head:start.head})===JSON.stringify(start));
       verify(w?.stage==="implement" || current.head===start.head);
-      const sent=readPrivateJson(path.join(config.directory,"turn-"+task.id+".json"));
-      const prior=z.object({threadId:key,runId:key,delivery:z.literal("started")}).strict().parse(sent);
-      verify(prior.threadId===thread && prior.runId===run);
+      turnReceipt(config.directory,pending);
       // The conversation can still point at its reservation or previous
       // turn. It can also name this exact run if the process died between
       // updating the conversation and writing the final acknowledgement.
@@ -327,6 +346,7 @@ async function poll(config:Connection, call:Call, relay:Relay, receiptKey?:strin
       active!.clear();
       throw error;
     }
+    if (pending.recordingStart) recordStart(config.directory,pending,active!);
     return followRun(config,call,relay,pending,store,active);
   }
   const binding = checkoutBinding(config);
@@ -424,14 +444,19 @@ async function poll(config:Connection, call:Call, relay:Relay, receiptKey?:strin
       threadId: dest.thread, clientRequestId: "dearbuild-turn-" + task.id, mode: "queue", message,
     }));
     verify(sent.threadId === dest.thread && sent.runId !== dest.run);
-    writePrivateJson(receipt, sent, "replace");
     const deadline = Date.now() + chatRunWindow(!!w);
     running={task,start,runtimeMode:dest.runtimeMode,thread:dest.thread,run:sent.runId,count:dest.count+1,deadline,children,attempted:[]};
-    active?.save(running);
+    if (active) {
+      running.recordingStart=true;
+      active.save(running);
+    } else writePrivateJson(receipt,sent,"replace");
   } catch (error) {
     await relay({ action: "stop", ...ticket }).catch(() => undefined);
     throw error;
   }
+  // Once the first checkpoint exists, a failed local write must leave the
+  // accepted run available to the next poll. No prompt or stop is retried.
+  if (active) recordStart(config.directory,running,active);
   return followRun(config,call,relay,running,store,active);
 }
 

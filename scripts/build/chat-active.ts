@@ -20,11 +20,14 @@ const active = z.object({
   thread:id,run:id,count:z.number().int().positive(),
   deadline:z.number().int().positive(), children:z.array(id).max(2000).nullable(),
   attempted:z.array(inquiryRef).max(256),
+  // Only an authenticated T3 start can complete the original turn reservation.
+  recordingStart:z.literal(true).optional(),
   completedOnly:z.literal(true).optional(),
   branchReadFailures:z.number().int().min(1).max(maxBranchRechecks).optional(),
   // Record the attempt before calling T3. Only a terminal wait can advance it.
   interrupt:z.enum(["attempted","observed"]).optional(),
-}).strict();
+}).strict().refine(value => !value.recordingStart ||
+  (!value.interrupt && !value.attempted.length && !value.branchReadFailures));
 export type ActiveChat = z.infer<typeof active>;
 
 // This file never contains a prompt, remote answer, or provider response
