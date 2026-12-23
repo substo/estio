@@ -28,6 +28,8 @@ The [MCP adapter](../../scripts/build/t3-mcp.ts) exposes only the settle action 
 
 ## Rollout
 
+The [accepted release](architecture-release.md) records the current web and Mac revisions. Keep the Mac inventory guard when replacing the launcher.
+
 Apply the nullable migration with the approved web release. Verify the serving build and idle queue before switching the Mac relay. An older relay leaves the status absent for new tasks. Restore the earlier relay before rolling the web service back. Keep the column for the previous client. Do not start a live task or settle existing threads as part of installation.
 
 ## Verification
@@ -41,6 +43,27 @@ The Mac guard requires explicit idle signals in the complete project inventory. 
 Twelve regression cases failed with the earlier relay. All 88 focused relay checks passed with the updated guard. A read-only rehearsal used the Mac client and two nine-page passes over 845 project threads. A local stub replaced both the web service and the organization action. The relay reported an unconfirmed result when the read still showed the thread open. No live task ran and no thread changed.
 
 ### Web and relay workflow
+
+The [phone closure journey](../../app/%28main%29/dearbuild/owner-task-settlement.browser.test.ts) tests the two installed revisions together. It uses the actual relay poll, file receipts, private handlers, Chrome and disposable PostgreSQL. It simulates Clerk, T3 and the remote Git service. No test settles a live thread.
+
+The earlier phone fixture failed with the Mac guard. It omitted inventory fields that were present on all 64 completed child threads and nine completed parent threads in one read-only T3 sample. The revised fixture supplies those fields only on the list, as observed. The guard still rejects incomplete evidence.
+
+- A verified second review leaves the task open. **Finish locally** closes it. A pinned reviewer prevents settlement of both threads.
+- Unpinning alone cannot trigger a retry. **Check and settle in T3** starts a fresh check. A lost child reply requires a read before the parent can settle. The phone then shows **T3 thread settled**.
+- A confirmed stop can settle the exact interrupted run. A late stop or a different active run cannot. A relay restart preserves both the Git revision and uncommitted edits.
+
+At `fd26bf5a3`, 47 closure and guard checks and 23 other phone checks passed without skips. Strict TypeScript passed for all 34 test entries. These runs include all 31 phone journeys that use the shared fixture. The original autonomous planning test still sees an incomplete inventory before the stop. Only the subsequent check sees the complete inventory.
+
+Run all 34 test files from the checkout in zsh.
+
+```zsh
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B scripts/test-dearbuild-combined.py \
+  "${(@f)$(rg -l 'phoneRelease\(' 'app/(main)/dearbuild/' -g '*.test.ts')}" \
+  'app/(main)/dearbuild/owner-task-finish-local.browser.test.ts' \
+  scripts/build/{chat-settlement,chat-delegation}.test.ts
+```
+
+### Earlier web checks
 
 The staged code passed focused strict TypeScript and 190 tests across 29 files with zero skips. The phone journey verified that publication must precede settlement. The desktop and phone closure tests exercised a concurrent claim, manual settlement for an older task, a failed response and a successful receipt. A lost T3 reply required a read of the original thread. No second write ran.
 
