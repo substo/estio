@@ -10,6 +10,12 @@ The chart uses the source catalog. A matching confirmed feature can supply its c
 
 All editions includes the web and Build sources. A single edition starts from its own and shared catalog features. It follows their file dependencies. A shared file can import code for both editions. A source link does not grant access to either app.
 
+## Keyboard navigation
+
+A compiled browser test timed out opening the Uploads API after Watched channels. A separate test at 390 and 1440 CSS pixels reproduced a focus problem. The previous navigation could move focus to its heading after the user entered the search field.
+
+The local candidate focuses the heading as soon as the new path appears. A new search keeps keyboard focus, even before the next screen repaint. The [dashboard checks](../../app/%28main%29/dearbuild/owner-dashboard.browser.test.ts) exercise both cases. This correction follows the green release at `474cb9ad6`. All 25 compiled browser checks passed on both test slots combined at `61a5271a7`. After a test-only button type correction at `5841d4f96`, all nine dashboard checks and focused strict TypeScript passed without skips.
+
 ## Example from Studio
 
 ```mermaid

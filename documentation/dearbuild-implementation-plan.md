@@ -6,7 +6,9 @@ DearBuild helps a team explain a decision once. A later agent can find the goal,
 
 ## Release checkpoint · 23 December 2026
 
-The [source path and recovery release](2026-12-23-dearbuild/architecture-release.md) reached blue at `2da871a37`. The Mac runs the matching relay. A plan for a selected feature can include a static path through the web build. The Mac checks the T3 inventory before settlement.
+The [additional request links and Work summaries](2026-12-23-dearbuild/architecture-release.md#more-request-links-and-work-summaries) reached green at `474cb9ad6`. The Mac runs the relay from `2da871a37`. A plan for a selected feature can include a static path through the web build. The Mac checks the T3 inventory before settlement.
+
+The [private Library session](2026-12-23-dearbuild/review-session.md#restricted-database-access) is a local candidate. The owner can save and reopen one selection in the isolated test. The browser keeps the Estio origin. A dedicated loopback listener receives the original TLS stream. The restricted database login can lock access records without permission to edit them. No production session has opened.
 
 The [App architecture chart](2026-12-23-dearbuild/app-architecture.md) makes source relationships visible in Product. It extends 2.2 and 2.4 with a build-specific view. Agents can query the same links in their checkout. Section 4.5 still requires separate before and after evidence to claim a release impact.
 
@@ -158,13 +160,13 @@ The [duplicate task checks](2026-12-21-dearbuild/task-questions.md#repeated-task
 
 The [combined local rehearsal](2026-12-21-dearbuild/full-application.md#latest-release-and-full-access--22-december-2026) verified the Home shortcut and relay changes together. The verified task remains on its own unpublished branch.
 
-The [production web release](current-status.md) and Mac relay use `2da871a37` with the existing Full access grant. The table separates local checks from remaining production tests. Keep each optional capability closed until it passes its own acceptance.
+The [production web release](current-status.md) uses `474cb9ad6`. The Mac relay uses `2da871a37` with the existing Full access grant. The table separates local checks from remaining production tests. Keep each optional capability closed until it passes its own acceptance.
 
 | Owner outcome | Candidate evidence | Next proof |
 | --- | --- | --- |
 | Describe one change and manage it from the phone | [Revised plan, failed check, correction and release](2026-12-21-dearbuild/release-follow-up.md). A [live Full access task](2026-12-21-dearbuild/relay-rollout.md#full-access-verification) reached verified local commit `a2b2652f4` after plan approval in DearBuild. | Push and deployment remain untested for this task. Existing tasks keep their original permissions. |
 | Explain a rule once | [Direct owner entry and correction](2026-12-22-dearbuild/product-rules.md) and [consent, separate approval and cited guidance](2026-12-21-dearbuild/guidance-runtime.md) | Verify the separate production roles and keys. Confirm the approved rule appears on the intended edition only. |
-| Pin a problem in Library and find it later | [Direct forwarding, browser save, tab close, exact retry and Locate](2026-12-21-dearbuild/reported-runtime.md#direct-forwarding-verification--22-december-2026) | Verify the original request at the public edge and the release lock through commit. Keep the selection labelled reviewer-reported. |
+| Pin a problem in Library and find it later | [Browser save, tab close, exact retry and Locate](2026-12-21-dearbuild/reported-runtime.md#direct-forwarding-verification--22-december-2026) and [private listener with restricted role](2026-12-23-dearbuild/review-session.md) | Verify the private TLS path, real permissions, sign-in and release lock through commit. Keep the selection labelled reviewer-reported. |
 | Reach the right discussion once | [Transactional receipt, race and restore checks](2026-12-21-dearbuild/conditional-routing.md#postgresql-discussion-host--22-december-2026) | Verify a native discussion host with independent history and authority. A normal thread send cannot substitute for this check. |
 | Know what changed and whether it worked | [Publication history](2026-12-21-dearbuild/change-history.md) and [measured local Library differences on Home and in Ask AI](2026-12-21-dearbuild/library-check.md#measure-three-studio-imports) | The signed-in owner view matched the serving release. Measure the serving importer against a confirmed criterion with independent signers. |
 | Use an independent project | [Separate accounts, databases and recovery](2026-12-21-dearbuild/project-service.md), [linked work](2026-12-21-dearbuild/project-service.md#link-work-to-a-decision) and [owner questions about a decision in the private console](2026-12-21-dearbuild/project-service.md#ask-codex-about-a-decision) with a local Codex client and simulated model | Enroll a real owner and a second repository. Verify durable consent, the first live prompt, revocation and restore before opening onboarding. |

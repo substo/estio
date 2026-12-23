@@ -42,7 +42,7 @@ The operator must independently verify the route, current web process, credentia
 | Descriptor | Input |
 | --- | --- |
 | 3 | One end of an unnamed Unix stream socket pair. Give the other end to the operator's `watch-route` helper. |
-| 4 | IPv4 TCP socket bound to `127.0.0.1:443` on the same host as the two web slots. Let the listener call `listen`. |
+| 4 | IPv4 TCP socket bound to `127.0.0.1:18443` on the same host as the two web slots. Let the listener call `listen`. |
 | 5 | PEM certificate chain for the exact DNS name estio.co, leaf first. |
 | 6 | Matching PEM private key for TLS. |
 | 7 | Separate Ed25519 signing key in PKCS#8 DER format. Enroll the corresponding public key independently on the authorized web slot. |
@@ -53,7 +53,19 @@ Pass the independently verified web port as the only argument after `session.cjs
 
 Use only an independently approved private path that preserves the browser's TLS connection to this listener. Keep the browser origin at https://estio.co on port 443. Preserve certificate verification. Serve only the already signed-in owner. Never install a site-wide proxy, replace Caddy, change public DNS or forward ordinary HTTP from another TLS terminator for this session.
 
-If the host already reserves loopback port 443, stop. The supervisor must provide an isolated binding without disturbing existing services. A local forwarding address identifies the transport peer. It cannot identify the reviewer.
+The private listener accepts IPv4 loopback on both ends of the connection. The operator must forward the original TLS stream to port 18443. Never include 18443 in the browser address or Host header. Direct mode still requires port 443. Neither mode accepts proxy headers. A loopback address cannot identify the reviewer.
+
+Stop if another listener owns port 18443. A restart can reuse the address after shutdown while old connections finish closing. The supervisor never enables shared port ownership.
+
+## Restricted database access
+
+The [optional operator script](../../scripts/build/review-access.sql) creates a separate schema and two functions. It creates no login and grants no runtime access. No migration or deployment step runs it. Keep capture off until a separate installation and role review.
+
+- Use the existing non-login admission owner for the schema and both functions. Verify the owner can read and lock each authority row. PostgreSQL requires update privilege for row locks. Do not give that privilege to the Review login.
+- Verify both Location foreign keys on `UserLocationRole.locationId` and `_LocationToUser.A`. A platform launch locks the Location against concurrent membership insertion. A team launch locks both membership rows. Both paths lock the administrator, project membership, origin and edition.
+- Only `estio_review_app` needs schema usage and direct, non-delegable execution of `review_access.ready()` and `review_access.lock_authority(text,text,text,boolean)`. Keep the web and operator logins separate. Restrict reads to the [tested columns](../../lib/build/review-authority.test.fixture.ts) and check [other session permissions](../2026-12-21-dearbuild/reported-runtime.md#database-and-rollback) independently. The fixture creates disposable roles. Do not use its setup against production.
+- The Home check rejects missing execution rights, shared execution and write access to protected tables. It does not certify every production grant. The application repeats authorization and compares the original row versions after taking the locks in the same transaction. A mismatch cancels the write. There is no fallback to broader permissions.
+- For rollback, close admission, disable capture and drain sessions before withdrawing function access. Keep the existing comments and receipts. A filtered restore can omit this schema. Verify or reinstall the functions separately before reopening with a new generation.
 
 ## Stop the session
 
@@ -64,12 +76,28 @@ Send SIGTERM to the supervisor. It closes the private control socket. The listen
 Run the following checks separately in the task checkout. The browser runner uses the staged Git tree.
 
 ```sh
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 10 python3 -B tests/dearbuild-review-runtime/run.py --regressions
 python3 -B scripts/local-heavy-work.py run typecheck nice -n 10 python3 -B tests/dearbuild-review-runtime/run.py --reported-session
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 10 python3 -B tests/dearbuild-review-runtime/run.py --reported-guidance
 python3 -B scripts/local-heavy-work.py run typecheck nice -n 10 python3 -B tests/dearbuild-review-runtime/run.py --reported-browser
 node --import tsx --test scripts/build/review-wire.test.ts scripts/build/review-forward.test.ts
 python3 -B scripts/deploy-review-route.test.py
 python3 -IB scripts/review-session.test.py
 ```
+
+### Private listener and restricted access · 23 December
+
+Commit `d321f7dd5` moved the private socket. The Mac refused the original privileged bind. An immediate restart on the new port initially failed while earlier connections closed. The supervisor now sets `SO_REUSEADDR` before binding and rejects a concurrent listener. The tests use the original listener port checks on both slots.
+
+Commit `dc0e46f7f` added the restricted locks. The initial Home check still offered Review when Begin could no longer lock a membership. Both now reject missing or unsafe execution rights. A change to the project membership while Begin waited for the lock also canceled the launch. The regression runner now includes the release graph helper required by the archive test.
+
+The local tests used staged tree `7cb0d29eb989888f04fd028df0ddad021b159e18`. Focused strict TypeScript passed. The database and release suite passed 159 checks. The browser runs passed 25 dashboard and Library checks, 17 separate process checks and six guidance checks. The guidance journey used a separate confirmation for the rule. Only the Library login could claim an incoming request. Eleven intake and forwarding checks, eight supervisor checks and nine operator route checks passed. There were no skips.
+
+The separate process used platform access on blue and team membership on green. Each saved and reopened one original. An operator disconnect and a closed gate both stopped forwarding. The dashboard journey also covered tab closure after submission, a lost reply, retry and Locate. It detected no new work, filing or delivery.
+
+The fixture used Chrome, production-mode Next.js, temporary keys, an isolated PostgreSQL server and a loopback tunnel. The offline wrapper restricted outbound requests. The operator lease and Clerk session were simulated. The supervisor ran under the current Mac account. The Linux account switch, production keys, private network path, real permissions, live sign-in and live Save remain unverified. Prisma SetNull, protobufjs and Node module registration warnings remain.
+
+### Earlier supervisor checks
 
 Seven supervisor checks and nine route checks passed. The child received only the expected files and sockets. Tests covered a lost lease after the first response, a changed generation before readiness, a port conflict and unsafe files. The anonymous pipe test simulated Linux descriptor names on the Mac.
 

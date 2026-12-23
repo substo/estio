@@ -17,7 +17,7 @@ The pilot uses DEARBUILD_OWNER_LOOKUP_ONLY=1. Each permission requires the origi
 | Capability | Requirements |
 | --- | --- |
 | Read history | DEARBUILD_OWNER_HISTORY_ENABLED and DEARBUILD_REVIEW_ENVIRONMENT=production |
-| Capture | History, DEARBUILD_OWNER_REPORTED_ENABLED, DEARBUILD_REVIEW_ENABLED, DEARBUILD_REPORTED_SELECTION_ENABLED, the separate database login and trusted ingress below |
+| Capture | History, DEARBUILD_OWNER_REPORTED_ENABLED, DEARBUILD_REVIEW_ENABLED, DEARBUILD_REPORTED_SELECTION_ENABLED, the separate database login, [restricted access functions](../2026-12-23-dearbuild/review-session.md#restricted-database-access) and trusted ingress below |
 | File and correct | History, DEARBUILD_OWNER_FILING_ENABLED and an independent 32-byte DEARBUILD_ASSOCIATION_REVIEW_KEY encoded as lowercase hex |
 | Share and decide | Filing, DEARBUILD_OWNER_GUIDANCE_ENABLED, DEARBUILD_GUIDANCE_ENABLED and the [three restricted database logins, keys and admission](guidance-runtime.md) |
 | Preview routing | History and DEARBUILD_OWNER_ROUTING_READ_ENABLED. No send permission. |
@@ -27,6 +27,8 @@ Filing remains independent of new capture. Switching off a required permission b
 ## Trusted ingress
 
 The [listener](../../lib/build/reported-ingress.ts) requires the exact original path, current web process, slot, build fingerprint, release and gate generation. The [adapter](../../scripts/build/review-wire.ts) accepts a direct TLS connection for estio.co on port 443 with HTTP/1.1. It rejects forwarded requests. Never sign a reconstructed target from a proxy.
+
+The [private session](../2026-12-23-dearbuild/review-session.md#listener-contract) accepts the same TLS stream on a dedicated loopback socket at port 18443. The browser still uses estio.co on port 443. The operator must verify the private path independently. The earlier ephemeral port substitutions below apply only to historical tests.
 
 Use a separate private Ed25519 signing key at the trusted first hop. Only the public key belongs in DEARBUILD_REVIEW_INGRESS_PUBLIC_KEY, encoded as base64url DER SPKI. Use a separate random 32-byte DEARBUILD_REPORTED_LAUNCH_KEY in lowercase hex. The operator must independently establish the destination and current admission generation. No production key or role was created.
 
@@ -142,6 +144,8 @@ python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B scrip
 Use a direct database connection. Configure DEARBUILD_REVIEW_DB_PASSWORD for estio_review_app as a separate random 32-byte value encoded as lowercase hex. The [private pool](../../lib/build/review-database.ts) uses the application host and database. It substitutes the Review credentials only for Review operations. Keep the general web login separate. Restart drained processes when changing credentials. Never make the ordinary application account a member of the Review role.
 
 The new migration creates a private table and one restricted operation. It grants no access. Keep the [admission owner and operator separate](../2026-12-20-dearbuild/publication-admission.md). The Review login needs schema usage and direct EXECUTE on review_admission.sample(boolean) and review_admission.claim_ingress(text,text,bigint). It also needs the existing ticket, membership, Location, profile and note permissions. It must have no direct privileges on either admission table. The operator needs no execution rights on the new operation. The fixtures use disposable test permissions. Verify actual service roles separately before activation.
+
+The local reported-selection candidate also requires the [private row lock functions](../2026-12-23-dearbuild/review-session.md#restricted-database-access). A missing or unsafe grant hides the Review launch. Do not grant the Review login permission to edit account, Location or project access records.
 
 The table contains only a nonce and expiry time. It keeps entries for one minute. Each accepted claim can clear up to 32 expired rows. A filtered restore can omit this schema. Recreate it closed and verify the function grants before enabling Review. Never reopen with a restored generation. Disable capture and drain processes before a rollback to code without database replay protection. Keep admission closed during a switch or rollback. Drain requests before replacing web processes or keys. Retain the journal, correction history, receipts and historical verification keys.
 

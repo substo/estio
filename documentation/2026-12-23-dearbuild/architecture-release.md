@@ -6,6 +6,14 @@ Open [DearBuild](https://estio.co/dearbuild) and select **Product → App archit
 
 Keep active coding threads open. Closing a task in DearBuild can settle the verified T3 threads automatically. Use **Chats → Settle in T3** for an eligible older task. Settling in T3 alone does not close the DearBuild task. Use **Unsettle** before continuing an open task. The [settlement guide](thread-settlement.md) explains the checks.
 
+## More request links and Work summaries
+
+The keeper accepted `474cb9ad6e299b77740b18e98c84e028f4240e36` on green with build `wuHy3c215nH39btZ2BYEj`. Blue retired. The backup receipt matched, all required PM2 services were online and both samples passed. The ledger had no pending or unfinished migrations. No DearBuild runtime grants changed.
+
+The [source scan](app-architecture.md#additional-request-links) found 40 features, 2,983 nodes and 120 requests. The server build contained graph digest `afbf6dc9237ec5d30bc5b10b8d64caeda9988748836b2d417a201d673c037f53` and the three Work summaries. Neither appeared in static browser files. The deployed dashboard asset matched the canonical build. Anonymous chart and chat calls returned 403. The anonymous relay call returned 404.
+
+At 16:05, 16:10 and 16:15 UTC, Estio, Substo and the existing Mac relay responded. Companion 115 was ready at acceptance. Both Git branches matched the deployed revision. The relay remained at `2da871a37`. No AI task or grant change ran. The signed-in production check remains open because Chrome timed out. The 25 isolated browser checks used simulated sign-in.
+
 ## Selected feature paths and recovery · 23 December
 
 The keeper accepted `2da871a370e945a4ac2d5c6d630f5321cd61ed31` on blue with build `yDIM6zj7eoMGAwJ11sX8r`. Green retired. Both health samples passed. The backup receipt matched, all required PM2 services were online and the migration ledger had no pending or unfinished entries. The release introduced no runtime grants.

@@ -2,11 +2,15 @@
 
 Updated 2026-11-08. This is the task/status source of truth; [architecture and decisions](how-the-app-works.md) owns product rules. Historical checkpoints do not override this page.
 
+## DearBuild local checks (23 December 2026)
+
+The [Library session candidate](2026-12-23-dearbuild/review-session.md) separates private TLS from the public listener. The Review login can save a comment without permission to change user, project or Location access. The [chart](2026-12-23-dearbuild/app-architecture.md#keyboard-navigation) also keeps focus during a rapid search. These changes remain local. The production Library listener stays off.
+
 ## DearBuild owner workflow (23 December 2026, production)
 
-The [source path and recovery release](2026-12-23-dearbuild/architecture-release.md) runs on blue at `2da871a37`. The Mac relay matches that revision. Open **Product → App architecture** for feature dependencies. A new plan can include the source path for a selected feature. The Mac checks for pinned threads and unfinished work before settlement. Older closed tasks still require an explicit settlement request. The release check sent no prompt and settled no thread.
+The keeper accepted [the additional architecture links](2026-12-23-dearbuild/architecture-release.md#more-request-links-and-work-summaries) on green at `474cb9ad6`. The graph covers 120 requests, including 48 new connections. Work has descriptions for three earlier releases. The Mac relay remains at `2da871a37`. Both release checks passed. Chrome timed out during the signed-in production check.
 
-The [additional request links](2026-12-23-dearbuild/app-architecture.md#additional-request-links) and the summaries for the latest three builds are local changes. They require a separate release.
+Open **Product → App architecture** for feature dependencies. A new plan can include the source path for a selected feature. The Mac checks for pinned threads and unfinished work before settlement. Older closed tasks still require an explicit settlement request. The release check sent no prompt and settled no thread.
 
 ## DearBuild plan approval (23 December 2026, previous releases)
 
