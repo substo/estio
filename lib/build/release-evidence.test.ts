@@ -448,6 +448,30 @@ test("Work ties the Astra default to the exact Estio release and separates it fr
   }
 });
 
+test("Work explains the three DearBuild releases in publication order and withholds mismatched summaries",async()=>{
+  const releases=[
+    {...green,revision:"2da871a370e945a4ac2d5c6d630f5321cd61ed31",buildId:"yDIM6zj7eoMGAwJ11sX8r"},
+    {...blue,revision:"7318669e3c2d2b3aa5ac6aef3b1aa19a0643f935",buildId:"U8_X2WXUDmKoIzTm3t5Oa"},
+    {...green,revision:"79178d22d26f583e2eb766d7680c8fa5fcc61165",buildId:"1QNkdojuVnCqwAg8o2OZO"},
+  ].map((release,i)=>({...release,at:new Date(Date.UTC(2026,11,23,16-i)).toISOString()}));
+  const parents=new Map(releases.map((r,i)=>[r.revision,releases.slice(i+1,i+2).map(p=>p.revision)]));
+  const trail={releases,parents,partial:false};
+  const api=taskFeed(trail);
+  const history=await api.changes([],{history:{app:"estio"}});
+  assert.deepEqual(Array.from(history.entries.slice(0,3),e=>e.revision),releases.map(r=>r.revision));
+  assert.match(history.entries[0].what,/source paths/);
+  assert.match(history.entries[0].how,/pinned/);
+  assert.match(history.entries[1].what,/architecture/);
+  assert.match(history.entries[2].what,/second review/);
+  assert.ok(history.entries.slice(0,3).every(e=>e.thread===null && e.app==="estio"));
+  const other=await api.changes([],{history:{app:"substo"}});
+  assert.ok(!other.entries.some(e=>releases.some(r=>r.revision===e.revision)));
+  const mismatches=releases.map(r=>({...r,buildId:"unverified"}));
+  const unknown=api.projectChanges([],{...trail,releases:mismatches});
+  for (const release of releases)
+    assert.match(unknown.find(e=>e.revision===release.revision)!.what,/^Platform release/);
+});
+
 test("A merged task cannot hide the verified release checks for both editions",async()=>{
   const task=require("./chat-task");
   const release={...green,revision:"0eb3d98894f1eb9b2f003e03669774fb1b4b2779",buildId:"5t44mfCZeNpgAW_yyyG24"};

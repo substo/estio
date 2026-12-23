@@ -17,6 +17,14 @@ type Note = {
 // only. The server independently verifies when the commit reached a build.
 export const reviewedEdits: readonly Omit<Note, "buildId">[] = [
   {
+    revision: "4a2f6df1ae3b038a71c44859d7ba196b031a5628",
+    app: "estio",
+    what: "Trace more Studio and CRM requests in App architecture",
+    why: "The chart missed connections from screens to handlers such as Studio uploads.",
+    how: "The chart and agent lookup follow grouped routes, encoded IDs and calls through shared helpers.",
+    checks: "Local Chrome followed Watched channels to its database and back to the caller. The chart shows possible paths through the code.",
+  },
+  {
     revision: "a44c2510bc7692b26ca05ba4365536c52a88d60b",
     app: "estio",
     what: "Change the planning model in an existing chat",
@@ -163,6 +171,33 @@ export const reviewedEdits: readonly Omit<Note, "buildId">[] = [
 ];
 
 const notes: readonly Note[] = [
+  {
+    revision: "2da871a370e945a4ac2d5c6d630f5321cd61ed31",
+    buildId: "yDIM6zj7eoMGAwJ11sX8r",
+    app: "estio",
+    what: "Include feature source paths in new plans",
+    why: "The planner needs a starting point for the feature you selected.",
+    how: "DearBuild supplies a path to check in the task checkout. The Mac also protects pinned threads and can recover an interrupted receipt.",
+    checks: "The release and idle Mac passed health checks. Local tests recovered interrupted runs without sending twice.",
+  },
+  {
+    revision: "7318669e3c2d2b3aa5ac6aef3b1aa19a0643f935",
+    buildId: "U8_X2WXUDmKoIzTm3t5Oa",
+    app: "estio",
+    what: "Explore app architecture and settle completed tasks",
+    why: "Owners and agents need to trace dependencies and keep active conversations open.",
+    how: "Product shows linked screens, APIs and data. Closing an eligible task lets the Mac check its threads for settlement.",
+    checks: "Both server health checks passed. Local browser tests followed Import video from its form to stored records.",
+  },
+  {
+    revision: "79178d22d26f583e2eb766d7680c8fa5fcc61165",
+    buildId: "1QNkdojuVnCqwAg8o2OZO",
+    app: "estio",
+    what: "Change plan models and request a second review",
+    why: "A task can need a different model or an independent check before push.",
+    how: "Review the proposed models before approval. Request another review of the verified commit before pushing.",
+    checks: "The web release passed both health checks. Local tests covered plan changes and a second review.",
+  },
   {
     revision: "2730d79e15c89e7eb16000ff83c1d8c81f565df4",
     buildId: "9qUOJC4zP_FRsKys32Xg1",
