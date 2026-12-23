@@ -85,6 +85,13 @@ test("Built Estio accepts the planner heartbeat and keeps the owner workspace pr
   assert.equal(version.status,200);
   const buildId = readFileSync(".next/BUILD_ID","utf8").trim();
   assert.equal(JSON.parse(version.data).buildId,buildId);
+  const ordinary = await visit("/api/version",site,undefined,{
+    accept:"*/*", "cache-control":"no-store", "x-estio-review-check":"closed.invalid",
+  });
+  assert.equal(ordinary.status,200);
+  assert.match(ordinary.cache ?? "",/no-store/);
+  const body = JSON.parse(ordinary.data);
+  assert.deepEqual(body,{buildId,checkedAt:new Date(body.checkedAt).toISOString()});
   const readiness = await visit(relay,site,preflight,bearer);
   assert.equal(readiness.status,200);
   assert.match(readiness.cache ?? "",/no-store/);

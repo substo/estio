@@ -67,7 +67,11 @@ export async function builtListener(t:TestContext, url:string, secret:string, as
         let data = "";
         res.on("data", chunk => data += chunk);
         res.on("error",reject);
-        res.on("end", () => resolve({status:res.statusCode!,data,cache:res.headers["cache-control"]}));
+        res.on("end", () => {
+          if (res.headers["x-estio-review-ready"] !== undefined)
+            return reject(Error("Unexpected private Review receipt through the public route"));
+          resolve({status:res.statusCode!,data,cache:res.headers["cache-control"]});
+        });
       });
       req.on("error",reject);
       req.end(body ? JSON.stringify(body):undefined);
