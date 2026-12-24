@@ -1,4 +1,6 @@
 import "server-only";
+import { trackedPoll, trackedWork } from "./tracked-store";
+import type { TrackCommand } from "./tracked-threads";
 import { inquiryAnswers, validAnswers, type InquiryView } from "./chat-inquiry";
 import { isDeepStrictEqual } from "node:util";
 import { studioNavigationPreference } from "./studio-preferences";
@@ -852,6 +854,19 @@ async function ownerDefaults(tx: Tx, o: Identity, config: Policy, input: ChatReq
   return {version:defaultsVersion(o,revision),settings};
 }
 
+export async function ownerTracking(command:TrackCommand, actor:BuildAdmin, check:()=>Promise<void>, config:Policy) {
+  const project=projectIdOf(adminProject(actor,"read"));
+  return db.$transaction(async tx=>{
+    const o=await owner(tx,project,actor.internalUserId,actor.clerkUserId);
+    if(!o || !config.tasks || project!=="estio-pilot") throw new BuildForbidden();
+    const list=await trackedWork(tx,o,command);
+    requireCurrent(list);
+    await check();
+    requireCurrent(chatPolicy()?.taskPolicy===config.taskPolicy);
+    return list;
+  });
+}
+
 export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: () => Promise<void>, config: Policy, version?: "v1" | "v2" | "v3", request?:Request) {
   const follow=version==="v3";
   const showAccess=follow && config.tasks && request?.headers.get(taskAccessHeader)==="v1";
@@ -1581,10 +1596,14 @@ async function boundRun(tx: Tx, turn: Turn, thread: string, access?: TaskAccess)
 
 // Poll discloses only a one-use reservation. The Mac must verify the empty or
 // previously bound T3 destination before release. A lost release never requeues.
-export async function relayChat(input: RelayRequest, config: Policy, access?: TaskAccess) {
+export async function relayChat(input: RelayRequest, config: Policy, access?: TaskAccess, tracking=false) {
   const project = "estio-pilot";
   return db.$transaction(async tx => {
     requireCurrent(chatPolicy()?.taskPolicy === config.taskPolicy);
+    if(input.action==="tracked-result") {
+      requireCurrent(config.tasks);
+      return trackedPoll(tx,project,owner,input);
+    }
     if(input.action==="reopen-check" || input.action==="reopen-result") return reopenTask(tx,config,input);
     if(input.action==="settle-next" || input.action==="settle-check" || input.action==="settle-result")
       return organizeTask(tx,config,input);
@@ -1615,7 +1634,7 @@ export async function relayChat(input: RelayRequest, config: Policy, access?: Ta
         WHERE "projectId"=${project} AND status='queued' AND ((workflow IS NULL AND ${models.length > 0})
           OR (workflow IS NOT NULL AND ${choices.length > 0})) AND created > clock_timestamp()-interval '2 minutes'
         ORDER BY created LIMIT 1 FOR UPDATE SKIP LOCKED`;
-      if (!turn) return null;
+      if (!turn) return tracking && choices.length ? trackedPoll(tx,project,owner) : null;
       const task = turn.workflow && workflow.parse(turn.workflow);
       const ready = task ? requiredRoutes(task).every(r => choices.includes(r)) &&
         (input.subagents || !requiresSubagents(task)) : models.includes(turn.model);

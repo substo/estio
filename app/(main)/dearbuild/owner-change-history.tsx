@@ -8,6 +8,38 @@ type Change = NonNullable<ChatSnapshot["changes"]>[number];
 type Cursor = Pick<ChangeRequest, "version" | "index">;
 type Page = { cursor: Cursor; summary: ChatSnapshot["changes"]; result?: ChatSnapshot };
 
+function hasPublication(changes: Change[], app: ChangeRequest["app"]) {
+  return changes.some(change => change.state === "published" && change.publishedIn &&
+    (!app || change.app === app || change.app === "both"));
+}
+
+export function LatestRelease({ summary, app, read, open }: {
+  summary: Change[];
+  app: ChangeRequest["app"];
+  read: (input: ChangeRequest, signal: AbortSignal) => Promise<ChatSnapshot>;
+  open: () => void;
+}) {
+  const confirmed = hasPublication(summary, app);
+  const [verified, setVerified] = useState<Change[]>();
+  useEffect(() => {
+    // A full summary can omit every publication for the selected edition.
+    if (confirmed || summary.length !== 24 || !app) return;
+    const controller = new AbortController();
+    void read({ action: "changes", app, index: 0, version: null }, controller.signal)
+      .then(result => {
+        if (!controller.signal.aborted && hasPublication(result.changes ?? [], app)) setVerified(summary);
+      })
+      .catch(() => { /* Keep the shortcut hidden without evidence. */ });
+    return () => controller.abort();
+  }, [app, confirmed, read, summary]);
+
+  if (!confirmed && verified !== summary) return null;
+  return <button type="button" onClick={open}
+    className="min-h-9 rounded px-1 text-sm font-medium text-form-accent underline underline-offset-4 focus-visible:outline">
+    Latest release
+  </button>;
+}
+
 export function RecentChanges({
   title,
   snapshot,

@@ -17,6 +17,14 @@ type Note = {
 // only. The server independently verifies when the commit reached a build.
 export const reviewedEdits: readonly Omit<Note, "buildId">[] = [
   {
+    revision: "4fb556f722eb7c3f19f174f2728dd7e343c10c02",
+    app: "estio",
+    what: "Track T3 conversations and plan changes from Library",
+    why: "Work started outside DearBuild was hard to follow. A Library change needed a clear target.",
+    how: "In Work, add a T3 link or ID. On Home, pick a Library control and describe a change. Review the draft before sending.",
+    checks: "Offline Chrome checked mobile and desktop, access loss, duplicate imports and the separate Review plan. No Library comment was saved.",
+  },
+  {
     revision: "bd532ed2ef571ce82296d2fe0dc7f52f1065c530",
     app: "estio",
     what: "Read the chart and T3 release summary in Work",

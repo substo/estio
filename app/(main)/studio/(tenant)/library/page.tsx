@@ -17,7 +17,7 @@ export const dynamic = "force-dynamic";
 
 export default async function StudioLibraryPage({ params, searchParams }: {
   params: Promise<{}>; searchParams: Promise<TrendsQuery & {
-    page?: string; view?: string; platform?: string; archived?: string; q?: string; in?: string; type?: string; since?: string;
+    dearbuild?: string; page?: string; view?: string; platform?: string; archived?: string; q?: string; in?: string; type?: string; since?: string;
   }>;
 }) {
   const { locationId } = await studioRouteParams(params);
@@ -47,9 +47,17 @@ export default async function StudioLibraryPage({ params, searchParams }: {
   const entry = view === "sources" && !Object.keys(query).length && result.access.app === "estio"
     ? await reviewDocument({ path: "/studio/library", searchParams: query, view, locationId, access: result.access })
     : null;
+  // This is a fixed navigation shortcut. No review document, grant, comment or task is issued.
+  let draftPicker = null;
+  if (result.access.app === "estio" && view === "sources" && query.dearbuild === "plan" && Object.keys(query).length===1) {
+    const { libraryDraftOwner } = await import("@/lib/build/library-draft-owner");
+    if (!await libraryDraftOwner(result.access.userId)) notFound();
+    const { LibraryPlanPicker } = await import("../../_components/library-plan-picker");
+    draftPicker = <LibraryPlanPicker />;
+  }
   return <LibraryBrowse locationId={locationId} records={result.records} view={view} platform={platform} page={result.page} hasNext={result.hasNext} showArchived={showArchived} search={search} results={results ?? undefined}
     monitoring={channelControls} monitoringError={monitoring && !monitoring.ok && monitoring.error.status === 503 ? monitoring.error.message : undefined}
     trendsAvailable={trendsAvailable}>
-    {entry}
+    {entry}{draftPicker}
   </LibraryBrowse>;
 }

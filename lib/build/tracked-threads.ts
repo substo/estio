@@ -1,0 +1,44 @@
+import { z } from "zod";
+
+export const trackingHeader = "x-dearbuild-track";
+const uuid = z.string().uuid().regex(/^[0-9a-f-]+$/);
+const edition = z.enum(["estio","substo"]);
+const label = z.string().min(1).max(320).regex(/^[^\x00-\x1f\x7f]+$/);
+const taskFields = {
+  outcome:z.enum(["open","blocked","review","done"]),
+  note:z.string().max(1200).regex(/^[^\x00]*$/)
+};
+const selected = {threadId:uuid, revision:uuid};
+export const trackingRequest = z.object({
+  action:z.literal("tracked"),
+  command:z.discriminatedUnion("kind",[
+    z.object({kind:z.literal("list")}).strict(),
+    z.object({kind:z.literal("add"),threadId:uuid,app:edition}).strict(),
+    z.object({kind:z.literal("refresh"),...selected}).strict(),
+    z.object({kind:z.literal("remove"),...selected}).strict(),
+    z.object({kind:z.literal("update"),...selected,...taskFields}).strict(),
+  ])
+}).strict();
+export type TrackCommand = z.infer<typeof trackingRequest>["command"];
+export const threadSnapshot = z.object({
+  environment:uuid, title:label, model:label, branch:label.nullable(),
+  status:z.enum(["idle","preparing","queued","starting","running","waiting","completed","interrupted","failed","cancelled","rolled_back"]),
+  background:z.number().int().nonnegative().optional(), waiting:z.boolean().optional(),
+  pullRequests:z.number().int().nonnegative().optional(),
+  pending:z.number().int().nonnegative(), runs:z.number().int().nonnegative(),
+  pinned:z.boolean().optional(), settled:z.boolean(), snoozed:z.boolean(),
+  updated:z.string().datetime({offset:true})
+}).strict();
+export const trackingList = z.array(z.object({
+  ...selected,...taskFields,app:edition, snapshot:threadSnapshot.nullable(),
+  requested:z.string().datetime().nullable(),checked:z.string().datetime().nullable()
+}).strict()).max(50);
+export type TrackedThread = z.infer<typeof trackingList>[number];
+export const trackTicket = z.object({inspect:uuid,claim:uuid}).strict();
+export const trackResult = trackTicket.extend({action:z.literal("tracked-result"),snapshot:threadSnapshot.nullable()}).strict();
+export function parseThreadLink(input:string) {
+  const raw=/^\[.*\]\((t3-thread:\/\/[^()]+)\)$/.exec(input)?.[1] ?? input;
+  const match=/^t3-thread:\/\/v2\/([a-f0-9-]+)\/([a-f0-9-]+)$/.exec(raw);
+  if (!match || !uuid.safeParse(match[1]).success || !uuid.safeParse(match[2]).success) return;
+  return {environment:match[1],threadId:match[2]};
+}

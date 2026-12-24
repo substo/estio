@@ -96,6 +96,16 @@ Three integration tests passed without skips. The console covered approval, with
 NODE_ENV=test DEARBUILD_TEST_PG_BIN=/opt/homebrew/opt/postgresql@17/bin node --import tsx --test --test-concurrency=1 scripts/build/projects/*.test.ts
 ```
 
+### Check a decision after a feature changes
+
+Open the feature in the independent project console. Read the decision number, feature revision and local date. If the feature changed, **At decision time** gives its original name, purpose and page. **No page** means that the feature had no page link at that revision. Earlier page names are historical text. Opening a feature link still resolves the current record.
+
+Open **Earlier decisions** to see a replaced or withdrawn rule. A rename can leave the latest rule marked **Needs review after a feature change**. Only an owner can approve a replacement. Connected agents still receive only the current guidance for the requested revision. A stale rule stays unavailable.
+
+Owners can select **View private export**. In the export, match each decision in `history` to `featureHistory` using both the feature ID and version. For example, a decision with `feature` equal to the ID of Upload and `version` 1 belongs to the revision with that `id` and `version` 1. The `features` list contains only the latest revision of each feature. The `recorded` dates use UTC. Older exports may lack `featureHistory`. Never infer the earlier name from the current revision.
+
+This read uses existing feature records. No schema update or additional device permission is necessary. A reviewer can read decisions but cannot open the private export.
+
 ### Independent Codex client check · 22 December 2026
 
 The [Codex acceptance test](../../scripts/build/projects/codex.acceptance.ts) runs against the installed Codex CLI 0.177.3 on macOS. It starts the app server with an empty temporary home. The sandbox permits outbound connections only to the disposable connector socket and one local response simulator. It uses ephemeral read-only threads, a synthetic Git repository and a private PostgreSQL database.

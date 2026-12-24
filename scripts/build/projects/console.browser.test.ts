@@ -182,6 +182,11 @@ test("owner registers a paused project, pairs, limits and revokes without exposi
   assert.equal(sql("-Atc","SELECT count(*) FROM build_connection.decision").toString().trim(),"0");
   await press("Approve decision");
   await page.getByText("Search · Current").waitFor();
+  const originalScope="At decision time · Search · Find one item · /catalog";
+  const decisions=page.getByRole("region",{name:"Feature decision"});
+  assert.equal(await decisions.getByText(originalScope).count(),0);
+  const approvedAt=await decisions.locator("time").getAttribute("datetime");
+  assert.ok(approvedAt && Number.isFinite(Date.parse(approvedAt)));
   const feature=href!.split("/").at(-1)!;
   const {publicKey,privateKey}=generateKeyPairSync("ed25519");
   const capabilities=["read-guidance","register-work","receive-event","report-evidence"] as const;
@@ -261,6 +266,8 @@ test("owner registers a paused project, pairs, limits and revokes without exposi
   assert.equal(await page.getByRole("link",{name:"Product search · Find one item"}).getAttribute("href"),href);
   await page.getByText("Feature revision 2 · /catalog").waitFor();
   assert.equal(new URL(page.url()).hash,copied);
+  await decisions.getByText(originalScope,{exact:true}).waitFor();
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   const guest=await desktopConsole(db,reviewerLogin,{headless:true,width:1440});
   t.after(()=>guest.close());
   guest.page.setDefaultTimeout(5000);
@@ -292,6 +299,7 @@ test("owner registers a paused project, pairs, limits and revokes without exposi
   await reviewer.page.getByText("Feature revision 2 · /catalog").waitFor();
   await reviewer.page.getByText(/Needs review after a feature change/).waitFor();
   await reviewer.page.getByText("Keep the original item.").waitFor();
+  await reviewer.page.getByText(originalScope,{exact:true}).waitFor();
   assert.equal(await reviewer.page.getByRole("region",{name:"Recent work"}).count(),0);
   assert.doesNotMatch(JSON.stringify(await reader({action:"open",project,feature})),/Keep the first match|Show one match|Two results/);
   assert.equal(await reviewer.page.getByText("Change or withdraw decision").count(),0);
@@ -307,7 +315,10 @@ test("owner registers a paused project, pairs, limits and revokes without exposi
   await recent.getByText("Show one match").press("Enter");
   await recent.getByText(/Earlier guidance/).waitFor();
   await recent.getByText("Current name · Product search").waitFor();
-  await page.getByText("Earlier decisions").click();
+  await page.getByText("Earlier decisions").press("Enter");
+  await decisions.getByText(originalScope,{exact:true}).waitFor();
+  assert.equal(await decisions.getByText(/At decision time/).count(),1);
+  assert.equal(await decisions.locator("time").last().getAttribute("datetime"),approvedAt);
   await page.getByText("Keep the original item.").waitFor();
   await reviewer.press("Catalog · /catalog");
   await reviewer.page.getByText("Selected page · /catalog").waitFor();
@@ -448,6 +459,11 @@ test("owner registers a paused project, pairs, limits and revokes without exposi
   assert.ok(reopened.kind==="detail" && !reopened.detail.controls);
   assert.equal(reopened.detail.target?.name,"Product search");
   assert.deepEqual(reopened.detail.pages.map(p=>p.route).sort(),["/catalog","/help","/orders","/returns"]);
+  await press("View private export");
+  const ownerExport=JSON.parse(await page.getByLabel("Private export").inputValue());
+  assert.deepEqual(ownerExport.featureHistory,JSON.parse(JSON.stringify(exported.featureHistory)));
+  assert.equal(ownerExport.history.find((d:{number:number})=>d.number===1).recorded,approvedAt);
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   sql("-c","DELETE FROM build_directory.reviewer");
   await press("All projects");
   await press("Shop · OWNER");

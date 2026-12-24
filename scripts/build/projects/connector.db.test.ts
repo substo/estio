@@ -233,6 +233,17 @@ test("isolated onboarding, independent devices, signed receipts and revocation",
   assert.ok(missing.kind==="work-receipt" && missing.receipt===null);
   const ledger=await administer(reopened,first,"alice",{action:"export"});
   assert.ok(Array.isArray(ledger.records));
+  assert.ok("featureHistory" in ledger && Array.isArray(ledger.featureHistory),"Missing feature revisions after restore");
+  assert.deepEqual(ledger.featureHistory.map(({id,version,name,purpose,route})=>[id,version,name,purpose,route]),[
+    [featureId,1,"Upload","Save one copy","/library"],
+    [featureId,2,"Add source","Save one copy","/library"],
+    [featureId,3,"Current sources","Save one copy","/library"],
+  ]);
+  assert.deepEqual(ledger.features?.map(f=>f.name),["Current sources"]);
+  for(const entry of ledger.featureHistory) {
+    assert.ok(entry.recorded instanceof Date);
+    assert.deepEqual(Object.keys(entry).sort(),["id","name","purpose","recorded","route","version"]);
+  }
   const registrations=ledger.records.filter(row=>row.operation==="register-work");
   assert.equal(registrations.length,1);
   assert.equal(registrations[0].event,sharedWork);
@@ -280,4 +291,19 @@ test("isolated onboarding, independent devices, signed receipts and revocation",
   assert.deepEqual((await readProject(reopened,"alice",first,undefined,featureId)).history,before);
   await administer(reopened,first,"alice",{action:"disconnect"});
   await assert.rejects(submit(followup,fresh,event),/Connection unavailable/);
+
+  // The same name can move to another page or acquire a different purpose.
+  // Show the exact scope of each approval even after more revisions.
+  const move={...feature,name:"Current sources",route:null,purpose:"Organize notes",previous:{id:featureId,version:3}};
+  await administer(reopened,first,"alice",move);
+  await administer(reopened,first,"alice",{...decision,version:4,previous:2,rule:"Group by source"});
+  await administer(reopened,first,"alice",{...feature,previous:{id:featureId,version:4}});
+  const revised=await readProject(reopened,"alice",first,undefined,featureId);
+  assert.equal(revised.target?.name,"Upload");
+  assert.deepEqual(revised.history.map(d=>[d.number,d.version,d.name,d.purpose,d.route]),[
+    [3,4,"Current sources","Organize notes",null],
+    [2,3,"Current sources","Save one copy","/library"],
+    [1,3,"Current sources","Save one copy","/library"],
+  ]);
+  assert.doesNotMatch(JSON.stringify(revised.history),/alice|beth|Saved items|same-thread/);
 });
