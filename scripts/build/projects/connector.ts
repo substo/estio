@@ -44,16 +44,25 @@ async function features(tx:Tx,project:string) {
 }
 
 type Decision=z.infer<typeof ruleFields> & {number:number;version:number;feature:string};
-async function decisions(tx:Tx,project:string,feature:string) {
-  return tx.$queryRaw<Decision[]>`SELECT feature,feature_version AS version,number,rule,reason,source
-    FROM build_connection.decision WHERE project=${project} AND feature=${feature}::uuid ORDER BY number DESC LIMIT 50`;
+// Keep historical feature details in the member view. Device guidance only
+// needs the last decision and must never inherit these earlier descriptions.
+type DecisionRecord=Decision & Pick<Feature,"name"|"purpose"|"route">;
+async function decisionHistory(tx:Tx,project:string,feature:string) {
+  const rows=await tx.$queryRaw<(DecisionRecord & {recorded:Date})[]>`SELECT d.feature,d.feature_version AS version,
+      d.number,d.rule,d.reason,d.source,d.recorded,
+      f.name,f.purpose,f.route
+    FROM build_connection.decision d
+    JOIN build_connection.feature f ON f.project=d.project AND f.id=d.feature AND f.version=d.feature_version
+    WHERE d.project=${project} AND d.feature=${feature}::uuid ORDER BY d.number DESC LIMIT 50`;
+  return rows.map(({recorded,...decision})=>({...decision,recorded:recorded.toISOString()}));
 }
 
 async function currentGuidance(tx:Tx,project:string,feature:string,version:number) {
   const [present]=await tx.$queryRaw<{version:number}[]>`SELECT version FROM build_connection.feature
     WHERE project=${project} AND id=${feature}::uuid ORDER BY version DESC LIMIT 1`;
   requireAccess(present?.version===version);
-  const [last]=await decisions(tx,project,feature);
+  const [last]=await tx.$queryRaw<Decision[]>`SELECT feature,feature_version AS version,number,rule,reason,source
+    FROM build_connection.decision WHERE project=${project} AND feature=${feature}::uuid ORDER BY number DESC LIMIT 1`;
   const status=!last?"missing":last.rule===null?"withdrawn":last.version===version?"current":"needs-review";
   return guidance.parse({feature,version,number:last?.number??0,status,decision:status==="current"?
     {rule:last.rule,reason:last.reason,source:last.source}:null});
@@ -146,8 +155,11 @@ export async function administer(db:PrismaClient, project:string, actor:string, 
       FROM build_connection.decision WHERE project=${project} ORDER BY feature,number`:undefined;
     const pageHistory=records?await tx.$queryRaw`SELECT revision,pages,replaced_by AS "replacedBy",recorded
       FROM build_connection.page_history WHERE project=${project} ORDER BY recorded,generation`:undefined;
+    const featureHistory=records?await tx.$queryRaw<(Feature & {recorded:Date})[]>`SELECT id,version,name,purpose,route,recorded
+      FROM build_connection.feature WHERE project=${project} ORDER BY id,version`:undefined;
+    const snapshot=records?{history,pageHistory,featureHistory,features:await features(tx,project),profile:current,records}:{};
     await check?.(tx);
-    return {project,device:id,featureId,generation:current.generation,...(records ? {history,pageHistory,features:await features(tx,project),profile:{...profile,generation:current.generation},records} : {})};
+    return {project,device:id,featureId,generation:current.generation,...snapshot};
   });
 }
 
@@ -272,7 +284,7 @@ export async function readProject(db: PrismaClient, actor: string, project: stri
     const confirmed=await features(tx,project);
     const target=feature===undefined?undefined:confirmed.find(item=>item.id===feature);
     requireAccess(feature===undefined || target);
-    const history=target?await decisions(tx,project,target.id):[];
+    const history=target?await decisionHistory(tx,project,target.id):[];
     return {confirmed,target,history};
   },{isolationLevel:"RepeatableRead"});
   requireAccess((await listProjects(db,actor)).some(item=>item.project===project));

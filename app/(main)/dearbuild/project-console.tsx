@@ -142,6 +142,17 @@ function AskAboutDecision({view,send}:{view:FeatureView;send:(input:ProjectComma
   </details>;
 }
 
+function DecisionRevision({decision,version}:{decision:Detail["history"][number];version:number}) {
+  return <>
+    <p>Decision {decision.number} · Feature revision {decision.version} ·{" "}
+      <time dateTime={decision.recorded}>{new Date(decision.recorded).toLocaleString()}</time>
+    </p>
+    {decision.version!==version && <p className="text-sm text-form-muted [overflow-wrap:anywhere]">
+      At decision time · {decision.name} · {decision.purpose} · {decision.route??"No page"}
+    </p>}
+  </>;
+}
+
 function FeatureDecision({view,send,change,back}:{view:FeatureView;send:(input:ProjectCommand)=>void;change:(value:Manage)=>void;back:()=>void}) {
   const {detail}=view;
   const [withdraw,setWithdraw]=useState(false);
@@ -156,7 +167,7 @@ function FeatureDecision({view,send,change,back}:{view:FeatureView;send:(input:P
     <p>{target.purpose}</p>
     <p className="text-sm">Feature revision {target.version} · {target.route??"No page"}</p>
     {current && <>
-      <p>Decision {current.number} · Feature revision {current.version}</p>
+      <DecisionRevision decision={current} version={target.version}/>
       {current.rule && <p>{current.rule}</p>}
       <p>Reason · {current.reason}</p>
       <p>Source · {current.source}</p>
@@ -186,7 +197,7 @@ function FeatureDecision({view,send,change,back}:{view:FeatureView;send:(input:P
     {detail.history.length>1 && <details>
       <summary>Earlier decisions</summary>
       {detail.history.slice(1).map(previous=><div key={previous.number} className="mt-2 border-t pt-2">
-        <p>Decision {previous.number} · Feature revision {previous.version}</p>
+        <DecisionRevision decision={previous} version={target.version}/>
         <p>{previous.rule??"Withdrawn"}</p><p>{previous.reason}</p><p>Source · {previous.source}</p>
       </div>)}
       {detail.history.length===50 && <p>Only the latest 50 entries appear here. The owner can export the complete history.</p>}
