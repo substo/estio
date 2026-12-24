@@ -1,0 +1,25 @@
+# Registration and access review
+
+Use **Estio → Platform overview → Access requests** at `/admin/platform/access`. Only a signed-in Estio platform administrator outside impersonation can review either app. The pending count covers both. Filter by application and status. Expand a record to review the supplied details, event history and decisions. Email links only select the review screen. Confirm the action in the dashboard. Private notes stay in the dashboard.
+
+Each app starts in **Approval required**. The first request needs a one-use email code. Codes expire in 15 minutes. A request does not allocate a Location. Approval sends a seven-day Clerk invitation or a sign-in email for an existing Clerk identity. The first authorized visit binds the verified primary email to one Clerk ID in one app. The existing onboarding flow then runs. Delivery can lag behind a decision. Review the delivery warning if an email is missing.
+
+- **Open** admits new verified identities. Previous individual decisions remain in effect.
+- **Approval required** accepts requests and authorized team invitations.
+- **Invitation only** accepts owner and team invitations.
+- **Closed** pauses new admissions, including outstanding invitations. Existing active accounts keep access.
+- Suspension and revocation immediately deny new application requests and queue Clerk session revocation. Restore explicitly. Neither action deletes business data. Separate machine credentials and already running jobs retain their existing lifecycle.
+- The migration preserves business users with a Clerk ID. Check existing accounts individually. Review any duplicate addresses after trimming and lowercasing within a realm before migration. The unique constraint stops migration on a collision.
+
+## Release requirements
+
+1. Configure server-only `RESEND_API_KEY` and `ACCESS_MAIL_FROM` with a verified sender in both slots. Keep both Clerk applications configured. Confirm that the Estio platform administrator email addresses are appropriate recipients. Each receives owner notifications.
+2. Apply the migration through the canonical release workflow. The Node middleware needs the application database. Check both first-party host lists. Keep tenant contact registration separate.
+3. Install the minute schedule with `bash scripts/install-cron.sh --access-mail-only` on the server. It uses the serving symlink and the existing cron credential. The queue retries failed work after five minutes. Daily selections become eligible at the next database midnight. Large summaries can arrive in batches.
+4. Verify one applicant per app with controlled mailboxes. Check request, waitlist, follow-up, approval, activation, suspension, session revocation and restoration. Check a tenant lead and team invitation separately. Confirm the public builder links point to `/sign-up`.
+5. The app gate controls product access. Clerk can still create an identity through hosted authentication. Restrict registration in Clerk separately if identity creation itself must stop. Assess the shared Estio tenant lead flow before changing that instance. Check Clerk compatibility again before switching to Open.
+6. Reverting the application removes enforcement. Keep the data and queue intact. Pause the schedule if reverting to a version without the endpoint.
+
+## Local verification
+
+Run `bash scripts/test-access-beta.sh` with PostgreSQL tools and Chrome available. The script starts a disposable Unix-socket cluster. The tests simulate Clerk profiles, mail transport and server action context. They exercise the real migration and database queries. Offline Chrome checks the rendered dashboard at 320, 390 and 1440 pixels. Live Clerk tickets, production mail, real session termination and production deployment require separate verification.

@@ -50,7 +50,7 @@ test("Platform filters the directory and preserves the edition and query on the 
   for (const edition of ["substo","estio","unknown"]) {
     const expected = edition === "unknown" ? undefined : edition;
     const page = loadPage("./platform/page.tsx", {
-      "@/lib/db": { location: { count: (input?: {where: {authRealm?:string}}) => {
+      "@/lib/db": { $queryRaw:()=>[{pending:0}], location: { count: (input?: {where: {authRealm?:string}}) => {
         if (input) assert.equal(input.where.authRealm,expected);
         return 40;
       }, findMany: (input: {where: {authRealm?:string;name:{contains:string}}}) => {
@@ -113,7 +113,7 @@ test("Platform directory fits phone and desktop, including long names, and keeps
   const count = () => 1;
   let populated = true;
   const page = loadPage("./platform/page.tsx",{
-    "@/lib/db": {location:{count,findMany:()=>populated?[{
+    "@/lib/db": {$queryRaw:()=>[{pending:0}],location:{count,findMany:()=>populated?[{
       id:"1",name:"LongName".repeat(25),users:[],authRealm:"estio",_count:{users:25,contacts:1200,properties:3}
     }]:[]}, userLocationRole:{count},contact:{count},property:{count},locationSessionActivity:{groupBy:()=>[]}},
     "@/components/form":{FormPage:"main",EmptyState:({title}:{title:string})=>jsx.jsx("p",{children:title})},

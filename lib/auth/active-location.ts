@@ -60,6 +60,9 @@ export const resolveActiveLocation = cache(async (): Promise<ActiveLocationResol
   if (!isBusinessRealm(realm)) {
     return { status: "no_access", clerkUserId, user: null, location: null, role: null, availableLocations: [], locationCount: 0 };
   }
+  if (!(await (await import("@/lib/access/store")).allowed(realm, clerkUserId))) {
+    return { status: "no_access", clerkUserId, user: null, location: null, role: null, availableLocations: [], locationCount: 0 };
+  }
   const user = await db.user.findUnique({
     where: realmClerkIdWhere(realm, clerkUserId),
     select: {

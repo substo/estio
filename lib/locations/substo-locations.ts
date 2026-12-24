@@ -57,7 +57,7 @@ export function substoLocationDeps(): LocationDeps {
 export async function prepareCurrentSubstoUser() {
   if (await getRequestAuthRealm() !== "substo") return null;
   const user = await currentUser();
-  if (!user) return null;
+  if (!user || !(await (await import("@/lib/access/store")).allowed("substo", user.id))) return null;
   return prepareSubstoSignIn(substoLocationDeps(), toClerkIdentity(user));
 }
 

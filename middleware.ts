@@ -27,6 +27,17 @@ const clerkHandler = clerkMiddleware(async (auth, req: NextRequest) => {
   // Remove port if present (robust regex)
   hostname = hostname ? hostname.replace(/:\d+$/, "") : "";
   const url = req.nextUrl;
+  const brand = getRequestBrand(req);
+  if ((brand !== "tenant" || /^\/(admin|settings|api\/studio)(\/|$)/.test(url.pathname)) && !/^\/sign-(in|up)(\/|$)/.test(url.pathname) &&
+      !isEstioPublicSiteRequest(req.method, url.pathname) && !url.pathname.startsWith("/api/webhooks/")) {
+    const { userId } = await auth();
+    if (userId && !(await (await import("@/lib/access/store")).allowed(brand === "substo" ? "substo" : "estio", userId))) {
+      if (req.method !== "GET" || url.pathname.startsWith("/api/")) {
+        return NextResponse.json({error:"Access requires approval"},{status:403});
+      }
+      return NextResponse.redirect(new URL("/sign-up?access=required",req.url));
+    }
+  }
   // Review uses handler authorization. Never send this POST to a page or satellite.
   if (url.pathname === reviewPath || isOwnerPost(url.pathname)) return NextResponse.next();
 
@@ -379,6 +390,7 @@ async function routeRequest(req: NextRequest, evt: any) {
 }
 
 export const config = {
+  runtime: "nodejs",
   matcher: [
     '/((?!_next/static/|_next/image|favicon\\.ico$|images/).*)',
     '/(api|trpc)(.*)',

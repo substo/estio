@@ -88,6 +88,14 @@ install_studio_schedules() {
     crontab -l | grep -E "run-cron-endpoint\.sh studio-schedules"
 }
 
+install_access_mail() {
+    (crontab -l 2>/dev/null | grep -v 'run-cron-endpoint.sh access-mail'; echo "* * * * * /home/martin/estio-app/scripts/run-cron-endpoint.sh access-mail 55") | crontab -
+}
+if [ "${1:-}" = "--access-mail-only" ]; then
+    install_access_mail
+    exit
+fi
+
 if [ "${1:-}" = "--studio-bin-purge-only" ]; then
     install_studio_bin_purge
     exit
@@ -233,6 +241,7 @@ else
     (crontab -l 2>/dev/null; echo "${CRON_ENTRY_PROPERTY_MATCH_CAMPAIGNS}") | crontab -
 fi
 
+install_access_mail
 if [ -n "${EXISTING_PURGE_TRASH}" ]; then
     echo "Purge trash cron entry already exists. Updating..."
     (crontab -l 2>/dev/null | grep -v -E "run-cron-endpoint\.sh purge-trash|api/cron/purge-trash"; echo "${CRON_ENTRY_PURGE_TRASH}") | crontab -

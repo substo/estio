@@ -13,6 +13,7 @@ export const metadata: Metadata = { title: "Platform overview" };
 
 export default async function AdminPlatformPage({ searchParams }: { searchParams: Promise<{ q?: string; page?: string; edition?: string; location?: string }> }) {
   const params = await searchParams;
+  const [access] = await db.$queryRaw<{pending:number}[]>`select count(*)::int pending from access_request where state='pending'`;
   const query = String(params.q || "").trim().slice(0, 100);
   const requestedPage = Math.max(1, Number.parseInt(params.page || "1", 10) || 1);
   const edition: "estio" | "substo" | undefined = params.edition === "substo" || params.edition === "estio" ? params.edition : undefined;
@@ -93,6 +94,7 @@ export default async function AdminPlatformPage({ searchParams }: { searchParams
           <p className="fm-meta">Totals across all locations. Manage shared services for Estio and Substo.</p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <FormButtonLink size="sm" href="/admin/platform/access">Access requests · {access.pending} pending</FormButtonLink>
           <FormButtonLink href="/admin/platform/health">System Health</FormButtonLink>
           <FormButtonLink href="/admin/platform/backups">Backups &amp; recovery</FormButtonLink>
           <FormButtonLink variant="primary" href="/dearbuild">Open DearBuild</FormButtonLink>

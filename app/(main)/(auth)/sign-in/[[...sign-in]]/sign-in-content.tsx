@@ -13,7 +13,7 @@ import { safeAuthRedirect, signedInHandoff } from "@/lib/auth/host-routing-polic
 
 const HANDOFF_STORAGE_KEY = "substo-signed-in-handoff-at";
 
-export function SignInContent() {
+export function SignInContent({earlyAccess=false}:{earlyAccess?:boolean}={}) {
     const brand = useBrandExperience();
     const { resolvedTheme } = useTheme();
     const router = useRouter();
@@ -112,7 +112,7 @@ export function SignInContent() {
                     ) : isProcessingTicket ? (
                         <Busy>Switching user…</Busy>
                     ) : isMounted ? (
-                        <SignIn appearance={formClerkAppearanceFor(resolvedTheme, brand)} {...(brand === "substo" ? { forceRedirectUrl: returnTo } : {})} />
+                        <><SignIn appearance={earlyAccess ? {...formClerkAppearanceFor(resolvedTheme,brand),elements:{...formClerkAppearanceFor(resolvedTheme,brand).elements,footerAction:{display:"none"}}} : formClerkAppearanceFor(resolvedTheme, brand)} {...(brand === "substo" ? { forceRedirectUrl: returnTo } : {})} />{earlyAccess && <a className="fm-btn" href="/sign-up">Request early access</a>}</>
                     ) : (
                         <span className="fm-spinner" role="status" aria-label="Loading" />
                     )}
