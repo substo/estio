@@ -54,6 +54,7 @@ test("track outside work, verify receipt, save a blocker and draft a separate Re
   assert.equal(await libraryDraftOwner("other"),false);
   sql("-f","prisma/migrations/20261224090000_dearbuild_tracked_threads/migration.sql");
   sql("-f","prisma/migrations/20261224150000_dearbuild_thread_sync/migration.sql");
+  sql("-f","prisma/migrations/20261224170000_dearbuild_project_threads/migration.sql");
   const {POST}=await import("../../api/build/chat-relay/route");
   const inspect=async()=>await (await POST(new Request("https://estio.co/api/build/chat-relay",{
     method:"POST",headers:{host:"estio.co",authorization:"Bearer "+secret,"content-type":"application/json",[trackingHeader]:"v1"},
@@ -65,12 +66,12 @@ test("track outside work, verify receipt, save a blocker and draft a separate Re
   const {page}=await session(390);
   const button=(name:string)=>page.getByRole("button",{name,exact:true});
   await button("Work").click();
-  await page.getByRole("button",{name:/Tasks from T3 Code/}).click();
-  await page.getByText("No T3 tasks tracked here yet.").waitFor();
+  await page.getByText("Find older T3 thread").click();
   await page.getByLabel("T3 thread ID or link").fill(thread.link);
   await button("Track task").click();
+  await page.locator("summary").filter({hasText:threadId}).click();
   await page.getByText("Checking with the Mac…").waitFor();
-  assert.equal((await track({kind:"add",threadId,app:"estio"})).status,200);
+  assert.equal((await track({kind:"add",threadId,app:"project"})).status,200);
   assert.equal((await track({kind:"add",threadId,app:"substo"})).status,409);
   assert.equal((await read()).length,1);
   assert.equal(await relay(poll),null);
@@ -89,9 +90,10 @@ test("track outside work, verify receipt, save a blocker and draft a separate Re
   await page.getByLabel("Task status").selectOption("blocked");
   await page.getByLabel("Next step").fill("Check layout on phones");
   await button("Save status").click();
-  await page.getByText("Estio · Blocked",{exact:true}).waitFor();
+  await page.getByText("Project · Blocked",{exact:true}).waitFor();
   assert.equal((await track({kind:"remove",threadId,revision:original.revision})).status,409);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await page.getByLabel("Follow-up edition").selectOption("estio");
   await button("Draft follow-up plan").click();
   await button("Create plan").waitFor();
   assert.match(await page.getByRole("textbox",{name:"Question",exact:true}).inputValue(),/Check layout on phones/);
@@ -100,8 +102,8 @@ test("track outside work, verify receipt, save a blocker and draft a separate Re
   assert.equal(await relay(poll),null);
   const {page:desktop}=await session(1440);
   await desktop.getByRole("button",{name:"Work",exact:true}).click();
-  await desktop.getByRole("button",{name:/Tasks from T3 Code/}).press("Enter");
-  await desktop.getByText("Estio · Blocked",{exact:true}).waitFor();
+  await desktop.locator("summary").filter({hasText:"Review navigation"}).press("Enter");
+  await desktop.getByText("Project · Blocked",{exact:true}).waitFor();
   await desktop.getByRole("button",{name:"Check T3 status"}).click();
   await desktop.getByText("Checking with the Mac…").waitFor();
   const again=await inspect();

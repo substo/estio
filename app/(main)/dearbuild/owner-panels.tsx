@@ -5,6 +5,7 @@ import {
   GitBranch, ListChecks, LockKeyhole, RefreshCw, TriangleAlert,
 } from "lucide-react";
 import { useEffect, useId, useState, type ReactNode } from "react";
+import {WorkPipeline,type WorkRow} from "./work-pipeline";
 import { FormButton } from "@/components/form";
 import { libraryReadHeader } from "@/lib/build/library-owner-check-api";
 import { playbookSourcesHeader, researchPanelHeader, type PlaybookRule, parseOwnerPanel, type LibraryDifference, type OwnerPanel, type PanelRequest, type PanelWorkItem } from "@/lib/build/owner-panels-api";
@@ -23,13 +24,13 @@ type PilotTools = {
   history: boolean; filing: boolean; delivery: boolean; review: boolean; guidance: boolean; comparison: boolean; productRules?: boolean;
 };
 type ReviewDifference = (hint: LibraryDifference) => void;
-type PanelProps = PanelRequest & { tools?: PilotTools; reviewDifference?: ReviewDifference };
+type PanelProps = PanelRequest & { pipeline?:{rows:WorkRow[];toolbar:ReactNode}; tools?: PilotTools; reviewDifference?: ReviewDifference };
 
 export function OwnerPanels(props: PanelProps) {
   return <PanelReader key={`${props.view}/${props.app ?? "all"}`} {...props} />;
 }
 
-function PanelReader({ view, app, tools, reviewDifference }: PanelProps) {
+function PanelReader({ view, app, tools, reviewDifference, pipeline }: PanelProps) {
   const titleId = useId();
   const includeSources = view === "playbook" && !!tools?.source;
   const includeLibrary = view === "home" && !!reviewDifference;
@@ -82,6 +83,25 @@ function PanelReader({ view, app, tools, reviewDifference }: PanelProps) {
   </div> : <PanelContent data={state} tools={tools} reviewDifference={reviewDifference} />;
 
   if (view === "home") return content;
+  if (view==="work" && pipeline) {
+    const rows=[...pipeline.rows];
+    let limited=false;
+    if(state && state!=="failed" && state.view==="work"){
+      for(const lane of Object.keys(lanes) as (keyof typeof lanes)[]){
+        limited ||= state[lane].more;
+        state[lane].items.forEach((item,index)=>rows.push({
+          id:"build-"+lane+"-"+index,source:"Build",lane,title:item.research?.question??item.title,
+          at:item.updatedAt,status:workLabels[item.status],content:<WorkDetails item={item}/>
+        }));
+      }
+    }
+    return <WorkPipeline rows={rows} toolbar={<>
+      {pipeline.toolbar}
+      {(!state||state==="failed")&&content}
+      {limited&&<span>Showing the latest Build records per status.</span>}
+      <button className="underline" disabled={!state} onClick={refresh}>{state==="failed"?"Retry":"Refresh Build"}</button>
+    </>}/>;
+  }
   return <section aria-labelledby={titleId} className="min-w-0 space-y-4 [overflow-wrap:anywhere]">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 id={titleId} className="fm-title fm-title--compact">{titles[view]}</h2>

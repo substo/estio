@@ -14,6 +14,8 @@ import { UpdatedTaskProduct } from "./owner-task-product";
 import { planRules } from "./plan-rule-comparison";
 import { OwnerInquiry, useInquiryDraft } from "./owner-chat-inquiry";
 import { libraryDraftLabel, libraryDraftLabels } from "@/lib/build/library-draft";
+import { OwnerPanels } from "./owner-panels";
+import type {WorkRow} from "./work-pipeline";
 import { TrackedThreads } from "./tracked-threads";
 import { LatestRelease, RecentChanges } from "./owner-change-history";
 import { ModelGrid, TaskAction, TaskReport, TaskSettings } from "./owner-chat-tasks";
@@ -675,11 +677,10 @@ export function OwnerChat({ attentionHost, ruleRecorded, planning, cancelPlannin
     (!app || t.app === app) && (view !== "home" || t.id !== homeThread))
     .sort((a,b) => Number(b.task?.state==="attention")-Number(a.task?.state==="attention") ||
       b.updated.localeCompare(a.updated));
-  const taskList = navigate && (tasks.length > 0 || pages.error || pages.older) && <section aria-label="Active tasks" className={view === "work" ? panel : "border-t border-form-line pt-3"}>
+  const taskList = navigate && (tasks.length > 0 || pages.error || pages.older) && <section aria-label="Active tasks" className="border-t border-form-line pt-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h3 className="font-semibold">Active tasks</h3>
-      {view === "work" && tasks.length > 3 && session.snapshot?.changes &&
-        <FormButton size="sm" onClick={()=>changeHeading.current?.focus()}>Jump to recent changes</FormButton>}
+
     </div>
     <ul className="divide-y divide-form-line" aria-live="polite">
       {tasks.slice(0, view === "home" ? 2 : 50).map(t => <li key={t.id}>
@@ -727,31 +728,37 @@ export function OwnerChat({ attentionHost, ruleRecorded, planning, cancelPlannin
         void session.read(id);
       }
     }} />;
-  if (view === "work") return <>
-    {staleList}
-    {!!pendingChats?.length && <section aria-label="Pending chats" className={panel}>
-      <h3 className="font-semibold">Pending chats</h3>
-      <div className="flex flex-wrap gap-2" aria-live="polite">{pendingChats}</div>
-    </section>}
-    {taskList}
-    {navigate && choices.length>0 && <TrackedThreads app={app} onSync={()=>{if(!session.busy) void session.refresh();}}
-      resume={id=>{
-        const chat=session.snapshot?.threads.find(t=>t.id===id)??active.rows.find(t=>t.id===id);
-        if(chat) openSummary(chat);
-        else navigate("chats");
-      }} draftBusy={!!draft || !!planning}
-      prepare={(target,goal)=>{
-        if(draft || planning || (app && app!==target)) return;
-        setHomeThread(undefined);
-        setRemovedProduct(productKey);
-        setLocalEdition(target);
-        setMode("review");
-        setPush(false);
-        setDraft(goal);
-        navigate("home");
-      }}/>}
-    {session.snapshot?.changes && changes}
-  </>;
+  if (view==="work") {
+    const rows:WorkRow[]=[...tasks,...waitingChats].map(t=>({
+      id:t.id,title:t.title,source:"DearBuild",at:t.updated,status:chatStatus(t),pending:!t.task,
+      open:session.busy?undefined:()=>openSummary(t),
+      lane:t.task?.state==="attention"||t.askWaiting?"attention":"progress",
+      content:<FormButton size="sm" disabled={!!session.busy} onClick={()=>openSummary(t)}>Open chat</FormButton>
+    }));
+    const toolbar=<>{tasks.length>3 && session.snapshot?.changes &&
+      <button className="underline" onClick={()=>changeHeading.current?.focus()}>Jump to recent changes</button>}
+      {pages.controls}</>;
+    return <>
+      {staleList}
+      {navigate && choices.length>0 ? <TrackedThreads app={app} rows={rows} toolbar={toolbar}
+        onSync={()=>{if(!session.busy) void session.refresh();}}
+        resume={(id,summary)=>{
+          const chat=session.snapshot?.threads.find(t=>t.id===id)??active.rows.find(t=>t.id===id);
+          openSummary(chat??{id,...summary,model:"",productId:null});
+        }} draftBusy={!!draft || !!planning}
+        prepare={(target,goal)=>{
+          if(draft || planning || (app && app!==target)) return;
+          setHomeThread(undefined);
+          setRemovedProduct(productKey);
+          setLocalEdition(target);
+          setMode("review");
+          setPush(false);
+          setDraft(goal);
+          navigate("home");
+        }}/> : <OwnerPanels view="work" app={app} pipeline={{rows,toolbar}}/>}
+      {session.snapshot?.changes && changes}
+    </>;
+  }
 
   if (view === "home") return <section aria-label="Ask AI" className={`${panel} space-y-3 border border-form-line sm:space-y-4`}>
     <div className="flex items-start gap-2.5 sm:gap-3">

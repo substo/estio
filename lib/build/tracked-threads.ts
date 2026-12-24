@@ -2,7 +2,7 @@ import { z } from "zod";
 
 export const trackingHeader = "x-dearbuild-track";
 const uuid = z.string().uuid().regex(/^[0-9a-f-]+$/);
-const edition = z.enum(["estio","substo"]);
+const edition = z.enum(["estio","substo","project"]);
 const label = z.string().min(1).max(320).regex(/^[^\x00-\x1f\x7f]+$/);
 const taskFields = {
   outcome:z.enum(["open","blocked","review","done"]),

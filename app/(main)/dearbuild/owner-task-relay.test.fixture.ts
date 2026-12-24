@@ -1579,14 +1579,17 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "reope
     assert.deepEqual(history.changes?.filter(c => c.thread===id),entries);
     await button("Work").click();
     const historyPanel = page.getByRole("region",{name:"Recent changes"});
-    const old = historyPanel.locator("details").filter({hasText:"Added phone rows alongside the table"});
-    const fixed = historyPanel.locator("details").filter({hasText:"Added phone labels"});
-    await old.locator("summary").getByText(/Verification failed/).waitFor();
-    await old.locator("summary").press("Enter");
-    await old.getByText("The label check failed.",{exact:true}).waitFor();
-    await fixed.locator("summary").press("Enter");
-    await fixed.getByText("The label and table checks passed.",{exact:true}).waitFor();
-    assert.equal(await fixed.getByText(/Verification failed/).count(),0);
+    const filter=historyPanel.getByLabel("Filter changes by thread");
+    await filter.selectOption(id);
+    const fixed=historyPanel.locator("summary").filter({hasText:"Added phone labels"});
+    await fixed.waitFor({timeout:5000});
+    assert.match(await fixed.innerText(),/1 earlier/);
+    assert.doesNotMatch(await fixed.innerText(),/Verification failed/);
+    await fixed.press("Enter");
+    await historyPanel.getByText("The label and table checks passed.",{exact:true}).waitFor();
+    const previous=historyPanel.locator("summary").filter({hasText:"Added phone rows alongside the table"});
+    await previous.press("Enter");
+    await historyPanel.getByText(/Verification failed.*The label check failed/).waitFor();
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
   }
   assert.equal(await poll(),false);

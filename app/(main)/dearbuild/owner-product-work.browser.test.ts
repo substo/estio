@@ -27,9 +27,10 @@ test("open one product’s earlier tasks and release evidence without mixing mem
     result: { ok: true, steps: [], what: "Original retained", why: "Avoid duplicates",
       how: "Reuse the source", checks: "Verified notes survive" },
   };
+  // Date edits before the fixture release so the latest change is deterministic.
   // A rename keeps the permanent ID. The old edition has newer work and
   // a previous membership and an unrelated product have newer lookalikes.
-  sql("-c", `UPDATE "BuildChatTurn" SET status='blocked' WHERE "threadId"='${threadId}';
+  sql("-c", `UPDATE "BuildChatTurn" SET status='blocked', updated=timestamptz '2026-12-20 12:00 UTC' WHERE "threadId"='${threadId}';
     UPDATE "BuildNode" SET revision=2, spec=jsonb_set(spec,'{name}','"Save video"') WHERE id='${id}';
     INSERT INTO "BuildChatTurn"
       (id,"threadId","projectId","userId","ownerVersion","accountVersion",ordinal,app,model,policy,
@@ -39,7 +40,7 @@ test("open one product’s earlier tasks and release evidence without mixing mem
       CASE WHEN n=53 THEN 'substo' ELSE 'estio' END,model,policy,
       CASE WHEN n=54 THEN '${other}' WHEN n=55 THEN NULL ELSE '${id}' END,
       CASE WHEN n=55 THEN NULL WHEN n=54 THEN 1 ELSE 2 END,
-      'Save video task '||n,'private-test-evidence',updated + n*interval '1 second','answered',
+      'Save video task '||n,'private-test-evidence',timestamptz '2026-12-20 12:00 UTC' + n*interval '1 second','answered',
       jsonb_set('${JSON.stringify(workflow)}'::jsonb,'{result,what}',to_jsonb('Source change '||n))
         || jsonb_build_object('head',lpad(to_hex(n),40,'0')),
       'thread-'||n,'run-'||n,'${reportText(workflow.result!)}'

@@ -40,6 +40,19 @@ export function LatestRelease({ summary, app, read, open }: {
   </button>;
 }
 
+// Group by immutable chat identity. A shared title or commit is not a link.
+export function groupActivity(changes:Change[]){
+  const groups=new Map<string,Change[]>();
+  const when=(c:Change)=>Date.parse(c.inclusion?.at??c.at);
+  for(const [i,c] of [...changes].sort((a,b)=>when(b)-when(a)).entries()){
+    const key=c.thread??"release-"+i;
+    const history=groups.get(key);
+    if(history) history.push(c);
+    else groups.set(key,[c]);
+  }
+  return [...groups.values()];
+}
+
 export function RecentChanges({
   title,
   snapshot,
@@ -68,6 +81,9 @@ export function RecentChanges({
   const focus = useRef(false);
   const [cursor, setCursor] = useState<Cursor>({ index: 0, version: null });
   const [expanded, setExpanded] = useState(false);
+  const [more,setMore]=useState(false);
+  const [thread,filterThread]=useState("");
+  const [options,setOptions]=useState<Change[]>([]);
   const [page, setPage] = useState<Page>();
   // The compact summary reserves places for pending changes. A full summary
   // can hide all matches for one edition. Ask for the scoped page before
@@ -80,16 +96,20 @@ export function RecentChanges({
     if (!enabled) return;
     const controller = new AbortController();
     const input: ChangeRequest = { action: "changes", app, ...cursor,
+      ...(!product && {grouping:thread||"threads"}),
       ...(product && { product: { id: product.id, revision: product.revision } }) };
     void read(input, controller.signal)
       .then((result) => {
-        if (!controller.signal.aborted) setPage({ cursor, summary, result });
+        if (!controller.signal.aborted) {
+          if(thread && result.changes?.some(c=>c.thread!==thread)) throw Error("Thread changed");
+          setPage({ cursor, summary, result });
+        }
       })
       .catch(() => {
         if (!controller.signal.aborted) setPage({ cursor, summary });
       });
     return () => controller.abort();
-  }, [enabled, summary, cursor, app, read, product]);
+  }, [enabled, summary, cursor, app, read, product,thread]);
   const current = enabled && page?.cursor === cursor ? page : undefined;
   const loading = enabled && (!current || current.summary !== summary);
   const failed = enabled && !loading && !current?.result;
@@ -97,6 +117,17 @@ export function RecentChanges({
   const changes = enabled
     ? (result?.changes ?? [])
     : (snapshot.changes ?? []).filter((c) => !app || c.app === app || c.app === "both");
+  const groups=product?changes.map(c=>[c]):groupActivity(changes);
+  const choices=thread?options:groups.map(g=>g[0]).filter(c=>c.thread);
+  const selected=groups.find(g=>g[0].thread===thread);
+  function selectThread(id:string){
+    if(id&&!thread) setOptions(choices);
+    filterThread(id);
+    setExpanded(true);
+    setCursor({index:0,version:null});
+  }
+  const compact=!product&&!selected&&!more&&cursor.index===0;
+  const displayed=selected?[selected]:compact?groups.slice(0,3):groups;
   const source = enabled ? result : snapshot;
   const partial = source?.releaseHistoryPartial;
   const history = result?.history;
@@ -167,14 +198,22 @@ export function RecentChanges({
             : "Completed Ask AI changes will appear here."}
         </p>
       )}
+      {!product && choices.length>0 && <select aria-label="Filter changes by thread"
+        className="my-2 max-w-full rounded-lg bg-form-soft px-2 py-2 text-sm"
+        value={thread} onChange={e=>selectThread(e.target.value)}>
+        <option value="">All threads and releases</option>
+        {choices.map(c=>c.thread&&<option key={c.thread} value={c.thread}>{c.what.slice(0,65)} · {c.thread.slice(0,8)}</option>)}
+      </select>}
       <div className="divide-y divide-form-line">
-        {changes.map((c, index) => (
+        {displayed.map(([c,...earlier], index) => (
           <details
             key={[c.thread, c.revision, c.thread ? "" : c.at + "/" + index, c.inclusion?.at, c.inclusion?.revision].join("-")}
-            className="py-3 text-sm [overflow-wrap:anywhere]"
+            className="py-2 text-sm [overflow-wrap:anywhere]"
           >
             <summary className="cursor-pointer">
               <span className="font-medium">{c.what}</span>
+              {c.priorEdits&&<span className="ml-1 text-xs text-form-muted">+{c.priorEdits} earlier</span>}
+              {!!earlier.length&&<span className="ml-1 text-xs text-form-muted">+{earlier.length} earlier</span>}
               <span aria-live="polite" className="mt-1 block text-xs text-form-muted">
                 {c.inclusion ? (c.inclusion.kind === "restored" ? "Commit restored" : "Commit excluded") : states[c.state]} ·{" "}
                 {c.app === "platform"
@@ -224,6 +263,14 @@ export function RecentChanges({
                 </dd>
               </>}
             </dl>
+            {c.priorEdits&&c.thread&&<FormButton size="sm" onClick={()=>selectThread(c.thread!)}>Show thread history</FormButton>}
+            {earlier.map((previous,i)=><details key={i} className="mb-2 rounded-lg bg-form-soft p-2">
+              <summary className="cursor-pointer">{previous.what} · {states[previous.state]} · {previous.revision.slice(0,9)}</summary>
+              <p>{new Date(previous.inclusion?.at??previous.at).toLocaleString()} · {previous.why}</p>
+              <p>{previous.how}</p><p>{previous.checks}</p>
+              {previous.inclusion&&<p>{previous.inclusion.kind==="restored"?"Commit restored":"Commit excluded"}</p>}
+              {previous.verification&&<p>Verification {previous.verification.outcome} · {previous.verification.checks}</p>}
+            </details>)}
             {c.thread && (
               <FormButton size="sm" disabled={busy || loading} onClick={() => c.thread && open(c)}>
                 Open task
@@ -234,6 +281,9 @@ export function RecentChanges({
       </div>
       {!loading && !failed && (
         <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+          {!product&&!selected&&!cursor.index&&groups.length>3&&<FormButton size="sm" onClick={()=>setMore(!more)}>
+            {more?"Show latest 3":"Show all "+groups.length+" on this page"}
+          </FormButton>}
           {!enabled && partial && (
             <FormButton size="sm" onClick={() => go(0)}>
               Browse history

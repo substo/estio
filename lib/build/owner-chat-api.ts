@@ -63,6 +63,7 @@ export type BrowseChats = z.infer<typeof browse>;
 // and up to 30 reviewed edits. The release catalog test checks this bound.
 const historyIndex = z.number().int().min(0).max(27);
 const changeRequest = z.object({
+  grouping:z.union([z.literal("threads"),uuid]).optional(),
   product: chatProduct.optional(),
   action:z.literal("changes"), app:edition.nullable(), index:historyIndex, version:settingsVersion.nullable(),
 }).strict();
@@ -227,6 +228,7 @@ function validInclusion(move:InclusionChange, head:string, at:string, current:bo
     (move.kind === "restored" ? move.previous : move.revision) !== head;
 }
 const change = z.object({
+  priorEdits:z.number().int().positive().max(512).optional(),
   inclusion:inclusion.optional(),
   reviewedEdit:z.literal(true).optional(),
   product: chatProduct.optional(),
