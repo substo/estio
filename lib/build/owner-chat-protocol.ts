@@ -1,3 +1,4 @@
+import { trackResult } from "./tracked-threads";
 import { inquiryOffer } from "./chat-inquiry";
 import { z } from "zod";
 import { delegation, route, workflow, revision, report } from "./chat-task";
@@ -16,6 +17,7 @@ export const settlementJob=settlementTicket.extend({
 export const reopenJob=settlementJob.extend({reopen:z.literal(true),stopped:z.literal(false)});
 export type SettlementJob=z.infer<typeof settlementJob>;
 export const chatRelayRequest = z.discriminatedUnion("action", [
+  trackResult,
   z.object({ action: z.literal("poll"), settleTasks:z.literal(true).optional(), astraInput: z.literal(true).optional(), modelCheck: z.literal(true).optional(), subagents: z.literal(true).optional(), planner: z.literal(true).optional(), taskProtocol: z.literal(2).optional(), routes: z.array(route).max(6).optional(), models: z.array(chatModel).min(1).max(16) }).strict(),
   z.object({action:z.literal("settle-next"),allowReopen:z.literal(true).optional()}).strict(),
   settlementTicket.extend({action:z.literal("reopen-check")}).strict(),

@@ -4410,6 +4410,7 @@ model BuildProjectMember {
   reviewVersion String     @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   chatTurns BuildChatTurn[]
   chatPreferences BuildChatPreference[]
+  trackedThreads BuildTrackedThread[]
   createdAt DateTime        @default(now())
   revokedAt DateTime?
   project   BuildProject    @relation(fields: [projectId], references: [id], onDelete: Restrict, onUpdate: Restrict)
@@ -4861,6 +4862,27 @@ model BuildChatRelay {
   models    String[]
   seenAt    DateTime @db.Timestamptz(3)
   project   BuildProject @relation(fields: [projectId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+}
+
+model BuildTrackedThread {
+  projectId String
+  userId String
+  ownerVersion String @db.Uuid
+  accountVersion String
+  threadId String @db.Uuid
+  app String
+  revision String @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  outcome String @default("open")
+  note String @default("")
+  snapshot Json?
+  requested DateTime? @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(3)
+  checked DateTime? @db.Timestamptz(3)
+  claim String? @db.Uuid
+  claimAt DateTime? @db.Timestamptz(3)
+  owner BuildProjectMember @relation(fields: [projectId, userId], references: [projectId, userId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([projectId, userId, ownerVersion, threadId])
+  @@index([requested], map: "BuildTrackedThread_queue")
 }
 
 model BuildChatPreference {

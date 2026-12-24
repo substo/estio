@@ -13,6 +13,8 @@ import { PlanRuleCheck } from "./owner-plan-rules";
 import { UpdatedTaskProduct } from "./owner-task-product";
 import { planRules } from "./plan-rule-comparison";
 import { OwnerInquiry, useInquiryDraft } from "./owner-chat-inquiry";
+import { libraryDraftLabel, libraryDraftLabels } from "@/lib/build/library-draft";
+import { TrackedThreads } from "./tracked-threads";
 import { RecentChanges } from "./owner-change-history";
 import { ModelGrid, TaskAction, TaskReport, TaskSettings } from "./owner-chat-tasks";
 import { ProductRuleEditor } from "./owner-product-rule";
@@ -41,7 +43,7 @@ type OwnerChatProps = {
   refreshProducts?: () => void;
   refreshingProduct?: "loading" | "failed" | "done";
   contextRequest?: number;
-  navigate?: (view: "chats" | "settings" | "work") => void;
+  navigate?: (view: "home" | "chats" | "settings" | "work") => void;
   view: "home" | "chats" | "settings" | "work";
   app?: Edition;
   product?: LookupProduct;
@@ -173,6 +175,13 @@ export function OwnerChat({ attentionHost, ruleRecorded, planning, cancelPlannin
     try { setChosenModel(window.localStorage.getItem(modelKey) ?? ""); } catch { /* Tab only. */ }
   },[browserOnly]);
 
+  const [target,setTarget]=useState<string>();
+  useEffect(()=>{
+    const pick=()=>setTarget(libraryDraftLabel(window.location.hash));
+    pick();
+    window.addEventListener("hashchange",pick);
+    return ()=>window.removeEventListener("hashchange",pick);
+  },[]);
   const clearHomeDraft = useCommittedCallback((sent: string) => {
     if (draft === sent) setDraft("");
   });
@@ -241,8 +250,9 @@ export function OwnerChat({ attentionHost, ruleRecorded, planning, cancelPlannin
     if (!profile) try { window.localStorage.setItem(modelKey, model); } catch { /* The preference can stay in this tab. */ }
   }
 
+  const needsDescription=Object.values(libraryDraftLabels).some(label=>draft.trim()==="Studio Library · "+label+" (reviewer-reported)");
   function start() {
-    if (!canSend || staleStart || (task && reviewerIssue) || !edition || !currentModel || !canSubmit(draft) || (context && !isInEdition(context, edition))) return;
+    if (needsDescription || !canSend || staleStart || (task && reviewerIssue) || !edition || !currentModel || !canSubmit(draft) || (context && !isInEdition(context, edition))) return;
     const input = chatRequest.safeParse({
       ...(mode==="auto" && loadedVersion ? {defaultsVersion:loadedVersion} : {}),
       ...(mode === "ask" ? {} : { task: { stage: "plan", planner: true, options: { execution: "adaptive", models: savedModels, mode, ...(maxSteps < 6 ? {maxSteps} : {}), ...(independent ? {independent:true} : {}), push: mode === "auto" && push } } }),
@@ -542,6 +552,7 @@ export function OwnerChat({ attentionHost, ruleRecorded, planning, cancelPlannin
     : task && reviewerIssue ? reviewerIssue
     : task && !plannerAvailable && choices.length ? "Choose an available planning model in Settings."
     : task && !plannerAvailable ? "Planning is unavailable. Check your connection and planning model in Settings."
+    : needsDescription ? "Describe what should change before creating your plan."
     : !edition ? "Choose Estio or Substo, or paste a link to one app."
     : !currentModel ? "Choose a model for this conversation."
     : context && !isInEdition(context, edition) ? "Choose the product’s edition or remove the product context."
@@ -716,6 +727,17 @@ export function OwnerChat({ attentionHost, ruleRecorded, planning, cancelPlannin
       <div className="flex flex-wrap gap-2" aria-live="polite">{pendingChats}</div>
     </section>}
     {taskList}
+    {navigate && choices.length>0 && <TrackedThreads app={app} draftBusy={!!draft || !!planning}
+      prepare={(target,goal)=>{
+        if(draft || planning || (app && app!==target)) return;
+        setHomeThread(undefined);
+        setRemovedProduct(productKey);
+        setLocalEdition(target);
+        setMode("review");
+        setPush(false);
+        setDraft(goal);
+        navigate("home");
+      }}/>}
     {session.snapshot?.changes && changes}
   </>;
 
@@ -734,8 +756,24 @@ export function OwnerChat({ attentionHost, ruleRecorded, planning, cancelPlannin
         T3 Code
       </button>}
     </div>
+    {target && !planning && app!=="substo" && !!choices.length && <div className="space-y-2 rounded-xl bg-form-soft p-3 text-sm">
+      <strong>Reviewer-reported · {target}</strong>
+      <p>Prepare a Review plan draft. Add your change before sending. No Library data is attached.</p>
+      <button type="button" className="rounded-full bg-form-surface px-3 py-2 font-medium" disabled={!!draft || (!!profile && !loadedVersion)}
+        onClick={()=>{
+          if(draft) return;
+          setMode("review");
+          setPush(false);
+          setLocalEdition("estio");
+          setRemovedProduct(productKey);
+          setHomeThread(undefined);
+          setDraft("Studio Library · "+target+" (reviewer-reported)\n\n");
+          setTarget(undefined);
+          window.history.replaceState(window.history.state,"",location.pathname+location.search);
+        }}>{draft?"Finish the open draft first":"Use selected target"}</button>
+    </div>}
     {planning ? filingPlan(planning) : <Composer label="Question" actionName={mode === "auto" ? "Start autonomous task" : task ? "Create plan" : undefined} placeholder={task ? "What would you like to change?" : "What would you like to understand or plan?"} value={draft} setValue={setDraft}
-      ready={canSend && !staleStart && (task ? plannerAvailable && !reviewerIssue : models.length > 0) && (!context || !edition || isInEdition(context, edition))}
+      ready={!needsDescription && canSend && !staleStart && (task ? plannerAvailable && !reviewerIssue : models.length > 0) && (!context || !edition || isInEdition(context, edition))}
       busy={session.busy?.action === "send" && !session.busy.threadId} submit={start} hint={guidance}>
       {app ? <span className="shrink-0 rounded-md bg-form-soft px-2.5 py-1.5 text-sm font-medium">{editionName[app]}</span>
         : <label className="fm-label">
@@ -776,6 +814,9 @@ export function OwnerChat({ attentionHost, ruleRecorded, planning, cancelPlannin
         <span className="min-w-0 truncate">{context.name}</span><X className="size-3.5 shrink-0" aria-hidden="true" />
       </Chip>}
     </Composer>}
+    {!planning && !target && navigate && !!choices.length && edition!=="substo" && app!=="substo" &&
+      <a className="inline-block py-1 text-sm font-medium text-form-accent" target="_blank" rel="noopener noreferrer"
+        href="/studio/library?dearbuild=plan">Pick a Library control to change ↗</a>}
     {!planning && task && existingNotice(draft, edition, context)}
     {!session.watching && (session.availability === "error" ||
       session.availability === "ready" && (upgrade || !online || task && (!plannerAvailable || directOnly) || !task && !models.length)) &&

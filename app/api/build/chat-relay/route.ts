@@ -1,3 +1,4 @@
+import { trackingHeader } from "@/lib/build/tracked-threads";
 import { reopenHeader, settlementDetailHeader, taskAccess, taskAccessHeader } from "@/lib/build/owner-chat-api";
 import { getRuntimeBuildId } from "@/lib/runtime/build-id";
 import { relayHttpRequest, preflightResult } from "@/lib/build/owner-chat-protocol";
@@ -22,7 +23,7 @@ export async function POST(request: Request) {
       return Response.json(preflightResult.parse({ ...result, buildId: await getRuntimeBuildId() }), { headers });
     }
     if (input.action === "settle-result" && input.settled && input.hold) return fail(400);
-    return Response.json(await relayChat(input, config, access.data), {
+    return Response.json(await relayChat(input, config, access.data, request.headers.get(trackingHeader)==="v1"), {
       headers: input.action === "settle-next" ? {...headers,[settlementDetailHeader]:"v1"} :
         input.action==="poll" ? {...headers,[reopenHeader]:"v1"} : headers,
     });

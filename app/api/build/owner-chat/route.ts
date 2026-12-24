@@ -1,5 +1,7 @@
+import { z } from "zod";
+import { trackingRequest } from "@/lib/build/tracked-threads";
 import { chatRequest, releaseReadHeader } from "@/lib/build/owner-chat-api";
-import { ChatConflict, OpenTaskConflict, chatPolicy, ownerChat } from "@/lib/build/owner-chat-store";
+import { ChatConflict, OpenTaskConflict, chatPolicy, ownerChat, ownerTracking } from "@/lib/build/owner-chat-store";
 import { readOwnerRequest } from "@/lib/build/owner-request";
 import { BuildForbidden, withOwnerLookup } from "@/lib/build/project-access";
 
@@ -13,8 +15,9 @@ export async function POST(request: Request) {
   if (!config) return fail(404);
   try {
     return await withOwnerLookup(request, "POST", async (actor, check) => {
-      const input = await readOwnerRequest(request, chatRequest).catch(() => null);
+      const input = await readOwnerRequest(request, z.union([chatRequest,trackingRequest])).catch(() => null);
       if (!input) return fail(400);
+      if (input.action==="tracked") return Response.json(await ownerTracking(input.command,actor,check,config),{headers});
       const version = request.headers.get(releaseReadHeader);
       const releaseRead = version === "v1" || version === "v2" || version === "v3" ? version : undefined;
       return Response.json(await ownerChat(input, actor, check, config, releaseRead, request), { headers });
