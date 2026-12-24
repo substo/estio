@@ -22,14 +22,17 @@ export async function inspectTrackedThread(projectId:string,id:string,
     if(data.projectId!==projectId) return null;
     const found=data.threads.find(t=>t.threadId===id);
     if(found) {
-      if(found.projectId!==projectId || found.createdBy!=="user" || found.parentThreadId!==null || found.readOnly) return null;
-      const {thread:t}=z.object({thread:metadata}).parse(await call("t3_thread_read",{
-        threadId:id,view:"messages",limit:1,runLimit:1,maxCharsPerItem:1
+      if(found.projectId!==projectId || found.createdBy!=="user" || found.parentThreadId!==null || found.readOnly || found.archived) return null;
+      const {thread:t,recentRuns}=z.object({thread:metadata,recentRuns:z.array(z.object({
+        ordinal:z.number().int().positive(),status:z.string().max(40),requestedAt:z.string().datetime({offset:true})
+      })).max(12).optional()}).parse(await call("t3_thread_read",{
+        threadId:id,view:"messages",limit:1,runLimit:12,maxCharsPerItem:1
       }));
       const link=parseThreadLink(t.link);
       if(!link || link.threadId!==id || t.threadId!==id || t.projectId!==projectId) return null;
       const stable=t.updatedAt===found.updatedAt && t.status===found.status;
       return threadSnapshot.parse({environment:link.environment,title:t.title,model:t.model,branch:t.branch,
+        ...(recentRuns?{recent:recentRuns.map(r=>({ordinal:r.ordinal,status:r.status,at:r.requestedAt}))}:{}),
         status:t.status,pending:t.pendingRequestCount,runs:t.runCount,settled:t.settled,
         ...(stable ? {pinned:found.pinned, waiting:found.waitingForInput ?? undefined,
           background:Array.isArray(found.pendingBackgroundTasks)?found.pendingBackgroundTasks.length:undefined,

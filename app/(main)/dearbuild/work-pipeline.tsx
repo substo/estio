@@ -1,18 +1,33 @@
 "use client";
-import {useState,type ReactNode} from "react";
+import {useEffect,useRef,useState,type ReactNode} from "react";
 import {Columns3,List,Search} from "lucide-react";
 
 const lanes={attention:"Needs you",progress:"In progress",blockers:"Blocked",results:"Done"};
 export type WorkRow={
   id:string; title:string; at:string; lane:keyof typeof lanes; status:string;
-  open?:()=>void; pending?:boolean; source:"T3 Code"|"DearBuild"|"Build"; content:ReactNode;
+  detail?:boolean; summary?:string; search?:string; open?:()=>void; pending?:boolean; source:"T3 Code"|"DearBuild"|"Build"; content:ReactNode;
 };
 
 const tone={attention:"bg-form-tile-blue text-form-accent",progress:"bg-form-soft text-form-muted",
   blockers:"bg-form-notice-bg text-form-notice",results:"bg-form-added-bg text-form-added-text"};
 const time=new Intl.DateTimeFormat(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
 
-export function WorkPipeline({rows,toolbar}:{rows:WorkRow[];toolbar:ReactNode}){
+export function WorkPipeline({rows,toolbar,leave}:{rows:WorkRow[];toolbar:ReactNode;leave?:()=>void}){
+  const [selected,select]=useState<string>();
+  const current=selected?rows.find(r=>r.id===selected&&r.detail):undefined;
+  const opener=useRef<HTMLButtonElement|null>(null);
+  const title=useRef<HTMLHeadingElement>(null);
+  const search=useRef<HTMLInputElement>(null);
+  useEffect(()=>{
+    if(current) {
+      title.current?.focus({preventScroll:true});
+      title.current?.closest("section")?.scrollIntoView({block:"start"});
+    } else if(selected) select(undefined);
+    else if(opener.current) {
+      (opener.current.isConnected?opener.current:search.current)?.focus();
+      opener.current=null;
+    }
+  },[selected,current?.id]);
   const [board,setBoard]=useState(false);
   const [query,setQuery]=useState("");
   const [lane,setLane]=useState("");
@@ -20,7 +35,7 @@ export function WorkPipeline({rows,toolbar}:{rows:WorkRow[];toolbar:ReactNode}){
   const [sort,setSort]=useState("latest");
   const order=Object.keys(lanes) as (keyof typeof lanes)[];
   const visible=rows.filter(r=>(!lane||r.lane===lane)&&(!source||source===r.source)&&
-    (r.title+" "+r.status+" "+r.id).toLowerCase().includes(query.trim().toLowerCase()))
+    (r.title+" "+r.status+" "+r.id+" "+(r.search??"")).toLowerCase().includes(query.trim().toLowerCase()))
     .sort((a,b)=>(sort==="status"?order.indexOf(a.lane)-order.indexOf(b.lane):0)||
       Date.parse(b.at)-Date.parse(a.at)||a.id.localeCompare(b.id));
   const field="rounded-lg bg-form-soft px-2 py-2 text-sm";
@@ -28,10 +43,19 @@ export function WorkPipeline({rows,toolbar}:{rows:WorkRow[];toolbar:ReactNode}){
     return <span className={board?"block space-y-2":"flex flex-wrap items-center gap-x-4 gap-y-1"}>
       <span className="block min-w-0 flex-1 basis-64 font-medium"><span className="line-clamp-2">{t.title}</span></span>
       <span className={"inline-block rounded-md px-2 py-1 text-xs "+tone[t.lane]}>{t.status}</span>
-      <span className="flex flex-wrap gap-1 text-xs text-form-muted">{t.source} · <time dateTime={t.at}>{time.format(new Date(t.at))}</time></span>
+      <span className="flex flex-wrap gap-1 text-xs text-form-muted">{t.source} · {t.summary && t.summary+" · "}<time dateTime={t.at}>{time.format(new Date(t.at))}</time></span>
     </span>;
   }
   return <section aria-label="Active tasks" className="min-w-0 space-y-3">
+    {current&&<section data-thread-detail="" aria-label="Thread overview" key={current.id} className="mx-auto max-w-5xl scroll-mt-32 space-y-4 text-sm [overflow-wrap:anywhere]">
+      <button className="font-medium text-form-accent" onClick={()=>{leave?.();select(undefined);}}>← Back to Work</button>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <h2 tabIndex={-1} ref={title} className="min-w-0 flex-1 basis-64 text-xl font-semibold">{current.title}</h2>
+        <span className={"rounded-md px-2 py-1 "+tone[current.lane]}>{current.status}</span>
+      </div>
+      {current.content}
+    </section>}
+    <div hidden={!!current} className="space-y-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 className="fm-title fm-title--compact">Work <span className="text-sm font-normal text-form-muted">{visible.length}</span></h2>
       <div role="group" aria-label="Work layout" className="flex rounded-xl bg-form-soft p-1 text-sm">
@@ -42,7 +66,7 @@ export function WorkPipeline({rows,toolbar}:{rows:WorkRow[];toolbar:ReactNode}){
     </div>
     <div className="flex flex-wrap gap-2">
       <label className="flex min-w-0 flex-auto items-center gap-2 rounded-lg bg-form-soft px-3">
-        <Search aria-hidden size={16}/><input aria-label="Find a thread" type="search" placeholder="Find a thread or task"
+        <Search aria-hidden size={16}/><input ref={search} aria-label="Find a thread" type="search" placeholder="Search threads and decisions"
           className="min-w-0 flex-1 bg-transparent py-2 text-sm" value={query} onChange={e=>setQuery(e.target.value)}/>
       </label>
       <select aria-label="Work status" className={field} value={lane} onChange={e=>setLane(e.target.value)}>
@@ -63,7 +87,8 @@ export function WorkPipeline({rows,toolbar}:{rows:WorkRow[];toolbar:ReactNode}){
           {group&&<h3 className="flex items-center justify-between p-2 text-sm font-semibold">{lanes[group]} <span>{entries.length}</span></h3>}
           <ul className={board?"space-y-2":"divide-y divide-form-line"}>
             {entries.map(t=><li key={t.id} className={board?"rounded-xl bg-form-surface p-3":"py-2"}>
-              {t.open?<div role={t.pending?"region":undefined} aria-label={t.pending?"Pending chats":undefined}>
+              {t.detail?<button type="button" className="w-full py-1 text-left text-sm [overflow-wrap:anywhere]"
+                onClick={e=>{opener.current=e.currentTarget;select(t.id);}}>{label(t)}</button>:t.open?<div role={t.pending?"region":undefined} aria-label={t.pending?"Pending chats":undefined}>
                 <button type="button" className="w-full py-1 text-left text-sm [overflow-wrap:anywhere]"
                   aria-label={t.pending?t.status+" · "+t.title:undefined} onClick={t.open}>{label(t)}</button>
               </div>:<details className="min-w-0 text-sm [overflow-wrap:anywhere]">
@@ -76,6 +101,7 @@ export function WorkPipeline({rows,toolbar}:{rows:WorkRow[];toolbar:ReactNode}){
           </ul>
         </div>;
       })}
+    </div>
     </div>
   </section>;
 }

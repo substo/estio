@@ -12,6 +12,7 @@ import { completedText } from "./chat-result";
 import { askLaunchTitle, chatModel, chatRunWindow } from "../../lib/build/owner-chat-api";
 import {syncJob} from "../../lib/build/thread-sync";
 import {syncThreads} from "./thread-sync";
+import {analyzeThread} from "./thread-knowledge";
 import { trackTicket } from "../../lib/build/tracked-threads";
 import { inspectTrackedThread } from "./tracked-threads";
 import { chatAssignment, chatPrompt, receiptCheck, type Assignment, type RelayRequest } from "../../lib/build/owner-chat-protocol";
@@ -380,7 +381,10 @@ async function poll(config:Connection, call:Call, relay:Relay, receiptKey?:strin
   const inspection=trackTicket.safeParse(response);
   if (inspection.success && choices?.length) {
     const snapshot=await inspectTrackedThread(config.projectId,inspection.data.inspect,call).catch(()=>null);
-    await relay({action:"tracked-result",...inspection.data,snapshot});
+    const {analyze,inspect}=inspection.data;
+    const knowledge=snapshot && analyze && snapshot.updated===analyze && choices.includes("sol-low")
+      ? await analyzeThread(config.projectId,inspect,snapshot.environment,analyze,call).catch(()=>undefined) : undefined;
+    await relay({action:"tracked-result",...inspection.data,snapshot,...(knowledge?{knowledge}:{})});
     return true;
   }
   const task=chatAssignment.nullable().parse(response);

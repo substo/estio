@@ -1637,7 +1637,7 @@ async function boundRun(tx: Tx, turn: Turn, thread: string, access?: TaskAccess)
 
 // Poll discloses only a one-use reservation. The Mac must verify the empty or
 // previously bound T3 destination before release. A lost release never requeues.
-export async function relayChat(input: RelayRequest, config: Policy, access?: TaskAccess, tracking=false,sync=false) {
+export async function relayChat(input: RelayRequest, config: Policy, access?: TaskAccess, tracking=false,sync=false,analysis=false) {
   const project = "estio-pilot";
   return db.$transaction(async tx => {
     requireCurrent(chatPolicy()?.taskPolicy === config.taskPolicy);
@@ -1684,7 +1684,7 @@ export async function relayChat(input: RelayRequest, config: Policy, access?: Ta
           const job=await syncPoll(tx,project,owner,config.policy);
           if(job) return job;
         }
-        return tracking && choices.length ? trackedPoll(tx,project,owner) : null;
+        return tracking && choices.length ? trackedPoll(tx,project,owner,undefined,analysis && choices.includes("sol-low")) : null;
       }
       const task = turn.workflow && workflow.parse(turn.workflow);
       const ready = task ? requiredRoutes(task).every(r => choices.includes(r)) &&

@@ -6,8 +6,15 @@ import type { z } from "zod";
 
 type Tx=Prisma.TransactionClient;
 type Owner={projectId:string;userId:string;ownerVersion:string;accountVersion:string};
-type Entry=Owner & {threadId:string; claim:string|null};
+type Entry=Owner & {threadId:string;requested:Date|null; claim:string|null;analysis:string|null;snapshot:{updated:string;runs:number}|null};
 const scope=(o:Owner)=>Prisma.sql`"projectId"=${o.projectId} AND "userId"=${o.userId} AND "ownerVersion"=${o.ownerVersion}::uuid`;
+
+// Only finished, idle roots are eligible. Metadata-only changes such as
+// pinning and settlement must not spend another model call.
+const ready=Prisma.sql`snapshot->>'status'='completed' AND snapshot->>'runs'<>'0'
+  AND snapshot->>'pending'='0' AND coalesce(snapshot->>'waiting','false')='false'
+  AND coalesce(snapshot->>'background','0')='0'
+  AND knowledge->>'runs' IS DISTINCT FROM snapshot->>'runs'`;
 
 export async function trackedWork(tx:Tx,o:Owner,command:TrackCommand) {
   if(command.kind==="add") {
@@ -36,36 +43,58 @@ export async function trackedWork(tx:Tx,o:Owner,command:TrackCommand) {
       : command.kind==="update"
       ? await tx.$executeRaw`UPDATE "BuildTrackedThread" SET outcome=${command.outcome},note=${command.note},
           revision=gen_random_uuid() WHERE ${current} AND snapshot IS NOT NULL`
-      : await tx.$executeRaw`UPDATE "BuildTrackedThread" SET requested=clock_timestamp(),claim=NULL,"claimAt"=NULL,
+      : command.kind==="analyze"
+      ? await tx.$executeRaw`UPDATE "BuildTrackedThread" SET requested=clock_timestamp(),analysis='queued',claim=NULL,"claimAt"=NULL,
           "accountVersion"=${o.accountVersion},revision=gen_random_uuid() WHERE ${current}
-          AND (requested IS NULL OR requested<clock_timestamp()-interval '1 minute')`;
+          AND ${ready}
+          AND (requested IS NULL OR requested<clock_timestamp()-interval '3 minutes')`
+      : await tx.$executeRaw`UPDATE "BuildTrackedThread" SET requested=clock_timestamp(),claim=NULL,"claimAt"=NULL,
+          analysis=CASE WHEN analysis='queued' THEN 'failed' ELSE analysis END,
+          "accountVersion"=${o.accountVersion},revision=gen_random_uuid() WHERE ${current}
+          AND (requested IS NULL OR requested<clock_timestamp()-CASE WHEN analysis='queued' THEN interval '3 minutes' ELSE interval '1 minute' END)`;
     if(count!==1) return null;
   }
-  const rows=await tx.$queryRaw<unknown[]>`SELECT "threadId",revision,app,outcome,note,snapshot,requested,checked
+  const rows=await tx.$queryRaw<unknown[]>`SELECT "threadId",revision,app,outcome,note,snapshot,requested,checked,knowledge,analysis
     FROM "BuildTrackedThread" WHERE ${scope(o)} ORDER BY coalesce(requested,checked) DESC,"threadId" LIMIT 50`;
   return trackingList.parse(JSON.parse(JSON.stringify(rows)));
 }
 
-// A claim is valid only for this owner generation and a single metadata read.
+// A claim is valid only for this owner generation and a single read. Never automatically repeat a claimed model request.
 export async function trackedPoll(tx:Tx,project:string,owner:(tx:Tx,p:string,u:string)=>Promise<Owner|undefined>,
-  result?:z.infer<typeof trackResult>) {
+  result?:z.infer<typeof trackResult>,canAnalyze=false) {
+  if(!result && canAnalyze) {
+    // A timed-out analysis needs explicit recovery, even when the reply was lost.
+    await tx.$executeRaw`UPDATE "BuildTrackedThread" SET analysis='failed',requested=NULL,claim=NULL,"claimAt"=NULL,
+      revision=gen_random_uuid() WHERE "projectId"=${project} AND analysis='queued'
+      AND requested<clock_timestamp()-interval '3 minutes'`;
+  }
   const match=result ? Prisma.sql`claim=${result.claim}::uuid AND "threadId"=${result.inspect}::uuid
-      AND "claimAt">clock_timestamp()-interval '60 seconds'`
-    : Prisma.sql`requested IS NOT NULL AND requested>clock_timestamp()-interval '5 minutes'
-      AND (claim IS NULL OR "claimAt"<clock_timestamp()-interval '60 seconds')`;
+      AND "claimAt">clock_timestamp()-CASE WHEN analysis='queued' THEN interval '150 seconds' ELSE interval '60 seconds' END`
+    : Prisma.sql`((requested IS NULL AND ${canAnalyze} AND analysis IS NULL AND ${ready}) OR (requested IS NOT NULL AND requested>clock_timestamp()-interval '5 minutes'
+      AND CASE WHEN analysis='queued' THEN ${canAnalyze} AND claim IS NULL AND requested>clock_timestamp()-interval '3 minutes'
+        ELSE claim IS NULL OR "claimAt"<clock_timestamp()-interval '60 seconds' END))`;
   const [row]=await tx.$queryRaw<Entry[]>`SELECT * FROM "BuildTrackedThread" WHERE "projectId"=${project} AND ${match}
-    ORDER BY requested LIMIT 1 FOR UPDATE SKIP LOCKED`;
+    ORDER BY requested NULLS LAST,checked DESC LIMIT 1 FOR UPDATE SKIP LOCKED`;
   if(!row) return null;
   const who=await owner(tx,project,row.userId);
   const allowed=who && who.ownerVersion===row.ownerVersion && who.accountVersion===row.accountVersion;
   const key=Prisma.sql`${scope(row)} AND "threadId"=${row.threadId}::uuid`;
+  const analyzing=row.analysis==="queued" || (!result && !row.requested);
+  if(result && (analyzing!==!!result.analyze || (analyzing && result.analyze!==row.snapshot?.updated) ||
+    (result.knowledge && (!analyzing || result.knowledge.runs!==result.snapshot?.runs || result.knowledge.updated!==result.analyze || result.snapshot?.updated!==result.analyze)))) return null;
   if(!allowed || result) {
+    const brief=allowed && result?.knowledge ? JSON.stringify(result.knowledge) : null;
     await tx.$executeRaw`UPDATE "BuildTrackedThread" SET requested=NULL,checked=clock_timestamp(),claim=NULL,"claimAt"=NULL,
+        analysis=CASE WHEN snapshot->>'runs' IS DISTINCT FROM ${String(result?.snapshot?.runs)} THEN NULL
+          WHEN ${analyzing} THEN CASE WHEN ${brief}::jsonb IS NULL THEN 'failed' ELSE NULL END ELSE analysis END,
+        knowledge=CASE WHEN ${!!allowed} THEN coalesce(${brief}::jsonb,knowledge) ELSE NULL END,
         snapshot=${allowed && result?.snapshot ? JSON.stringify(result.snapshot) : null}::jsonb,
         revision=gen_random_uuid() WHERE ${key}`;
     return allowed ? {ok:true} : null;
   }
   const claim=randomUUID();
-  await tx.$executeRaw`UPDATE "BuildTrackedThread" SET claim=${claim}::uuid,"claimAt"=clock_timestamp() WHERE ${key}`;
-  return {inspect:row.threadId,claim};
+  await tx.$executeRaw`UPDATE "BuildTrackedThread" SET claim=${claim}::uuid,"claimAt"=clock_timestamp(),
+    requested=CASE WHEN ${analyzing} THEN clock_timestamp() ELSE requested END,
+    analysis=CASE WHEN ${analyzing} THEN 'queued' ELSE analysis END WHERE ${key}`;
+  return {inspect:row.threadId,claim,...(analyzing ? {analyze:row.snapshot!.updated} : {})};
 }

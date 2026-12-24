@@ -24,7 +24,7 @@ export async function POST(request: Request) {
       return Response.json(preflightResult.parse({ ...result, buildId: await getRuntimeBuildId() }), { headers });
     }
     if (input.action === "settle-result" && input.settled && input.hold) return fail(400);
-    return Response.json(await relayChat(input, config, access.data, request.headers.get(trackingHeader)==="v1",request.headers.get(syncHeader)==="v1"), {
+    return Response.json(await relayChat(input, config, access.data, request.headers.get(trackingHeader)==="v1",request.headers.get(syncHeader)==="v1",request.headers.get("x-dearbuild-analysis")==="v1"), {
       headers: input.action === "settle-next" ? {...headers,[settlementDetailHeader]:"v1"} :
         input.action==="poll" ? {...headers,[reopenHeader]:"v1"} : headers,
     });

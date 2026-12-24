@@ -2,6 +2,7 @@
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { z } from "zod";
+import {summaryProvider} from "./thread-knowledge";
 import {syncHeader} from "../../lib/build/thread-sync";
 import { trackingHeader } from "../../lib/build/tracked-threads";
 import { chatModel, reopenHeader, settlementDetailHeader, taskAccessHeader, type TaskAccess } from "../../lib/build/owner-chat-api";
@@ -74,6 +75,10 @@ async function main() {
     if (tasks && (mode === "--check" || mode === "--preflight"))
       console.log("New task permissions:", fullAccess ? "Full access" : "Supervised");
     if (tasks && (mode === "--check" || mode === "--preflight")) console.log("T3 subagents:", subagents ? "available" : "unavailable");
+    if (tasks && (mode==="--check" || mode==="--preflight")) {
+      const ready=choices?.includes("sol-low") && (await summaryProvider.readiness()).ready;
+      console.log("Thread analysis:",ready?"subscription ready":"unavailable");
+    }
     if (mode === "--check") {
       console.log("T3 Code verified the project. Allowed models:", models.join(", "));
       if (choices) console.log("Task routes:", choices.join(", "));
@@ -97,7 +102,7 @@ async function main() {
       const stage = "web " + input.action;
       const response = await fetch("https://estio.co/api/build/chat-relay", {
         method: "POST", redirect: "error", cache: "no-store", signal,
-        headers: { ...(input.action==="poll" ? {[trackingHeader]:"v1",[syncHeader]:"v1"} : {}), ...(access ? {[taskAccessHeader]:access} : {}), Authorization: "Bearer " + key, "Content-Type": "application/json" }, body: JSON.stringify(input),
+        headers: { ...(input.action==="poll" ? {[trackingHeader]:"v1","x-dearbuild-analysis":"v1",[syncHeader]:"v1"} : {}), ...(access ? {[taskAccessHeader]:access} : {}), Authorization: "Bearer " + key, "Content-Type": "application/json" }, body: JSON.stringify(input),
       }).catch(error => failure(error, stage + (signal.aborted ? " (timeout)" : " (connection failed)")));
       if (response.status !== 200) failure(new Error("Relay rejected the request"), stage + " (HTTP " + response.status + ")");
       try {

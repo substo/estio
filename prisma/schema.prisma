@@ -4865,6 +4865,8 @@ model BuildChatRelay {
 }
 
 model BuildTrackedThread {
+  knowledge Json?
+  analysis String?
   projectId String
   userId String
   ownerVersion String @db.Uuid

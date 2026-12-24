@@ -24,7 +24,7 @@ type PilotTools = {
   history: boolean; filing: boolean; delivery: boolean; review: boolean; guidance: boolean; comparison: boolean; productRules?: boolean;
 };
 type ReviewDifference = (hint: LibraryDifference) => void;
-type PanelProps = PanelRequest & { pipeline?:{rows:WorkRow[];toolbar:ReactNode}; tools?: PilotTools; reviewDifference?: ReviewDifference };
+type PanelProps = PanelRequest & { pipeline?:{rows:WorkRow[];toolbar:ReactNode;leave?:()=>void}; tools?: PilotTools; reviewDifference?: ReviewDifference };
 
 export function OwnerPanels(props: PanelProps) {
   return <PanelReader key={`${props.view}/${props.app ?? "all"}`} {...props} />;
@@ -95,7 +95,7 @@ function PanelReader({ view, app, tools, reviewDifference, pipeline }: PanelProp
         }));
       }
     }
-    return <WorkPipeline rows={rows} toolbar={<>
+    return <WorkPipeline leave={pipeline.leave} rows={rows} toolbar={<>
       {pipeline.toolbar}
       {(!state||state==="failed")&&content}
       {limited&&<span>Showing the latest Build records per status.</span>}

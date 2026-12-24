@@ -1,3 +1,4 @@
+import {threadKnowledge} from "./thread-knowledge";
 import { z } from "zod";
 
 export const trackingHeader = "x-dearbuild-track";
@@ -14,6 +15,7 @@ export const trackingRequest = z.object({
   command:z.discriminatedUnion("kind",[
     z.object({kind:z.literal("list")}).strict(),
     z.object({kind:z.literal("add"),threadId:uuid,app:edition}).strict(),
+    z.object({kind:z.literal("analyze"),...selected}).strict(),
     z.object({kind:z.literal("refresh"),...selected}).strict(),
     z.object({kind:z.literal("remove"),...selected}).strict(),
     z.object({kind:z.literal("update"),...selected,...taskFields}).strict(),
@@ -26,16 +28,18 @@ export const threadSnapshot = z.object({
   background:z.number().int().nonnegative().optional(), waiting:z.boolean().optional(),
   pullRequests:z.number().int().nonnegative().optional(),
   pending:z.number().int().nonnegative(), runs:z.number().int().nonnegative(),
+  recent:z.array(z.object({ordinal:z.number().int().positive(),status:label,at:z.string().datetime({offset:true})}).strict()).max(12).optional(),
   pinned:z.boolean().optional(), settled:z.boolean(), snoozed:z.boolean(),
   updated:z.string().datetime({offset:true})
 }).strict();
 export const trackingList = z.array(z.object({
+  knowledge:threadKnowledge.nullish(),analysis:z.enum(["queued","failed"]).nullish(),
   ...selected,...taskFields,app:edition, snapshot:threadSnapshot.nullable(),
   requested:z.string().datetime().nullable(),checked:z.string().datetime().nullable()
 }).strict()).max(50);
 export type TrackedThread = z.infer<typeof trackingList>[number];
-export const trackTicket = z.object({inspect:uuid,claim:uuid}).strict();
-export const trackResult = trackTicket.extend({action:z.literal("tracked-result"),snapshot:threadSnapshot.nullable()}).strict();
+export const trackTicket = z.object({inspect:uuid,claim:uuid,analyze:z.string().datetime({offset:true}).optional()}).strict();
+export const trackResult = trackTicket.extend({action:z.literal("tracked-result"),knowledge:threadKnowledge.optional(),snapshot:threadSnapshot.nullable()}).strict();
 export function parseThreadLink(input:string) {
   const raw=/^\[.*\]\((t3-thread:\/\/[^()]+)\)$/.exec(input)?.[1] ?? input;
   const canonical=raw.replace(/^https:\/\/app\.t3\.codes\/threads\//, "t3-thread://v2/");
