@@ -1,3 +1,4 @@
+import { Filters } from "./filters";
 import { Confirm } from "./confirm";
 import db from "@/lib/db";
 import { getPlatformAdminContext } from "@/lib/auth/platform-access";
@@ -6,14 +7,13 @@ import { FormPage } from "@/components/form";
 import {
   actions,
   choices,
-  labels,
-  modes,
-  notices,
+  statusNames,
+  eventNames,
   states,
 } from "@/lib/access/policy";
-import type { Entry, Policy } from "@/lib/access/store";
+import type { Entry } from "@/lib/access/store";
 import { ready } from "@/lib/access/mail";
-import { decide, invite, settings } from "./actions";
+import { decide, invite } from "./actions";
 const input = "rounded-md border bg-transparent px-3 py-2 min-w-0";
 const date = (d: Date) =>
   d.toISOString().slice(0, 16).replace("T", " ") + " UTC";
@@ -39,11 +39,10 @@ export default async function Access({
   const state = String(params.state || "");
   const id = String(params.id || "");
   const offset = Math.max(0, Math.min(100000, parseInt(params.start) || 0));
-  const [policies, rows, counts, events, failures, stats] = await Promise.all([
-    db.$queryRaw<Policy[]>`select * from access_policy order by realm`,
+  const [rows, counts, events, failures, stats] = await Promise.all([
     db.$queryRaw<
-      Entry[]
-    >`select * from access_request where (${realm}='' or realm=${realm}) and (${state}='' or state=${state}) and (${id}='' or id::text=${id}) and concat(name,' ',email) ilike ${"%" + q + "%"} order by (state='pending') desc,changed desc,id limit 51 offset ${offset}`,
+      (Entry & { protected: boolean })[]
+    >`select r.*,exists(select 1 from "User" u where u."clerkId"=r.subject and u."authRealm"::text=r.realm and u."platformRole"='PLATFORM_ADMIN') as protected from access_request r where (${realm}='' or realm=${realm}) and (${state}='' or state=${state}) and (${id}='' or id::text=${id}) and concat(name,' ',email) ilike ${"%" + q + "%"} order by (state='pending') desc,changed desc,id limit 51 offset ${offset}`,
     db.$queryRaw<
       { state: string; n: number }[]
     >`select state,count(*)::int n from access_request where (${realm}='' or realm=${realm}) group by state`,
@@ -64,12 +63,51 @@ export default async function Access({
     "?" + new URLSearchParams({ realm, state, q, start: String(start) });
   return (
     <FormPage width="page" className="space-y-5">
-      <header>
-        <a className="fm-meta" href="/admin/platform">
-          ← Platform overview
-        </a>
-        <h1 className="fm-title">Access requests</h1>
-        <a className="fm-btn" href="/admin/platform/notifications">Email &amp; notifications</a>
+      <header className="fm-page-head">
+        <div>
+          <a className="fm-meta" href="/admin/platform">
+            ← Platform overview
+          </a>
+          <h1 className="fm-title fm-title--compact">Access requests</h1>
+        </div>
+        <div className="fm-set-actions">
+          <a className="fm-btn" href="/admin/platform/notifications">
+            Email &amp; notifications
+          </a>
+          <a
+            className="fm-btn"
+            href={
+              "/admin/platform/access/settings?app=" +
+              (realm === "substo" ? "substo" : "estio")
+            }
+          >
+            Access settings
+          </a>
+          <details>
+            <summary className="fm-btn fm-btn--primary cursor-pointer">
+              Invite someone
+            </summary>
+            <form action={invite} className="mt-2 flex flex-wrap gap-2 min-w-0">
+              <select
+                className={input}
+                aria-label="Application"
+                name="realm"
+                defaultValue={realm || "estio"}
+              >
+                <option>estio</option>
+                <option>substo</option>
+              </select>
+              <input
+                name="email"
+                type="email"
+                aria-label="Email"
+                required
+                className={input}
+              />
+              <button className="fm-btn">Send invitation</button>
+            </form>
+          </details>
+        </div>
       </header>
       {!ready() && (
         <p role="alert">
@@ -83,18 +121,7 @@ export default async function Access({
           automatically.
         </p>
       )}
-      <nav className="flex flex-wrap gap-2">
-        {counts.map((c) => (
-          <a
-            key={c.state}
-            className="fm-btn"
-            href={"?realm=" + encodeURIComponent(realm) + "&state=" + c.state}
-          >
-            {c.state} · {c.n}
-          </a>
-        ))}
-      </nav>
-      <form className="flex flex-wrap gap-2">
+      <Filters>
         <input
           className={input}
           name="q"
@@ -120,102 +147,177 @@ export default async function Access({
         >
           <option value="">All statuses</option>
           {states.map((s) => (
-            <option key={s}>{s}</option>
+            <option key={s} value={s}>
+              {statusNames[s]} ({counts.find((c) => c.state === s)?.n ?? 0})
+            </option>
           ))}
         </select>
-        <button className="fm-btn">Filter</button>
+        <button className="fm-btn">Search</button>
         <a className="fm-btn" href="/admin/platform/access">
           Clear
         </a>
-      </form>
-      <form id="bulk" action={decide}>
-        <Confirm
-          kind="invited"
-          label="Approve selected requests"
-          target="selection"
-        />
-      </form>
-      {!rows.length && <p>No matching accounts or requests.</p>}
-      {rows.slice(0, 50).map((r) => (
-        <article key={r.id} className="fm-panel grid gap-2 p-4 break-words">
-          <div className="flex flex-wrap items-center gap-3">
-            {["pending", "waitlisted"].includes(r.state) && (
-              <input
-                form="bulk"
-                type="checkbox"
-                name="entry"
-                value={r.id + ":" + r.version}
-                aria-label={"Select " + r.email}
-              />
-            )}
-            <strong className="break-all">
-              {r.name} · {r.email}
-            </strong>
-            <span className="fm-tag">{r.realm}</span>
-            <b>{r.state}</b>
-          </div>
-          <p className="fm-meta">
-            {date(r.created)} ·{" "}
-            {r.verified ? "Verified email" : "Verification not recorded"}{" "}
-            {r.expires ? " · Expires " + date(r.expires) : ""}
-          </p>
-          <details open={r.id === id || undefined}>
-            <summary className="cursor-pointer">Review and manage</summary>
-            {Object.entries(r.details).map(
-              ([k, v]) =>
-                v && (
-                  <p key={k}>
-                    {k} · {v}
-                  </p>
-                ),
-            )}
-            {r.id === id && actions(r.state).includes(params.choice) && (
-              <p>
-                Selected by email · {choices[params.choice]}. Confirm your
-                decision below.
-              </p>
-            )}
-            <form action={decide} className="my-3 grid gap-3">
-              <input
-                type="hidden"
-                name="entry"
-                value={r.id + ":" + r.version}
-              />
-              <label className="grid gap-1">
-                Question or private note
-                <textarea className={input} name="body" maxLength={1000} />
-              </label>
-              {r.state === "active" && (
-                <label>
-                  <input type="checkbox" name="notify" /> Email the account
-                  holder about suspension or revocation
-                </label>
-              )}
-              <div className="flex flex-wrap gap-2">
-                {actions(r.state).map((a) => (
-                  <Confirm
-                    key={a}
-                    kind={a}
-                    target={r.email}
-                    label={
-                      a === "invited" && r.state === "invited"
-                        ? "Resend invitation"
-                        : choices[a]
-                    }
-                  />
-                ))}
-              </div>
-            </form>
-            {history
-              .filter((e) => e.request === r.id)
-              .map((e) => (
-                <p className="fm-meta" key={e.id}>
-                  {date(e.created)} · {e.kind} · {e.by_name} {e.body}
-                </p>
-              ))}
-          </details>
-        </article>
-      ))}
+      </Filters>
+      <section
+        className="group fm-set-card !p-0 overflow-hidden"
+        aria-label="Accounts and requests"
+      >
+        <form
+          id="bulk"
+          action={decide}
+          className="hidden group-has-[:checked]:block p-3"
+        >
+          <Confirm
+            kind="invited"
+            label="Approve selected requests"
+            target="selection"
+          />
+        </form>
+        {!rows.length && (
+          <p className="fm-meta p-4">No matching accounts or requests.</p>
+        )}
+        <div className="divide-y">
+          {rows.slice(0, 50).map((r) => {
+            const linked = Boolean(r.subject);
+            const permitted = r.protected ? ["note"] : actions(r.state, linked);
+            const inline = linked
+              ? ["pending", "restored", "suspended", "revoked"]
+              : ["invited", "waitlisted", "declined"];
+            const label = (a: string) =>
+              a === "pending"
+                ? "Move to review"
+                : a === "restored" && r.state === "pending"
+                  ? "Approve access"
+                  : a === "invited" && r.state === "invited"
+                    ? "Resend invitation"
+                    : choices[a];
+            const entry = r.id + ":" + r.version;
+            return (
+              <article key={entry} className="px-4 py-3">
+                <div className="grid gap-3 lg:grid-cols-[minmax(0,1.3fr)_6rem_9rem_minmax(0,1.8fr)] lg:items-center">
+                  <div className="flex gap-3 items-center min-w-0">
+                    {!linked && ["pending", "waitlisted"].includes(r.state) && (
+                      <input
+                        form="bulk"
+                        type="checkbox"
+                        name="entry"
+                        value={entry}
+                        aria-label={"Select " + r.email}
+                      />
+                    )}
+                    <div className="min-w-0">
+                      <strong className="block text-sm break-words">
+                        {r.name || r.email}
+                      </strong>
+                      {r.name && (
+                        <div className="fm-meta break-all">{r.email}</div>
+                      )}
+                    </div>
+                  </div>
+                  <span className="fm-meta">
+                    {r.realm === "estio" ? "Estio" : "Substo"}
+                  </span>
+                  <div>
+                    <span
+                      className={
+                        r.state === "active" ? "fm-tag fm-tag--ok" : "fm-tag"
+                      }
+                    >
+                      {statusNames[r.state]}
+                    </span>
+                  </div>
+                  <form
+                    action={decide}
+                    className="flex flex-wrap gap-2 lg:justify-end"
+                  >
+                    <input type="hidden" name="entry" value={entry} />
+                    <input type="hidden" name="notify" disabled />
+                    {r.protected && (
+                      <span className="fm-meta">Platform administrator</span>
+                    )}
+                    {permitted
+                      .filter((a) => inline.includes(a))
+                      .map((a) => (
+                        <Confirm
+                          key={a}
+                          kind={a}
+                          target={r.email}
+                          label={label(a)}
+                        />
+                      ))}
+                  </form>
+                </div>
+                <details open={r.id === id || undefined} className="mt-1">
+                  <summary className="fm-meta cursor-pointer">
+                    Details, more actions &amp; history
+                  </summary>
+                  <div className="mt-3 grid gap-2 text-sm break-words">
+                    <p className="fm-meta">
+                      {date(r.created)} ·{" "}
+                      {r.verified
+                        ? "Verified email"
+                        : "Verification not recorded"}
+                      {r.expires ? " · Expires " + date(r.expires) : ""}
+                    </p>
+                    {Object.entries(r.details).map(
+                      ([k, v]) =>
+                        v && (
+                          <p key={k}>
+                            {k} · {v}
+                          </p>
+                        ),
+                    )}
+                    <form action={decide} className="grid gap-2">
+                      <input type="hidden" name="entry" value={entry} />
+                      <textarea
+                        className={input}
+                        aria-label="Question or private note"
+                        placeholder={
+                          permitted.includes("question")
+                            ? "Question or private note"
+                            : "Private note"
+                        }
+                        name="body"
+                        maxLength={1000}
+                      />
+                      <div className="flex flex-wrap gap-2">
+                        {permitted
+                          .filter((a) => !inline.includes(a))
+                          .map((a) =>
+                            a === "note" ? (
+                              <button
+                                className="fm-btn"
+                                key={a}
+                                name="decision"
+                                value="note"
+                              >
+                                Save private note
+                              </button>
+                            ) : (
+                              <Confirm
+                                key={a}
+                                kind={a}
+                                target={r.email}
+                                label={label(a)}
+                              />
+                            ),
+                          )}
+                      </div>
+                    </form>
+                    {history
+                      .filter((e) => e.request === r.id)
+                      .map((e) => (
+                        <p className="fm-meta" key={e.id}>
+                          {date(e.created)} · {eventNames[e.kind] || e.kind} ·{" "}
+                          {e.by_name} {e.body}
+                        </p>
+                      ))}
+                  </div>
+                </details>
+              </article>
+            );
+          })}
+        </div>
+      </section>
       <div className="flex gap-3">
         {offset > 0 && <a href={link(offset - 50)}>Previous</a>}
         {rows.length > 50 && <a href={link(offset + 50)}>Next</a>}
@@ -243,63 +345,6 @@ export default async function Access({
           <p>No recent requests.</p>
         )}
       </details>
-      <details>
-        <summary>Invite someone</summary>
-        <form action={invite} className="flex flex-wrap gap-2">
-          <select className={input} aria-label="Application" name="realm">
-            <option>estio</option>
-            <option>substo</option>
-          </select>
-          <input
-            name="email"
-            type="email"
-            aria-label="Email"
-            required
-            className={input}
-          />
-          <button className="fm-btn">Send invitation</button>
-        </form>
-      </details>
-      {policies.map((p) => (
-        <details key={p.realm} id={p.realm}>
-          <summary>
-            {p.realm} · {labels[p.mode]}
-          </summary>
-          <form action={settings} className="grid gap-3 py-3">
-            <input type="hidden" name="realm" value={p.realm} />
-            <select
-              name="mode"
-              aria-label="Registration"
-              className={input}
-              defaultValue={p.mode}
-            >
-              {modes.map((m) => (
-                <option key={m} value={m}>
-                  {labels[m]}
-                </option>
-              ))}
-            </select>
-            <p>
-              Daily email summary for selected events. All other events send
-              immediately.
-            </p>
-            <div className="flex flex-wrap gap-3">
-              {notices.map((n) => (
-                <label key={n}>
-                  <input
-                    type="checkbox"
-                    name="digest"
-                    value={n}
-                    defaultChecked={p.digest.includes(n)}
-                  />{" "}
-                  {n}
-                </label>
-              ))}
-            </div>
-            <button className="fm-btn">Save {p.realm} settings</button>
-          </form>
-        </details>
-      ))}
     </FormPage>
   );
 }

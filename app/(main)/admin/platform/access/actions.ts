@@ -64,7 +64,7 @@ export async function decide(data: FormData) {
       if (
         !r ||
         r.version !== Number(version) ||
-        !actions(r.state).includes(kind)
+        !actions(r.state, Boolean(r.subject)).includes(kind)
       )
         throw Error("Request changed. Refresh before deciding.");
       if (
@@ -93,9 +93,11 @@ export async function decide(data: FormData) {
         kind,
         actor,
         body,
-        !["suspended", "revoked"].includes(kind) || data.has("notify"),
+        kind === "pending" && r.subject
+          ? false
+          : !["suspended", "revoked"].includes(kind) || data.has("notify"),
       );
-      if (["suspended", "revoked"].includes(kind))
+      if (r.subject && ["pending", "suspended", "revoked"].includes(kind))
         await tx.$executeRaw`insert into access_delivery(event,audience) values(${event}::uuid,'sessions')`;
     }
   });

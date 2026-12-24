@@ -45,7 +45,23 @@ export const choices: Record<string, string> = {
   restored: "Restore access",
   note: "Private note",
 };
-export function actions(state: State) {
+export function actions(state: State, linked = false) {
+  if (linked) {
+    if (state === "active") return ["pending", "suspended", "revoked", "note"];
+    if (state === "pending")
+      return [
+        "restored",
+        "waitlisted",
+        "question",
+        "declined",
+        "suspended",
+        "revoked",
+        "note",
+      ];
+    return ["pending", "restored", "suspended", "revoked", "note"].filter(
+      (action) => action !== state,
+    );
+  }
   if (state === "active") return ["suspended", "revoked", "note"];
   if (state === "suspended" || state === "revoked") return ["restored", "note"];
   if (state === "blocked") return ["pending", "note"];
@@ -69,3 +85,32 @@ export function admit(
   if (state) return false;
   return team ? mode !== "closed" : mode === "open";
 }
+
+export const eventNames: Record<string, string> = {
+  pending: "Pending review",
+  waitlisted: "Waitlisted",
+  question: "Information requested",
+  reply: "Applicant reply",
+  invited: "Invitation issued",
+  expired: "Invitation expired",
+  declined: "Declined",
+  blocked: "Blocked",
+  active: "Account activated",
+  suspended: "Suspended",
+  revoked: "Access revoked",
+  restored: "Access restored",
+  mode: "Registration settings changed",
+};
+
+export const statusNames: Record<State, string> = {
+  pending: "Pending review",
+  active: "Active",
+  suspended: "Suspended",
+  revoked: "Revoked",
+  blocked: "Blocked",
+  declined: "Declined",
+  waitlisted: "Waitlisted",
+  invited: "Invited",
+  expired: "Expired",
+  question: "Awaiting reply",
+};
