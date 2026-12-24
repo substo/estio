@@ -1,7 +1,7 @@
 "use client";
 import type {TrackedThread} from "@/lib/build/tracked-threads";
 
-export function ThreadKnowledge({item,busy,retry,newer}:{item:TrackedThread;busy:boolean;retry:()=>void;newer:boolean}){
+export function ThreadKnowledge({item,busy,retry,newer,findKnowledge}:{findKnowledge?:(text:string)=>void;item:TrackedThread;busy:boolean;retry:()=>void;newer:boolean}){
   const {knowledge:k,snapshot:s}=item;
   const live=s && (s.pending || s.waiting || s.background || s.status!=="completed");
   const stale=!!k && (!s || k.runs!==s.runs || newer);
@@ -22,6 +22,9 @@ export function ThreadKnowledge({item,busy,retry,newer}:{item:TrackedThread;busy
         <h3 className="text-sm font-semibold">Original goal</h3>
         <p className="text-base leading-relaxed">{k.intent.text}</p>
         <p className="text-xs text-form-muted">Message #{k.intent.position} · {k.ownerMessages-1} {k.ownerMessages===2?"follow-up":"follow-ups"} · {k.messages} messages</p>
+        {findKnowledge && s && !live && !stale && !item.requested && !item.analysis &&
+          <button type="button" className="py-1 text-sm font-medium text-form-accent underline"
+            onClick={()=>findKnowledge(s.title)}>Find related decisions in Product</button>}
       </div>
       <div className="grid gap-4 md:grid-cols-2">
         <div className={card}>

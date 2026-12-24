@@ -13,6 +13,7 @@ const selected = {threadId:uuid, revision:uuid};
 export const trackingRequest = z.object({
   action:z.literal("tracked"),
   command:z.discriminatedUnion("kind",[
+    z.object({kind:z.literal("recall"),app:z.enum(["estio","substo"]).optional()}).strict(),
     z.object({kind:z.literal("list")}).strict(),
     z.object({kind:z.literal("add"),threadId:uuid,app:edition}).strict(),
     z.object({kind:z.literal("analyze"),...selected}).strict(),

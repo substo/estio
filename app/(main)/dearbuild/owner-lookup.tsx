@@ -22,6 +22,7 @@ import type { ChatSummary } from "./owner-chat-session";
 import { OwnerChat } from "./owner-chat";
 import { OwnerDashboardShell, ownerEditions, type OwnerView } from "./owner-dashboard-shell";
 import { PlaybookSource } from "./playbook-source";
+import { ThreadRecall } from "./thread-recall";
 import { OwnerPanels } from "./owner-panels";
 import { OwnerProductMap } from "./owner-product-map";
 import { ArchitectureView } from "./architecture-view";
@@ -146,6 +147,7 @@ export function OwnerLookupView({ initial, atlas, libraryLinks, pilotSetup, prod
   const mapReady = !reload || reload === "done";
   const query = lookupQuery(input);
   const name = query && "alias" in query ? nameText(query.alias) : "";
+  const historyQuery = name || (!query && !/^(?:#|\/|\w+:\/\/)/.test(input.trim()) ? input.trim() : "");
   const listed = products.filter(item => visibleIn(item, app)).map(item => ({
     item, nameMatch: !!name && nameText(item.name).includes(name),
   }));
@@ -307,7 +309,14 @@ export function OwnerLookupView({ initial, atlas, libraryLinks, pilotSetup, prod
   return <OwnerDashboardShell taskAttention={taskAttention} view={view} setView={navigate} app={app} setApp={filter}>
     <div className={view === "home" ? "grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(21rem,1fr)] lg:gap-6" : "contents"}>
       <div ref={composer} hidden={!chatVisible} className="min-w-0 empty:hidden">
-        <OwnerChat planning={planning?.offer} recheckPlanning={recheckPlanning} cancelPlanning={()=>setPlanning(undefined)} visible={chatVisible} onAttention={setTaskAttention} onAvailable={setChatAccess} refreshingProduct={reload}
+        <OwnerChat findKnowledge={text=>{
+          clear();
+          setInvalidLink(false);
+          setProduct(undefined);
+          setInput(text);
+          navigate("product");
+          requestAnimationFrame(()=>searchField.current?.focus());
+        }} planning={planning?.offer} recheckPlanning={recheckPlanning} cancelPlanning={()=>setPlanning(undefined)} visible={chatVisible} onAttention={setTaskAttention} onAvailable={setChatAccess} refreshingProduct={reload}
           attentionHost={attentionHost} ruleRecorded={mapReady ? refreshRules : undefined}
           openProduct={mapReady ? (item, edition) => {
             filter(edition);
@@ -398,7 +407,7 @@ export function OwnerLookupView({ initial, atlas, libraryLinks, pilotSetup, prod
               session={{disabled:false, canRequest:() => !isDenied(), request: productMemory}} />}
           {view === "product" && mapReady && (products.length > 0 || draft) &&
             <FormButton size="sm" variant="ghost" onClick={() => previewRegion.current?.focus()}>Go to guidance preview</FormButton>}
-          {mapReady && products.length > 0 && <form className="flex w-full min-w-0 items-center gap-2 sm:w-auto"
+          {mapReady && (products.length > 0 || chatAccess?.snapshot.routes) && <form className="flex w-full min-w-0 items-center gap-2 sm:w-auto"
             role="search" aria-label="Product" onSubmit={event => {
               event.preventDefault();
               submit();
@@ -406,7 +415,7 @@ export function OwnerLookupView({ initial, atlas, libraryLinks, pilotSetup, prod
             <label className="relative min-w-0 flex-1">
               <span className="sr-only">Name, alias or subject link</span>
               <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-form-muted" aria-hidden="true" />
-              <input type="search" ref={searchField} placeholder="Name, alias or subject link"
+              <input type="search" ref={searchField} placeholder={chatAccess?.snapshot.routes ? "Search products and decisions" : "Name, alias or subject link"}
                 className="fm-field block min-h-11 w-full !rounded-lg !pl-9 text-sm sm:w-64" value={input} onChange={event => {
                   clear();
                   setInvalidLink(false);
@@ -422,6 +431,9 @@ export function OwnerLookupView({ initial, atlas, libraryLinks, pilotSetup, prod
           <FormButton size="sm" onClick={() => void refresh()}>Retry Product refresh</FormButton>
         </>}
         {reload === "done" && <p role="status">Product refreshed. Select the current record to check its guidance.</p>}
+        {mapReady && mapVisible && chatAccess?.snapshot.routes && (historyQuery || (view==="product" && product)) &&
+          <ThreadRecall key={!historyQuery ? selectionEdition ?? app : app} app={historyQuery ? app : selectionEdition ?? app}
+            query={historyQuery} product={!historyQuery ? product?.name : undefined}/>}
         {invalidLink && <p role="alert">Enter a product name, alias or link that begins with #!subject/.</p>}
         {result?.status === "loading" && <p role="status">Finding product…</p>}
         {result?.status === "error" && <p role="alert">Couldn’t find a confirmed product for this link. Check the entry and try again.</p>}

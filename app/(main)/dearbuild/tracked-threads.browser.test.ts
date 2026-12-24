@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { defaults } from "@/lib/build/chat-task";
 import { taskWorkspace } from "./owner-task.test.fixture";
 import { inspectTrackedThread } from "../../../scripts/build/tracked-threads";
 import { parseThreadLink, trackingHeader, trackingList } from "@/lib/build/tracked-threads";
@@ -48,7 +49,7 @@ test("the Mac reads the exact T3 HTTPS thread link and rejects lookalikes",async
 
 const bin=process.env.DEARBUILD_TEST_PG_BIN;
 test("track outside work, verify receipt, save a blocker and draft a separate Review plan", {skip:!bin,timeout:65000},async t=>{
-  const {post,relay,session,poll,sql,secret}=await taskWorkspace(t,bin!);
+  const {post,relay,session,poll,sql,secret,plannerModel}=await taskWorkspace(t,bin!);
   const {libraryDraftOwner}=await import("@/lib/build/library-draft-owner");
   assert.equal(await libraryDraftOwner("clerk"),true);
   assert.equal(await libraryDraftOwner("other"),false);
@@ -132,6 +133,49 @@ test("track outside work, verify receipt, save a blocker and draft a separate Re
   assert.equal(again.inspect,threadId);
   assert.deepEqual(await relay({...receipt,...again,snapshot:{...receipt.snapshot,settled:true}}),{ok:true});
   assert.equal(await inspect(true),null,"settlement alone must not trigger analysis");
+  const {page:phone}=await session(390);
+  phone.setDefaultTimeout(7500);
+  const click=(name:string)=>phone.getByRole("button",{name,exact:true}).click();
+  await click("Work");
+  await phone.getByRole("button").filter({hasText:"Review navigation"}).click();
+  await click("Find related decisions in Product");
+  const search=phone.getByRole("searchbox",{name:"Name, alias or subject link"});
+  const found=phone.getByRole("region",{name:"Thread knowledge"});
+  await found.getByText("Make navigation consistent").waitFor();
+  await found.getByText("Keep breadcrumbs").waitFor();
+  await search.fill("unrelated");
+  await found.waitFor({state:"detached"});
+  await search.fill("breadcrumbs");
+  await found.getByText("Keep breadcrumbs").waitFor();
+  await found.getByText("Help visitors go back").waitFor();
+  assert.match(await found.getByRole("link").innerText(),/Message #12/);
+  assert.ok(await phone.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await click("Home");
+  await phone.getByLabel("Chat edition").selectOption("estio");
+  await phone.getByLabel("Task mode").selectOption("ask");
+  await phone.getByRole("textbox",{name:"Question",exact:true}).fill("Why keep breadcrumbs?");
+  await phone.getByText(/Related thread history ·/).waitFor();
+  const sent=phone.waitForResponse(r=>r.request().postDataJSON()?.action==="send");
+  await click("Send question");
+  assert.equal((await sent).status(),200);
+  const delivered=async(thread:string)=>{
+    const {id,claim}=await relay(poll);
+    const ticket={id,claim,thread};
+    const {prompt}=await relay({...ticket,action:"release"});
+    assert.match(prompt,/Keep breadcrumbs/);
+    assert.match(prompt,/Help visitors go back/);
+    assert.match(prompt,/"position":12/);
+    assert.doesNotMatch(prompt,/Check layout on phones/);
+    return ticket;
+  };
+  const ask=await delivered("ask-recall");
+  await relay({...ask,action:"finish",run:"run-recall",answer:"See the navigation source."});
+  await phone.close();
+  const options={execution:"adaptive",mode:"review",models:defaults,push:false};
+  const plan={action:"send",threadId:randomUUID(),turnId:randomUUID(),previous:null,model:plannerModel,app:"estio",
+    product:null,question:"Improve breadcrumbs on phones",task:{stage:"plan",planner:true,options}};
+  assert.equal((await post(plan,"v2")).status,200);
+  await delivered("plan-recall");
   const metadata=async(runs:number,status:string)=>{
     const revision=(await read())[0].revision;
     assert.equal((await track({kind:"refresh",threadId,revision})).status,200);
@@ -140,7 +184,11 @@ test("track outside work, verify receipt, save a blocker and draft a separate Re
     assert.deepEqual(await relay({...receipt,...next,snapshot}),{ok:true});
     return snapshot;
   };
+  const recall=async()=>await (await track({kind:"recall",app:"estio"})).json();
+  assert.equal((await recall()).length,1);
+  assert.ok(!JSON.stringify(await recall()).includes("Check layout on phones"));
   await metadata(5,"running");
+  assert.deepEqual(await recall(),[]);
   assert.equal(await inspect(true),null,"no analysis mid-run");
   const latest=await metadata(5,"completed");
   const update=await inspect(true);
@@ -152,10 +200,12 @@ test("track outside work, verify receipt, save a blocker and draft a separate Re
   assert.equal((await read())[0].note,"Check layout on phones");
   assert.equal(await inspect(true),null);
   const last=await metadata(6,"completed");
+  assert.deepEqual(await recall(),[]);
   const interrupted=await inspect(true);
   assert.deepEqual(await relay({...receipt,...interrupted,snapshot:last}),{ok:true});
   assert.equal((await read())[0].analysis,"failed");
   assert.equal((await read())[0].knowledge?.runs,5);
+  assert.deepEqual(await recall(),[]);
   assert.equal(await inspect(true),null,"do not repeat lost analysis");
   assert.equal((await track({kind:"analyze",threadId,revision:(await read())[0].revision})).status,200);
   const retry=await inspect(true);
@@ -164,4 +214,5 @@ test("track outside work, verify receipt, save a blocker and draft a separate Re
   assert.equal(await libraryDraftOwner("clerk"),false);
   assert.equal(await relay({...receipt,...retry,snapshot:last,knowledge:{...updated,runs:6,updated:last.updated}}),null);
   assert.equal((await track({kind:"list"})).status,403);
+  assert.equal((await track({kind:"recall"})).status,403);
 });

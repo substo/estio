@@ -8,13 +8,13 @@ import {ThreadCenter} from "./thread-center";
 import { useBuildRequests } from "./access-boundary";
 
 type Edition="estio"|"substo";
-type Props={rows:WorkRow[];toolbar:ReactNode;resume:(id:string,summary:{title:string;app:Edition;updated:string})=>void;onSync:()=>void;app?:Edition; draftBusy:boolean; prepare:(app:Edition,goal:string)=>void};
+type Props={findKnowledge?:(text:string)=>void;rows:WorkRow[];toolbar:ReactNode;resume:(id:string,summary:{title:string;app:Edition;updated:string})=>void;onSync:()=>void;app?:Edition; draftBusy:boolean; prepare:(app:Edition,goal:string)=>void};
 const button="rounded-full bg-form-soft px-3 py-2 text-sm font-medium disabled:opacity-50";
 const field="min-w-0 rounded-xl bg-form-soft px-3 py-2 text-sm";
 const outcomes={open:"Open",blocked:"Blocked",review:"Review",done:"Done"};
 const waiting=(row:TrackedThread)=>row.requested && Date.now()-Date.parse(row.requested)<(row.analysis==="queued"?180000:60000);
 
-export function TrackedThreads({app,prepare,draftBusy,resume,onSync,rows:tasks,toolbar}:Props) {
+export function TrackedThreads({findKnowledge,app,prepare,draftBusy,resume,onSync,rows:tasks,toolbar}:Props) {
   const {denyAccess,isDenied}=useBuildRequests();
   const [rows,setRows]=useState<TrackedThread[]>([]);
   const [value,setValue]=useState("");
@@ -78,13 +78,13 @@ export function TrackedThreads({app,prepare,draftBusy,resume,onSync,rows:tasks,t
   return <ThreadCenter edition={app} tracked={rows} busy={busy} resume={resume} tasks={tasks}
     details={(item,newer)=><>
       {error && <span role="alert">{error}</span>}
-      <ExternalTask key={item.threadId} {...{item,read,busy,draftBusy,prepare,app,newer}}/>
+      <ExternalTask findKnowledge={findKnowledge} key={item.threadId} {...{item,read,busy,draftBusy,prepare,app,newer}}/>
     </>}
     toolbar={<>{toolbar}{manual}{error && <span role="alert">{error}</span>}</>}
     refresh={()=>{void read({kind:"list"});onSync();}}/>;
 }
 
-function ExternalTask({item,read,busy,draftBusy,prepare,app,newer}:Pick<Props,"prepare"|"draftBusy"|"app"> & {
+function ExternalTask({findKnowledge,item,read,busy,draftBusy,prepare,app,newer}:Pick<Props,"findKnowledge"|"prepare"|"draftBusy"|"app"> & {
   newer:boolean;item:TrackedThread;read:(command:TrackCommand)=>Promise<boolean|undefined>;busy:boolean
 }) {
   const {threadId,revision,snapshot:s}=item;
@@ -127,7 +127,7 @@ function ExternalTask({item,read,busy,draftBusy,prepare,app,newer}:Pick<Props,"p
       <span>T3 Code</span><span>{item.app==="project"?"Project":item.app==="estio"?"Estio":"Substo"} · {outcomes[item.outcome]}</span>
     </div>
     <p role="status">{item.analysis==="queued"?null:checking?"Checking with the Mac…":item.requested?"Check timed out. Check the Mac connection.":!s?"Thread unavailable. Check the ID and project.":null}</p>
-    <ThreadKnowledge item={item} newer={newer} busy={busy||!!checking||!!editing}
+    <ThreadKnowledge findKnowledge={findKnowledge} item={item} newer={newer} busy={busy||!!checking||!!editing}
       retry={()=>void read({kind:"analyze",threadId,revision})}/>
     {s && <>
       <h3 className="pt-4 font-semibold">Task status</h3>

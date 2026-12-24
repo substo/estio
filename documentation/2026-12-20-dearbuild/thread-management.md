@@ -46,3 +46,14 @@ Apply `20261224180000_dearbuild_thread_knowledge` after the project thread migra
 Apply the project thread migration after BuildThreadSync. It permits project scope on tracked rows and stores ignored IDs. No additional Mac installation is needed for a relay that supports thread sync. Keep the project-aware reader on rollback once shared rows exist. An older edition-only reader cannot parse project rows. Preserve notes and removal preferences.
 
 The phone and desktop fixtures use real handlers with disposable PostgreSQL and simulated authorization. The earlier live settlement test used the signed-in Work panel before the layout change.
+
+## Find past decisions in Product and Ask AI
+
+Search **Product** for a topic, provider or decision. You can also select **Find related decisions in Product** in Work. An exact title search includes the thread's goal, decisions, reasons and progress. Matching titles do not merge records. Each result links to the original conversation and gives the message position. These private results leave the confirmed catalog and approved Playbook unchanged.
+
+Start a question or plan in DearBuild. Expand **Related thread history** to inspect possible sources. Search and preview run locally on the owner's eligible summaries. The draft stays in the browser until you send it. At delivery, the server checks the owner, account, project and edition again. It selects relevant evidence from the latest completed analysis. No additional model runs for retrieval.
+
+- Each new Ask AI question or plan in a fresh conversation can receive up to six excerpts within 3,200 characters. Approved guidance and the owner request take priority. Delivery can omit preview items if the evidence changes or space runs out.
+- Matches use words, common variants and selected feature names. Details omitted during analysis cannot be found through this search. Progress describes a report. It does not confirm deployment.
+- Project summaries can appear in either edition. Edition-specific records stay in that edition. Pending checks, incomplete runs and failed analyses cannot supply context. Removing a tracked thread removes it from future reads. Earlier delivered prompts remain in T3.
+- This covers analyzed T3 imports and new requests through DearBuild. Starting directly in T3 bypasses DearBuild's first prompt. Follow-ups keep their existing conversation. Reopen Product for a fresh read after a new analysis.

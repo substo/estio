@@ -1,7 +1,9 @@
 import "server-only";
 import { Prisma } from "@prisma/client";
 import { randomUUID } from "node:crypto";
-import { trackingList, type TrackCommand, type trackResult } from "./tracked-threads";
+import { recallSources } from "./thread-recall";
+import { threadSnapshot, trackingList, type TrackCommand, type trackResult } from "./tracked-threads";
+import { threadKnowledge } from "./thread-knowledge";
 import type { z } from "zod";
 
 type Tx=Prisma.TransactionClient;
@@ -16,7 +18,34 @@ const ready=Prisma.sql`snapshot->>'status'='completed' AND snapshot->>'runs'<>'0
   AND coalesce(snapshot->>'background','0')='0'
   AND knowledge->>'runs' IS DISTINCT FROM snapshot->>'runs'`;
 
+// Read the latest completed analysis at use time. Pending refreshes and
+// failed analyses retain their previous summary in Work only.
+export async function readRecall(tx:Tx,o:Owner,app?:"estio"|"substo") {
+  // A rolling upgrade can still have the older chat-only schema.
+  const [schema]=await tx.$queryRaw<{ready:boolean}[]>`SELECT EXISTS (
+    SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('"BuildTrackedThread"')
+    AND attname='knowledge' AND NOT attisdropped) AS ready`;
+  if(!schema.ready) return [];
+  const rows=await tx.$queryRaw<{threadId:string;app:string;snapshot:unknown;knowledge:unknown}[]>`
+    SELECT "threadId",app,snapshot,knowledge FROM "BuildTrackedThread"
+    WHERE ${scope(o)} AND "accountVersion"=${o.accountVersion} AND requested IS NULL
+      AND analysis IS NULL AND knowledge IS NOT NULL AND snapshot IS NOT NULL
+      ${app?Prisma.sql`AND app IN ('project',${app})`:Prisma.empty}
+    ORDER BY knowledge->>'analyzed' DESC,"threadId" LIMIT 50`;
+  return rows.flatMap(row=>{
+    const s=threadSnapshot.safeParse(row.snapshot).data;
+    const k=threadKnowledge.safeParse(row.knowledge).data;
+    if(!s || !k || s.status!=="completed" || s.waiting || s.background || s.pending || s.runs!==k.runs) return [];
+    const source=recallSources.element.safeParse({
+      threadId:row.threadId,app:row.app,title:s.title,environment:s.environment,
+      intent:k.intent,decisions:k.decisions,stages:k.stages,partial:k.partial,analyzed:k.analyzed
+    });
+    return source.success ? [source.data] : [];
+  });
+}
+
 export async function trackedWork(tx:Tx,o:Owner,command:TrackCommand) {
+  if(command.kind==="recall") return readRecall(tx,o,command.app);
   if(command.kind==="add") {
     await tx.$executeRaw`SELECT 1 FROM "BuildThreadSync" WHERE ${scope(o)} FOR UPDATE`;
     // Limit this owner only. A second click cannot overwrite a decision or create a second task.
