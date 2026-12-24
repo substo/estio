@@ -4,26 +4,35 @@ import { clerk, record, type Entry, type Realm } from "./store";
 export const site = (realm: Realm) =>
   realm === "estio" ? "https://estio.co" : "https://substo.com";
 export const review = "https://estio.co/admin/platform/access";
+const accessSender = {
+  estio: "Estio <notifications@estio.co>",
+  substo: "Substo <notifications@substo.com>",
+} satisfies Record<Realm, string>;
+
 const mailConfig = () => ({
   region: process.env.ACCESS_SES_REGION?.trim(),
-  from: process.env.ACCESS_MAIL_FROM?.trim(),
   owner: process.env.ACCESS_OWNER_EMAIL?.trim().toLowerCase(),
 });
 
 export function ready() {
-  const { region, from, owner } = mailConfig();
-  return Boolean(region && from && owner);
+  const { region, owner } = mailConfig();
+  return Boolean(region && owner);
 }
 
 let ses: SESv2Client | undefined;
 
-export async function send(to: string, subject: string, text: string) {
-  const { region, from } = mailConfig();
-  if (!region || !from) throw Error("Access email unavailable");
+export async function send(
+  realm: Realm,
+  to: string,
+  subject: string,
+  text: string,
+) {
+  const { region } = mailConfig();
+  if (!region) throw Error("Access email unavailable");
   ses ??= new SESv2Client({ region, maxAttempts: 1 });
   await ses.send(
     new SendEmailCommand({
-      FromEmailAddress: from,
+      FromEmailAddress: accessSender[realm],
       Destination: { ToAddresses: [to] },
       Content: {
         Simple: {
@@ -103,6 +112,7 @@ async function deliver(j: Job) {
   }
   if ((kind === "restored" ? "active" : kind) !== j.state) return;
   await send(
+    realm,
     email,
     realm + " · " + kind,
     [
@@ -135,9 +145,12 @@ export async function sweep() {
  select c.event,c.audience,c.attempts,e.realm,e.request,e.kind,e.body,e.created,r.email,r.subject,r.state,r.changed=e.created as current from claimed c join access_event e on e.id=c.event left join access_request r on r.id=e.request order by e.created`;
   const finish = async (j: Job) =>
     db.$executeRaw`update access_delivery set sent=now() where event=${j.event}::uuid and audience=${j.audience}`;
-  const owners = jobs.filter((j) => j.audience === "owner");
   let failed = 0;
-  if (owners.length)
+  for (const realm of ["estio", "substo"] as const) {
+    const owners = jobs.filter(
+      (job) => job.audience === "owner" && job.realm === realm,
+    );
+    if (!owners.length) continue;
     try {
       const { owner } = mailConfig();
       if (
@@ -182,16 +195,18 @@ export async function sweep() {
         )
         .join("\n\n");
       await send(
+        realm,
         owner,
         owners.length === 1
           ? owners[0].realm + " · " + owners[0].kind
-          : "Platform access · " + owners.length + " updates",
+          : realm + " · " + owners.length + " access updates",
         body,
       );
       await Promise.all(owners.map(finish));
     } catch {
       failed += owners.length;
     }
+  }
   for (const j of jobs.filter((j) => j.audience !== "owner"))
     try {
       await deliver(j);

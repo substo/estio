@@ -15,9 +15,9 @@ test("isolated PostgreSQL access and delivery", async (t) => {
   await db.$executeRaw`insert into access_request(realm,email,state,expires) values('estio','expired@example.org','invited',now()-interval '1 minute')`;
   await db.$transaction(async (tx) => {
     await record(tx, "estio", null, "mode");
+    await record(tx, "substo", null, "mode");
   });
   process.env.ACCESS_SES_REGION = "eu-west-1";
-  process.env.ACCESS_MAIL_FROM = "notifications@notify.example.org";
   process.env.ACCESS_OWNER_EMAIL = "test@example.org";
   const sent: SendEmailCommand["input"][] = [];
   let unavailable = true;
@@ -30,13 +30,15 @@ test("isolated PostgreSQL access and delivery", async (t) => {
       return { MessageId: "fixture" };
     },
   );
-  assert.deepEqual(await sweep(), { checked: 3, failed: 3 });
+  assert.deepEqual(await sweep(), { checked: 4, failed: 4 });
   await db.$executeRaw`update access_delivery set due=now() where sent is null`;
   unavailable = false;
-  assert.deepEqual(await sweep(), { checked: 3, failed: 0 });
-  assert.equal(sent[0].FromEmailAddress, "notifications@notify.example.org");
+  assert.deepEqual(await sweep(), { checked: 4, failed: 0 });
+  assert.equal(sent[0].FromEmailAddress, "Estio <notifications@estio.co>");
   assert.deepEqual(sent[0].Destination?.ToAddresses, ["test@example.org"]);
-  assert.equal(sent.length, 2);
+  assert.equal(sent[1].FromEmailAddress, "Substo <notifications@substo.com>");
+  assert.deepEqual(sent[1].Destination?.ToAddresses, ["test@example.org"]);
+  assert.equal(sent.length, 3);
   assert.deepEqual(await sweep(), { checked: 0, failed: 0 });
   await db.$disconnect();
 });

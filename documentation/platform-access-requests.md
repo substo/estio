@@ -13,7 +13,7 @@ Each app starts in **Approval required**. The first request needs a one-use emai
 
 ## Release requirements
 
-1. Configure `ACCESS_SES_REGION=eu-west-1`, `ACCESS_MAIL_FROM=notifications@notify.substo.com` and `ACCESS_OWNER_EMAIL=martin@substo.com`. Give the app private AWS credentials limited to `ses:SendEmail` from the verified identity. Keep both Clerk applications configured for new-user invitations. The owner address must match an Estio platform administrator.
+1. Configure `ACCESS_SES_REGION=eu-west-1` and `ACCESS_OWNER_EMAIL=martin@substo.com`. Give the app private AWS credentials limited to `ses:SendEmail` from `notifications@estio.co` and `notifications@substo.com`. Each app uses its own sender for applicant and owner emails. Keep both Clerk applications configured for new-user invitations. The owner address must match an Estio platform administrator.
 2. Apply the migration through the canonical release workflow. The Node middleware needs the application database. Check both first-party host lists. Keep tenant contact registration separate.
 3. Install the minute schedule with `bash scripts/install-cron.sh --access-mail-only` on the server. It uses the serving symlink and the existing cron credential. The queue retries failed work after five minutes. Daily selections become eligible at the next database midnight. Large summaries can arrive in batches. SES does not provide an idempotency key for this operation. An ambiguous delivery timeout can cause a repeat email.
 4. Verify one applicant per app with controlled mailboxes. Check request, waitlist, follow-up, approval, activation, suspension, session revocation and restoration. Check a tenant lead and team invitation separately. Confirm the public builder links point to `/sign-up`.
