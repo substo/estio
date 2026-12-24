@@ -53,6 +53,7 @@ test("track outside work, verify receipt, save a blocker and draft a separate Re
   assert.equal(await libraryDraftOwner("clerk"),true);
   assert.equal(await libraryDraftOwner("other"),false);
   sql("-f","prisma/migrations/20261224090000_dearbuild_tracked_threads/migration.sql");
+  sql("-f","prisma/migrations/20261224150000_dearbuild_thread_sync/migration.sql");
   const {POST}=await import("../../api/build/chat-relay/route");
   const inspect=async()=>await (await POST(new Request("https://estio.co/api/build/chat-relay",{
     method:"POST",headers:{host:"estio.co",authorization:"Bearer "+secret,"content-type":"application/json",[trackingHeader]:"v1"},

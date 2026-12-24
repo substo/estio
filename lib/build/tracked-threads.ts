@@ -38,7 +38,8 @@ export const trackTicket = z.object({inspect:uuid,claim:uuid}).strict();
 export const trackResult = trackTicket.extend({action:z.literal("tracked-result"),snapshot:threadSnapshot.nullable()}).strict();
 export function parseThreadLink(input:string) {
   const raw=/^\[.*\]\((t3-thread:\/\/[^()]+)\)$/.exec(input)?.[1] ?? input;
-  const match=/^t3-thread:\/\/v2\/([a-f0-9-]+)\/([a-f0-9-]+)$/.exec(raw);
+  const canonical=raw.replace(/^https:\/\/app\.t3\.codes\/threads\//, "t3-thread://v2/");
+  const match=/^t3-thread:\/\/v2\/([a-f0-9-]+)\/([a-f0-9-]+)$/.exec(canonical);
   if (!match || !uuid.safeParse(match[1]).success || !uuid.safeParse(match[2]).success) return;
   return {environment:match[1],threadId:match[2]};
 }

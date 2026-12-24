@@ -1,4 +1,6 @@
 import "server-only";
+import {syncOwner,syncPoll} from "./thread-sync-store";
+import type {SyncCommand} from "./thread-sync";
 import { trackedPoll, trackedWork } from "./tracked-store";
 import type { TrackCommand } from "./tracked-threads";
 import { inquiryAnswers, validAnswers, type InquiryView } from "./chat-inquiry";
@@ -116,6 +118,7 @@ function taskStatus(value: Turn["workflow"], status: string, wasPublished?: (com
   if (status === "uncertain" && w.stage === "ship")
     return attention(w.head && wasPublished?.(w.head) ? "Commit published · Request unconfirmed" : "Release request unconfirmed");
   if (status === "uncertain" && w.stage === "push") return attention("Push unconfirmed · Check release history");
+  if (status==="uncertain" && w.stage==="plan" && w.declined) return {state:"done",label:"Closed · Replacement published"};
   if (status === "uncertain") return attention("Delivery uncertain · Check before retrying");
   if (status === "delayed") return {state:"running", label:delayedTaskLabel};
   if (status === "queued") return {state:"running", label:"Waiting for the Mac"};
@@ -854,12 +857,12 @@ async function ownerDefaults(tx: Tx, o: Identity, config: Policy, input: ChatReq
   return {version:defaultsVersion(o,revision),settings};
 }
 
-export async function ownerTracking(command:TrackCommand, actor:BuildAdmin, check:()=>Promise<void>, config:Policy) {
+export async function ownerTracking(command:TrackCommand|{sync:SyncCommand}, actor:BuildAdmin, check:()=>Promise<void>, config:Policy) {
   const project=projectIdOf(adminProject(actor,"read"));
   return db.$transaction(async tx=>{
     const o=await owner(tx,project,actor.internalUserId,actor.clerkUserId);
     if(!o || !config.tasks || project!=="estio-pilot") throw new BuildForbidden();
-    const list=await trackedWork(tx,o,command);
+    const list="sync" in command ? await syncOwner(tx,o,config.policy,command.sync) : await trackedWork(tx,o,command);
     requireCurrent(list);
     await check();
     requireCurrent(chatPolicy()?.taskPolicy===config.taskPolicy);
@@ -1239,6 +1242,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
           (last = ${new Date(before.updated)} AND "threadId" > ${before.id}::uuid))` : Prisma.empty}
         ${activeOnly ? Prisma.sql`AND "currentTask" IS NOT NULL AND NOT ${closed}` : Prisma.empty}
         ${settlementOnly ? Prisma.sql`AND compatible AND "t3Thread" IS NOT NULL AND "t3Run" IS NOT NULL
+          AND NOT (delivery='uncertain' AND "currentTask" @> '{"stage":"plan","declined":true}')
           AND ("t3Settlement"->>'state') IS DISTINCT FROM 'settled' AND ${closed}` : Prisma.empty}
         ORDER BY ("threadId"=${selected}::uuid) DESC,last DESC,"threadId" LIMIT 51`;
     const more = threads.length > 50;
@@ -1410,9 +1414,9 @@ function admittedCatalog(input: PreflightRequest | Extract<RelayRequest, {action
 
 
 // T3 organization is independent of task delivery. Only the original task's
-// first row holds the receipt. Never change task status, ordering or evidence.
+// first row holds the receipt. Keep the push time and original delivery evidence.
 const settlementState=z.discriminatedUnion("state",[
-  z.object({state:z.enum(["auto","requested","settled"]),at:z.number().optional()}),
+  z.object({state:z.enum(["auto","requested","settled"]),at:z.number().optional(),awaitingPublication:z.boolean().optional()}),
   z.object({state:z.literal("review"),hold:settlementHold.optional()}),
   z.object({state:z.literal("checking"),claim:z.string().uuid(),at:z.number()}),
 ]);
@@ -1449,7 +1453,7 @@ async function settlementTarget(tx:Tx, first:FirstTurn, config:Policy, reopenTur
   if (!who || who.ownerVersion!==first.ownerVersion || who.accountVersion!==first.accountVersion ||
       !first.t3Thread || !config.tasks || first.policy!==config.policy) return;
   const rows=await tx.$queryRaw<Turn[]>`SELECT id,ordinal,"userId","ownerVersion","accountVersion",policy,
-    "t3Thread","t3Run","taskAccess",status,workflow,model,"productId",revision,app,answer FROM "BuildChatTurn"
+    "t3Thread","t3Run","taskAccess",status,workflow,model,"productId",revision,app,answer,question FROM "BuildChatTurn"
     WHERE "threadId"=${first.threadId}::uuid ORDER BY ordinal`;
   const last=rows.at(-1), w=last?.workflow;
   if (!last || !w || w.waiting || w.inquiry || rows.some((row,i)=>row.ordinal!==i+1 ||
@@ -1462,6 +1466,12 @@ async function settlementTarget(tx:Tx, first:FirstTurn, config:Policy, reopenTur
         rows.some(t=>t.workflow?.cancelled || t.workflow?.declined || t.workflow?.interrupt==="stopped") ||
         !await productCurrent(tx,{...last,projectId:first.projectId})) return;
     if ((w.stage==="push" || w.stage==="ship") && (await publishedLookup())(w.head)) return;
+  } else if (w.stage==="push" && !w.declined && last.status==="answered") {
+    // A separate release can include an already verified push. Only tasks
+    // enrolled at creation are eligible. A rollback must leave the task open.
+    if (!first.t3Settlement || !w.head || completedPush(rows)?.head!==w.head) return;
+    const proof=await readPublicationStatus();
+    if (!proof.wasPublished(w.head) || proof.included(w.head)!=="yes") return;
   } else if (!(stopped || (last.status==="blocked" && w.cancelled) ||
     (last.status==="answered" && (w.declined || (w.stage==="ship" && w.result?.ok && w.head && (await publishedLookup())(w.head)))))) return;
   const sent=rows.filter(t=>!(t.status==="blocked" && !t.t3Thread && !t.t3Run));
@@ -1526,20 +1536,26 @@ async function organizeTask(tx:Tx,config:Policy,input:Extract<RelayRequest,{acti
     }
     // Older conversations require an explicit owner request. Pending releases
     // rotate to the back until the server can prove publication.
-    const [first]=await tx.$queryRaw<FirstTurn[]>`SELECT ${settlementColumns} FROM "BuildChatTurn" f
+    const [first]=await tx.$queryRaw<(FirstTurn & {awaitingPublication:boolean})[]>`SELECT ${settlementColumns},
+      (last.workflow->>'stage'='push' AND NOT last.workflow @> '{"declined":true}') AS "awaitingPublication"
+      FROM "BuildChatTurn" f
       CROSS JOIN LATERAL (SELECT status,workflow FROM "BuildChatTurn" t WHERE t."threadId"=f."threadId"
         ORDER BY ordinal DESC LIMIT 1) last
       WHERE f."projectId"='estio-pilot' AND f.ordinal=1 AND f.policy=${config.policy}
         AND f."t3Settlement"->>'state' IN ('auto','requested') AND f."t3Thread" IS NOT NULL
         AND (last.workflow @> '{"declined":true}' OR last.workflow @> '{"cancelled":true}'
           OR last.workflow @> '{"interrupt":"stopped"}'
+          OR (last.status='answered' AND last.workflow @> '{"stage":"push","result":{"ok":true}}')
           OR (last.status='answered' AND last.workflow @> '{"stage":"ship","result":{"ok":true}}'))
-        AND (f."t3Settlement"->>'at' IS NULL OR (f."t3Settlement"->>'at')::bigint < ${now-60_000})
+        AND (f."t3Settlement"->>'at' IS NULL OR (f."t3Settlement"->>'at')::bigint < ${now-60_000}
+          -- An explicit finish takes priority over a deferred publication check.
+          OR (f."t3Settlement" @> '{"awaitingPublication":true}' AND last.workflow @> '{"declined":true}'))
       ORDER BY f."t3Settlement"->>'at' NULLS FIRST, f.created LIMIT 1 FOR UPDATE OF f SKIP LOCKED`;
     if(!first) return null;
     const target=await settlementTarget(tx,first,config);
     if(!target) {
-      await saveSettlement(tx,first,{state:settlementState.parse(first.t3Settlement).state==="auto"?"auto":"requested",at:now});
+      await saveSettlement(tx,first,{state:settlementState.parse(first.t3Settlement).state==="auto"?"auto":"requested",at:now,
+        ...(first.awaitingPublication?{awaitingPublication:true}:{})});
       return null;
     }
     const claim=randomUUID();
@@ -1555,6 +1571,11 @@ async function organizeTask(tx:Tx,config:Policy,input:Extract<RelayRequest,{acti
   requireCurrent(target && target.id===input.id);
   if(input.action==="settle-check") return settlementJob.parse({...target,claim:input.claim});
   requireCurrent(!input.settled || !input.hold);
+  // Finish only after the Mac verified settlement. Preserve the push time
+  // and do not synthesize a deployment turn.
+  if(input.settled) await tx.$executeRaw`UPDATE "BuildChatTurn" SET workflow=workflow||'{"declined":true}'::jsonb
+    WHERE id=${target.id}::uuid AND status='answered' AND workflow @> '{"stage":"push","result":{"ok":true}}'
+      AND NOT workflow ? 'declined'`;
   await saveSettlement(tx,first,input.settled ? {state:"settled"} : {state:"review",hold:input.hold});
   return {ok:true};
 }
@@ -1596,10 +1617,14 @@ async function boundRun(tx: Tx, turn: Turn, thread: string, access?: TaskAccess)
 
 // Poll discloses only a one-use reservation. The Mac must verify the empty or
 // previously bound T3 destination before release. A lost release never requeues.
-export async function relayChat(input: RelayRequest, config: Policy, access?: TaskAccess, tracking=false) {
+export async function relayChat(input: RelayRequest, config: Policy, access?: TaskAccess, tracking=false,sync=false) {
   const project = "estio-pilot";
   return db.$transaction(async tx => {
     requireCurrent(chatPolicy()?.taskPolicy === config.taskPolicy);
+    if(input.action==="sync-check" || input.action==="sync-result") {
+      requireCurrent(config.tasks);
+      return syncPoll(tx,project,owner,config.policy,input);
+    }
     if(input.action==="tracked-result") {
       requireCurrent(config.tasks);
       return trackedPoll(tx,project,owner,input);
@@ -1634,7 +1659,13 @@ export async function relayChat(input: RelayRequest, config: Policy, access?: Ta
         WHERE "projectId"=${project} AND status='queued' AND ((workflow IS NULL AND ${models.length > 0})
           OR (workflow IS NOT NULL AND ${choices.length > 0})) AND created > clock_timestamp()-interval '2 minutes'
         ORDER BY created LIMIT 1 FOR UPDATE SKIP LOCKED`;
-      if (!turn) return tracking && choices.length ? trackedPoll(tx,project,owner) : null;
+      if (!turn) {
+        if(sync && choices.length) {
+          const job=await syncPoll(tx,project,owner,config.policy);
+          if(job) return job;
+        }
+        return tracking && choices.length ? trackedPoll(tx,project,owner) : null;
+      }
       const task = turn.workflow && workflow.parse(turn.workflow);
       const ready = task ? requiredRoutes(task).every(r => choices.includes(r)) &&
         (input.subagents || !requiresSubagents(task)) : models.includes(turn.model);

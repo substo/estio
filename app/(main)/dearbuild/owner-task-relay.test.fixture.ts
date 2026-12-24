@@ -10,7 +10,7 @@ import { runChatPoll } from "../../../scripts/build/owner-chat-bridge";
 import { offlineTaskRef, taskRepo } from "../../../scripts/build/chat-task-repo.test.fixture";
 import { taskWorkspace } from "./owner-task.test.fixture";
 
-export async function phoneRelease(t: TestContext, bin: string, scenario: "reopen-revoked" | "early-settlement" | "review-settlement" | "review-finding" | "second-review" | "select-models" | "reverted-edits" | "late-revoked" | "late-waiting" | "late-read" | "late-result" | "review" | "failed-handoff" | "lost-reply" | "auto" | "recovery" | "lost-claim" | "model-setup" | "verify-setup" | "unusable-edit" | "unusable-plan" | "unusable-verification" | "verify-again" | "external" | "queued-publication" | "interrupt" | "late-stop" | "swapped-stop" | "stop-edit" | "stop-verify" | "branch-recovered" | "branch-mismatch" | "branch-outage",
+export async function phoneRelease(t: TestContext, bin: string, scenario: "reopen-revoked" | "early-settlement" | "review-settlement" | "review-finding" | "second-review" | "select-models" | "reverted-edits" | "late-revoked" | "late-waiting" | "late-read" | "late-result" | "review" | "failed-handoff" | "lost-reply" | "auto" | "recovery" | "lost-claim" | "model-setup" | "verify-setup" | "unusable-edit" | "unusable-plan" | "unusable-verification" | "verify-again" | "external" | "external-auto" | "queued-publication" | "interrupt" | "late-stop" | "swapped-stop" | "stop-edit" | "stop-verify" | "branch-recovered" | "branch-mismatch" | "branch-outage",
   throughVerification?: Awaited<ReturnType<typeof taskWorkspace>>) {
   if (throughVerification) assert.equal(scenario,"review");
   const earlySettlement=scenario==="early-settlement" || scenario==="reopen-revoked";
@@ -58,7 +58,7 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "reope
       settlements.pop();
       throw Error("T3 lost the response after reopening the exact parent");
     } : undefined,
-    settle:(earlySettlement || scenario==="review" || closeReview || stopMode) && !throughVerification ? async(target:string)=>{
+    settle:(scenario==="external-auto" || earlySettlement || scenario==="review" || closeReview || stopMode) && !throughVerification ? async(target:string)=>{
       settlements.push(target);
       if (target==="reviewer") throw Error("T3 lost the response after settling the reviewer");
     } : undefined,
@@ -1341,6 +1341,22 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "reope
     await review.getByText(results[3].checks,{exact:true}).waitFor({timeout:5000});
   }
   assert.equal(sent.length,stages.length-1);
+  if (scenario==="external-auto") {
+    assert.deepEqual(settlements,[]);
+    await publish();
+    // The pre-publication idle poll deferred its next evidence check by one minute.
+    sql("-c",`UPDATE "BuildChatTurn" SET "t3Settlement"="t3Settlement"-'at'
+      WHERE "threadId"='${id}' AND "t3Settlement"->>'state'='auto'`);
+    assert.equal(await poll(),false);
+    assert.deepEqual(settlements,[threadId]);
+    const current=chatSnapshot.parse(await (await post({action:"read",threadId:id},"v3")).json());
+    assert.equal(current.threads[0].task?.label,"Finished after push");
+    assert.deepEqual((await db.buildChatTurn.findFirstOrThrow({where:{threadId:id,ordinal:1}})).t3Settlement,{state:"settled"});
+    assert.equal(sent.length,4);
+    assert.equal(await poll(),false);
+    assert.deepEqual(settlements,[threadId]);
+    return;
+  }
   if (scenario === "external") {
     // An independent release can finish while this page still offers to ship.
     await publish();
