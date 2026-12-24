@@ -6,13 +6,13 @@ DearBuild helps a team explain a decision once. A later agent can find the goal,
 
 ## Release checkpoint · 24 December 2026
 
-[Finish after push](2026-12-23-dearbuild/architecture-release.md#finish-after-push-and-work-summaries) reached production at `2847a4959`. Work includes five more descriptions for earlier releases. The [scanner correction](2026-12-24-dearbuild/architecture-evidence.md) for tasks 2.2 and 2.4 remains local.
+[Finish after push](2026-12-23-dearbuild/architecture-release.md#finish-after-push-and-work-summaries) reached production at `2847a4959`. Work includes five more descriptions for earlier releases. The [scanner correction](2026-12-24-dearbuild/architecture-evidence.md) for tasks 2.2 and 2.4 reached production at [`a789cf09d`](2026-12-23-dearbuild/architecture-release.md#database-links-and-t3-follow-up--24-december). The owner can follow database links from Import video. Four models have no traced caller.
 
 The [independent project preview](2026-12-21-dearbuild/project-service.md#page-conflicts-on-24-december-2026) now checks conflicts between dynamic routes before registration and updates. This local change covers 5.1 and 5.4. The saved project and agent permissions stay unchanged during review.
 
 The private project console has a local [registration check](2026-12-21-dearbuild/project-service.md#check-a-work-receipt-after-a-restore) for 5.3 through 5.5. Owners can check one receipt while both connections remain paused after recovery.
 
-The local [T3 follow-up list](2026-12-24-dearbuild/thread-follow-up.md) checks pending receipts for 4.2. The owner can see which closed tasks settled without opening each chat. A list read cannot request settlement.
+The [T3 follow-up list](2026-12-24-dearbuild/thread-follow-up.md) at `a789cf09d` checks pending receipts for 4.2. The owner can see which closed tasks settled without opening each chat. A list read cannot request settlement.
 
 ## Release checkpoint · 23 December 2026
 

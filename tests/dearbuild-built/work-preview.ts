@@ -31,7 +31,8 @@ function preview() {
     slot: "green", at: "2099-01-02T00:00:00+00:00",
   };
   const entries = projectChanges([], { releases: [candidate, previous], parents, partial: false }, true);
-  const titles = entries.filter(row => "reviewedEdit" in row && row.reviewedEdit && row.publishedIn === head)
+  const titles = entries.filter(row => "reviewedEdit" in row && row.reviewedEdit &&
+      "publishedIn" in row && row.publishedIn === head)
     .map(row => row.what);
   return titles.length ? titles.join(" / ") :
     "Only a generic title without a linked task. Add a reviewed edit before release. See change-history.md.";

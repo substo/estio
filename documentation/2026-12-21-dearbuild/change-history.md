@@ -43,6 +43,12 @@ The [23 December acceptance record](../2026-12-23-dearbuild/architecture-release
 
 See [Ask AI tasks](../2026-12-20-dearbuild/ask-ai-tasks.md) and [Mac connections](../2026-12-20-dearbuild/mac-connections.md). The fourth release affected both editions. The others changed DearBuild on Estio. None of these checks ran an AI task. The two older [dashboard acceptance records](../2026-12-20-dearbuild/owner-dashboard-chat.md) remain available independently of this catalog.
 
+### Missing title in Work · 24 December
+
+Before the correction, the Estio filter omitted the release at `a789cf09d`. The unfiltered view showed its revision alone. The fixture reproduced the missing title with the actual revision and build ID. After the correction, the Estio filter showed the six titles in order. The test excluded those rows from Substo. Rebuilding the same revision kept the new occurrence separate. The focused run passed 41 checks with no skips. It used simulated authentication, local PostgreSQL and offline Chrome at 390 and 1440 pixels.
+
+The reviewed edit for `bd532ed2e` describes this correction. A future release must contain that commit before it appears. The local preview omits the task ledger and cannot confirm publication.
+
 ### Five missing descriptions · 23 December
 
 The first local replay showed only the two older acceptance records under Estio. All five later builds lacked a matching description. After adding the reviewed descriptions, the same history showed all five in publication order. At 390 and 1440 pixels the owner could open each row with the keyboard. Switching to Substo removed the Estio rows. Another build of the last revision retained a separate entry without its original checks. No chat or relay work started.

@@ -17,6 +17,14 @@ type Note = {
 // only. The server independently verifies when the commit reached a build.
 export const reviewedEdits: readonly Omit<Note, "buildId">[] = [
   {
+    revision: "bd532ed2ef571ce82296d2fe0dc7f52f1065c530",
+    app: "estio",
+    what: "Read the chart and T3 release summary in Work",
+    why: "The release appeared as a commit ID and disappeared from the Estio filter.",
+    how: "Open Recent changes to see the database links and T3 receipt checks. The local build now previews titles before publication.",
+    checks: "Offline Chrome verified the order of six releases at phone and desktop widths. A rebuild kept its own checks. Substo excluded Estio entries.",
+  },
+  {
     revision: "2ce7182a755d9bf6df6d49e7c5538d12c9d3ea66",
     app: "estio",
     what: "Finish a task after a branch push",
