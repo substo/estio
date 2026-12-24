@@ -979,21 +979,41 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
       // Filter the owner and edition before imposing a query bound. Read only
       // successful steps. Never load a prompt, evidence field or T3 identity.
       const history = await changes(await changeRows(tx, o, releaseRead === "v2", input), {history:input,inclusion,reviewed});
+      // Work groups before pagination so follow-ups cannot reappear as new
+      // tasks on a later page. The ungrouped Product and legacy APIs stay intact.
+      const {grouping}=input;
+      requireCurrent(!grouping || !linked);
+      let entries=history.entries;
+      if(grouping){
+        const time=(row:{at:string;inclusion?:{at:string}})=>Date.parse(row.inclusion?.at??row.at);
+        const ordered=[...entries].sort((a,b)=>time(b)-time(a));
+        if(grouping==="threads"){
+          const counts=new Map<string,number>();
+          for(const row of ordered) if(row.thread) counts.set(row.thread,(counts.get(row.thread)??0)+1);
+          entries=ordered.flatMap(row=>{
+            if(!row.thread) return [row];
+            const count=counts.get(row.thread);
+            if(!count) return [];
+            counts.delete(row.thread);
+            return [count>1?{...row,priorEdits:count-1}:row];
+          });
+        }else entries=ordered.filter(row=>row.thread===grouping);
+      }
       // A release, rollback, access change or new result invalidates the old
       // offsets. The digest never substitutes for the owner and session checks.
       const version = createHash("sha256").update(JSON.stringify([
-        o.projectId, o.userId, o.ownerVersion, o.accountVersion, input.app, ...(input.product ? [input.product] : []), history.entries, history.partial,
+        o.projectId, o.userId, o.ownerVersion, o.accountVersion, input.app, ...(input.product ? [input.product] : []), ...(grouping?[grouping]:[]), history.entries, history.partial,
       ])).digest("hex");
       const offset = input.index * 24;
-      requireCurrent(!offset || (version === input.version && offset < history.entries.length));
+      requireCurrent(!offset || (version === input.version && offset < entries.length));
       await check();
       const policy = chatPolicy();
       requireCurrent(policy?.tasks && policy.policy === config.policy);
       return chatSnapshot.parse({
         online: !!(models.length || choices.length), models, threads:[], thread:null,
-        changes:history.entries.slice(offset,offset+24), releaseHistoryPartial: history.partial ? true : undefined,
+        changes:entries.slice(offset,offset+24), releaseHistoryPartial: history.partial ? true : undefined,
         ...(showGaps && history.gaps ? {releaseGaps:history.gaps} : {}),
-        history:{ product:input.product,app:input.app,index:input.index,version,more:offset+24 < history.entries.length },
+        history:{ product:input.product,app:input.app,index:input.index,version,more:offset+24 < entries.length },
       });
     }
     if (input.action === "send") {

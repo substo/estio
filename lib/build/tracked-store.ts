@@ -11,18 +11,26 @@ const scope=(o:Owner)=>Prisma.sql`"projectId"=${o.projectId} AND "userId"=${o.us
 
 export async function trackedWork(tx:Tx,o:Owner,command:TrackCommand) {
   if(command.kind==="add") {
+    await tx.$executeRaw`SELECT 1 FROM "BuildThreadSync" WHERE ${scope(o)} FOR UPDATE`;
     // Limit this owner only. A second click cannot overwrite a decision or create a second task.
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${"tracked-"+o.ownerVersion},0))`;
     const [existing]=await tx.$queryRaw<{app:string}[]>`SELECT app FROM "BuildTrackedThread" WHERE ${scope(o)}
       AND "threadId"=${command.threadId}::uuid`;
-    if(existing && existing.app!==command.app) return null;
+    if(existing && existing.app!==command.app && command.app!=="project") return null;
     if(!existing && !(await tx.$executeRaw`INSERT INTO "BuildTrackedThread"
       ("projectId","userId","ownerVersion","accountVersion","threadId",app)
       SELECT ${o.projectId},${o.userId},${o.ownerVersion}::uuid,${o.accountVersion},${command.threadId}::uuid,${command.app}
       WHERE (SELECT count(*) FROM "BuildTrackedThread" WHERE ${scope(o)})<50
       AND NOT EXISTS (SELECT 1 FROM "BuildChatTurn" WHERE "projectId"=${o.projectId} AND "t3Thread"=${command.threadId})`)) return null;
+    await tx.$executeRaw`UPDATE "BuildThreadSync" SET ignored=array_remove(ignored,${command.threadId}::uuid)
+      WHERE ${scope(o)} AND ${command.threadId}::uuid=ANY(ignored)`;
   } else if(command.kind!=="list") {
     const current=Prisma.sql`${scope(o)} AND "threadId"=${command.threadId}::uuid AND revision=${command.revision}::uuid`;
+    // A deliberate removal must survive the next automatic project scan.
+    if(command.kind==="remove") await tx.$executeRaw`UPDATE "BuildThreadSync"
+      SET ignored=array_append(ignored,${command.threadId}::uuid)
+      WHERE ${scope(o)} AND NOT ${command.threadId}::uuid=ANY(ignored)
+        AND EXISTS(SELECT FROM "BuildTrackedThread" WHERE ${current})`;
     const count=command.kind==="remove"
       ? await tx.$executeRaw`DELETE FROM "BuildTrackedThread" WHERE ${current}`
       : command.kind==="update"

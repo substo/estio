@@ -45,6 +45,7 @@ test(
         steps: [],
       },
     };
+    // The fixture edits precede the published release regardless of the host clock.
     // The only Substo task is older than the 96 most recent actions in the summary.
     // An old membership has a newer change with the same edition.
     sql(
@@ -54,7 +55,7 @@ test(
     SELECT gen_random_uuid(),gen_random_uuid(),"projectId","userId",
       CASE WHEN n=108 THEN gen_random_uuid() ELSE "ownerVersion" END,"accountVersion",1,
       CASE WHEN n IN (1,108) THEN 'substo' ELSE 'estio' END,model,policy,'Directory task '||n,'private fixture',
-      updated+n*interval '1 second','answered',
+      timestamptz '2026-12-20 12:00 UTC'+n*interval '1 second','answered',
       jsonb_set('${JSON.stringify(template)}'::jsonb,'{result,what}',to_jsonb('Directory change '||n))
       || jsonb_build_object('head',lpad(to_hex(n),40,'0')),
       'thread-'||n,'run-'||n,'${reportText(template.result!)}'

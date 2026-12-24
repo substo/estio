@@ -93,6 +93,12 @@ export async function syncOwner(tx:Tx,o:Owner,policy:string,c:SyncCommand){
 
 export async function syncPoll(tx:Tx,project:string,owner:(tx:Tx,p:string,u:string)=>Promise<Owner|undefined>,
     policy:string,input?:z.infer<typeof syncCheck>|z.infer<typeof syncResult>){
+  // Once an owner has opened Work, the idle Mac keeps this project current.
+  // Never retry an expired organization instruction as a background scan.
+  if(!input) await tx.$executeRaw`UPDATE "BuildThreadSync" SET requested=clock_timestamp(),revision=gen_random_uuid(),claim=NULL
+    WHERE "projectId"=${project} AND instruction IS NULL AND
+      ((requested IS NULL AND checked<clock_timestamp()-interval '60 seconds') OR
+        requested<clock_timestamp()-interval '90 seconds')`;
   const [r]=await tx.$queryRaw<Row[]>`SELECT * FROM "BuildThreadSync" WHERE "projectId"=${project}
     AND requested>clock_timestamp()-interval '90 seconds'
     AND ${input?Prisma.sql`claim=${input.sync}::uuid`:Prisma.sql`claim IS NULL`}
@@ -134,7 +140,23 @@ export async function syncPoll(tx:Tx,project:string,owner:(tx:Tx,p:string,u:stri
     if(!op.target) await tx.$executeRaw`UPDATE "BuildTrackedThread" SET outcome=${op.operation==="settle"?"done":"open"},
       revision=gen_random_uuid() WHERE ${scope(r)} AND "threadId"=${op.item.id}::uuid AND revision=${op.revision}::uuid`;
   }
-  // Refresh only changed, explicitly tracked rows. A scan never imports a task.
+  // Only the project-bound relay can supply new user roots. Never infer an
+  // edition, duplicate a chat, replace a note, or undo an explicit removal.
+  const discovered=items?.filter(i=>i.source==="external" && !i.settled &&
+    !ctx.tracked.some(t=>t.threadId===i.id)).map(i=>i.id) ?? [];
+  if(discovered.length){
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${"tracked-"+r.ownerVersion},0))`;
+    await tx.$executeRaw`INSERT INTO "BuildTrackedThread"
+      ("projectId","userId","ownerVersion","accountVersion","threadId",app)
+      SELECT ${r.projectId},${r.userId},${r.ownerVersion}::uuid,${r.accountVersion},candidate.id,'project'
+      FROM unnest(${discovered}::uuid[]) WITH ORDINALITY AS candidate(id,position)
+      WHERE NOT EXISTS (SELECT FROM "BuildThreadSync" WHERE ${scope(r)} AND candidate.id=ANY(ignored))
+        AND NOT EXISTS (SELECT FROM "BuildChatTurn" WHERE "projectId"=${project} AND "t3Thread"=candidate.id::text)
+      ORDER BY candidate.position
+      LIMIT (SELECT greatest(0,50-count(*)) FROM "BuildTrackedThread"
+        WHERE "projectId"=${r.projectId} AND "userId"=${r.userId} AND "ownerVersion"=${r.ownerVersion}::uuid)
+      ON CONFLICT DO NOTHING`;
+  }
   if(items) for(const entry of ctx.tracked){
     const t=items.find(i=>i.source==="external" && i.id===entry.threadId);
     if(!t) continue;

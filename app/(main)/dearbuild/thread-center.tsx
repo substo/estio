@@ -1,16 +1,20 @@
 "use client";
+import type {ReactNode} from "react";
+import type {WorkRow} from "./work-pipeline";
+import {OwnerPanels} from "./owner-panels";
 import {useCallback,useEffect,useRef,useState} from "react";
 import {syncRequest,syncView,type SyncCommand,type SyncView,type InventoryItem} from "@/lib/build/thread-sync";
 import type {TrackedThread} from "@/lib/build/tracked-threads";
 import {useBuildRequests} from "./access-boundary";
 
 type Props={
-  edition?:TrackedThread["app"]; tracked:TrackedThread[]; busy:boolean;
-  track:(id:string)=>void; refresh:()=>void; resume:(id:string)=>void;
+  edition?:"estio"|"substo"; tracked:TrackedThread[]; busy:boolean;
+  tasks:WorkRow[]; toolbar:ReactNode; details:(t:TrackedThread)=>ReactNode;
+  refresh:()=>void; resume:(id:string,summary:{title:string;app:"estio"|"substo";updated:string})=>void;
 };
 const button="rounded-full bg-form-soft px-3 py-2 text-sm font-medium disabled:opacity-50";
 type Confirm={item:InventoryItem;revision:string;replacement?:string};
-export function ThreadCenter({edition,tracked,busy,track,refresh,resume}:Props){
+export function ThreadCenter({edition,tracked,busy,tasks,toolbar,details,refresh,resume}:Props){
   const {denyAccess,isDenied}=useBuildRequests();
   const [data,setData]=useState<SyncView>();
   const [confirmation,setConfirmation]=useState<Confirm>();
@@ -59,7 +63,7 @@ export function ThreadCenter({edition,tracked,busy,track,refresh,resume}:Props){
 
   const linked=data?.apps.filter(a=>!edition || a.app===edition)??[];
   const items=data?.items??[];
-  const available=items.filter(t=>t.source==="external" && !tracked.some(r=>r.threadId===t.id));
+
   const locked=!!(busy || loading || data?.pending);
   function controls(item:InventoryItem,mode:"ask"|"task"|"uncertain"|"closed"|"external",app:string){
     if(!data) return;
@@ -99,42 +103,48 @@ export function ThreadCenter({edition,tracked,busy,track,refresh,resume}:Props){
       </div>}
     </>;
   }
-  return <section aria-label="T3 conversations" className="space-y-3">
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <strong>Conversations</strong>
-      <button className={button} disabled={locked||!!confirmation} onClick={()=>void request({kind:"scan"})}>Refresh T3</button>
-    </div>
-    {error && <p role="alert">{error}</p>}
-    <p role="status" className="text-sm text-form-muted">{data?.pending?"Checking T3…":
-      data?.result==="verified"?"T3 confirmed the change.":data?.result==="review"?"Change unconfirmed. Check T3 before trying again.":
-      data?.result==="unavailable"?"The Mac did not confirm the status. Refresh T3.":data?.checked?"Checked "+new Date(data.checked).toLocaleString():""}</p>
-    {linked.map(a=>{
-      const item=items.find(t=>t.source==="app" && t.id===a.id);
-      return <article key={a.id} className="space-y-1 border-t border-form-line pt-3">
-        <h4 className="text-sm font-semibold [overflow-wrap:anywhere]">{a.title}</h4>
-        <p className="text-sm text-form-muted">{a.app==="estio"?"Estio":"Substo"} · {a.replacement?"Closed · Replaced by "+a.replacement.slice(0,9):
-          a.published?"Published · "+a.published.slice(0,9):({ask:"Ask only",task:"Coding task",closed:"Closed",uncertain:"Delivery uncertain · Do not resend"})[a.kind]}</p>
-        <div className="flex flex-wrap items-center gap-2">
-          <button className={button} disabled={!!confirmation} onClick={()=>resume(a.id)}>
-            {a.kind==="closed" || a.kind==="uncertain" || item?.settled?"View chat":"Resume"}</button>
-          {item && controls(item,a.kind,a.app)}
-        </div>
-      </article>;
-    })}
-    {tracked.filter(row=>!edition || row.app===edition).map(row=>{
-      const item=items.find(t=>t.source==="external" && t.id===row.threadId);
-      return item && row.snapshot && <div className="flex flex-wrap items-center gap-2 border-t border-form-line pt-2" key={row.threadId}>
-        <strong className="text-sm [overflow-wrap:anywhere]">{item.title}</strong>
-        {controls(item,"external",row.app)}
-      </div>;
-    })}
-    {available.length>0 && <details>
-      <summary className="cursor-pointer text-sm font-semibold">Recent T3 conversations ({available.length})</summary>
-      <p className="text-sm text-form-muted">Track a conversation in {edition==="substo"?"Substo":"Estio"}. Messages stay in T3.</p>
-      {available.map(t=><div key={t.id} className="flex flex-wrap items-center justify-between gap-2 py-1 text-sm">
-        <span className="[overflow-wrap:anywhere]">{t.title}</span>
-        <button className={button} disabled={locked||!!confirmation} onClick={()=>track(t.id)}>Track in {edition==="substo"?"Substo":"Estio"}</button>
-      </div>)}
-    </details>}
-  </section>;
+  const rows=new Map(tasks.map(row=>[row.id,row]));
+  for(const a of linked){
+    const item=items.find(t=>t.source==="app" && t.id===a.id);
+    const task=rows.get(a.id);
+    if(!item) continue;
+    const at=task && Date.parse(task.at)>Date.parse(item.updated)?task.at:item.updated;
+    const closed=a.kind==="closed" || !!a.published || (a.kind==="ask"&&item?.settled);
+    const status=a.replacement?"Replaced by "+a.replacement.slice(0,9):task?.status??(a.published?"Published":
+      closed?"Closed":a.kind==="uncertain"?"Delivery uncertain · Do not resend":a.kind==="ask"?"Ask only":"Coding task");
+    rows.set(a.id,{id:a.id,title:a.title,at,source:"DearBuild",status,
+      lane:task?.lane??(closed?"results":a.kind==="uncertain"||item?.state==="waiting"?"attention":"progress"),
+      content:<div className="flex flex-wrap items-center gap-2">
+        <span className="text-xs text-form-muted">{a.app==="estio"?"Estio":"Substo"} · {a.id.slice(0,8)}</span>
+        {task?.content??<button className={button} disabled={!!confirmation} onClick={()=>resume(a.id,{app:a.app,title:a.title,updated:at})}>
+          {closed || a.kind==="uncertain" || item?.settled?"View chat":"Resume"}</button>}
+        {item&&controls(item,a.kind,a.app)}
+      </div>});
+  }
+  for(const row of tracked){
+    if(edition && row.app!=="project" && row.app!==edition) continue;
+    const item=items.find(t=>t.source==="external" && t.id===row.threadId);
+    const s=row.snapshot;
+    const settled=item?.settled??s?.settled;
+    const waiting=item?.state==="waiting"||s?.waiting||s?.pending;
+    const finished=item?item.state==="finished":s?.status==="completed";
+    const failed=item?.state==="failed"||row.outcome==="blocked";
+    const done=settled||row.outcome==="done";
+    const review=waiting||row.outcome==="review"||finished;
+    rows.set(row.threadId,{id:row.threadId,source:"T3 Code",title:item?.title??s?.title??row.threadId,
+      at:item?.updated??s?.updated??row.requested??row.checked??new Date(0).toISOString(),
+      lane:waiting?"attention":done?"results":failed?"blockers":review?"attention":"progress",
+      status:waiting?"Input needed":settled?"Settled":done?"Done":failed?"Blocked":review?"Review result":
+        item?.state==="protected"?"Protected":s?"In progress":"Checking T3",
+      content:<>{item&&s&&<div className="flex flex-wrap items-center gap-2">{controls(item,"external",row.app)}</div>}{details(row)}</>});
+  }
+  return <OwnerPanels view="work" app={edition} pipeline={{rows:[...rows.values()],toolbar:<>
+    {toolbar}
+    <button className="underline" disabled={locked||!!confirmation} onClick={()=>void request({kind:"scan"})}>Refresh T3</button>
+    {error && <span role="alert">{error}</span>}
+    <span role="status">{data?.pending?"Checking T3…":data?.result==="verified"?"T3 confirmed the change.":
+      data?.result==="review"?"Change unconfirmed. Check T3 before trying again.":
+      data?.result==="unavailable"?"The Mac did not confirm the status. Refresh T3.":data?.checked?"Synced "+new Date(data.checked).toLocaleTimeString():""}</span>
+    {tracked.length>=50&&<span>50 tracked threads. Remove finished tasks to make space.</span>}
+  </>}}/>;
 }

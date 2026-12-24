@@ -293,7 +293,7 @@ export function OwnerLookupView({ initial, atlas, libraryLinks, pilotSetup, prod
       else selectionHeading.current?.focus();
     }} />;
   const linkState = result?.status === "ready" ? result.value.kind : undefined;
-  const workView = view === "home" || view === "work" || view === "playbook" || view === "settings" ? view : undefined;
+  const workView = view === "home" || view === "playbook" || view === "settings" ? view : undefined;
 
   function filedControl(ideasOnly = false) {
     if (view !== "product" || !catalog.savedComments || selectionEdition !== "estio" ||

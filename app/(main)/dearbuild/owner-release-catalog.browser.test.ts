@@ -59,6 +59,8 @@ test("Work explains the architecture and T3 releases in order and withholds desc
       await edition.selectOption("estio");
       const summaries=region.locator("summary");
       await summaries.filter({hasText:expected[0]}).waitFor({timeout:5000});
+      assert.equal(await summaries.count(),3);
+      await region.getByRole("button",{name:/Show all .* on this page/}).click();
       assert.deepEqual((await summaries.allInnerTexts()).slice(0,releases.length).map(s=>s.split("\n")[0]),expected);
       for(const note of notes) {
         const row=summaries.filter({hasText:note.what});
