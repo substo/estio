@@ -9,22 +9,7 @@ import { policy } from "@/lib/access/store";
 import { labels, notices } from "@/lib/access/policy";
 import db from "@/lib/db";
 
-const eventNames: Record<string, string> = {
-  pending: "New or reopened request",
-  waitlisted: "Waitlisted",
-  question: "Information requested",
-  reply: "Applicant reply",
-  invited: "Invitation issued",
-  expired: "Invitation expired",
-  declined: "Declined",
-  blocked: "Blocked",
-  active: "Account activated",
-  suspended: "Suspended",
-  revoked: "Access revoked",
-  restored: "Access restored",
-  mode: "Registration settings changed",
-};
-
+import { eventNames } from "@/lib/access/policy";
 export default async function Notifications({
   searchParams,
 }: {
@@ -134,7 +119,7 @@ export default async function Notifications({
             Email &amp; notifications
           </h1>
         </div>
-        <FormButtonLink href={"/admin/platform/access#" + app}>
+        <FormButtonLink href={"/admin/platform/access/settings?app=" + app}>
           Manage access alerts
         </FormButtonLink>
       </header>

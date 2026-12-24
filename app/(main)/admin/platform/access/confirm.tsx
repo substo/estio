@@ -21,6 +21,8 @@ export function Confirm({
 }) {
   const submit = useRef<HTMLButtonElement>(null);
   const [summary, set] = useState("");
+  const [notify, setNotify] = useState(false);
+  const optionalEmail = kind === "suspended" || kind === "revoked";
   function preview() {
     const form = submit.current?.form;
     if (!form) return;
@@ -36,7 +38,11 @@ export function Confirm({
           ? count
             ? "Invite " + count + " selected applicants?"
             : "Select at least one request."
-          : label + " · " + target + "?",
+          : kind === "pending"
+            ? "Move " +
+              target +
+              " to pending review? Access will stay off until approval. No email will go to this person."
+            : label + " · " + target + "?",
     );
   }
   return (
@@ -51,10 +57,30 @@ export function Confirm({
         <AlertDialogContent>
           <AlertDialogTitle>{label}</AlertDialogTitle>
           <AlertDialogDescription>{summary}</AlertDialogDescription>
+          {optionalEmail && (
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={notify}
+                onChange={(e) => setNotify(e.target.checked)}
+              />
+              Email the account holder
+            </label>
+          )}
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             {summary.endsWith("?") && (
-              <AlertDialogAction onClick={() => submit.current?.click()}>
+              <AlertDialogAction
+                onClick={() => {
+                  const form = submit.current?.form;
+                  if (!form) return;
+                  const flag = form.querySelector<HTMLInputElement>(
+                    'input[name="notify"]',
+                  );
+                  if (flag) flag.disabled = !(optionalEmail && notify);
+                  submit.current?.click();
+                }}
+              >
                 Confirm
               </AlertDialogAction>
             )}

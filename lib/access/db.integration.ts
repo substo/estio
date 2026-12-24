@@ -58,6 +58,11 @@ function load(file: string, admin = true) {
   const exports: Record<string, Function> = {};
   const deps: Record<string, unknown> = {
     "@/lib/db": db,
+    "@/app/(main)/settings/_components/settings-ui": {
+      SettingsPage: "main",
+      SettingsCard: "section",
+      SettingsRow: "div",
+    },
     "@/lib/auth/clerk-runtime": { getClerkBrandKeys: () => null },
     "@/lib/notifications/push": { isWebPushConfigured: () => false },
     "@/components/form/button": { FormButtonLink: "a" },
@@ -81,9 +86,14 @@ function load(file: string, admin = true) {
       },
     },
     "react/jsx-runtime": jsx,
-    "./confirm": { Confirm: () => null },
+    "./filters": { Filters: "form" },
+    "./confirm": {
+      Confirm: ({ label }: { label: string }) =>
+        jsx.jsx("button", { children: label }),
+    },
     "@/components/form": { FormPage: "main" },
     "./actions": {},
+    "../actions": {},
   };
   runInNewContext(
     ts.transpileModule(readFileSync("app/(main)/" + file, "utf8"), {
@@ -148,7 +158,7 @@ test("verified request, review, stale decisions and dashboard", async (t) => {
   const view = load("admin/platform/access/page.tsx").default;
   const render = async (q: string) =>
     renderToStaticMarkup(await view({ searchParams: Promise.resolve({ q }) }));
-  assert.match(await render("new@example.org"), /Resend invitation|invited/);
+  assert.match(await render("new@example.org"), /Invited/);
   assert.match(await render("missing"), /No matching/);
   const { chromium } = await import("playwright");
   const browser = await chromium.launch({
@@ -186,6 +196,17 @@ test("verified request, review, stale decisions and dashboard", async (t) => {
       assert.ok(!html.includes("fixture"));
       pages.push(html);
     }
+    const settingsView = load(
+      "admin/platform/access/settings/page.tsx",
+    ).default;
+    const settingsHtml = renderToStaticMarkup(
+      await settingsView({ searchParams: Promise.resolve({ app: "estio" }) }),
+    );
+    assert.match(settingsHtml, /Save Estio settings/);
+    assert.equal(
+      (settingsHtml.match(/name="digest"/g) || []).length,
+      policyModule.notices.length,
+    );
     for (const html of pages) {
       await tab.setContent(
         "<style>" +
@@ -261,8 +282,33 @@ test("verified request, review, stale decisions and dashboard", async (t) => {
   await actions.decide(decision);
   assert.equal(await allowed("estio", "new_user"), false);
   decision.set("entry", r.id + ":5");
+  decision.set("decision", "pending");
+  await actions.decide(decision);
+  assert.equal(await allowed("estio", "new_user"), false);
+  decision.set("entry", r.id + ":6");
+  decision.set("decision", "invited");
+  await assert.rejects(actions.decide(decision), /changed/);
   decision.set("decision", "restored");
   await actions.decide(decision);
   assert.equal(await allowed("estio", "new_user"), true);
+  for (const [version, kind] of [
+    [7, "revoked"],
+    [8, "pending"],
+    [9, "restored"],
+    [10, "pending"],
+  ] as const) {
+    decision.set("entry", r.id + ":" + version);
+    decision.set("decision", kind);
+    await actions.decide(decision);
+    assert.equal(await allowed("estio", "new_user"), kind === "restored");
+  }
+  const reviewHtml = await render("new@example.org");
+  assert.match(reviewHtml, /Approve access/);
+  assert.match(reviewHtml, /Pending review/);
+  assert.doesNotMatch(reviewHtml, /Resend invitation/);
+  const [delivery] = await db.$queryRaw<
+    { n: number }[]
+  >`select count(*)::int n from access_event e join access_delivery d on e.id=d.event where e.request=${r.id}::uuid and e.kind='pending' and e.actor is not null and d.audience='applicant'`;
+  assert.equal(delivery.n, 0);
   await db.$disconnect();
 });
