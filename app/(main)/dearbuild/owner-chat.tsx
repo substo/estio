@@ -15,7 +15,7 @@ import { planRules } from "./plan-rule-comparison";
 import { OwnerInquiry, useInquiryDraft } from "./owner-chat-inquiry";
 import { libraryDraftLabel, libraryDraftLabels } from "@/lib/build/library-draft";
 import { TrackedThreads } from "./tracked-threads";
-import { RecentChanges } from "./owner-change-history";
+import { LatestRelease, RecentChanges } from "./owner-change-history";
 import { ModelGrid, TaskAction, TaskReport, TaskSettings } from "./owner-chat-tasks";
 import { ProductRuleEditor } from "./owner-product-rule";
 import { LookupHistory, type HistoryVisit } from "./owner-lookup-history";
@@ -104,6 +104,13 @@ export function OwnerChat({ attentionHost, ruleRecorded, planning, cancelPlannin
   const [homeThread, setHomeThread] = useState<string>();
   const changeOpener = useRef<HTMLElement | null>(null);
   const changeHeading = useRef<HTMLHeadingElement>(null);
+  const jumpToChanges = useRef(false);
+  useEffect(() => {
+    if (view === "work" && jumpToChanges.current) {
+      jumpToChanges.current = false;
+      changeHeading.current?.focus();
+    }
+  }, [view]);
   const [picked, setPicked] = useState<{ chat: ChatSummary; scope?: OwnerChatProps["linked"] }>();
   const selection = picked?.scope === linked ? picked?.chat : undefined;
   const setSelection = (chat?: ChatSummary) => setPicked(chat && { chat, scope: linked });
@@ -826,6 +833,12 @@ export function OwnerChat({ attentionHost, ruleRecorded, planning, cancelPlannin
     {attention}
     {pendingChats}
     {taskList}
+    {visible && navigate && session.availability === "ready" && session.snapshot?.changes &&
+      <LatestRelease key={app ?? "all"} app={app ?? null} summary={session.snapshot.changes}
+        read={session.request} open={() => {
+          jumpToChanges.current = true;
+          navigate("work");
+        }} />}
     {navigate && !inbox && !waitingChats.length && !tasks.length && !homeLatest && !!session.snapshot?.threads.length &&
       <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
         <span className="text-form-muted">Recent chats</span>
