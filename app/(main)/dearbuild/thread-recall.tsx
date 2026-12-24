@@ -40,9 +40,10 @@ export function ThreadRecall({app,query,product,preview}:Props) {
   if(error) return <p className="text-sm text-form-muted">Thread history unavailable.{" "}
     <button className="underline" onClick={()=>setRetry(r=>r+1)}>Retry history</button></p>;
   if(!hits.length) return null;
-  const rows=hits.map(({source,kind:type,text,reason,position},i)=>
+  const rows=hits.map(({source,kind:type,text,reason,position,messageAt},i)=>
     <li key={i} className="space-y-1 py-3 [overflow-wrap:anywhere]">
-      <p className="text-xs text-form-muted">{scope[source.app]} · {kind[type]}{source.partial?" · Partial summary":""}</p>
+      <p className="text-xs text-form-muted">{scope[source.app]} · {kind[type]} · {messageAt?"Message updated":"Thread updated"}{" "}
+        <time dateTime={messageAt??source.updated}>{new Date(messageAt??source.updated).toLocaleDateString()}</time>{source.partial?" · Partial summary":""}</p>
       <p className="font-medium">{text}</p>
       {reason && <p className="text-form-muted">{reason}</p>}
       <a className="inline-block py-1 text-xs text-form-accent underline"
@@ -52,7 +53,7 @@ export function ThreadRecall({app,query,product,preview}:Props) {
   return <section aria-label={label} className="min-w-0 rounded-2xl border border-form-line px-4 py-3 text-sm">
     <details open={!preview}>
       <summary className="cursor-pointer font-semibold">{label} · {rows.length}</summary>
-      <p className="mt-1 text-xs text-form-muted">Private AI summaries. Ask AI checks relevant history when a new chat or plan starts. Playbook rules take priority.</p>
+      <p className="mt-1 text-xs text-form-muted">Private summaries ranked by relevance. Thread dates can include later activity. Playbook rules take priority.</p>
       <ul className="divide-y divide-form-line">{rows.slice(0,3)}</ul>
       {rows.length>3 && <details><summary className="cursor-pointer font-medium">Show {rows.length-3} more</summary>
         <ul className="divide-y divide-form-line">{rows.slice(3)}</ul></details>}

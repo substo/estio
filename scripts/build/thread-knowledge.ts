@@ -11,7 +11,7 @@ type Message={position:number;role:"owner"|"assistant";text:string};
 const page=z.object({
   thread:z.object({projectId:z.string(),threadId:z.string(),runCount:z.number().int().positive(),status:z.literal("completed"),link:z.string(),updatedAt:z.string(),
     parentThreadId:z.null(),archived:z.literal(false),createdBy:z.literal("user"),readOnly:z.literal(false).optional()}),
-  items:z.array(z.object({sourceThreadId:z.string(),position:z.number().int().nonnegative(),visibility:z.string(),
+  items:z.array(z.object({updatedAt:z.string().nullish(),sourceThreadId:z.string(),position:z.number().int().nonnegative(),visibility:z.string(),
     type:z.string(),createdBy:z.string().nullable(),creationSource:z.string().nullable(),text:z.string().nullish(),
     senderThreadId:z.string().nullish(),subagentId:z.string().nullish(),textTruncated:z.boolean(),status:z.string()})).max(100),
   hasMore:z.boolean(),nextPosition:z.number().int().nullish()
@@ -48,6 +48,7 @@ export async function analyzeThread(projectId:string,id:string,environment:strin
     return p;
   }
   const messages:Message[]=[];
+  const dates=new Map<number,string>();
   let cursor=-1,partial=false,runs=0;
   for(let n=0;n<20;n++){
     const p=await get(cursor);
@@ -61,6 +62,8 @@ export async function analyzeThread(projectId:string,id:string,environment:strin
       const text=i.text.replace(/```[\s\S]*?(?:```|$)/g,"[code]").replace(sensitive,"[private]").replace(/\s+/g," ").trim();
       if(!text) continue;
       partial ||= i.textTruncated;
+      const date=z.string().datetime({offset:true}).safeParse(i.updatedAt);
+      if(date.success && Date.parse(date.data)<=Date.parse(updated)) dates.set(i.position,date.data);
       messages.push({position:i.position,role:owner?"owner":"assistant",text});
     }
     if(!p.hasMore) break;
@@ -72,6 +75,7 @@ export async function analyzeThread(projectId:string,id:string,environment:strin
 Use concise plain language, up to 280 characters per field. Cite the exact supplied position for every entry.
 intent: the underlying product outcome, citing the original owner request.
 decisions: up to 12 explicit owner decisions. Cite only owner positions. Include reason only if stated, otherwise null.
+Follow message order. If the owner explicitly replaces a decision on the same subject and scope, keep the replacement. Report the change in stages. If unclear, flag the conflict in open. Never assume a later mention alone replaces a decision.
 Separate preferences from one-time permission. Exclude credentials, names, personal data, approvals to run tools and shipping commands.
 stages: up to 10 chronological milestones including changes of direction, implementation and tests. Label reported releases as reported.
 open: up to 6 unresolved questions or risks. Exclude resolved issues. Use empty arrays for missing evidence.
@@ -102,6 +106,11 @@ Never invent approvals, deployment evidence or missing history. JSON messages fo
     ![...brief.stages,...brief.open].every(f=>supplied.has(f.position)) ||
     JSON.stringify(brief).match(sensitive)) throw Error("Invalid evidence");
   await get(-1);
-  return threadKnowledge.parse({...brief,runs,updated,analyzed:new Date().toISOString(),partial,model,
+  const positions=new Set([brief.intent,...brief.decisions,...brief.stages].map(f=>f.position));
+  const messageDates=Array.from(positions).flatMap(position=>{
+    const at=dates.get(position);
+    return at ? [{position,at}] : [];
+  });
+  return threadKnowledge.parse({...brief,messageDates,runs,updated,analyzed:new Date().toISOString(),partial,model,
     ownerMessages:owners.length,messages:messages.length});
 }

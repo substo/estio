@@ -16,7 +16,8 @@ const scope=(o:Owner)=>Prisma.sql`"projectId"=${o.projectId} AND "userId"=${o.us
 const ready=Prisma.sql`snapshot->>'status'='completed' AND snapshot->>'runs'<>'0'
   AND snapshot->>'pending'='0' AND coalesce(snapshot->>'waiting','false')='false'
   AND coalesce(snapshot->>'background','0')='0'
-  AND knowledge->>'runs' IS DISTINCT FROM snapshot->>'runs'`;
+  AND (knowledge IS NULL OR ((knowledge->>'runs')::bigint < (snapshot->>'runs')::bigint
+    AND (knowledge->>'updated')::timestamptz <= (snapshot->>'updated')::timestamptz))`;
 
 // Read the latest completed analysis at use time. Pending refreshes and
 // failed analyses retain their previous summary in Work only.
@@ -31,13 +32,14 @@ export async function readRecall(tx:Tx,o:Owner,app?:"estio"|"substo") {
     WHERE ${scope(o)} AND "accountVersion"=${o.accountVersion} AND requested IS NULL
       AND analysis IS NULL AND knowledge IS NOT NULL AND snapshot IS NOT NULL
       ${app?Prisma.sql`AND app IN ('project',${app})`:Prisma.empty}
-    ORDER BY knowledge->>'analyzed' DESC,"threadId" LIMIT 50`;
+    ORDER BY knowledge->>'updated' DESC,"threadId" LIMIT 50`;
   return rows.flatMap(row=>{
     const s=threadSnapshot.safeParse(row.snapshot).data;
     const k=threadKnowledge.safeParse(row.knowledge).data;
-    if(!s || !k || s.status!=="completed" || s.waiting || s.background || s.pending || s.runs!==k.runs) return [];
+    if(!s || !k || Date.parse(s.updated)<Date.parse(k.updated) || s.status!=="completed" || s.waiting || s.background || s.pending || s.runs!==k.runs) return [];
     const source=recallSources.element.safeParse({
       threadId:row.threadId,app:row.app,title:s.title,environment:s.environment,
+      updated:k.updated,messageDates:k.messageDates,
       intent:k.intent,decisions:k.decisions,stages:k.stages,partial:k.partial,analyzed:k.analyzed
     });
     return source.success ? [source.data] : [];

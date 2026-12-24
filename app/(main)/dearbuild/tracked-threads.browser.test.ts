@@ -176,11 +176,11 @@ test("track outside work, verify receipt, save a blocker and draft a separate Re
     product:null,question:"Improve breadcrumbs on phones",task:{stage:"plan",planner:true,options}};
   assert.equal((await post(plan,"v2")).status,200);
   await delivered("plan-recall");
-  const metadata=async(runs:number,status:string)=>{
+  const metadata=async(runs:number,status:string,updated=new Date().toISOString())=>{
     const revision=(await read())[0].revision;
     assert.equal((await track({kind:"refresh",threadId,revision})).status,200);
     const next=await inspect();
-    const snapshot={...receipt.snapshot,runs,status,updated:new Date().toISOString()};
+    const snapshot={...receipt.snapshot,runs,status,updated};
     assert.deepEqual(await relay({...receipt,...next,snapshot}),{ok:true});
     return snapshot;
   };
@@ -199,6 +199,12 @@ test("track outside work, verify receipt, save a blocker and draft a separate Re
   assert.equal((await read())[0].knowledge?.ownerMessages,4);
   assert.equal((await read())[0].note,"Check layout on phones");
   assert.equal(await inspect(true),null);
+  await metadata(4,"completed");
+  assert.equal(await inspect(true),null,"a lower run count cannot replace the saved analysis");
+  assert.deepEqual(await recall(),[]);
+  await metadata(6,"completed","2020-01-01T00:00:00Z");
+  assert.equal(await inspect(true),null,"an older observation cannot replace the saved analysis");
+  assert.equal((await read())[0].knowledge?.runs,5);
   const last=await metadata(6,"completed");
   assert.deepEqual(await recall(),[]);
   const interrupted=await inspect(true);
