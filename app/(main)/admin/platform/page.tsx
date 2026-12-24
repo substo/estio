@@ -95,6 +95,7 @@ export default async function AdminPlatformPage({ searchParams }: { searchParams
         </div>
         <div className="flex flex-wrap gap-2">
           <FormButtonLink size="sm" href="/admin/platform/access">Access requests · {access.pending} pending</FormButtonLink>
+          <FormButtonLink href="/admin/platform/notifications">Email &amp; notifications</FormButtonLink>
           <FormButtonLink href="/admin/platform/health">System Health</FormButtonLink>
           <FormButtonLink href="/admin/platform/backups">Backups &amp; recovery</FormButtonLink>
           <FormButtonLink variant="primary" href="/dearbuild">Open DearBuild</FormButtonLink>

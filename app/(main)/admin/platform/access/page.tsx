@@ -69,6 +69,7 @@ export default async function Access({
           ← Platform overview
         </a>
         <h1 className="fm-title">Access requests</h1>
+        <a className="fm-btn" href="/admin/platform/notifications">Email &amp; notifications</a>
       </header>
       {!ready() && (
         <p role="alert">
@@ -260,7 +261,7 @@ export default async function Access({
         </form>
       </details>
       {policies.map((p) => (
-        <details key={p.realm}>
+        <details key={p.realm} id={p.realm}>
           <summary>
             {p.realm} · {labels[p.mode]}
           </summary>

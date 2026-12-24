@@ -4,19 +4,24 @@ import { clerk, record, type Entry, type Realm } from "./store";
 export const site = (realm: Realm) =>
   realm === "estio" ? "https://estio.co" : "https://substo.com";
 export const review = "https://estio.co/admin/platform/access";
-const accessSender = {
+export const accessSender = {
   estio: "Estio <notifications@estio.co>",
   substo: "Substo <notifications@substo.com>",
 } satisfies Record<Realm, string>;
 
-const mailConfig = () => ({
+export const mailConfig = () => ({
   region: process.env.ACCESS_SES_REGION?.trim(),
   owner: process.env.ACCESS_OWNER_EMAIL?.trim().toLowerCase(),
 });
 
 export function ready() {
   const { region, owner } = mailConfig();
-  return Boolean(region && owner);
+  return Boolean(
+    region &&
+      owner &&
+      process.env.ACCESS_SES_KEY_ID &&
+      process.env.ACCESS_SES_SECRET,
+  );
 }
 
 let ses: SESv2Client | undefined;
@@ -28,8 +33,15 @@ export async function send(
   text: string,
 ) {
   const { region } = mailConfig();
-  if (!region) throw Error("Access email unavailable");
-  ses ??= new SESv2Client({ region, maxAttempts: 1 });
+  const accessKeyId = process.env.ACCESS_SES_KEY_ID;
+  const secretAccessKey = process.env.ACCESS_SES_SECRET;
+  if (!region || !accessKeyId || !secretAccessKey)
+    throw Error("Access email unavailable");
+  ses ??= new SESv2Client({
+    region,
+    maxAttempts: 1,
+    credentials: { accessKeyId, secretAccessKey },
+  });
   await ses.send(
     new SendEmailCommand({
       FromEmailAddress: accessSender[realm],

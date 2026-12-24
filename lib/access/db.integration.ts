@@ -18,6 +18,8 @@ test("isolated PostgreSQL access and delivery", async (t) => {
     await record(tx, "substo", null, "mode");
   });
   process.env.ACCESS_SES_REGION = "eu-west-1";
+  process.env.ACCESS_SES_KEY_ID = "fixture";
+  process.env.ACCESS_SES_SECRET = "fixture";
   process.env.ACCESS_OWNER_EMAIL = "test@example.org";
   const sent: SendEmailCommand["input"][] = [];
   let unavailable = true;
@@ -56,6 +58,9 @@ function load(file: string, admin = true) {
   const exports: Record<string, Function> = {};
   const deps: Record<string, unknown> = {
     "@/lib/db": db,
+    "@/lib/auth/clerk-runtime": { getClerkBrandKeys: () => null },
+    "@/lib/notifications/push": { isWebPushConfigured: () => false },
+    "@/components/form/button": { FormButtonLink: "a" },
     "@/lib/access/store": store,
     "@/lib/access/mail": mail,
     "@/lib/access/policy": policyModule,
@@ -162,12 +167,31 @@ test("verified request, review, stale decisions and dashboard", async (t) => {
           { from: "app/globals.css" },
         )
       ).css + readFileSync("components/form/form.css", "utf8");
-    for (const q of ["new@example.org", "missing"]) {
+    const path = "admin/platform/notifications/page.tsx";
+    await assert.rejects(
+      load(path, false).default({ searchParams: Promise.resolve({}) }),
+      /denied/,
+    );
+    const overview = load(path).default;
+    const pages = [await render("new@example.org"), await render("missing")];
+    for (const app of ["estio", "substo"]) {
+      const html = renderToStaticMarkup(
+        await overview({ searchParams: Promise.resolve({ app }) }),
+      );
+      assert.ok(
+        html.includes(
+          "notifications@" + (app === "estio" ? "estio.co" : "substo.com"),
+        ),
+      );
+      assert.ok(!html.includes("fixture"));
+      pages.push(html);
+    }
+    for (const html of pages) {
       await tab.setContent(
         "<style>" +
           css +
           '</style><div style="padding:16px">' +
-          (await render(q)) +
+          html +
           "</div>",
       );
       for (const width of [320, 390, 1440]) {
