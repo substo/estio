@@ -16,6 +16,7 @@ import { OwnerInquiry, useInquiryDraft } from "./owner-chat-inquiry";
 import { libraryDraftLabel, libraryDraftLabels } from "@/lib/build/library-draft";
 import { OwnerPanels } from "./owner-panels";
 import type {WorkRow} from "./work-pipeline";
+import { ThreadRecall } from "./thread-recall";
 import { TrackedThreads } from "./tracked-threads";
 import { LatestRelease, RecentChanges } from "./owner-change-history";
 import { ModelGrid, TaskAction, TaskReport, TaskSettings } from "./owner-chat-tasks";
@@ -29,6 +30,7 @@ import { useCommittedCallback } from "./use-committed-callback";
 type Edition = ChatSummary["app"];
 const accessLabel = { "full-access":"Full access", "approval-required":"Supervised" } as const;
 type OwnerChatProps = {
+  findKnowledge?: (text:string)=>void;
   attentionHost?: HTMLDivElement | null;
   ruleRecorded?: () => void;
   planning?: PlanningOffer;
@@ -100,7 +102,7 @@ function ModeOptions() {
   return <><option value="ask">Ask only</option><option value="review">Review plan</option><option value="auto">Autonomous</option></>;
 }
 
-export function OwnerChat({ attentionHost, ruleRecorded, planning, cancelPlanning, recheckPlanning, visible = true, onAttention, onAvailable, linked, returnProduct, openProduct, allChats, products, refreshProducts, refreshingProduct, contextRequest = 0, navigate, view, app, product, draft, setDraft }: OwnerChatProps) {
+export function OwnerChat({ findKnowledge, attentionHost, ruleRecorded, planning, cancelPlanning, recheckPlanning, visible = true, onAttention, onAvailable, linked, returnProduct, openProduct, allChats, products, refreshProducts, refreshingProduct, contextRequest = 0, navigate, view, app, product, draft, setDraft }: OwnerChatProps) {
   const [checkingPlan, setCheckingPlan] = useState<"checking"|"held">();
   const [planningDraft, setPlanningDraft] = useState("");
   const [homeThread, setHomeThread] = useState<string>();
@@ -740,7 +742,7 @@ export function OwnerChat({ attentionHost, ruleRecorded, planning, cancelPlannin
       {pages.controls}</>;
     return <div className="space-y-4 [&:has([data-thread-detail])_.work-history]:hidden">
       {staleList}
-      {navigate && choices.length>0 ? <TrackedThreads app={app} rows={rows} toolbar={toolbar}
+      {navigate && choices.length>0 ? <TrackedThreads findKnowledge={findKnowledge} app={app} rows={rows} toolbar={toolbar}
         onSync={()=>{if(!session.busy) void session.refresh();}}
         resume={(id,summary)=>{
           const chat=session.snapshot?.threads.find(t=>t.id===id)??active.rows.find(t=>t.id===id);
@@ -833,6 +835,8 @@ export function OwnerChat({ attentionHost, ruleRecorded, planning, cancelPlannin
         <span className="min-w-0 truncate">{context.name}</span><X className="size-3.5 shrink-0" aria-hidden="true" />
       </Chip>}
     </Composer>}
+    {visible && !planning && edition && draft.trim() && session.snapshot?.routes &&
+      <ThreadRecall key={edition} app={edition} query={draft} product={context?.name} preview/>}
     {!planning && !target && navigate && !!choices.length && edition!=="substo" && app!=="substo" &&
       <a className="inline-block py-1 text-sm font-medium text-form-accent" target="_blank" rel="noopener noreferrer"
         href="/studio/library?dearbuild=plan">Pick a Library control to change ↗</a>}

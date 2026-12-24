@@ -1,7 +1,8 @@
 import "server-only";
 import {syncOwner,syncPoll} from "./thread-sync-store";
 import type {SyncCommand} from "./thread-sync";
-import { trackedPoll, trackedWork } from "./tracked-store";
+import { forAgent, recall, recallContext } from "./thread-recall";
+import { readRecall, trackedPoll, trackedWork } from "./tracked-store";
 import type { TrackCommand } from "./tracked-threads";
 import { inquiryAnswers, validAnswers, type InquiryView } from "./chat-inquiry";
 import { isDeepStrictEqual } from "node:util";
@@ -580,7 +581,7 @@ async function readExecutionChecks(tx: Tx, turn: Turn, remote: string, access?: 
 }
 
 function promptText(task: Workflow | null, threadId: string, app: Turn["app"], evidence: string,
-  question: string, research?: string, checks?: string, trail?: string) {
+  question: string, research?: string, checks?: string, trail?: string, history?: ReturnType<typeof recall>) {
   const message = task?.stage === "implement" ? "Implement only step " + (task.index + 1) + " of the current plan." : question;
   const lines = [
     task ? taskPrompt(task, threadId, checks) : "DearBuild Ask AI. Research and planning only. Do not edit files, start jobs, change settings, merge, spend or deploy.",
@@ -589,11 +590,11 @@ function promptText(task: Workflow | null, threadId: string, app: Turn["app"], e
     "Edition: " + app,
   ];
   const context = [...(research ? [research] : []), evidence.replace(chatStamp,""), "--- Owner message ---", message];
-  if (trail) {
-    const expanded = [...lines, trail, ...context].join("\n");
-    if (chatPrompt.shape.prompt.safeParse(expanded).success) return expanded;
-  }
-  return [...lines, ...context].join("\n");
+  const includeTrail=trail && chatPrompt.shape.prompt.safeParse([...lines,trail,...context].join("\n")).success;
+  if(includeTrail) lines.push(trail);
+  const base=[...lines,...context].join("\n");
+  const memory=history?.length ? recallContext(history,24000-base.length) : "";
+  return memory ? [...lines,memory+context.join("\n")].join("\n") : base;
 }
 
 // A retry within one tab keeps its IDs. A second tab or device creates new
@@ -1878,8 +1879,16 @@ export async function relayChat(input: RelayRequest, config: Policy, access?: Ta
       const research = key ? await researchForPlan(tx, turn, turn.policy, turn.app, turn.productId, turn.revision, key) : undefined;
       const trail = turn.workflow?.stage === "plan" && guidance?.version
         ? planningTrail(turn.projectId, turn.app, turn.productId) : undefined;
+      // Resolve again under relay authorization. The browser never supplies
+      // history, and history cannot replace a rule or displace owner input.
+      let history: ReturnType<typeof recall> | undefined;
+      if(turn.ordinal===1 && config.tasks && turn.projectId==="estio-pilot" && (!turn.workflow || turn.workflow.stage==="plan")) {
+        const subject=turn.productId ? displayedGuidance(turn.evidence,turn.app,turn.projectId,false,false) : undefined;
+        history=forAgent(recall(await readRecall(tx,turn,turn.app),turn.app,turn.question,
+          subject && subject.id===turn.productId ? subject.name : ""),turn.question);
+      }
       return chatPrompt.parse({prompt:promptText(turn.workflow ? workflow.parse(turn.workflow) : null,
-        turn.threadId,turn.app,turn.evidence.replace(researchStamp,""),turn.question,research,checks,trail)});
+        turn.threadId,turn.app,turn.evidence.replace(researchStamp,""),turn.question,research,checks,trail,history)});
     }
     requireCurrent(turn.t3Thread === input.thread && (!turn.t3Run || turn.t3Run===input.run));
     let completed: Workflow | undefined;
