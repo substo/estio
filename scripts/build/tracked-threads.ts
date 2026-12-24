@@ -26,7 +26,8 @@ export async function inspectTrackedThread(projectId:string,id:string,
       const {thread:t}=z.object({thread:metadata}).parse(await call("t3_thread_read",{
         threadId:id,view:"messages",limit:1,runLimit:1,maxCharsPerItem:1
       }));
-      const link=parseThreadLink(t.link);
+      // The local MCP transport returns the web URL. Accept only its exact origin and path.
+      const link=parseThreadLink(t.link.replace(/^https:\/\/app\.t3\.codes\/threads\//, "t3-thread://v2/"));
       if(!link || link.threadId!==id || t.threadId!==id || t.projectId!==projectId) return null;
       const stable=t.updatedAt===found.updatedAt && t.status===found.status;
       return threadSnapshot.parse({environment:link.environment,title:t.title,model:t.model,branch:t.branch,
