@@ -1,10 +1,11 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { parseThreadLink, trackingList, trackingRequest, type TrackCommand, type TrackedThread } from "@/lib/build/tracked-threads";
+import {ThreadCenter} from "./thread-center";
 import { useBuildRequests } from "./access-boundary";
 
 type Edition=TrackedThread["app"];
-type Props={app?:Edition; draftBusy:boolean; prepare:(app:Edition,goal:string)=>void};
+type Props={resume:(id:string)=>void;onSync:()=>void;app?:Edition; draftBusy:boolean; prepare:(app:Edition,goal:string)=>void};
 const button="rounded-full bg-form-soft px-3 py-2 text-sm font-medium disabled:opacity-50";
 const field="min-w-0 rounded-xl bg-form-soft px-3 py-2 text-sm";
 const outcomes={open:"Open",blocked:"Blocked",review:"Review",done:"Done"};
@@ -19,7 +20,7 @@ export function TrackedThreads(props:Props) {
   </section>;
 }
 
-function ThreadList({app,prepare,draftBusy}:Props) {
+function ThreadList({app,prepare,draftBusy,resume,onSync}:Props) {
   const {denyAccess,isDenied}=useBuildRequests();
   const [rows,setRows]=useState<TrackedThread[]>([]);
   const [value,setValue]=useState("");
@@ -46,7 +47,7 @@ function ThreadList({app,prepare,draftBusy}:Props) {
       if(!response.ok) throw Error();
       const list=trackingList.parse(await response.json());
       if(!controller.signal.aborted && !isDenied()) {
-        setRows(list.filter(item=>!app || item.app===app));
+        setRows(list);
         if(command.kind==="add") setValue("");
         return true;
       }
@@ -65,6 +66,7 @@ function ThreadList({app,prepare,draftBusy}:Props) {
     const timer=setTimeout(()=>void read({kind:"list"}),4500);
     return ()=>clearTimeout(timer);
   },[rows,busy,error,read]);
+  const visible=rows.filter(item=>!app || item.app===app);
   return <div className="mt-3 space-y-3">
     <p className="text-sm text-form-muted">Track a conversation you started in this T3 project. The Mac checks its status. Messages stay in T3.</p>
     <form className="flex flex-wrap gap-2" onSubmit={event=>{
@@ -81,9 +83,12 @@ function ThreadList({app,prepare,draftBusy}:Props) {
       <button className={button} disabled={!value.trim() || busy}>Track task</button>
       <button type="button" className={button} disabled={busy} onClick={()=>void read({kind:"list"})}>Reload list</button>
     </form>
+    <ThreadCenter key={edition} edition={edition} tracked={rows} busy={busy} resume={resume}
+      track={threadId=>void read({kind:"add",threadId,app:edition})}
+      refresh={()=>{void read({kind:"list"});onSync();}}/>
     {error && <p role="alert">{error}</p>}
-    {!rows.length && !error && <p role="status" className="text-sm">{busy?"Checking…":"No T3 tasks tracked here yet."}</p>}
-    {rows.map(item=><ExternalTask key={item.threadId} {...{item,read,busy,draftBusy,prepare}}/>)}
+    {!visible.length && !error && <p role="status" className="text-sm">{busy?"Checking…":"No T3 tasks tracked here yet."}</p>}
+    {visible.map(item=><ExternalTask key={item.threadId} {...{item,read,busy,draftBusy,prepare}}/>)}
   </div>;
 }
 

@@ -35,6 +35,17 @@ test("only owner-selected project metadata passes through the Mac",async()=>{
     assert.equal(await inspectTrackedThread(projectId,threadId,async name=>name==="t3_thread_list"?list:{thread:{...thread,...other}}),null);
 });
 
+test("the Mac reads the exact T3 HTTPS thread link and rejects lookalikes",async()=>{
+  const read=(link:string)=>inspectTrackedThread(projectId,threadId,async name=>
+    name==="t3_thread_list" ? list : {thread:{...thread,link}});
+  const url=`https://app.t3.codes/threads/${environment}/${threadId}`;
+  assert.deepEqual(await read(url),await snapshot());
+  for(const other of [url.replace("https:", "http:"),url.replace("codes/", "codes.invalid/"),
+    url.replace("threads/", "other/"),url+"?other",url.replace(threadId,randomUUID())]) {
+    assert.equal(await read(other),null);
+  }
+});
+
 const bin=process.env.DEARBUILD_TEST_PG_BIN;
 test("track outside work, verify receipt, save a blocker and draft a separate Review plan", {skip:!bin,timeout:65000},async t=>{
   const {post,relay,session,poll,sql,secret}=await taskWorkspace(t,bin!);
@@ -42,6 +53,7 @@ test("track outside work, verify receipt, save a blocker and draft a separate Re
   assert.equal(await libraryDraftOwner("clerk"),true);
   assert.equal(await libraryDraftOwner("other"),false);
   sql("-f","prisma/migrations/20261224090000_dearbuild_tracked_threads/migration.sql");
+  sql("-f","prisma/migrations/20261224150000_dearbuild_thread_sync/migration.sql");
   const {POST}=await import("../../api/build/chat-relay/route");
   const inspect=async()=>await (await POST(new Request("https://estio.co/api/build/chat-relay",{
     method:"POST",headers:{host:"estio.co",authorization:"Bearer "+secret,"content-type":"application/json",[trackingHeader]:"v1"},

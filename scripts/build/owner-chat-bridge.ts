@@ -10,6 +10,8 @@ import path from "node:path";
 import { z } from "zod";
 import { completedText } from "./chat-result";
 import { askLaunchTitle, chatModel, chatRunWindow } from "../../lib/build/owner-chat-api";
+import {syncJob} from "../../lib/build/thread-sync";
+import {syncThreads} from "./thread-sync";
 import { trackTicket } from "../../lib/build/tracked-threads";
 import { inspectTrackedThread } from "./tracked-threads";
 import { chatAssignment, chatPrompt, receiptCheck, type Assignment, type RelayRequest } from "../../lib/build/owner-chat-protocol";
@@ -370,6 +372,11 @@ async function poll(config:Connection, call:Call, relay:Relay, receiptKey?:strin
   // An older strict listener must reject this poll before claiming a task.
   const response = await relay({ action: "poll", models, ...(config.settle && choices?.length ? {settleTasks:true as const} : {}), ...(astraInput ? {astraInput:true} : {}), ...(choices ? { routes: choices, planner: true, taskProtocol: 2, modelCheck:true, ...(subagents ? {subagents} : {}) } : {}) },
     choices?.length ? (config.fullAccess ? "full-access" : modes.runtimeMode) : undefined);
+  const sync=syncJob.safeParse(response);
+  if(sync.success && choices?.length) {
+    await syncThreads(config,sync.data,call,relay);
+    return true;
+  }
   const inspection=trackTicket.safeParse(response);
   if (inspection.success && choices?.length) {
     const snapshot=await inspectTrackedThread(config.projectId,inspection.data.inspect,call).catch(()=>null);

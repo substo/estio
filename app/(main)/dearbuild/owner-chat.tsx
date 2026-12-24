@@ -734,7 +734,12 @@ export function OwnerChat({ attentionHost, ruleRecorded, planning, cancelPlannin
       <div className="flex flex-wrap gap-2" aria-live="polite">{pendingChats}</div>
     </section>}
     {taskList}
-    {navigate && choices.length>0 && <TrackedThreads app={app} draftBusy={!!draft || !!planning}
+    {navigate && choices.length>0 && <TrackedThreads app={app} onSync={()=>{if(!session.busy) void session.refresh();}}
+      resume={id=>{
+        const chat=session.snapshot?.threads.find(t=>t.id===id)??active.rows.find(t=>t.id===id);
+        if(chat) openSummary(chat);
+        else navigate("chats");
+      }} draftBusy={!!draft || !!planning}
       prepare={(target,goal)=>{
         if(draft || planning || (app && app!==target)) return;
         setHomeThread(undefined);
@@ -1319,6 +1324,7 @@ function Turn({ turn, conversation, progress, products, refresh, stepRef, outdat
             : turn.workflow?.interrupt==="requested" || turn.workflow?.interrupt==="released"
               ? turn.status==="uncertain" ? "Stop unconfirmed. Further steps are paused." : "Stop requested. Waiting for T3 to confirm."
             : turn.workflow?.interrupt==="expired" ? "The stop request expired. This run may continue. Later steps are paused."
+            : turn.status==="uncertain" && turn.workflow?.stage==="plan" && turn.workflow.declined ? "Closed after a replacement was published. Original delivery remains unconfirmed."
             : turn.workflow?.cancelled ? "Cancelled before delivery. No further steps will start." : input?.waiting && turn.status === "sending"
             ? input.inquiry ? (input.inquiry.status === "open" ?
                 "Waiting for your answer in this conversation." : "Waiting for T3 to continue.") :
@@ -1335,7 +1341,7 @@ function Turn({ turn, conversation, progress, products, refresh, stepRef, outdat
             The task may still be running. Do not send it again. This chat checks for updates when the Mac reconnects.
           </p>}
           {turn.workflow?.paused && (!turn.workflow.interrupt || turn.workflow.interrupt==="available") && <p role="status">This step can finish. Further steps are paused.</p>}
-          {turn.workflow?.interrupt!=="stopped" && turn.workflow?.stage !== "ship" && turn.workflow?.stage !== "push" && turn.status === "uncertain" && <p>
+          {!turn.workflow?.declined && turn.workflow?.interrupt!=="stopped" && turn.workflow?.stage !== "ship" && turn.workflow?.stage !== "push" && turn.status === "uncertain" && <p>
             {turn.workflow ? "Refresh the task" : "Check for an answer"} here first. If the result is still missing,
             check <strong>{title}</strong> in T3 Code before starting more work.
           </p>}
