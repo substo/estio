@@ -738,7 +738,7 @@ export function OwnerChat({ attentionHost, ruleRecorded, planning, cancelPlannin
     const toolbar=<>{tasks.length>3 && session.snapshot?.changes &&
       <button className="underline" onClick={()=>changeHeading.current?.focus()}>Jump to recent changes</button>}
       {pages.controls}</>;
-    return <>
+    return <div className="space-y-4 [&:has([data-thread-detail])_.work-history]:hidden">
       {staleList}
       {navigate && choices.length>0 ? <TrackedThreads app={app} rows={rows} toolbar={toolbar}
         onSync={()=>{if(!session.busy) void session.refresh();}}
@@ -756,8 +756,8 @@ export function OwnerChat({ attentionHost, ruleRecorded, planning, cancelPlannin
           setDraft(goal);
           navigate("home");
         }}/> : <OwnerPanels view="work" app={app} pipeline={{rows,toolbar}}/>}
-      {session.snapshot?.changes && changes}
-    </>;
+      {session.snapshot?.changes && <div className="work-history">{changes}</div>}
+    </div>;
   }
 
   if (view === "home") return <section aria-label="Ask AI" className={`${panel} space-y-3 border border-form-line sm:space-y-4`}>

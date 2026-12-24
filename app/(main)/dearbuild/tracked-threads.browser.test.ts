@@ -13,7 +13,7 @@ const list={projectId,nextCursor:null,threads:[thread]};
 const snapshot=()=>inspectTrackedThread(projectId,threadId,async(name,args)=>{
   if(name==="t3_thread_list") return list;
   assert.equal(name,"t3_thread_read");
-  assert.deepEqual(args,{threadId,view:"messages",limit:1,runLimit:1,maxCharsPerItem:1});
+  assert.deepEqual(args,{threadId,view:"messages",limit:1,runLimit:12,maxCharsPerItem:1});
   return {thread,items:[{text:"private"}]};
 });
 
@@ -55,9 +55,10 @@ test("track outside work, verify receipt, save a blocker and draft a separate Re
   sql("-f","prisma/migrations/20261224090000_dearbuild_tracked_threads/migration.sql");
   sql("-f","prisma/migrations/20261224150000_dearbuild_thread_sync/migration.sql");
   sql("-f","prisma/migrations/20261224170000_dearbuild_project_threads/migration.sql");
+  sql("-f","prisma/migrations/20261224180000_dearbuild_thread_knowledge/migration.sql");
   const {POST}=await import("../../api/build/chat-relay/route");
-  const inspect=async()=>await (await POST(new Request("https://estio.co/api/build/chat-relay",{
-    method:"POST",headers:{host:"estio.co",authorization:"Bearer "+secret,"content-type":"application/json",[trackingHeader]:"v1"},
+  const inspect=async(analysis=false)=>await (await POST(new Request("https://estio.co/api/build/chat-relay",{
+    method:"POST",headers:{host:"estio.co",authorization:"Bearer "+secret,"content-type":"application/json",[trackingHeader]:"v1",...(analysis?{"x-dearbuild-analysis":"v1"}:{})},
     body:JSON.stringify(poll)
   }))).json();
   const track=(command:unknown)=>post({action:"tracked",command});
@@ -69,7 +70,7 @@ test("track outside work, verify receipt, save a blocker and draft a separate Re
   await page.getByText("Find older T3 thread").click();
   await page.getByLabel("T3 thread ID or link").fill(thread.link);
   await button("Track task").click();
-  await page.locator("summary").filter({hasText:threadId}).click();
+  await page.getByRole("button").filter({hasText:threadId}).click();
   await page.getByText("Checking with the Mac…").waitFor();
   assert.equal((await track({kind:"add",threadId,app:"project"})).status,200);
   assert.equal((await track({kind:"add",threadId,app:"substo"})).status,409);
@@ -82,7 +83,27 @@ test("track outside work, verify receipt, save a blocker and draft a separate Re
   assert.equal(await relay({...receipt,claim:randomUUID()}),null);
   assert.deepEqual(await relay(receipt),{ok:true});
   assert.equal(await relay(receipt),null);
+  assert.equal(await inspect(),null,"metadata-only relays cannot claim analysis");
+  const automatic=await inspect(true);
+  assert.equal(automatic.analyze,thread.updatedAt);
+  assert.equal(await inspect(true),null);
+  const knowledge={updated:automatic.analyze,analyzed:new Date().toISOString(),runs:4,model:"gpt-6.2-sol",partial:false,
+    messages:7,ownerMessages:3,intent:{text:"Make navigation consistent",position:0},
+    decisions:[{position:12,text:"Keep breadcrumbs",reason:"Help visitors go back"}],stages:[],open:[]};
+  const analysis={...receipt,...automatic,knowledge};
+  assert.equal(await relay({...analysis,knowledge:{...knowledge,runs:5}}),null);
+  assert.deepEqual(await relay(analysis),{ok:true});
+  assert.equal(await relay(analysis),null);
+  assert.equal(await inspect(true),null,"unchanged history cannot trigger another model call");
+  assert.equal((await track({kind:"analyze",threadId,revision:(await read())[0].revision})).status,409);
+
+  await button("← Back to Work").click();
   await button("Reload list").click();
+  await page.getByLabel("Find a thread").fill("breadcrumbs");
+  await page.getByRole("button",{name:/Review navigation/}).click();
+  await page.getByText("Keep breadcrumbs",{exact:true}).waitFor();
+  await page.getByText(/2 follow-ups/).waitFor();
+  assert.equal(await button("Board").isVisible(),false);
   await page.getByText(/Run finished/).waitFor();
   assert.equal(await page.getByLabel("Task status").inputValue(),"open");
   assert.equal(await page.getByRole("link",{name:"Open in T3 Code"}).getAttribute("href"),`t3-thread://v2/${environment}/${threadId}`);
@@ -97,19 +118,50 @@ test("track outside work, verify receipt, save a blocker and draft a separate Re
   await button("Draft follow-up plan").click();
   await button("Create plan").waitFor();
   assert.match(await page.getByRole("textbox",{name:"Question",exact:true}).inputValue(),/Check layout on phones/);
+  assert.match(await page.getByRole("textbox",{name:"Question",exact:true}).inputValue(),/Keep breadcrumbs/);
   assert.equal(await page.getByRole("combobox",{name:"Task mode"}).inputValue(),"review");
   assert.equal((await read())[0].outcome,"blocked");
   assert.equal(await relay(poll),null);
   const {page:desktop}=await session(1440);
   await desktop.getByRole("button",{name:"Work",exact:true}).click();
-  await desktop.locator("summary").filter({hasText:"Review navigation"}).press("Enter");
+  await desktop.getByRole("button").filter({hasText:"Review navigation"}).press("Enter");
   await desktop.getByText("Project · Blocked",{exact:true}).waitFor();
   await desktop.getByRole("button",{name:"Check T3 status"}).click();
   await desktop.getByText("Checking with the Mac…").waitFor();
   const again=await inspect();
   assert.equal(again.inspect,threadId);
+  assert.deepEqual(await relay({...receipt,...again,snapshot:{...receipt.snapshot,settled:true}}),{ok:true});
+  assert.equal(await inspect(true),null,"settlement alone must not trigger analysis");
+  const metadata=async(runs:number,status:string)=>{
+    const revision=(await read())[0].revision;
+    assert.equal((await track({kind:"refresh",threadId,revision})).status,200);
+    const next=await inspect();
+    const snapshot={...receipt.snapshot,runs,status,updated:new Date().toISOString()};
+    assert.deepEqual(await relay({...receipt,...next,snapshot}),{ok:true});
+    return snapshot;
+  };
+  await metadata(5,"running");
+  assert.equal(await inspect(true),null,"no analysis mid-run");
+  const latest=await metadata(5,"completed");
+  const update=await inspect(true);
+  assert.equal(update.analyze,latest.updated);
+  assert.equal(await inspect(true),null);
+  const updated={...knowledge,runs:5,updated:latest.updated,ownerMessages:4};
+  assert.deepEqual(await relay({...receipt,...update,snapshot:latest,knowledge:updated}),{ok:true});
+  assert.equal((await read())[0].knowledge?.ownerMessages,4);
+  assert.equal((await read())[0].note,"Check layout on phones");
+  assert.equal(await inspect(true),null);
+  const last=await metadata(6,"completed");
+  const interrupted=await inspect(true);
+  assert.deepEqual(await relay({...receipt,...interrupted,snapshot:last}),{ok:true});
+  assert.equal((await read())[0].analysis,"failed");
+  assert.equal((await read())[0].knowledge?.runs,5);
+  assert.equal(await inspect(true),null,"do not repeat lost analysis");
+  assert.equal((await track({kind:"analyze",threadId,revision:(await read())[0].revision})).status,200);
+  const retry=await inspect(true);
+  assert.equal(retry.analyze,last.updated);
   sql("-c",`UPDATE "BuildProjectMember" SET "revokedAt"=now() WHERE "userId"='private-admin'`);
   assert.equal(await libraryDraftOwner("clerk"),false);
-  assert.equal(await relay({...receipt,...again}),null);
+  assert.equal(await relay({...receipt,...retry,snapshot:last,knowledge:{...updated,runs:6,updated:last.updated}}),null);
   assert.equal((await track({kind:"list"})).status,403);
 });

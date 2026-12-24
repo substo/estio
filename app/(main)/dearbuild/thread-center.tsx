@@ -9,7 +9,7 @@ import {useBuildRequests} from "./access-boundary";
 
 type Props={
   edition?:"estio"|"substo"; tracked:TrackedThread[]; busy:boolean;
-  tasks:WorkRow[]; toolbar:ReactNode; details:(t:TrackedThread)=>ReactNode;
+  tasks:WorkRow[]; toolbar:ReactNode; details:(t:TrackedThread,newer:boolean)=>ReactNode;
   refresh:()=>void; resume:(id:string,summary:{title:string;app:"estio"|"substo";updated:string})=>void;
 };
 const button="rounded-full bg-form-soft px-3 py-2 text-sm font-medium disabled:opacity-50";
@@ -54,7 +54,16 @@ export function ThreadCenter({edition,tracked,busy,tasks,toolbar,details,refresh
     return ()=>{controller.current?.abort();controller.current=null;};
   },[request]);
   useEffect(()=>{
-    if(loading || !data || confirmation || error) return;
+    if(loading || confirmation) return;
+    if(error){
+      // A transient read failure must not stop sync until a manual reload.
+      // Read only. Never replay a settlement or reopen instruction.
+      const retry=setTimeout(()=>{if(document.visibilityState==="visible") void request({kind:"read"});},15000);
+      const resume=()=>{if(document.visibilityState==="visible") void request({kind:"read"});};
+      document.addEventListener("visibilitychange",resume);
+      return ()=>{clearTimeout(retry);document.removeEventListener("visibilitychange",resume);};
+    }
+    if(!data) return;
     const check=()=>{if(document.visibilityState==="visible") void request({kind:data.pending?"read":"scan"});};
     const timer=setInterval(check,data.pending?3000:60000);
     document.addEventListener("visibilitychange",check);
@@ -126,19 +135,34 @@ export function ThreadCenter({edition,tracked,busy,tasks,toolbar,details,refresh
     const item=items.find(t=>t.source==="external" && t.id===row.threadId);
     const s=row.snapshot;
     const settled=item?.settled??s?.settled;
-    const waiting=item?.state==="waiting"||s?.waiting||s?.pending;
+    const waiting=item?item.state==="waiting":s?.waiting||s?.pending;
     const finished=item?item.state==="finished":s?.status==="completed";
     const failed=item?.state==="failed"||row.outcome==="blocked";
     const done=settled||row.outcome==="done";
     const review=waiting||row.outcome==="review"||finished;
+    const newer=!!(item&&s&&Date.parse(item.updated)>Date.parse(s.updated));
+    const k=row.knowledge;
+    const summary=row.analysis==="queued"?"Analyzing":row.analysis==="failed"?"Check analysis":
+      k&&k.runs===s?.runs&&!newer?k.decisions.length+" "+(k.decisions.length===1?"decision":"decisions"):
+        finished?"Analysis pending":undefined;
     rows.set(row.threadId,{id:row.threadId,source:"T3 Code",title:item?.title??s?.title??row.threadId,
       at:item?.updated??s?.updated??row.requested??row.checked??new Date(0).toISOString(),
       lane:waiting?"attention":done?"results":failed?"blockers":review?"attention":"progress",
       status:waiting?"Input needed":settled?"Settled":done?"Done":failed?"Blocked":review?"Review result":
         item?.state==="protected"?"Protected":s?"In progress":"Checking T3",
-      content:<>{item&&s&&<div className="flex flex-wrap items-center gap-2">{controls(item,"external",row.app)}</div>}{details(row)}</>});
+      detail:true,summary,search:[row.note,row.knowledge?.intent.text,...(row.knowledge?.decisions.flatMap(d=>[d.text,d.reason])??[])].join(" "),
+      content:<>
+        {details(row,newer)}
+        <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-form-line pt-3">
+          {item&&s&&controls(item,"external",row.app)}
+          {error&&<span role="alert">{error}</span>}
+          <button disabled={locked||!!confirmation} className="underline" onClick={()=>void request({kind:"scan"})}>Refresh T3</button>
+          <span role="status">{data?.pending?"Checking T3…":data?.result==="verified"?"T3 confirmed the change.":
+            data?.result==="review"?"Change unconfirmed. Check T3 before trying again.":""}</span>
+        </div>
+      </>});
   }
-  return <OwnerPanels view="work" app={edition} pipeline={{rows:[...rows.values()],toolbar:<>
+  return <OwnerPanels view="work" app={edition} pipeline={{rows:[...rows.values()],leave:()=>setConfirmation(undefined),toolbar:<>
     {toolbar}
     <button className="underline" disabled={locked||!!confirmation} onClick={()=>void request({kind:"scan"})}>Refresh T3</button>
     {error && <span role="alert">{error}</span>}
