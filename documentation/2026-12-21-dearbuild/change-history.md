@@ -37,8 +37,9 @@ The release keeper reported these historical production results in the owner thr
 | `98a65624b8dd66886f81794cc6aaf9889b471200` | `b8mFas6bvYkDZNawoi7WW` | Reopen a T3 thread from its task. |
 | `8403676ea8db9e504c4f7e6af5c431d4e872823e` | `OXVZLzjMtJpQWt6bly8BV` | Find closed tasks that need T3 follow-up. |
 | `cb677e73f11d7bbc453a17338f9d0be5f3edfaeb` | `3sL2GRcQsuV8q93CXGe1U` | Find API routes and tables from a feature. |
+| `a789cf09d97eca9fb5065ae92e9b40db57ea0bca` | `kG5CkUOVUa5bAGMhwYc0P` | [Trace database calls and check T3 follow-up](../2026-12-23-dearbuild/architecture-release.md#database-links-and-t3-follow-up--24-december). |
 
-The [23 December acceptance record](../2026-12-23-dearbuild/architecture-release.md) covers the last five builds. The [catalog journey](../../app/%28main%29/dearbuild/owner-release-catalog.browser.test.ts) uses those revision and build pairs with local times, fingerprints and ancestry. The paired entries describe the original releases only. The older shared Studio release stays visible in both editions.
+The [23 December acceptance record](../2026-12-23-dearbuild/architecture-release.md) covers the five builds through `cb677e73f`. The [catalog journey](../../app/%28main%29/dearbuild/owner-release-catalog.browser.test.ts) uses those revision and build pairs with local times, fingerprints and ancestry. The paired entries describe the original releases only. The older shared Studio release stays visible in both editions.
 
 See [Ask AI tasks](../2026-12-20-dearbuild/ask-ai-tasks.md) and [Mac connections](../2026-12-20-dearbuild/mac-connections.md). The fourth release affected both editions. The others changed DearBuild on Estio. None of these checks ran an AI task. The two older [dashboard acceptance records](../2026-12-20-dearbuild/owner-dashboard-chat.md) remain available independently of this catalog.
 
@@ -77,6 +78,8 @@ The live build displayed a generic title for its own revision. The next local ca
 ## Describe a reviewed edit before publication
 
 The local candidate can describe a change in **Work → Recent changes** on its first verified release. Open the row to read why it changed, how it works and what the edit checks covered. A merge shows the original commit and the release revision separately. Only a linked chat can offer **Open task**. A reviewed edit alone creates no link to Product.
+
+Run `python3 -B scripts/test-dearbuild-built.py` from the committed candidate. The [local preview](../../tests/dearbuild-built/work-preview.ts) shows the first page of new edit titles against the local `release/studio-go-live` tip. It uses Git parents and two simulated releases. It cannot see live tasks, earlier rollbacks or the serving revision. A stale local branch can change the preview. A generic title means that Work may show only the commit ID unless a task supplies a description.
 
 For work outside Ask AI, add one entry to `reviewedEdits` in [owner-release-notes.ts](../../lib/build/owner-release-notes.ts) after the change has a commit. Use its full revision and the applicable edition. Describe the owner outcome and the checks already performed on that edit. Omit private prompts, raw commit messages, rollout claims and unverified results. The [replacement plan](task-questions.md#recover-an-unusable-plan--22-december-2026) is the first example. Merge the description with the change before building.
 

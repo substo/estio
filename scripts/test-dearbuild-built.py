@@ -50,6 +50,13 @@ with tempfile.TemporaryDirectory(dir="/private/tmp", prefix="dearbuild-build.") 
         shutil.rmtree(modules / ".prisma/client")
     run(["node", "node_modules/prisma/build/index.js", "generate", "--schema", "prisma/schema.prisma"],
         cwd=src, env=env, check=True)
+    # Preview the committed candidate against local Git only. This branch may
+    # differ from production. Keep the synthetic trail out of the web build.
+    base = run(["git", "--no-lazy-fetch", "--no-replace-objects", "rev-parse", "--verify", "--quiet",
+                "refs/heads/release/studio-go-live"], capture_output=True, text=True)
+    run(["node", "--conditions=react-server", "--import", "tsx", "tests/dearbuild-built/work-preview.ts",
+         str(Path.cwd()), head, base.stdout.strip() if base.returncode == 0 else ""],
+        cwd=src, env=env, check=True)
     # npm run build acquires the Mac gate itself. Only reacquire after exit.
     run(["nice", "-n", "15", "npm", "run", "build"], cwd=src, env=env, check=True)
     graph = run(["node", "scripts/build/source-graph.cjs", "--json"], cwd=src, env=env, check=True, capture_output=True)

@@ -13,9 +13,10 @@ const releases = [
   ["98a65624b8dd66886f81794cc6aaf9889b471200", "b8mFas6bvYkDZNawoi7WW", "Reopen a T3 thread from its task"],
   ["8403676ea8db9e504c4f7e6af5c431d4e872823e", "OXVZLzjMtJpQWt6bly8BV", "Find closed tasks that need T3 follow-up"],
   ["cb677e73f11d7bbc453a17338f9d0be5f3edfaeb", "3sL2GRcQsuV8q93CXGe1U", "Find API routes and tables from a feature"],
+  ["a789cf09d97eca9fb5065ae92e9b40db57ea0bca", "kG5CkUOVUa5bAGMhwYc0P", "Trace database calls and check T3 follow-up"],
 ] as const;
 
-test("Work explains the five architecture and T3 releases in order and withholds descriptions for other builds",
+test("Work explains the architecture and T3 releases in order and withholds descriptions for other builds",
   {skip:!bin,timeout:90000}, async t=>{
     const {session,post,relay,poll,db,web}=await taskWorkspace(t,bin!);
     assert.equal(await relay(poll),null);
@@ -44,7 +45,7 @@ test("Work explains the five architecture and T3 releases in order and withholds
     const estio=await history("estio");
     const notes=estio.slice(0,releases.length);
     assert.deepEqual(notes.map(row=>row.what),expected);
-    assert.deepEqual((await history(null)).slice(0,5),notes);
+    assert.deepEqual((await history(null)).slice(0,releases.length),notes);
     const substo=await history("substo");
     assert.ok(substo.some(row=>row.app==="both"),"Earlier shared history stays available");
     assert.ok(!substo.some(row=>releases.some(([revision])=>row.revision===revision)));
@@ -58,7 +59,7 @@ test("Work explains the five architecture and T3 releases in order and withholds
       await edition.selectOption("estio");
       const summaries=region.locator("summary");
       await summaries.filter({hasText:expected[0]}).waitFor({timeout:5000});
-      assert.deepEqual((await summaries.allInnerTexts()).slice(0,5).map(s=>s.split("\n")[0]),expected);
+      assert.deepEqual((await summaries.allInnerTexts()).slice(0,releases.length).map(s=>s.split("\n")[0]),expected);
       for(const note of notes) {
         const row=summaries.filter({hasText:note.what});
         await row.press("Enter");
@@ -75,7 +76,7 @@ test("Work explains the five architecture and T3 releases in order and withholds
     }
     // A rebuild can reuse the commit. Keep its occurrence separate and
     // attribute neither the original explanation nor its checks to it.
-    await web.publishAfter({...earlier,revision:previous,buildId:"other",at:"2026-12-23T18:00:00+00:00"},graph);
+    await web.publishAfter({...earlier,slot:"green",revision:previous,buildId:"other",at:"2026-12-23T19:00:00+00:00"},graph);
     const repeated=await history(null);
     assert.match(repeated[0].what,/^Published again · Platform release/);
     assert.notEqual(repeated[0].checks,notes[0].checks);

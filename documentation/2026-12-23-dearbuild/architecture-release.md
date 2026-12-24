@@ -95,3 +95,11 @@ The keeper verified the backup receipt, applied the migration once and confirmed
 The Mac checks at 14:16, 14:21 and 14:26 UTC confirmed the same running relay process, fresh HTTP 200 responses, the public build, health and Substo home. The private check still reported an idle queue. The release log is `/tmp/estio-deploy-20261223-160518.log` on the Mac.
 
 The task checkout remains active because it holds the unpublished Mac guard and these records. The owner chat checkout is in use. Reassess after integration and the end of both sessions. Cleanup removed 49,553,408 bytes of test archives and disposable bundles. The separate Home shortcut remains unpublished.
+
+## Database links and T3 follow-up · 24 December
+
+Green served revision `a789cf09d97eca9fb5065ae92e9b40db57ea0bca` with build `kG5CkUOVUa5bAGMhwYc0P`. The chart added 99 database calls and excluded 27 test links. The signed-in chart showed 40 features and 3,003 nodes. Import video linked the form to the API, service and stored records. BuildGuidancePermit showed **Schema only**. The server and local agent graph digests matched.
+
+**Chats → T3 follow-up** had no pending closed tasks during the signed-in check. Two local phone journeys used simulated T3 responses to check late receipts and pins. No live thread changed. The separate project console changes still require their own installation.
+
+The keeper verified the backup, health, anonymous denials and both samples after retiring blue. There were no pending or unfinished migrations. The relay was idle. Library saves stayed off. The log is `/tmp/estio-deploy-20261224-083540.log`. Work showed a generic title for this build. The [catalog correction](../2026-12-21-dearbuild/change-history.md#publication-evidence) requires a later release.

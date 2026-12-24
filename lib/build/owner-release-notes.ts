@@ -180,6 +180,15 @@ export const reviewedEdits: readonly Omit<Note, "buildId">[] = [
 
 const notes: readonly Note[] = [
   {
+    revision: "a789cf09d97eca9fb5065ae92e9b40db57ea0bca",
+    buildId: "kG5CkUOVUa5bAGMhwYc0P",
+    app: "estio",
+    what: "Trace database calls and check T3 follow-up",
+    why: "The chart missed database calls and included test links. A pending T3 receipt could look stuck.",
+    how: "App architecture shows 99 more database links and removes 27 test links. Chats checks pending receipts while T3 follow-up is open.",
+    checks: "The signed-in chart showed 40 features and marked untraced models as Schema only. Local phone tests covered late receipts and pinned threads.",
+  },
+  {
     revision: "cb677e73f11d7bbc453a17338f9d0be5f3edfaeb",
     buildId: "3sL2GRcQsuV8q93CXGe1U",
     app: "estio",
