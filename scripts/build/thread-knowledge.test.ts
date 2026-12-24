@@ -5,7 +5,7 @@ import {analyzeThread} from "./thread-knowledge";
 const projectId=randomUUID(),id=randomUUID(),env=randomUUID(),updated=new Date().toISOString();
 const thread={projectId,threadId:id,parentThreadId:null,createdBy:"user",archived:false,status:"completed",runCount:25,
   updatedAt:updated,link:"t3-thread://v2/"+env+"/"+id};
-const owner={sourceThreadId:id,position:0,createdBy:"user",creationSource:"mobile",type:"user_message",
+const owner={updatedAt:"2025-01-03T00:00:00Z",sourceThreadId:id,position:0,createdBy:"user",creationSource:"mobile",type:"user_message",
   text:"Require approval for both apps user@example.com",textTruncated:false,status:"completed",visibility:"local"};
 const reply={...owner,position:11,createdBy:"agent",creationSource:"provider",type:"assistant_message",text:"Implemented"};
 const pages=[{thread,hasMore:true,nextPosition:11,items:[owner,{...owner,creationSource:"mcp",position:2,text:"ship receipt"},
@@ -23,6 +23,7 @@ test("read every page, separate owner follow-ups from agent runs, and send only 
     assert.doesNotMatch(prompt,/user@example|ship receipt|private history/);
     model++;return brief;
   });
+  assert.equal(k.messageDates?.find(d=>d.position===20)?.at,owner.updatedAt);
   assert.equal(model,1);assert.equal(k.ownerMessages,2);assert.equal(k.messages,3);assert.equal(k.runs,25);
   assert.doesNotMatch(JSON.stringify(k),/Require approval|user@example/);
 });

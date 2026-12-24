@@ -57,3 +57,13 @@ Start a question or plan in DearBuild. Expand **Related thread history** to insp
 - Matches use words, common variants and selected feature names. Details omitted during analysis cannot be found through this search. Progress describes a report. It does not confirm deployment.
 - Project summaries can appear in either edition. Edition-specific records stay in that edition. Pending checks, incomplete runs and failed analyses cannot supply context. Removing a tracked thread removes it from future reads. Earlier delivered prompts remain in T3.
 - This covers analyzed T3 imports and new requests through DearBuild. Starting directly in T3 bypasses DearBuild's first prompt. Follow-ups keep their existing conversation. Reopen Product for a fresh read after a new analysis.
+
+## Which decision is current?
+
+An analysis date tells you when the Mac processed the conversation. It gives no priority to the result. Search ranks matching excerpts by relevance. For equal scores, it uses the source message update time when available. Older summaries use the recorded thread update time. Product labels this fallback. A later edit to a conversation can be unrelated to the decision.
+
+Each tracked conversation has its own summary. A newer completed run can replace that summary. A lower run count or an earlier source snapshot cannot replace it. A rollback with fewer runs needs investigation. The original conversation remains in T3. Search never overwrites an approved rule or a different conversation.
+
+The Mac gets dates from T3 for newly analyzed messages. It asks the model to preserve explicit replacements and report unresolved conflicts. Ask AI must check the scope and ask before acting on unresolved conflicts. Neither search rank nor a later timestamp proves that the owner changed a rule.
+
+Discovery looks for up to 20 untracked, unsettled user conversations per scan. The project limit is 50 tracked threads per owner. Already tracked, settled threads remain eligible. The release does not launch a new analysis of already summarized conversations.
