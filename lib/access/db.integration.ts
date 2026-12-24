@@ -1,9 +1,10 @@
+import { SESv2Client, type SendEmailCommand } from "@aws-sdk/client-sesv2";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import db from "@/lib/db";
 import { allowed, record, policy } from "./store";
 import { sweep } from "./mail";
-test("isolated PostgreSQL access and delivery", async () => {
+test("isolated PostgreSQL access and delivery", async (t) => {
   assert.match(process.env.DATABASE_URL || "", /host=\/tmp\/accesspg\./);
   assert.equal((await policy("estio")).mode, "approval");
   assert.equal(await allowed("estio", "user_admin"), true);
@@ -15,19 +16,26 @@ test("isolated PostgreSQL access and delivery", async () => {
   await db.$transaction(async (tx) => {
     await record(tx, "estio", null, "mode");
   });
-  process.env.RESEND_API_KEY = "fixture";
-  process.env.ACCESS_MAIL_FROM = "test@example.org";
-  const sent: string[] = [];
-  global.fetch = async (_, opts) => {
-    sent.push(String(opts?.body));
-    return new Response("{}");
-  };
-  const deliver = global.fetch;
-  global.fetch = async () => new Response("unavailable", { status: 503 });
+  process.env.ACCESS_SES_REGION = "eu-west-1";
+  process.env.ACCESS_MAIL_FROM = "notifications@notify.example.org";
+  process.env.ACCESS_OWNER_EMAIL = "test@example.org";
+  const sent: SendEmailCommand["input"][] = [];
+  let unavailable = true;
+  t.mock.method(
+    SESv2Client.prototype,
+    "send",
+    async (command: SendEmailCommand) => {
+      if (unavailable) throw Error("unavailable");
+      sent.push(command.input);
+      return { MessageId: "fixture" };
+    },
+  );
   assert.deepEqual(await sweep(), { checked: 3, failed: 3 });
   await db.$executeRaw`update access_delivery set due=now() where sent is null`;
-  global.fetch = deliver;
+  unavailable = false;
   assert.deepEqual(await sweep(), { checked: 3, failed: 0 });
+  assert.equal(sent[0].FromEmailAddress, "notifications@notify.example.org");
+  assert.deepEqual(sent[0].Destination?.ToAddresses, ["test@example.org"]);
   assert.equal(sent.length, 2);
   assert.deepEqual(await sweep(), { checked: 0, failed: 0 });
   await db.$disconnect();
@@ -90,16 +98,23 @@ function load(file: string, admin = true) {
   );
   return exports;
 }
-test("verified request, review, stale decisions and dashboard", async () => {
+test("verified request, review, stale decisions and dashboard", async (t) => {
   assert.match(process.env.DATABASE_URL || "", /host=\/tmp\/accesspg\./);
   const request = load(
     "(auth)/sign-up/[[...sign-up]]/request.ts",
   ).requestAccess;
   let token = "";
-  global.fetch = async (_, opts) => {
-    token = String(opts?.body).match(/code is ([a-f0-9]+)/)?.[1] || "";
-    return new Response("{}");
-  };
+  t.mock.method(
+    SESv2Client.prototype,
+    "send",
+    async (command: SendEmailCommand) => {
+      token =
+        command.input.Content?.Simple?.Body?.Text?.Data?.match(
+          /code is ([a-f0-9]+)/,
+        )?.[1] || "";
+      return { MessageId: "fixture" };
+    },
+  );
   const data = new FormData();
   data.set("email", "new@example.org");
   data.set("name", "Test");

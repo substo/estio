@@ -55,7 +55,6 @@ export async function requestAccess(_: string, data: FormData) {
           "Your access request code is " +
             token +
             ". It expires in 15 minutes. If you did not request this, ignore this email.",
-          hash(token),
         );
       } catch {
         await db.$executeRaw`delete from access_challenge where realm=${realm} and email=${email} and digest=${hash(token)}`;

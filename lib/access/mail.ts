@@ -1,34 +1,39 @@
+import { SESv2Client, SendEmailCommand } from "@aws-sdk/client-sesv2";
 import db from "@/lib/db";
 import { clerk, record, type Entry, type Realm } from "./store";
 export const site = (realm: Realm) =>
   realm === "estio" ? "https://estio.co" : "https://substo.com";
 export const review = "https://estio.co/admin/platform/access";
+const mailConfig = () => ({
+  region: process.env.ACCESS_SES_REGION?.trim(),
+  from: process.env.ACCESS_MAIL_FROM?.trim(),
+  owner: process.env.ACCESS_OWNER_EMAIL?.trim().toLowerCase(),
+});
+
 export function ready() {
-  return Boolean(process.env.ACCESS_MAIL_FROM && process.env.RESEND_API_KEY);
+  const { region, from, owner } = mailConfig();
+  return Boolean(region && from && owner);
 }
-export async function send(
-  to: string,
-  subject: string,
-  text: string,
-  key: string,
-) {
-  if (!ready()) throw Error("Access email unavailable");
-  const response = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: {
-      Authorization: "Bearer " + process.env.RESEND_API_KEY,
-      "Content-Type": "application/json",
-      "Idempotency-Key": key,
-    },
-    body: JSON.stringify({
-      from: process.env.ACCESS_MAIL_FROM,
-      to,
-      subject,
-      text,
+
+let ses: SESv2Client | undefined;
+
+export async function send(to: string, subject: string, text: string) {
+  const { region, from } = mailConfig();
+  if (!region || !from) throw Error("Access email unavailable");
+  ses ??= new SESv2Client({ region, maxAttempts: 1 });
+  await ses.send(
+    new SendEmailCommand({
+      FromEmailAddress: from,
+      Destination: { ToAddresses: [to] },
+      Content: {
+        Simple: {
+          Subject: { Data: subject, Charset: "UTF-8" },
+          Body: { Text: { Data: text, Charset: "UTF-8" } },
+        },
+      },
     }),
-    signal: AbortSignal.timeout(8000),
-  });
-  if (!response.ok) throw Error("Access email delivery failed");
+    { abortSignal: AbortSignal.timeout(8000) },
+  );
 }
 const message: Record<string, string> = {
   pending: "We received your request. We will email you after review.",
@@ -58,7 +63,7 @@ type Job = {
   created: Date;
 };
 async function deliver(j: Job) {
-  const { realm, kind, email, event, request } = j;
+  const { realm, kind, email, request } = j;
   const origin = site(realm);
   if (j.audience === "sessions") {
     if (j.state === "active") return;
@@ -112,7 +117,6 @@ async function deliver(j: Job) {
     ]
       .filter(Boolean)
       .join("\n\n"),
-    event,
   );
 }
 export async function sweep() {
@@ -135,11 +139,21 @@ export async function sweep() {
   let failed = 0;
   if (owners.length)
     try {
-      const admins = await db.user.findMany({
-        where: { authRealm: "estio", platformRole: "PLATFORM_ADMIN" },
-        select: { email: true },
-      });
-      if (!admins.length) throw Error("No platform administrator");
+      const { owner } = mailConfig();
+      if (
+        !owner ||
+        !(await db.user.findFirst({
+          where: {
+            authRealm: "estio",
+            platformRole: "PLATFORM_ADMIN",
+            email: { equals: owner, mode: "insensitive" },
+          },
+          select: { id: true },
+        }))
+      )
+        throw Error(
+          "Access owner email must match an Estio platform administrator",
+        );
       const body = owners
         .map((j) =>
           [
@@ -167,15 +181,13 @@ export async function sweep() {
             .join(" · "),
         )
         .join("\n\n");
-      for (const admin of admins)
-        await send(
-          admin.email,
-          owners.length === 1
-            ? owners[0].realm + " · " + owners[0].kind
-            : "Platform access · " + owners.length + " updates",
-          body,
-          owners[0].event + "-owner-" + admin.email,
-        );
+      await send(
+        owner,
+        owners.length === 1
+          ? owners[0].realm + " · " + owners[0].kind
+          : "Platform access · " + owners.length + " updates",
+        body,
+      );
       await Promise.all(owners.map(finish));
     } catch {
       failed += owners.length;
