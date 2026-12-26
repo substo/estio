@@ -132,6 +132,13 @@ test("Plan approval, same-thread execution, verification, release gate and autom
         if (stage === "plan") assert.match(prompt,/concrete acceptance conditions/);
       }
     }
+    if (thread === "auto-success" && stage === "plan") {
+      const evidence = JSON.parse(prompt.split("<dearbuild-evidence>\n")[1].split("\n")[0]);
+      assert.equal(evidence.subject?.name, "DearBuild Product lookup", evidence.reason);
+      assert.equal(evidence.match, "advisory");
+      assert.equal(ticket.workflow.guidance.review, false);
+      assert.ok(prompt.endsWith(shortcut));
+    }
     if (thread === "memory-fixture") {
       assert.match(prompt, /"match":"advisory"/);
       assert.match(prompt, /"feedbackCitation"/);
@@ -693,12 +700,15 @@ test("Plan approval, same-thread execution, verification, release gate and autom
   await button("Home").click();
   await combo("Task mode").selectOption("auto");
   await autoPush.check();
-  await page.getByRole("textbox", {name:"Question",exact:true}).fill("Make a verified change");
+  // "list", "navigation" and "settings" also match unrelated products.
+  const shortcut = "Fix DearBuild Home → Latest release scrolling. Keep the heading visible when the list arrives. Preserve navigation and settings.";
+  await page.getByRole("textbox", {name:"Question",exact:true}).fill(shortcut);
   await button("Start autonomous task").click();
   await page.getByText("Waiting for the Mac…").waitFor();
   thread = "auto-success";
   prior = "";
   const third = await complete("plan",a);
+  assert.equal((await db.buildChatTurn.findUniqueOrThrow({where:{id:third.id}})).productId,null);
   const d = "d".repeat(40);
   await complete("implement",d);
   await complete("verify",d);
@@ -845,7 +855,7 @@ test("Plan approval, same-thread execution, verification, release gate and autom
   assert.equal(await button("Request a new plan").count(),0);
   assert.equal(await button("Add instructions").count(),0);
   await button("Work").click();
-  await active.getByRole("button",{name:/Make a verified change.*Review deployment request/}).waitFor();
+  await active.getByRole("button",{name:/Fix DearBuild Home.*Review deployment request/}).waitFor();
   assert.equal(await active.getByText("Research something else").count(),0);
   assert.equal(await relay(poll),null);
   await button("Home").click();

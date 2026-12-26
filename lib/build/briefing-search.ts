@@ -118,10 +118,30 @@ function words(text: string) {
   return tokens.map(token => token.replace(/^([aeiou]([bcdfghjklmnpqrstvwxyz])\2)(?:ing|ed)$/, "$1"));
 }
 
+// A leading breadcrumb can distinguish a named app from incidental single
+// words elsewhere in a task. Only use confirmed labels in this edition.
+// Do not guess from a page, a thread title, a release or a partial word.
+function homePath(question: string, docs: Document[]) {
+  const opening = /^(?:(?:please )?(?:fix|update|change|improve) )?([\p{L}\p{N}]+) home\s*(?:→|->)\s*[\p{L}\p{N}]/iu.exec(question.trim());
+  if (!opening) return;
+  const root = opening[1].toLowerCase();
+  const labels = docs.filter(d => d.kind === "label");
+  const roots = labels.filter(d => words(d.body)[0] === root);
+  if (!roots.length) return;
+  const [{ id }] = roots;
+  if (roots.some(d => d.id !== id) || question.match(/→|->/g)?.length !== 1) return null;
+  // A single label or a distinctive compound name can identify the app.
+  // Never promote a generic prefix like "Add" from "Add source".
+  if (!roots.some(d => words(d.body).length === 1 || /^\p{L}*\p{Ll}\p{Lu}/u.test(d.body))) return;
+  const text = " " + words(question).join(" ") + " ";
+  if (labels.some(d => d.id !== id && text.includes(" " + words(d.body).join(" ") + " "))) return null;
+  return id;
+}
+
 // Stem and deduplicate in PostgreSQL. Combine the current name and approved
 // aliases, then test ONE supporting document at a time. Never pool terms
 // across journals, decisions or links. A link cannot introduce a subject.
-async function rank(tx: Tx, question: string, docs: Document[]) {
+async function rank(tx: Tx, question: string, docs: Document[], ownerChat: boolean) {
   const tokens = words(question);
   // PostgreSQL would drop an oversized lexeme and might then suggest a
   // product using only the other words. Keep that request on hold.
@@ -133,6 +153,8 @@ async function rank(tx: Tx, question: string, docs: Document[]) {
   const documents = JSON.stringify(docs.map(d => ({ ...d, body: words(d.body).join(" ") })));
   if (Buffer.byteLength(documents) > 2 * 1024 * 1024)
     return { status: "unavailable", reason: "search-limit" } as const;
+  const path = ownerChat ? homePath(question, docs) : undefined;
+  if (path === null) return { status: "review", reason: "ambiguous" } as const;
   const rows = await tx.$queryRaw<{ id: string; covered: number; labels: number; support: number; total: number }[]>`
     WITH q AS (
       SELECT tsvector_to_array(to_tsvector('english', ${text})) AS terms
@@ -154,9 +176,13 @@ async function rank(tx: Tx, question: string, docs: Document[]) {
       SELECT DISTINCT ON (id) * FROM scores ORDER BY id, covered DESC, support DESC
     )
     SELECT best.*, cardinality(q.terms) AS total FROM best, q
-    ORDER BY covered DESC, labels DESC, support DESC, id COLLATE "C" LIMIT 2`;
+    ORDER BY covered DESC, labels DESC, support DESC, (id = ${path ?? null}::text) DESC, id COLLATE "C" LIMIT 2`;
   const [first, second] = rows;
   if (!first) return unknown;
+  // Never overrule stronger guidance or use the path to settle a
+  // multi-term tie. The normal direct read still checks the exact revision.
+  if (first.id === path && first.covered === 1 && first.labels === 1)
+    return { status: "match", id: first.id } as const;
   if (second && first.covered === second.covered && first.labels === second.labels && first.support === second.support)
     return { status: "review", reason: "ambiguous" } as const;
   if (first.covered < 2 || first.covered * 3 < first.total * 2)
@@ -190,7 +216,7 @@ function search(input: BriefingSearchQuery, schema = query) {
       return { status: "unavailable", reason: "history-limit" } as const;
     if (!await links(tx, projectId, app, candidates, docs))
       return { status: "unavailable", reason: "link-limit" } as const;
-    const match = await rank(tx, question, docs);
+    const match = await rank(tx, question, docs, schema === chatBriefingQuery);
     if (match.status !== "match") return match;
     // Lock and project just the winner via 2.5a, retaining its conflict and
     // omission rules. No second request gate, page reads or fresh snapshot.

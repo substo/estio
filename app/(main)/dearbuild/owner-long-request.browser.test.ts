@@ -90,4 +90,28 @@ test("A long owner request uses the complete question for Product guidance and s
     assert.equal((await db.buildChatTurn.findUniqueOrThrow({where:{id:body.turnId}})).evidence,previous);
     await page.close();
   }
+  // Incidental words still overlap, but another feature, another path,
+  // a shared prefix or an ineligible edition must keep the original hold.
+  for (const [app,opening] of [
+    ["estio","Fix DearBuild Home → Latest release and Deals"],
+    ["estio","Fix DearBuild Home → Latest release and Inbox"],
+    ["estio","Fix DearBuild Home → Latest release and Studio Home → Library"],
+    ["estio","Fix Studio Home → Overview"],
+    ["estio","Fix Add Home → Overview"],
+    ["substo","Fix DearBuild Home → Latest release"],
+    ["estio","Fix DearBuild Homegrown → Latest release"],
+  ] as const) {
+    const question=opening+". Check the list, navigation and settings.";
+    const body={...plan(question),app};
+    assert.equal((await post(body,"v3")).status,200);
+    const assigned=await relay(poll);
+    const ticket={id:assigned.id,claim:assigned.claim,thread:randomUUID()};
+    const {prompt}=await relay({...ticket,action:"release"});
+    const evidence=JSON.parse(prompt.split("<dearbuild-evidence>\n")[1].split("\n")[0]);
+    assert.equal(evidence.reason,"ambiguous",opening);
+    assert.equal(assigned.workflow.guidance.review,true);
+    assert.equal(evidence.subject,undefined);
+    await relay({...ticket,action:"finish",run:randomUUID(),answer:reportText(result),completion:{head,result}});
+    assert.equal(await relay(poll),null);
+  }
 });

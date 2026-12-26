@@ -1,5 +1,17 @@
 # DearBuild owner verification · 26 December 2026
 
+## Signed-in delivery on bc26e2a2a and 75e43a8d7
+
+Work showed the release descriptions. The signed-in owner started one Estio task on Home with Autonomous and automatic branch push selected. The first plan stopped for product guidance. After selecting DearBuild Product lookup, I reviewed a revised plan, checked verification and pushed the branch from DearBuild. The revised plan required separate approval for implementation and push. After owner approval I selected **Request deployment**. Work showed **Published** for `75e43a8d7`. Both production samples passed. The test stopped before settlement.
+
+At 390 × 844 and 1280 × 800, **Home → Latest release** kept the heading and newest release visible as delayed rows arrived. Focus, edition and draft survived. Keyboard navigation interrupted the automatic scroll. Opening Work directly still started at the top. These checks used browser viewports.
+
+## Local follow-up checks
+
+Work now checks active Ask AI tasks when the owner opens Work. It keeps an existing publication check in control while T3 sync runs.
+
+The original navigation request tied six Product records on single search terms. The [phone journey](../../app/%28main%29/dearbuild/owner-chat-tasks.browser.test.ts) reproduces the hold. A leading path such as **DearBuild Home → Latest release** can identify one confirmed label in the selected edition. The planner receives advisory evidence only. A matching path cannot attach a Product record, approve a rule or change a delivery choice. Conflicting paths, labels and shared prefixes require review. The branch push in this test uses simulated T3 replies and disposable PostgreSQL. Uninterrupted Autonomous delivery still needs a live check.
+
 ## Signed-in acceptance on c84a10d69
 
 The release passed both production samples. The idle Mac switched to the matching relay. In **Work**, I opened an older settled account-approval conversation and selected **Check T3 status**. Run 25 changed from **Not checked** to **Unconfirmed**. A new phone view showed the same result. The seven outcomes, analysis time and settlement remained unchanged. This check proved the negative case. A tracked owner conversation still needs to demonstrate a positive lookup in Work.
@@ -74,7 +86,7 @@ I checked the Ask only, Review plan and Autonomous controls with an unsent draft
 | New T3 conversations | [Work → Context for new T3 chats](project-context.md) issues a revocable read-only key. A phone and an MCP client verified both editions and revoked access. | The project reader and one new conversation passed on the Mac. The corrected Substo preview passed. The negative per-run check passed. Verify a positive response on a tracked owner conversation. Clients must honor the project instructions. |
 | Product organization | Search Product. Compare **Current**, **Next**, **Ideas** and **Needs review**. Check sources and pages. Plans and suggestions cannot displace delivered behavior. | Multi-topic lookup and the cited replacement label passed on phone and desktop. |
 | [Library feedback](library-plan-feedback.md) | Pick a control, region or page. Attach a confirmed feature and revision to the review draft. The original draft remains separate. | Region and control drafts passed. Persistent saves, sharing and delivery to an existing discussion require separate authorization and infrastructure. |
-| Delivery | In Autonomous mode, the isolated phone journey verified the optional branch push, review stop, failure recovery and later settlement. A competing publication blocked duplicate delivery. | Run a separately authorized task through release and settlement. Production approval remains separate. |
+| Delivery | In Autonomous mode, the isolated phone journey verified the optional branch push, review stop, failure recovery and later settlement. A competing publication blocked duplicate delivery. | Live release passed with manual intervention. Verify uninterrupted Autonomous delivery and settlement on an authorized task. Production approval remains separate. |
 | Learning from changes | Expand a release in **Work → Recent changes**. Check its linked Product revision and current decisions. **Recheck evidence** removes an obsolete Library sample. Access loss closes the workspace. | Provide a signed measurement for the serving release. The automated behavior comparison covers repeated Library imports. Other features require their own checks. |
 | [Independent projects](project-reader.md) | Register two repositories in the private console. Pair a read-only reader and revoke it. New and repeated reads both fail after revocation. | Verify another physical device and a second real coding client with an authorized repository. |
 
