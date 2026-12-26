@@ -41,18 +41,36 @@ test("Product, fresh Ask AI and a fresh plan use the same correction after an ol
     const owner={...message,position:0,type:"user_message",createdBy:"user",creationSource:"web",text:title};
     const summary=state==="disputed"?"The earlier CSV export is disputed.":current?"Owners can download invoices as XLSX files. The export service adds one row per invoice.":"Owners download invoices as CSV files.";
     const other="Export backups in small batches.";
-    const reply={...message,type:"assistant_message",createdBy:"agent",creationSource:"provider",position:2,text:"Invoices. "+summary+" "+other};
-    const knowledge=await analyzeThread(projectId,threadId,environment,updated,async()=>({thread,items:[owner,reply],hasMore:false}),
-      async prompt=>{
+    // A long project update separates the owner's correction from the last report.
+    const position=current?602:2;
+    const tail="Invoices. "+summary+" "+other;
+    const reply={...message,type:"assistant_message",createdBy:"agent",creationSource:"provider",position,text:(current?"Progress update. ".repeat(120):"")+tail};
+    const correction="Use XLSX instead of CSV for invoice downloads.";
+    const items=current?[owner,{...owner,position:1,text:"Owner notes. ".repeat(100)+correction},
+      ...Array.from({length:600},(_,i)=>({...reply,position:i+2,text:"Checking export. ".repeat(40)})),reply]:[owner,reply];
+    let calls=0;
+    const knowledge=await analyzeThread(projectId,threadId,environment,updated,async(_,args)=>{
+      const batch=items.filter(m=>m.position>Number(args.afterPosition)).slice(0,100);
+      return {thread,items:batch,hasMore:batch.at(-1)?.position!==position,nextPosition:batch.at(-1)?.position};
+    },async prompt=>{
+        calls++;
+        assert.ok(Buffer.byteLength(prompt)<=64000);
+        const sent=JSON.parse(prompt.split("JSON messages follow.\n")[1]) as {position:number;text:string}[];
+        assert.equal(sent.at(-1)?.position,position);
+        assert.ok(sent.at(-1)?.text.endsWith(tail),"missing final implementation details");
+        if(current) assert.ok(sent.find(m=>m.position===1)?.text.endsWith(correction),"missing owner correction");
         assert.match(prompt,/outcomes:/);
         return {intent:{position:0,text:title},decisions:[],stages:[],open:[],outcomes:[{
           featureId:null,area:"CRM",feature:"Invoices",topic:"Invoice export",pages:[],screens:["Invoices"],edition:"estio",
-          status:state==="disputed"?"uncertain":"implemented",summary,position:2,value:current?"PDF and XLSX":"PDF and CSV",replaces:current?["PDF and CSV"]:[]},{
+          status:state==="disputed"?"uncertain":"implemented",summary,position,value:current?"PDF and XLSX":"PDF and CSV",replaces:current?["PDF and CSV"]:[]},{
           featureId:null,area:"CRM",feature:"Invoices",topic:"Print layout",screens:["Invoices"],pages:[],edition:"estio",
-          status:"implemented",summary:"Owners print one sheet per customer.",position:2,value:null,replaces:[]},{
+          status:"implemented",summary:"Owners print one sheet per customer.",position,value:null,replaces:[]},{
           featureId:null,area:"Platform",feature:"Backups",topic:"Export size",pages:[],edition:"estio",
-          status:"implemented",summary:other,position:2,value:null,replaces:[]}]};
+          status:"implemented",summary:other,position,value:null,replaces:[]}]};
       });
+    assert.equal(calls,1);
+    assert.equal(knowledge.partial,current);
+    assert.equal(knowledge.messages,items.length);
     assert.deepEqual(await relay({...receipt,...ticket,knowledge}),{ok:true});
     assert.equal(await worker(),null);
   }
@@ -103,7 +121,7 @@ test("Product, fresh Ask AI and a fresh plan use the same correction after an ol
     assert.match(prompt,/Owners can download invoices as XLSX/);
     assert.ok(prompt.includes('"featurePage":"/finance/invoices"'));
     assert.match(prompt,/Prisma\/Invoice/);
-    assert.match(prompt,/"position":2/);
+    assert.match(prompt,/"position":602/);
     assert.doesNotMatch(prompt,/as CSV files|Initial invoice export|disputed|"status":"uncertain"/);
     if(!plan) assert.doesNotMatch(prompt,/Export backups/);
     else assert.doesNotMatch(prompt,/CSV/);

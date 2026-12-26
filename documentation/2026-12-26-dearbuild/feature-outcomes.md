@@ -45,6 +45,14 @@ Product groups outcomes by scope, permanent catalog ID or normalized area and fe
 
 The web build indexes literal page paths, unique headings, dependencies and declared database tables. Source links show possible connections. A reported release still requires independent confirmation. The agent receives bounded paragraphs and source citations. Long legacy histories await reanalysis. The owner message and approved rules keep priority.
 
+## Long conversations · local relay check on 27 December 2026
+
+The [relay](../../scripts/build/thread-knowledge.ts) uses one analysis request with a 64,000-byte input limit. It prioritizes the first request, latest owner instruction and latest completed response. When the history cannot fit, it keeps up to 24 recent owner messages alongside the last 100 messages and the priority messages. It keeps both ends of shortened text. It limits optional naming hints to 8,000 bytes. Counts still cover all eligible messages. Partial evidence can omit a condition or correction. T3 can truncate text before the relay receives it.
+
+The [browser journey](../../app/%28main%29/dearbuild/outcome-delivery.browser.test.ts) reproduced a missing final report in a 603-message conversation. The relay supplied both the owner correction and the final reported change after the fix. Product, a fresh question and a fresh plan used the replacement after an earlier report arrived. The [longer check](../../scripts/build/thread-knowledge.test.ts) exercised 2,601 messages with multilingual text and verified the retained positions, source dates and one-call limit.
+
+These checks used synthetic messages and a simulated model. They verify the model input and the treatment of its response. A model can still misinterpret a condition. An installed update affects future analyses. It does not rewrite saved history or expand an edition's access.
+
 ## History limits and operation
 
 Apply the history migration before upgrading the web app. Verify idle state before switching the Mac relay. Consent defaults to off and binds to the account and project membership. The previous relay cannot claim a history scan. Leave Library saves and other runtime grants unchanged.

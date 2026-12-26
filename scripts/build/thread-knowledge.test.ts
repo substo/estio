@@ -69,3 +69,41 @@ test("do not analyze a reopened or busy source, even on a later page",async()=>{
     assert.equal(generated,false);
   }
 });
+
+test("long histories retain an early correction and final result in one bounded call",async()=>{
+  const last=2600;
+  const text="更新済み ".repeat(440);
+  const label="引き継ぎ".repeat(24);
+  const hints=Array.from({length:32},(_,i)=>({area:label,feature:label,topic:label+i}));
+  let calls=0;
+  const result=await analyzeThread(projectId,id,env,updated,async(_,args)=>{
+    const start=Number(args.afterPosition)+1;
+    const items=Array.from({length:Math.min(100,last+1-start)},(_,i)=>{
+      const position=start+i;
+      if(position===0) return owner;
+      if(position===20) return {...owner,position,text:text+"Keep existing accounts on the old path."};
+      return {...reply,position,text:position===last?text+"Implemented separate paths for new and existing accounts.":text};
+    });
+    const nextPosition=items.at(-1)?.position;
+    return {thread,items,nextPosition,hasMore:nextPosition!==last};
+  },async prompt=>{
+    calls++;
+    assert.ok(Buffer.byteLength(prompt)<=64000);
+    assert.doesNotMatch(prompt,/user@example/);
+    assert.match(prompt,/Preserve conditions/);
+    assert.ok(prompt.includes(label+"0"));
+    assert.ok(!prompt.includes(label+"31"));
+    const sent=JSON.parse(prompt.split("JSON messages follow.\n")[1]) as {position:number;text:string}[];
+    assert.deepEqual(sent.slice(0,2).map(m=>m.position),[0,20]);
+    assert.match(sent[1].text,/Keep existing accounts on the old path\.$/);
+    assert.match(sent.at(-1)!.text,/Implemented separate paths for new and existing accounts\.$/);
+    assert.ok(sent.every((m,i)=>!i || m.position>sent[i-1].position));
+    return {intent:brief.intent,decisions:[{position:20,text:"Retain the existing path.",reason:null}],
+      stages:[{position:last,text:"Added a separate path."}],open:[]};
+  },hints);
+  assert.equal(calls,1);
+  assert.equal(result.messages,last+1);
+  assert.equal(result.ownerMessages,2);
+  assert.equal(result.partial,true);
+  assert.deepEqual(result.messageDates?.map(item=>item.position),[0,20,last]);
+});
