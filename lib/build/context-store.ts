@@ -82,7 +82,7 @@ export async function projectContext(key:string, input?:{app:"estio"|"substo";to
       const {app,topic}=input;
       const rules=await readContextRules(tx,app,topic);
       const sources=await readRecall(tx,who,app);
-      const history=knowledgeBrief(sources,app,topic,"",null,4300,(id,pages,screens)=>outcomePaths(project,app,id,pages,screens),await publishedTasks(tx,who,app));
+      const history=knowledgeBrief(sources,app,topic,"",null,4300,(id,pages,screens)=>outcomePaths(project,app,id,pages,screens),await publishedTasks(tx,who,app),"topic");
       let guidance=rules.promptBlock;
       if("subject" in rules) {
         const work=await contextWorkNote(tx,who,rules.subject);

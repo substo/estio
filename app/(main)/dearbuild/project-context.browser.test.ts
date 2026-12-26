@@ -56,6 +56,17 @@ test("owner pairs the read-only T3 context tool on a phone, checks both editions
   sql("-c",`INSERT INTO "BuildTrackedThread" ("projectId","userId","ownerVersion","accountVersion","threadId",app,requested,checked,snapshot,knowledge,note)
     SELECT "projectId","userId","ownerVersion","accountVersion",gen_random_uuid(),'estio',NULL,now(),
       '${JSON.stringify(snapshot)}','${JSON.stringify(knowledge)}','private draft' FROM "BuildContextGrant"`);
+  // A report mentioning both editions still belongs to the source edition.
+  // A different project topic shares only the generic word "routing".
+  const privateReport={...knowledge,outcomes:[{...knowledge.outcomes[0],feature:"Mail",area:"Platform",
+    edition:"both",topic:"Notification routing",value:null,summary:"The dispatcher sends the access alert."}]};
+  const publicReport={...knowledge,outcomes:[{...knowledge.outcomes[0],feature:"Web paths",area:"Website",
+    edition:"both",topic:"Redirect rules",value:null,summary:"Public routing sends old links to the home page."}]};
+  for(const [app,report] of [["estio",privateReport],["project",publicReport]] as const){
+    sql("-c",`INSERT INTO "BuildTrackedThread" ("projectId","userId","ownerVersion","accountVersion","threadId",app,requested,checked,snapshot,knowledge,note)
+      SELECT "projectId","userId","ownerVersion","accountVersion",gen_random_uuid(),'${app}',NULL,now(),
+        '${JSON.stringify({...snapshot,title:"Maintenance"})}','${JSON.stringify(report)}','' FROM "BuildContextGrant"`);
+  }
   const rule="Use one shared Location for CRM and Studio.";
   assert.equal((await prepare({action:"approve-decision",digest,decisionId:decisions[0].id,text:rule,
     reason:"Keep business access consistent across the customer workspace."})).status,200);
@@ -77,6 +88,13 @@ test("owner pairs the read-only T3 context tool on a phone, checks both editions
   t.after(()=>client.close());
   assert.deepEqual((await client.listTools()).tools.map(x=>x.name),["dearbuild_context"]);
   const query=async(app:string,topic:string)=>JSON.stringify((await client.callTool({name:"dearbuild_context",arguments:{app,topic}})).content);
+  const limited=await query("substo","Notification routing");
+  assert.doesNotMatch(limited,/access alert|old links/);
+  assert.match(limited,/No matching shareable thread outcomes/);
+  const known=await query("estio","Notification routing");
+  assert.match(known,/access alert/);
+  assert.doesNotMatch(known,/old links/);
+  assert.match(await query("substo","routing"),/old links/);
   const context=await query("estio","Invoice exports");
   assert.match(context,/documented CSV layout/);
   assert.doesNotMatch(context,/private draft|dbctx_/);
