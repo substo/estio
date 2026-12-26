@@ -7,7 +7,11 @@ import { taskWorkspace } from "./owner-task.test.fixture";
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
 test("Work explains the 128-release window across editions without inferring a failed release",
   {skip:!bin,timeout:90000}, async t => {
-    const {session,post,web,db} = await taskWorkspace(t,bin!);
+    const {session,post,web,db,sql} = await taskWorkspace(t,bin!);
+    // Work also checks pending analysis when the relay has no heartbeat.
+    for(const name of ["20261224090000_dearbuild_tracked_threads","20261224150000_dearbuild_thread_sync",
+      "20261224170000_dearbuild_project_threads","20261224180000_dearbuild_thread_knowledge","20261226090000_dearbuild_history"])
+      sql("-f","prisma/migrations/"+name+"/migration.sql");
     const release = (i:number) => ({
       revision: i === 128 ? "65b51f7120fbed3795fe98c097e3e896cffbf19a" :
         i === 127 ? "0be6f4144290d2d7c711d60d47d3591f50d1b80f" : i.toString(16).padStart(40,"0"),

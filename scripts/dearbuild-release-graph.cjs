@@ -1,19 +1,58 @@
-// The serving slots have no .git directory. Export only parent links from the
-// reviewed canonical checkout. Never put subjects, paths or authors in the file.
+// The serving slots have no .git directory. Export parent links and fixed area codes
+// from the reviewed checkout. Never publish subjects, paths or authors.
 const {execFileSync} = require("node:child_process");
 const {readFileSync, writeFileSync, renameSync, existsSync, unlinkSync} = require("node:fs");
+function readGit(root, ...args) {
+  return execFileSync("git", ["--no-lazy-fetch", "--no-replace-objects", ...args], {
+    cwd:root, encoding:"utf8", maxBuffer:4*1024*1024, timeout:10000,
+    env:{PATH:process.env.PATH, GIT_CONFIG_NOSYSTEM:"1", GIT_CONFIG_GLOBAL:"/dev/null", GIT_ALLOW_PROTOCOL:""}
+  });
+}
 function graph(root, head) {
-  function git(...args) {
-    return execFileSync("git", ["--no-lazy-fetch", "--no-replace-objects", ...args], {
-      cwd:root, encoding:"utf8", maxBuffer:4*1024*1024, timeout:10000,
-      env:{PATH:process.env.PATH, GIT_CONFIG_NOSYSTEM:"1", GIT_CONFIG_GLOBAL:"/dev/null", GIT_ALLOW_PROTOCOL:""}
-    }).trim();
-  }
+  const git = (...args) => readGit(root,...args).trim();
   if (!/^[a-f0-9]{40}$/.test(head) || git("rev-parse","HEAD")!==head ||
       git("rev-parse","--is-shallow-repository")!=="false" ||
       existsSync(git("rev-parse","--path-format=absolute","--git-path","info/grafts")))
     throw Error("Incomplete Git history");
   return git("rev-list","--parents","--topo-order",head);
+}
+// Export only fixed codes. The first-parent diff includes the net edits of a
+// merge, including its conflict resolutions, without counting side commits twice.
+function area(path) {
+  if (!/\.(?:[cm]?[jt]sx?|swift|sql|prisma|py|sh)$/.test(path) ||
+      /(?:^|\/)(?:__tests__|fixtures?|tests?)\/|\.(?:spec|test|fixture)\./.test(path)) return;
+  if (/^(?:app\/\(main\)\/dearbuild\/|app\/api\/build\/|lib\/build\/|scripts\/(?:build\/|dearbuild-))/.test(path)) {
+    const name=path.split("/").pop();
+    if (/^(?:tracked-|thread-(?:sync|center|knowledge|history)|work-pipeline)/.test(name)) return "threads";
+    if (/^(?:project-context|context-|mac-context)/.test(name)) return "context";
+    if (/^(?:owner-(?:change-history|release)|release-|dearbuild-release-)/.test(name)) return "history";
+    if (/^(?:thread-recall|recall-|outcome-|architecture|source-graph)/.test(name)) return "knowledge";
+    if (/^(?:chat-task|owner-chat-task|chat-settlement|task-)/.test(name)) return "tasks";
+    if (/^(?:library-|review-|pin-)/.test(name)) return "feedback";
+    return "dearbuild";
+  }
+  if (/^(?:app\/\(main\)\/admin\/platform\/|app\/api\/admin\/platform\/|lib\/platform\/)/.test(path)) return "platform";
+  if (/^(?:app\/\(main\)\/studio\/|app\/api\/studio\/|lib\/studio\/|scripts\/studio-)/.test(path))
+    return /(?:^|\/)library[./-]/.test(path) ? "library" : "studio";
+  if (/^(?:app\/\(main\)\/crm\/|app\/api\/crm\/|lib\/crm\/)/.test(path)) return "crm";
+  if (path.startsWith("lib/auth/")) return "access";
+  if (path.startsWith("lib/ai/")) return "ai";
+  if (path.startsWith("prisma/")) return "database";
+  if (path.startsWith("video-editor/")) return "editor";
+  if (path==="deploy-local-build.sh" || path.startsWith("scripts/deploy-")) return "deployment";
+}
+function sourceAreas(root,head) {
+  if (!/^[a-f0-9]{40}$/.test(head)) throw Error("Invalid revision");
+  const raw=readGit(root,"log","--first-parent","--diff-merges=first-parent","-n","512",
+    "--no-renames","--no-textconv","--no-ext-diff","--no-show-signature","--name-only","-z","--format=%x00%H",head,"--");
+  const areas={};
+  if (!raw.startsWith("\0"+head+"\0")) throw Error("Missing head");
+  for (const record of raw.slice(1).split("\0\0")) {
+    const [id,...paths]=record.split("\0");
+    if (!/^[a-f0-9]{40}$/.test(id) || areas[id]) throw Error("Invalid source history");
+    areas[id]=[...new Set(paths.map(p=>area(p.replace(/^\n/,""))).filter(Boolean))].sort();
+  }
+  return areas;
 }
 function archive(root,state,token) {
   const {lstatSync,copyFileSync,constants} = require("node:fs");
@@ -36,7 +75,14 @@ if(require.main===module && process.argv[2]==="--archive") {
   const fingerprint=readFileSync(".next/estio-source.sha256","utf8").trim();
   const parents=graph(process.cwd(),head);
   const tmp = output + "." + process.pid;
-  writeFileSync(tmp,JSON.stringify({head,buildId,fingerprint,parents}),{flag:"wx",mode:0o644});
+  // An optional explanation must never displace the publication graph.
+  const data={head,buildId,fingerprint,parents};
+  let body=JSON.stringify(data);
+  try {
+    const annotated=JSON.stringify({...data,areas:sourceAreas(process.cwd(),head)});
+    if (Buffer.byteLength(annotated)<=5*1024*1024) body=annotated;
+  } catch { console.warn("Work area descriptions unavailable. Keeping the parent graph."); }
+  writeFileSync(tmp,body,{flag:"wx",mode:0o644});
   try { renameSync(tmp,output); } catch (error) { unlinkSync(tmp); throw error; }
 }
-module.exports={graph,archive};
+module.exports={graph,archive,sourceAreas};

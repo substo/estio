@@ -1,12 +1,18 @@
 # DearBuild owner verification · 26 December 2026
 
+## Signed-in acceptance on c84a10d69
+
+The release passed both production samples. The idle Mac switched to the matching relay. In **Work**, I opened an older settled account-approval conversation and selected **Check T3 status**. Run 25 changed from **Not checked** to **Unconfirmed**. A new phone view showed the same result. The seven outcomes, analysis time and settlement remained unchanged. This check proved the negative case. A tracked owner conversation still needs to demonstrate a positive lookup in Work.
+
+The latest three publications had generic labels in **Recent changes**. The [automatic source descriptions](../2026-12-21-dearbuild/change-history.md#automatic-descriptions-for-platform-releases) address this gap for releases without a linked task or reviewed summary.
+
 ## Signed-in acceptance on 5982cb976 and 009fe20c8
 
 On phone and desktop, Product placed **Notification routing** under **Platform → Email & notifications**. The result linked to a page, service and delivery data. Sources and history showed Clerk and Resend replaced by Clerk and Amazon SES. This was a reported outcome. The page link alone cannot prove a production delivery.
 
 The Work preview returned the matching source for Estio. The same Substo query returned no matching source. The reported change covers both apps, but this thread belongs to Estio. No additional model request ran. The Mac grant expires on 25 January 2027.
 
-Three workflows have substantial live evidence. They cover Product memory, new T3 conversations and Product organization. Four still need the acceptance steps below. The per-run [context check](project-context.md#check-a-tracked-t3-conversation) has local evidence only.
+Three workflows have substantial live evidence. They cover Product memory, new T3 conversations and Product organization. Four still need the acceptance steps below. See the later [context check](project-context.md#check-a-tracked-t3-conversation) above.
 
 ## Connected Mac on aa0ff4c49
 
@@ -65,7 +71,7 @@ I checked the Ask only, Review plan and Autonomous controls with an unsent draft
 | Workflow | Owner action and local result | Live proof still needed |
 | --- | --- | --- |
 | Product memory | In [Work → Settled thread history](feature-outcomes.md), the owner can start, pause and resume the scan. The recovery test read beyond 50 threads and prevented an older report from replacing a correction. | Passed on the owner account. See the scan and cited answer below the release notes. |
-| New T3 conversations | [Work → Context for new T3 chats](project-context.md) issues a revocable read-only key. A phone and an MCP client verified both editions and revoked access. | The project reader and one new conversation passed on the Mac. The corrected Substo preview passed. Check the per-run response on a tracked owner conversation after rollout. Clients must honor the project instructions. |
+| New T3 conversations | [Work → Context for new T3 chats](project-context.md) issues a revocable read-only key. A phone and an MCP client verified both editions and revoked access. | The project reader and one new conversation passed on the Mac. The corrected Substo preview passed. The negative per-run check passed. Verify a positive response on a tracked owner conversation. Clients must honor the project instructions. |
 | Product organization | Search Product. Compare **Current**, **Next**, **Ideas** and **Needs review**. Check sources and pages. Plans and suggestions cannot displace delivered behavior. | Multi-topic lookup and the cited replacement label passed on phone and desktop. |
 | [Library feedback](library-plan-feedback.md) | Pick a control, region or page. Attach a confirmed feature and revision to the review draft. The original draft remains separate. | Region and control drafts passed. Persistent saves, sharing and delivery to an existing discussion require separate authorization and infrastructure. |
 | Delivery | In Autonomous mode, the isolated phone journey verified the optional branch push, review stop, failure recovery and later settlement. A competing publication blocked duplicate delivery. | Run a separately authorized task through release and settlement. Production approval remains separate. |

@@ -1,5 +1,16 @@
 # Check a change in Work
 
+## Automatic descriptions for platform releases
+
+Open **Work → Recent changes** with **All editions** selected. A **Code changes** title identifies areas edited between two successive publications. Expand it to see the earlier revision and the full list of recognized areas. A task or reviewed description still takes priority. A file change cannot identify an owner decision, establish a feature’s behavior or assign the release to an edition.
+
+The canonical [exporter](../../scripts/dearbuild-release-graph.cjs) classifies up to 512 first-parent commits while Git is available. For merges it uses the difference from the first parent. It exports only fixed area codes per revision. It excludes test files and never exports paths, authors, messages or file contents. A source change can later be reversed in the same range.
+
+The [reader](../../lib/build/release-evidence.ts) checks the build, source fingerprint and parent graph. Work needs every step from the publication back to its immediate predecessor. A repeated revision, rollback, missing predecessor, unknown code or incomplete range keeps the generic platform label. A build without these optional codes keeps its existing publication evidence. The feature adds no model call or database write.
+
+The [Git test](../../lib/build/release-evidence.test.ts) builds a real local merge. The [browser journey](../../app/%28main%29/dearbuild/owner-release-areas.browser.test.ts) checks both screen sizes, edition filters and a refreshed snapshot with an unknown code.
+
+
 Open **Work** and go to **Recent changes**. Use **Jump to recent changes** when the task list is long. Pending approvals stay visible. A compact list can offer **Browse history**. Use **Older changes** and **Newer changes** to move between pages. Refresh starts at the newest page.
 
 Expand a row for the reason, implementation and checks. **Open task** retrieves the authorized conversation even when it has left the recent chat list. Opening a task starts no work. **Settings → How DearBuild works** explains the differences between a plan, a Product rule and an external report. This guide needs no successful status request.

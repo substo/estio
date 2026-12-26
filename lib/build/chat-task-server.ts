@@ -1,5 +1,5 @@
 import "server-only";
-import { releaseDescription, reviewedEdits } from "./owner-release-notes";
+import { releaseDescription, reviewedEdits, sourceDescription } from "./owner-release-notes";
 import type { InclusionChange, ReleaseGaps } from "./owner-chat-api";
 import { readReleaseTrail, type ReleaseTrail } from "./release-evidence";
 import { instant } from "./release-publication";
@@ -308,12 +308,13 @@ function changeTimeline(rows: Row[], trail: ReleaseTrail, observed: ReturnType<t
     if (described.has(release)) return [];
     const repeated = releases.some((prior,j)=>j>i && prior.revision===release.revision);
     const note = releaseDescription(release);
-    const title = note?.what ?? "Platform release · " + release.revision.slice(0,9);
+    const source = !note && !repeated ? sourceDescription(trail,i) : undefined;
+    const title = note?.what ?? source?.what ?? "Platform release · " + release.revision.slice(0,9);
     return [atRelease({ thread:null, app:note?.app ?? "platform", at:new Date(release.at).toISOString(), revision:release.revision,
       what:repeated ? "Published again · " + title : title,
       why:repeated ? "This revision appeared in an earlier release. The reason for publishing it again is unknown."
         : note?.why ?? "No linked task summary for this release.",
-      how:note?.how ?? "Published through the canonical release workflow.",
+      how:note?.how ?? source?.how ?? "Published through the canonical release workflow.",
       checks:!repeated && note ? note.checks : "The release record confirms publication. Feature behavior requires a separate check.",
       state:"published", serving:i===0, publishedIn:release.revision }, i)];
   });

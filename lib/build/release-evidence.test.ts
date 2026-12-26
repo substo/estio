@@ -429,6 +429,65 @@ function taskFeed(trail?:ReleaseTrail) {
   return api;
 }
 
+test("Work derives area labels from a real merge without publishing paths or inferring behavior",async t=>{
+  const f=await fixture(t);
+  const repo=join(f.root,"repo");
+  await fs.mkdir(repo);
+  const git=(...args:string[])=>execFileSync("git",["-c","user.email=ops@example.invalid","-c","user.name=PrivateUser",
+    "-c","commit.gpgSign=false","-c","core.hooksPath=/dev/null",...args],
+    {cwd:repo,env:{NODE_ENV:"test",PATH:process.env.PATH,GIT_CONFIG_GLOBAL:"/dev/null",GIT_CONFIG_NOSYSTEM:"1"},encoding:"utf8"}).trim();
+  git("init","-q","-b","main");
+  git("commit","--allow-empty","-qm","Private subject");
+  const base=git("rev-parse","HEAD");
+  git("switch","-qc","feature");
+  const change=async(name:string)=>{
+    const dir=join(repo,"lib/build");
+    await fs.mkdir(dir,{recursive:true});
+    await fs.writeFile(join(dir,name),"private content");
+    git("add","--all");
+    git("commit","-qm","Private subject");
+  };
+  await change("tracked-secret.ts");
+  const side=git("rev-parse","HEAD");
+  git("switch","-q","main");
+  await change("project-context.ts");
+  const middle=git("rev-parse","HEAD");
+  git("merge","--no-ff","-qm","Private merge","feature");
+  await change("release-only.browser.test.ts");
+  const head=git("rev-parse","HEAD");
+  await fs.mkdir(join(repo,".next"));
+  await fs.writeFile(join(repo,".next/BUILD_ID"),green.buildId);
+  await fs.writeFile(join(repo,".next/estio-source.sha256"),green.fingerprint);
+  execFileSync(process.execPath,[join(process.cwd(),"scripts/dearbuild-release-graph.cjs"),head],{cwd:repo});
+  const raw=await fs.readFile(join(repo,".next/dearbuild-parents.json"),"utf8");
+  assert.doesNotMatch(raw,/private|secret|\.ts|lib\/build|ops@/i);
+  const data=JSON.parse(raw);
+  assert.deepEqual(data.areas[head],[]);
+  assert.equal(data.areas[side],undefined);
+  const parents=new Map<string,string[]>(data.parents.split("\n").map((line:string)=>{
+    const [id,...ids]=line.split(" ");
+    return [id,ids];
+  }));
+  const current={...green,revision:head,at:"2026-12-26T14:00:00+00:00"}, prior={...blue,revision:base};
+  const trail:ReleaseTrail={parents,areas:new Map(Object.entries(data.areas)),releases:[current,prior],partial:false};
+  const read=(value:ReleaseTrail)=>taskFeed().projectChanges([],value)[0];
+  const entry=read(trail);
+  assert.equal(entry.what,"Code changes · T3 thread tracking and T3 context");
+  assert.match(entry.checks,/separate check/);
+  assert.equal(entry.app,"platform");
+  assert.equal(entry.thread,null);
+  assert.equal(entry.state,"published");
+  for (const previous of [side,head,"f".repeat(40)])
+    assert.match(read({...trail,releases:[current,{...prior,revision:previous}]}).what,/Platform release/);
+  const rollback={...prior,at:"2026-12-26T15:00:00+00:00"};
+  assert.match(read({...trail,releases:[rollback,current,prior]}).what,/^Published again · Platform release/);
+  trail.areas!.delete(middle);
+  assert.match(read(trail).what,/^Platform release/);
+  trail.areas!.set(middle,["unknown"]);
+  assert.match(read(trail).what,/^Platform release/);
+  assert.equal(read(trail).state,"published");
+});
+
 test("Work matches every documented release to its exact build and revision",()=>{
   const record=readFileSync("documentation/2026-12-21-dearbuild/change-history.md","utf8");
   const rows=Array.from(record.matchAll(/^\| `([\da-f]{40})` \| `([\w-]+)` \|/gm));

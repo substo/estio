@@ -123,6 +123,8 @@ export async function readLocalReleaseEvidence(): Promise<LocalReleaseEvidence> 
 export type ReleaseTrail = {
   releases: Publication[];
   parents: Map<string, string[]>;
+  // Optional codes for recent first-parent diffs. Missing data cannot prove a change.
+  areas?: Map<string,string[]>;
   // Historical edges prove a past release only. Never include these in serving.
   historical?: Map<string,string[]>;
   partial: boolean;
@@ -166,7 +168,8 @@ export async function readReleaseTrail(): Promise<ReleaseTrail> {
         break;
       }
     }
-    const parents = await releaseParents(join(root,"estio-app-" + current.slot,".next","dearbuild-parents.json"),current);
+    const areas = new Map<string,string[]>();
+    const parents = await releaseParents(join(root,"estio-app-" + current.slot,".next","dearbuild-parents.json"),current,areas);
     const historical = new Map<string,string[]>();
     let reads = 0;
     for (const prior of priorReleases) {
@@ -185,11 +188,11 @@ export async function readReleaseTrail(): Promise<ReleaseTrail> {
     const checked = await readLocalReleaseEvidence();
     if (checked.status !== "local-match" || JSON.stringify(checked.current) !== JSON.stringify(current) || !await sameFile(record)) return empty;
     const partial = !!(gaps.releases || gaps.commits);
-    return { releases, parents, historical, partial, ...(partial ? {gaps} : {}) };
+    return { releases, parents, historical, ...(areas.size ? {areas} : {}), partial, ...(partial ? {gaps} : {}) };
   } catch { return empty; }
 }
 
-async function releaseParents(path:string,current:Publication) {
+async function releaseParents(path:string,current:Publication,areas?:Map<string,string[]>) {
   const parents = new Map<string,string[]>();
   try {
     const file = await sample(path, 5*1024*1024);
@@ -212,6 +215,15 @@ async function releaseParents(path:string,current:Publication) {
       for (const parent of parents.get(id) ?? []) pending.push(parent);
     }
     if (reachable.size !== parents.size) throw Error();
-  } catch { parents.clear(); }
+    if (areas && data.areas && typeof data.areas==="object") {
+      let id:string|undefined=current.revision;
+      while (id && areas.size<512 && Object.hasOwn(data.areas,id)) {
+        const codes=data.areas[id];
+        if (!Array.isArray(codes) || codes.length>24 || codes.some(c=>typeof c!=="string" || !/^[a-z]{1,16}$/.test(c))) break;
+        areas.set(id,codes);
+        id=parents.get(id)?.[0];
+      }
+    }
+  } catch { parents.clear(); areas?.clear(); }
   return parents;
 }

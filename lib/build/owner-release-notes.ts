@@ -1,4 +1,5 @@
-import type { Publication } from "./release-publication";
+import { instant, type Publication } from "./release-publication";
+import type { ReleaseTrail } from "./release-evidence";
 
 // Reviewed descriptions for releases outside the task ledger. This catalog
 // cannot establish publication. Never use raw Git messages or private prompts.
@@ -397,4 +398,40 @@ export function releaseDescription(release: Publication) {
   if (!note) return;
   const { app, what, why, how, checks } = note;
   return { app, what, why, how, checks };
+}
+
+// Only these labels can reach Work. Never render Git subjects, paths or unchecked codes.
+const labels=new Map([
+  ["history","Work release history"], ["threads","T3 thread tracking"],
+  ["knowledge","Product knowledge and links"], ["context","T3 context"],
+  ["tasks","Ask AI tasks"], ["feedback","Library feedback"],
+  ["dearbuild","DearBuild"], ["platform","Platform administration"],
+  ["library","Studio Library"], ["studio","Studio"], ["editor","Video editor"],
+  ["access","Account access"], ["crm","CRM"], ["ai","AI services"],
+  ["database","Database schema"], ["deployment","Deployment"],
+]);
+
+export function sourceDescription({releases,areas,parents}:ReleaseTrail,index:number) {
+  const current=releases[index], previous=releases[index+1];
+  if (!areas || !previous || instant(previous.at)>instant(current.at)) return;
+  const found=new Set<string>();
+  let id:string|undefined=current.revision;
+  let commits=0;
+  // Only explain complete forward ranges on the canonical first-parent chain.
+  // Never treat a side branch, rebuild or rollback as a fresh set of edits.
+  while (id && id!==previous.revision && commits<512) {
+    const codes=areas.get(id);
+    if (!codes || codes.some(code=>!labels.has(code))) return;
+    for (const code of codes) found.add(code);
+    id=parents.get(id)?.[0];
+    commits++;
+  }
+  if (!commits || id!==previous.revision || !parents.has(id) || !found.size) return;
+  if (["history","threads","knowledge","context","tasks","feedback"].some(code=>found.has(code))) found.delete("dearbuild");
+  const names=[...labels].filter(([key])=>found.has(key)).map(([,name])=>name);
+  const title=names.slice(0,2).join(" and ")+(names.length>2?" +"+(names.length-2):"");
+  return {
+    what:"Code changes · "+title,
+    how:"Edits since "+previous.revision.slice(0,9)+" touched "+names.join(", ")+". These areas come from source files. Some edits may have been reversed.",
+  };
 }
