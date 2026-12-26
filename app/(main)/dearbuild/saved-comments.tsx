@@ -37,6 +37,7 @@ export function SavedComments(props: {
   draftPlan?: (offer:PlanningOffer, eventId:string)=>void;
   visible?: boolean;
   work?: ContextSession["work"];
+  discussTarget?: boolean;
   historyOnly: true; pinCorrections?: boolean; session: HistorySession; savedPin?: SavedPinCapability; routing?: ProductMemorySession["filedComments"];
   ownerFiling?: ProductMemorySession["filedComments"]; guidance?: GuidanceCapability;
 } | {
@@ -192,7 +193,7 @@ export function SavedComments(props: {
       ? <CorrectSavedPin key={"pin-" + eventId} original={note} capability={savedPin} canRequest={session.canRequest} cancelRef={cancelLocate} />
       : savedPin && <LocateSavedComment capability={savedPin} original={note} canRequest={session.canRequest} cancelRef={cancelLocate} />;
     const original = (visible: boolean) => props.historyOnly ? <>
-      <OriginalComment note={note} />
+      <OriginalComment note={note} discuss={props.discussTarget} />
       {pin}
       {(props.ownerFiling || props.routing) && <HistoryDelivery key={eventId} eventId={eventId} filing={filing}
         draftPlan={props.draftPlan && (offer=>{ close(); props.draftPlan?.(offer,eventId); })}
@@ -282,7 +283,7 @@ export function SavedComments(props: {
   </>;
 }
 
-function OriginalComment({ note }: { note: NonNullable<ReviewNoteDetail> }) {
+function OriginalComment({ note, discuss }: { note: NonNullable<ReviewNoteDetail>; discuss?: boolean }) {
   return <>
     <div className="space-y-1">
       <h3 className="font-medium">Original comment</h3>
@@ -295,7 +296,7 @@ function OriginalComment({ note }: { note: NonNullable<ReviewNoteDetail> }) {
     <div className="space-y-2 rounded-lg bg-form-soft p-3 text-sm [overflow-wrap:anywhere]">
       <h3 className="font-medium">At the time of the comment</h3>
       <dl className="space-y-2">
-        <OriginalReviewTarget note={note} />
+        <OriginalReviewTarget note={note} discuss={discuss} />
         <div><dt className="fm-meta">Recorded</dt><dd><RecordedTime at={note.recordedAt} /></dd></div>
         <div><dt className="fm-meta">Edition and environment</dt><dd>Estio · Production</dd></div>
         <div><dt className="fm-meta">Release revision</dt><dd>{note.release.revision}</dd></div>

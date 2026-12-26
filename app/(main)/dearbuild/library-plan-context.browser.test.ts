@@ -39,7 +39,7 @@ test("offline review retains its target, ignores an old success and closes on a 
   assert.equal(collect.length,2);
   assert.equal(collect[0].request().postDataJSON().target.id,id);
   await collect[0].fallback();
-  await target.getByRole("button",{name:"Use selected target"}).click();
+  await target.getByRole("button",{name:"Prepare review plan"}).click();
   await page.getByRole("button",{name:"Remove product context: Library search"}).waitFor();
   const question=page.getByRole("textbox",{name:"Question",exact:true});
   assert.match(await question.inputValue(),/Add source in the Library header/);

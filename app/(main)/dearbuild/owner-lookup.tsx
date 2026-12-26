@@ -306,7 +306,7 @@ export function OwnerLookupView({ initial, atlas, libraryLinks, pilotSetup, prod
     if (view !== "product" || !catalog.savedComments || selectionEdition !== "estio" ||
         product?.kind !== "feature" || product.primaryArea !== "Studio") return null;
     return <FiledComments node={{ id: product.id, revision: product.revision, spec: product }} app="estio"
-      ideasOnly={ideasOnly} navigation={filedNavigation} delivery={!!catalog.commentRouting}
+      ideasOnly={ideasOnly} discussTarget={!!chatAccess?.snapshot.routes} navigation={filedNavigation} delivery={!!catalog.commentRouting}
       session={{ disabled: false, filedComments, canRequest: () => !isDenied(), request: productMemory,
         refreshProduct: refresh, targetIsCurrent }} />;
   }
@@ -402,7 +402,7 @@ export function OwnerLookupView({ initial, atlas, libraryLinks, pilotSetup, prod
           {catalog.savedComments && mapReady && review &&
             <LocateHost.Provider value={connect}><div hidden={app === "substo"}>{review}</div></LocateHost.Provider>}
           {catalog.savedComments && mapReady && app !== "substo" &&
-            <SavedComments historyOnly visible={mapVisible}
+            <SavedComments historyOnly visible={mapVisible} discussTarget={!!chatAccess?.snapshot.routes}
               work={catalog.commentFiling && chatAccess?.snapshot.routes ? {
                 access: chatAccess, products,
                 findPlan: catalog.conditionalRouting && catalog.commentRouting

@@ -865,9 +865,10 @@ export function OwnerChat({ libraryWork, selectLibraryProduct, findKnowledge, at
       selection={librarySelection} select={selectLibraryFeature} refresh={refreshProducts} relatedWork={libraryWork}
       products={selectLibraryProduct && products ? products : []} occupied={!!draft} dismiss={dismissTarget}
       busy={!!session.busy || (!!profile && !loadedVersion) || refreshingProduct==="loading" || refreshingProduct==="failed"}
-      prepare={item=>{
-        if (draft || libraryDraftLabel(window.location.hash)!==target) return;
-        setMode("review");
+      askAvailable={!!chatModel}
+      prepare={(nextMode,item)=>{
+        if (draft || libraryDraftLabel(window.location.hash)!==target || (nextMode==="ask" && !chatModel)) return;
+        setMode(nextMode);
         setPush(false);
         setLocalEdition("estio");
         if (item) selectLibraryProduct?.(item);

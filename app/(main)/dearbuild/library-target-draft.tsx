@@ -25,13 +25,14 @@ export function matchesLibraryChat(chat:ChatSummary, item:LookupProduct) {
     chat.productId===item.id && chat.productRevision===item.revision;
 }
 
-export function LibraryTargetDraft({target, selection, select, products, busy, occupied, prepare, dismiss, refresh, relatedWork, chats, openChat}: {
+export function LibraryTargetDraft({target, selection, select, products, busy, occupied, askAvailable, prepare, dismiss, refresh, relatedWork, chats, openChat}: {
   chats?: ChatSummary[]; openChat?: (chat:ChatSummary)=>void;
   selection: string; select: (value: string) => void;
   target: string; products: LookupProduct[]; busy: boolean; occupied: boolean;
   refresh?: () => void;
   relatedWork?: (item: LookupProduct) => ReactNode;
-  prepare: (item?: LookupProduct) => void; dismiss: () => void;
+  askAvailable: boolean;
+  prepare: (mode: "ask" | "review", item?: LookupProduct) => void; dismiss: () => void;
 }) {
   const options = libraryDraftProducts(products);
   const key = (item: LookupProduct) => item.id + ":" + item.revision;
@@ -40,7 +41,7 @@ export function LibraryTargetDraft({target, selection, select, products, busy, o
   const recent = item && openChat ? chats?.filter(chat=>matchesLibraryChat(chat,item)) : undefined;
   return <section aria-label="Library selection" className="space-y-2 rounded-xl bg-form-soft p-3 text-sm [overflow-wrap:anywhere]">
     <strong>Reviewer-reported · {target}</strong>
-    <p>Use this target in a Review plan draft. No Library content is attached.</p>
+    <p>{options.length > 0 && "Choose a feature to check prior work and recent chats. "}No Library content is attached.</p>
     {!!options.length && <label className="fm-label">Product context
       <select className="fm-field max-w-full" value={selection} disabled={busy}
         onChange={event => select(event.target.value)}>
@@ -50,6 +51,7 @@ export function LibraryTargetDraft({target, selection, select, products, busy, o
     </label>}
     {stale && <p role="alert">This feature changed. Choose again or remove the selection.</p>}
     {item && refresh && <LibraryFeatureReview key={key(item)} item={item} refresh={refresh} tasks={relatedWork}/>}
+    {recent?.length === 0 && askAvailable && <p className="fm-meta">No recent Ask only chat matches this feature revision.</p>}
     {!!recent?.length && <details key={selection} className="space-y-2">
       <summary className="cursor-pointer font-medium">Continue a recent chat</summary>
       <p>Open an Estio chat for this feature revision. You can add the target to a reply after reading the conversation.</p>
@@ -60,8 +62,10 @@ export function LibraryTargetDraft({target, selection, select, products, busy, o
       </button>)}
     </details>}
     <div className="flex flex-wrap gap-2">
-      <FormButton type="button" size="sm" disabled={busy || occupied || stale} onClick={() => prepare(item)}>
-        {occupied ? "Finish the open draft first" : "Use selected target"}
+      {askAvailable && <FormButton type="button" size="sm" variant="ghost" disabled={busy || occupied || stale}
+        onClick={() => prepare("ask", item)}>Ask a question</FormButton>}
+      <FormButton type="button" size="sm" disabled={busy || occupied || stale} onClick={() => prepare("review", item)}>
+        {occupied ? "Finish the open draft first" : "Prepare review plan"}
       </FormButton>
       <FormButton type="button" size="sm" variant="ghost" onClick={dismiss}>Dismiss target</FormButton>
     </div>

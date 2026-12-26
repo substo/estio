@@ -1,14 +1,26 @@
 # DearBuild owner verification · 26 December 2026
 
+## Signed-in Work and Library on e4e768556
+
+The release keeper accepted green build `ZgvaCCzuUPeKWwB8G0wgU`. At 390 × 844 and 1280 × 800, **Latest release** opened the current Work entry. Run 195 stayed expanded during **Check T3 status**. It hid the earlier results while waiting. The completed check showed context for Estio and no match for Substo, with partial coverage.
+
+All three Library feature revisions had no eligible recent Ask only chat. The owner prepared an unsent Import video draft. **Find in Library** outlined **Add source** exactly on both layouts. The test cleared the drafts and sent nothing.
+
+## Local follow-up after e4e768556
+
+The [saved target journey](../../app/%28main%29/dearbuild/library-saved-chat.browser.test.ts) opens a reviewer-reported original at phone width. It checks the fixed link, a separate Ask only question, the actual outgoing prompt and a fresh desktop chat. A second visit offers the same conversation. A heading alone cannot submit a reply. The original stays unchanged. A region requires a new selection. A legacy page has no shortcut.
+
+Chrome used a synthetic original in disposable PostgreSQL, simulated sign-in and a simulated relay. The test does not establish a live save, signed delivery receipt or model response. Across the two runs, 43 distinct checks passed with no skips. Scoped strict TypeScript passed.
+
 ## Signed-in Work on 0b5dc6204
 
 Work showed the release and 44 items. The phone showed 853 inventory entries checked, 21 linked, no pending analysis and no failures. The settled **Approve New Account Creation** conversation still contained the Amazon SES outcome and the Email & notifications feature.
 
 On desktop, **Work → DearBuild Product Platform → Check T3 status** refreshed run 195. Both editions showed **Context returned** after the refresh, a fresh phone visit and a later automatic check. Partial reads displayed a coverage notice. The disclosure can close while a check runs. These results establish a lookup, not use of the answer by the model.
 
-### Local follow-up
+### Earlier follow-up released in e4e768556
 
-A status check closed the open context details. A browser test reproduced the problem on an existing conversation. The local change keeps the same run expanded. It hides the previous answer while the Mac checks and starts a different run collapsed. The [Library reply check](library-plan-feedback.md#continue-a-recent-ask-only-chat--local-change) uses a simulated T3 response. All 41 combined checks passed with zero skips. Scoped strict TypeScript passed.
+A status check closed the open context details. A browser test reproduced the problem on an existing conversation. The change keeps the same run expanded. It hides the previous answer while the Mac checks and starts a different run collapsed. The [Library reply check](library-plan-feedback.md#continue-a-recent-ask-only-chat) uses a simulated T3 response. All 41 combined checks passed with zero skips. Scoped strict TypeScript passed.
 
 ## Automatic linking at capacity · local test
 

@@ -107,7 +107,7 @@ test("pick a Library control or area and send only explicit review context", {sk
       await feature.selectOption({label:"No feature"});
       assert.equal(await check.count(),0);
     }
-    await draftTab.getByRole("button",{name:"Use selected target"}).click();
+    await draftTab.getByRole("button",{name:"Prepare review plan"}).click();
     const question=draftTab.getByRole("textbox",{name:"Question",exact:true});
     const draft=await question.inputValue();
     const label=width===390?"Top left of the visible Library":"Add source in the Library header";

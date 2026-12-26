@@ -12,7 +12,7 @@ The relay checks a maximum of 20 pages of 100 project entries. It reads a single
 
 ## Plan from Library
 
-On Home, choose Pick a Library control to change. The new tab needs the Estio owner's own authorized Studio Location. Choose a marked Add source or Search control, or the whole page. Choose Use selected target. Add the requested change. Create plan submits the wording for review. The original Home tab stays open.
+On Home, choose Pick a Library control to change. The new tab needs the Estio owner's own authorized Studio Location. Choose a marked Add source or Search control, or the whole page. Choose **Prepare review plan**. Add the requested change. Create plan submits the wording for review. The original Home tab stays open.
 
 The link contains only a fixed target code. It cannot authorize a task. A reviewer reports the selection. No page content, record ID, search term, screenshot or comment goes into the link. Ordinary Library access and the private Review session remain separate. This does not open the saved pin service or grant a release permission.
 
