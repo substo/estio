@@ -209,6 +209,7 @@ test("an unsent question shows a published task without unrelated release mentio
 });
 
 test("an unsent question shows why an old provider matched even without its original message",async t=>{
+  const routing={...outcome,value:"Atlas and Aurora",replaces:["Atlas and Copper"]};
   const unrelated={...outcome,feature:"Receipt settings",topic:"Printer",value:null,replaces:[],pages:[],summary:"Choose a printer."};
   const {page}=await open(t,{width:390,ownerDashboard:true,network:async route=>{
     const url=new URL(route.request().url());
@@ -218,7 +219,7 @@ test("an unsent question shows why an old provider matched even without its orig
       json:{mode:"lookup-only",app:null,view:"home",attention:group,blockers:group}});
     if(input.action==="list") return route.fulfill({json:{online:true,models:["gpt-6.2-sol"],routes:["sol-medium"],threads:[],thread:null}});
     assert.equal(input.command.kind,"recall");
-    return route.fulfill({json:[{...base,outcomes:[unrelated,outcome]}]});
+    return route.fulfill({json:[{...base,outcomes:[unrelated,routing]}]});
   }});
   await page.getByLabel("Chat edition").selectOption("estio");
   await page.getByRole("textbox",{name:"Question",exact:true}).fill("Do we still use Copper for receipt delivery?");
@@ -228,7 +229,7 @@ test("an unsent question shows why an old provider matched even without its orig
   assert.equal(await topics.getByText("Printer").count(),0);
   assert.doesNotMatch(await topics.innerText(),/Copper/);
   await topics.getByText("Sources and history").press("Enter");
-  await topics.getByText("Reported replacement · Copper → Aurora").waitFor();
+  await topics.getByText("Reported replacement · Atlas and Copper → Atlas and Aurora").waitFor();
   assert.match(await topics.innerText(),/Message #23/);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
 });

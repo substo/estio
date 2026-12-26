@@ -39,7 +39,7 @@ test("Product, fresh Ask AI and a fresh plan use the same correction after an ol
         assert.match(prompt,/outcomes:/);
         return {intent:{position:0,text:title},decisions:[],stages:[],open:[],outcomes:[{
           featureId:null,area:"CRM",feature:"Invoices",topic:"Invoice export",pages:[],edition:"estio",
-          status:"implemented",summary,position:2,value:current?"XLSX":"CSV",replaces:current?["CSV"]:[]},{
+          status:"implemented",summary,position:2,value:current?"PDF and XLSX":"PDF and CSV",replaces:current?["PDF and CSV"]:[]},{
           featureId:null,area:"Platform",feature:"Backups",topic:"Export size",pages:[],edition:"estio",
           status:"implemented",summary:other,position:2,value:null,replaces:[]}]};
       });
@@ -53,7 +53,7 @@ test("Product, fresh Ask AI and a fresh plan use the same correction after an ol
   await outcomes.getByText(/Owners can download invoices as XLSX/).waitFor();
   assert.doesNotMatch(await outcomes.innerText(),/as CSV/);
   await outcomes.getByText("Sources and history").click();
-  await outcomes.getByText("Reported replacement · CSV → XLSX").waitFor();
+  await outcomes.getByText("Reported replacement · PDF and CSV → PDF and XLSX").waitFor();
   await page.close();
   for(const plan of [false,true]){
     const request={action:"send",threadId:randomUUID(),turnId:randomUUID(),previous:null,model:plan?plannerModel:"gpt-6.2-sol",

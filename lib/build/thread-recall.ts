@@ -147,6 +147,17 @@ function report(source:Source,position:number,text:string): Match {
     messageAt:source.messageDates?.find(date=>date.position===position)?.at};
 }
 
+// A choice can list several services. Match a complete member of the
+// list, without treating one word of a multiword name as the whole name.
+// Keep the original value intact for supersession, display and conflicts.
+function namesChoice(value:string|null,wanted:Set<string>) {
+  if(!value || withhold(value)) return false;
+  return value.split(/\s+(?:and|[&+/])\s+|[,;]/iu).some(part=>{
+    const words=terms(part);
+    return words.size>0 && [...words].every(word=>wanted.has(word));
+  });
+}
+
 // Resolve all authorized sources before searching. A query for an old choice
 // must still find its replacement, even if the new paragraph omits that word.
 export function featureOutcomes(sources:Source[],app:"estio"|"substo"|undefined,query:string,product="",productId?:string|null,
@@ -193,11 +204,7 @@ export function featureOutcomes(sources:Source[],app:"estio"|"substo"|undefined,
     // a specific choice can narrow a broad question even without a task.
     // Keep an entire topic together, including conflicts and planned changes.
     const named=matchedReports && wanted.size>1 && entries.some(({item})=>
-      [item.value,...item.replaces].some(value=>{
-        if(!value || withhold(value)) return false;
-        const words=terms(value);
-        return words.size>0 && [...words].every(word=>wanted.has(word));
-      }));
+      [item.value,...item.replaces].some(value=>namesChoice(value,wanted)));
     if(named) {namedChoice=true; score+=10;}
     const focused=!!named || exact || selected || labelHits+textHits>=2 ||
       !!matchedReports?.some(task=>task.id===featureId);

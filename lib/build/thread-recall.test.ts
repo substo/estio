@@ -228,3 +228,18 @@ test("replacement labels omit private values, unchanged names and unimplemented 
     assert.deepEqual(topic.citations[0].replacement,status==="implemented"?{previous:["CSV"],current:"XLSX"}:undefined);
   }
 });
+
+test("a question can name one service in a combined current or former choice",()=>{
+  const reports=recallSources.parse([{...change,title:"Receipt settings",outcomes:[
+    {...entry,feature:"Receipt settings",topic:"Service",value:"Atlas and Aurora",replaces:["Atlas and Copper"],
+      summary:"Atlas issues invitations. Aurora sends receipts."},
+    {...entry,feature:"Receipt printer",topic:"Print size",value:null,replaces:[],summary:"Select a page size."},
+  ]}]);
+  for(const name of ["Copper","Aurora","Atlas and Copper","Atlas and Aurora"]){
+    const query="Do we still use "+name+" for receipt delivery?";
+    const prompt=knowledgeBrief(reports,"estio",query,"",null,4300);
+    assert.match(prompt,/Aurora sends receipts/);
+    assert.doesNotMatch(prompt,/Select a page size|Copper/);
+  }
+  assert.match(knowledgeBrief(reports,"estio","receipt","",null,4300),/Select a page size/);
+});
