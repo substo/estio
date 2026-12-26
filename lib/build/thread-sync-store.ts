@@ -146,7 +146,7 @@ export async function syncPoll(tx:Tx,project:string,owner:(tx:Tx,p:string,u:stri
     await tx.$executeRaw`UPDATE "BuildThreadSync" SET released=true WHERE ${scope(r)}`;
     return job;
   }
-  const items=input?.items;
+  let items=input?.items;
   const history=input?.backfill;
   if(history && (!items || op || !r.historyEnabled || input.sync!==r.historyClaim || history.cursor!==r.historyCursor)) return null;
   const confirmed=valid && op && r.released && input?.verified && items?.some(t=>
@@ -172,16 +172,44 @@ export async function syncPoll(tx:Tx,project:string,owner:(tx:Tx,p:string,u:stri
     !ctx.tracked.some(t=>t.threadId===i.id)).map(i=>i.id) ?? [];
   if(discovered.length){
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${"tracked-"+r.ownerVersion},0))`;
-    await tx.$executeRaw`INSERT INTO "BuildTrackedThread"
-      ("projectId","userId","ownerVersion","accountVersion","threadId",app)
-      SELECT ${r.projectId},${r.userId},${r.ownerVersion}::uuid,${r.accountVersion},candidate.id,'project'
+    // A reopened history row outside the live scan window must not consume
+    // the last available slot before ON CONFLICT drops the duplicate.
+    const candidates=await tx.$queryRaw<{id:string}[]>`SELECT candidate.id
       FROM unnest(${discovered}::uuid[]) WITH ORDINALITY AS candidate(id,position)
       WHERE NOT EXISTS (SELECT FROM "BuildThreadSync" WHERE ${scope(r)} AND candidate.id=ANY(ignored))
         AND NOT EXISTS (SELECT FROM "BuildChatTurn" WHERE "projectId"=${project} AND "t3Thread"=candidate.id::text)
-      ORDER BY candidate.position
-      LIMIT (SELECT greatest(0,50-count(*)) FROM "BuildTrackedThread"
-        WHERE "projectId"=${r.projectId} AND "userId"=${r.userId} AND "ownerVersion"=${r.ownerVersion}::uuid AND NOT historical)
-      ON CONFLICT DO NOTHING`;
+        AND NOT EXISTS (SELECT FROM "BuildTrackedThread" WHERE "projectId"=${project} AND "userId"=${r.userId}
+          AND "ownerVersion"=${r.ownerVersion}::uuid AND "threadId"=candidate.id)
+      ORDER BY candidate.position LIMIT 20`;
+    if(candidates.length){
+      const [capacity]=await tx.$queryRaw<{free:number}[]>`SELECT greatest(0,50-count(*))::int AS free
+        FROM "BuildTrackedThread" WHERE ${scope(r)} AND NOT historical`;
+      // Use only the consented history page. Both scans and the saved detail
+      // must agree before moving an idle, analyzed project root in place.
+      const settled=history?.roots.filter(h=>!history.reopened?.some(t=>t.id===h.id) &&
+        items?.some(t=>t.id===h.id && t.source==="external" && t.settled && t.state==="finished" &&
+          Date.parse(t.updated)===Date.parse(h.updated)))??[];
+      const needed=candidates.length-capacity.free;
+      const moved=needed>0 && settled.length ? await tx.$queryRaw<{threadId:string}[]>`WITH idle AS (
+        SELECT "threadId" FROM "BuildTrackedThread" WHERE ${scope(r)} AND NOT historical AND app='project'
+          AND outcome IN ('open','done') AND requested IS NULL AND claim IS NULL AND analysis IS NULL
+          AND knowledge ? 'outcomes' AND snapshot->>'runs'=knowledge->>'runs'
+          AND snapshot @> '{"settled":true,"snoozed":false,"status":"completed","pending":0}'::jsonb
+          AND coalesce(snapshot->>'waiting','false')='false' AND coalesce(snapshot->>'pinned','false')='false'
+          AND coalesce(snapshot->>'background','0')='0'
+          AND EXISTS (SELECT FROM jsonb_to_recordset(${JSON.stringify(settled)}::jsonb) AS h(id uuid,updated timestamptz)
+            WHERE h.id="threadId" AND h.updated=(snapshot->>'updated')::timestamptz)
+        ORDER BY checked,"threadId" LIMIT ${needed} FOR UPDATE SKIP LOCKED
+      ) UPDATE "BuildTrackedThread" SET historical=true WHERE ${scope(r)} AND "threadId" IN (SELECT "threadId" FROM idle)
+        RETURNING "threadId"` : [];
+      // Work keeps the saved snapshot. Drop the expired live reopen action.
+      if(moved.length) items=items?.filter(t=>!moved.some(row=>row.threadId===t.id));
+      const ids=candidates.slice(0,capacity.free+moved.length).map(c=>c.id);
+      if(ids.length) await tx.$executeRaw`INSERT INTO "BuildTrackedThread"
+        ("projectId","userId","ownerVersion","accountVersion","threadId",app)
+        SELECT ${r.projectId},${r.userId},${r.ownerVersion}::uuid,${r.accountVersion},id,'project'
+        FROM unnest(${ids}::uuid[]) AS candidate(id) ON CONFLICT DO NOTHING`;
+    }
   }
   if(history) {
     // Record the cursor with the insert. A dropped response or repeated page

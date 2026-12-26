@@ -35,7 +35,7 @@ Use **Reopen in T3** and **Confirm reopen** to return the conversation to T3's o
 
 ## Limits and safety
 
-The relay checks up to 2,000 project entries per scan. Each scan can discover 20 recent eligible roots. Work holds up to 50 externally tracked conversations and checks up to 30 recent app links. Older app chats remain available through Chats. The relay excludes child, archived and read-only conversations. Discovery sends metadata. The separate analysis step processes selected messages as described above. Removing a tracked thread deletes its note and summary. Automatic discovery respects the removal.
+The relay checks up to 2,000 project entries per scan. Each scan can discover 20 recent eligible roots. Work checks up to 50 external conversations and 30 recent app links in its live scan. The saved history can contain more conversations. Older app chats remain available through Chats. The relay excludes child, archived and read-only conversations. Discovery sends metadata. The separate analysis step processes selected messages as described above. Removing a tracked thread deletes its note and summary. Automatic discovery respects the removal.
 
 A completed run alone proves no release. Automatic settlement requires enrollment, matching edit, verification and push receipts, and current publication evidence for a separate release. The Mac rechecks identity, idle state and protection. Manual organization stops if it finds child threads. Use the task workflow for delegated work. A lost reply triggers a status check. A new attempt requires a new owner action.
 
@@ -66,4 +66,4 @@ Each tracked conversation has its own summary. A newer completed run can replace
 
 The Mac gets dates from T3 for newly analyzed messages. It asks the model to preserve explicit replacements and report unresolved conflicts. Ask AI must check the scope and ask before acting on unresolved conflicts. Neither search rank nor a later timestamp proves that the owner changed a rule.
 
-Discovery looks for up to 20 untracked, unsettled user conversations per scan. The project limit is 50 tracked threads per owner. Already tracked, settled threads remain eligible. The release does not launch a new analysis of already summarized conversations.
+Discovery looks for up to 20 untracked, unsettled user conversations per scan. Each owner has 50 live tracking slots per project. With [settled history enabled](../2026-12-26-dearbuild/feature-outcomes.md#history-limits-and-operation), a completed project conversation can move to history when new work needs a slot. The move preserves the saved analysis without running the model again.

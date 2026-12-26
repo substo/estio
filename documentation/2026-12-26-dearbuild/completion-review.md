@@ -1,5 +1,9 @@
 # DearBuild owner verification · 26 December 2026
 
+## Local automatic linking at capacity
+
+The [phone test](../../app/%28main%29/dearbuild/thread-history.browser.test.ts) filled the 50 tracking slots with synthetic data. A new T3 conversation was missing from Work. With the correction, the next eligible scan moved a settled project thread to history. Its status, note, citation and analysis stayed intact. The new outcome appeared in a fresh phone session and the matching agent briefing. The test used the real handlers, disposable PostgreSQL and simulated relay messages. No live model or production backfill ran.
+
 ## Signed-in Work and Library on 0c04a4644
 
 Green build `s89GGf23fQZ4wr0bl6bxt` passed both health samples. Work showed 44 items on both layouts. A phone sync timed out with 40 items. All 44 returned automatically. The new release stayed visible. The test did not disconnect the Mac.

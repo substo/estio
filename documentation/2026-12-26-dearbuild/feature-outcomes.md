@@ -53,4 +53,8 @@ An authorized relay checks one inventory page of up to 100 entries per idle scan
 
 Eligible sources are user-created top-level T3 conversations in the linked project. The scan omits archived, read-only, protected, active and explicitly removed items. It does not import child conversations or agent-created DearBuild chats as external work. It never issues a settlement or reopen operation. The existing organization controls cover 50 tracked roots and 30 app chats. Historical recall extends beyond that window.
 
+When all 50 tracking slots are full, an enabled history scan can make room for a new project thread. The live scan, history page and saved detail must agree that an automatically linked project thread has settled. DearBuild moves only as many completed threads as needed. It keeps notes, outcomes and citations in Work. The history count includes these threads. Live organization actions are available only inside the scan window.
+
+If history is paused or all slots contain protected, busy, blocked, unprocessed or review work, automatic linking waits. A later scan can link a new thread if it remains in the recent discovery window. Use **Find older T3 thread** for an older open conversation after a slot becomes available.
+
 A separately started T3 conversation does not automatically receive a DearBuild prompt. The checks here cover requests that DearBuild delivers through its own relay.

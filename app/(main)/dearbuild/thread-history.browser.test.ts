@@ -143,4 +143,65 @@ test("owner can resume scoped history, upgrade once, recover failures and recall
   assert.equal((await toggle(false)).status,200);
   assert.equal(await relay(report(paused.sync,0,100)),null,"pause invalidates in-flight scan");
   assert.equal((await list()).length,54);
+
+  // Fill the regular window without losing the saved outcomes. The newest root
+  // must not require deleting earlier work or paying to summarize it again.
+  sql("-c",`UPDATE "BuildTrackedThread" SET historical=false WHERE "threadId" IN
+    (SELECT "threadId" FROM "BuildTrackedThread" WHERE snapshot->>'settled'='true' ORDER BY "threadId" LIMIT 50)`);
+  const active=await db.$queryRaw<{threadId:string}[]>`SELECT "threadId" FROM "BuildTrackedThread"
+    WHERE NOT historical ORDER BY "threadId"`;
+  assert.equal(active.length,50);
+  const savedId=active[0].threadId;
+  const saved=(await list()).find(r=>r.threadId===savedId)!;
+  assert.equal((await track({kind:"update",threadId:savedId,revision:saved.revision,
+    outcome:"done",note:"Keep the invoice decision."})).status,200);
+  const before=(await list()).find(r=>r.threadId===savedId)!;
+  const fresh=randomUUID();
+  const external=(id:string,settled:boolean)=>({id,source:"external",state:"finished",
+    title:id===fresh?"Delivery labels":"Invoice exports",settled,updated,version:"a".repeat(64)});
+  const inventory=[external(savedId,true),external(reopened,false),external(fresh,false)];
+  await send({kind:"scan"});
+  const off=syncJob.parse(await worker());
+  assert.equal(off.backfill,undefined);
+  await relay({action:"sync-result",sync:off.sync,verified:false,items:inventory});
+  assert.equal((await list()).length,54,"no history without consent");
+  assert.equal((await toggle(true)).status,200);
+  const protectedScan=syncJob.parse(await worker());
+  await relay({action:"sync-result",sync:protectedScan.sync,verified:false,
+    items:[{...inventory[0],state:"protected"},...inventory.slice(1)],
+    backfill:{cursor:protectedScan.backfill,next:null,scanned:1,roots:[{id:savedId,updated}]}});
+  assert.equal((await list()).length,54,"protected work still holds its slot");
+  await send({kind:"scan"});
+  const ready=syncJob.parse(await worker());
+  const fill={action:"sync-result",sync:ready.sync,verified:false,items:inventory,
+    backfill:{cursor:ready.backfill,next:null,scanned:1,roots:[{id:savedId,updated}]}};
+  assert.deepEqual(await relay(fill),{ok:true});
+  assert.equal(await relay(fill),null);
+  const after=await list();
+  assert.equal(after.filter(r=>r.threadId===fresh).length,1,"automatically linked the next project thread");
+  assert.deepEqual(after.find(r=>r.threadId===savedId),before);
+  const refreshed=await read();
+  assert.equal(refreshed.backfill?.imported,5,"moved only one completed root");
+  assert.ok(!refreshed.items.some(t=>t.id===savedId),"no stale reopen action outside the live window");
+  const inspection=await worker(false);
+  assert.equal(inspection.inspect,fresh);
+  assert.equal(inspection.analyze,undefined);
+  const nextSnapshot={...snapshot,settled:false,title:"Delivery labels"};
+  await relay({action:"tracked-result",...inspection,snapshot:nextSnapshot});
+  const analyze=await worker(false);
+  assert.equal(analyze.inspect,fresh);
+  assert.equal(analyze.analyze,updated);
+  const nextOutcome={...outcome,feature:"Delivery labels",topic:"Printing",summary:"Print labels in batches.",value:null};
+  await relay({action:"tracked-result",...analyze,snapshot:nextSnapshot,knowledge:{...knowledge,outcomes:[nextOutcome]}});
+  assert.equal(await worker(false),null);
+  const sources=recallSources.parse(await recall());
+  assert.equal(sources.find(r=>r.threadId===savedId)?.outcomes?.[0].summary,"Export uses CSV.");
+  assert.match(knowledgeBrief(sources,"estio","Delivery labels","",null,5200),/Print labels in batches/);
+  const {page:work}=await session(390);
+  work.setDefaultTimeout(7500);
+  await work.getByRole("button",{name:"Work",exact:true}).click();
+  await work.getByRole("button",{name:/Delivery labels/}).click();
+  await work.getByText("Print labels in batches.",{exact:true}).waitFor();
+  assert.ok(await work.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await work.close();
 });
