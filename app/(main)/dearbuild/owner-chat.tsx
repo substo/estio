@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { ArrowLeft, ArrowUp, ChevronRight, Cpu, MessageSquare, Radio, RefreshCw, Sparkles, X } from "lucide-react";
 import { Chip, EmptyState, FormButton, ListRowButton } from "@/components/form";
 import type { PlanningOffer } from "@/lib/build/routing-clarification-api";
-import { LibraryTargetDraft } from "./library-target-draft";
+import { LibraryTargetDraft, libraryDraftProducts, matchesLibraryChat } from "./library-target-draft";
 import { LibrarySample } from "./library-sample";
 import { matchesLibraryRule } from "@/lib/build/library-check-api";
 import { askLaunchTitle, chatRequest, researchExcerpt, taskWording, type TaskDefaults } from "@/lib/build/owner-chat-api";
@@ -103,6 +103,12 @@ function canSubmit(question: string) {
 type Mode = "ask" | "review" | "auto";
 function ModeOptions() {
   return <><option value="ask">Ask only</option><option value="review">Review plan</option><option value="auto">Autonomous</option></>;
+}
+
+function libraryReplyHint(question:string, app:Edition) {
+  if (!libraryQuestionTarget(question)) return;
+  if (app!=="estio") return "Remove the Estio Library target before sending.";
+  if (!question.trim().includes("\n")) return "Describe your question below the Library target.";
 }
 
 function LibraryReturn({target}:{target:LibraryTargetKey}) {
@@ -244,6 +250,7 @@ export function OwnerChat({ libraryWork, selectLibraryProduct, findKnowledge, at
   // ID and revision. Reopen decisions with a fresh read on return.
   const [librarySelection,selectLibraryFeature]=useState("");
   const draftField = useRef<HTMLTextAreaElement>(null);
+  const replyField = useRef<HTMLTextAreaElement>(null);
   function dismissTarget() {
     selectLibraryFeature("");
     setTarget(undefined);
@@ -608,7 +615,7 @@ export function OwnerChat({ libraryWork, selectLibraryProduct, findKnowledge, at
   function reply() {
     if (!canSend || !summary || !latest || !canReply || !replyModelAvailable) return;
     const question = replies[summary.id] ?? "";
-    if (!canSubmit(question)) return;
+    if (!canSubmit(question) || libraryReplyHint(question,summary.app)) return;
     const input = chatRequest.safeParse({
       action: "send", threadId: summary.id, turnId: crypto.randomUUID(), previous: latest.id, question,
       app: summary.app, product: null, model: summary.model,
@@ -854,6 +861,7 @@ export function OwnerChat({ libraryWork, selectLibraryProduct, findKnowledge, at
       </button>}
     </div>
     {target && !planning && libraryDraftAvailable && <LibraryTargetDraft key={target} target={target}
+      chats={session.snapshot?.threads} openChat={navigate && !linked ? openSummary : undefined}
       selection={librarySelection} select={selectLibraryFeature} refresh={refreshProducts} relatedWork={libraryWork}
       products={selectLibraryProduct && products ? products : []} occupied={!!draft} dismiss={dismissTarget}
       busy={!!session.busy || (!!profile && !loadedVersion) || refreshingProduct==="loading" || refreshingProduct==="failed"}
@@ -1068,11 +1076,17 @@ export function OwnerChat({ libraryWork, selectLibraryProduct, findKnowledge, at
     const currentRecord = record && originalRevision && (earlier || !outdated && originalRevision === record.revision) ? record : undefined;
     const originalTarget = summary.app==="estio" && thread?.turns[0] && libraryQuestionTarget(thread.turns[0].question);
     const replyDraft = replies[summary.id] ?? "";
-    const replyHint = isOngoing(latest) ? "Wait for the current answer before replying."
+    const replyTarget=libraryQuestionTarget(replyDraft);
+    const targetHint=libraryReplyHint(replyDraft,summary.app);
+    const canAttach=target && libraryDraftAvailable && !planning && !linked && !outdated && !readingSelection &&
+      refreshingProduct!=="loading" && refreshingProduct!=="failed" &&
+      !staleDetail && canReply && currentRecord && libraryDraftProducts([currentRecord]).length>0 &&
+      librarySelection===currentRecord.id+":"+currentRecord.revision && matchesLibraryChat(summary,currentRecord);
+    const replyHint = targetHint || (isOngoing(latest) ? "Wait for the current answer before replying."
       : !online ? "Check the Mac connection in Settings."
       : !replyModelAvailable ? "This conversation’s model is unavailable."
       : !canReply ? "Start a new chat on Home to continue planning."
-      : undefined;
+      : undefined);
     conversation = <section aria-label="Conversation" className={`${panel} space-y-4`}>
       <FormButton variant="ghost" size="sm" icon={<ArrowLeft aria-hidden="true" />} onClick={() => {
         returnRow.current = selection.id;
@@ -1113,7 +1127,9 @@ export function OwnerChat({ libraryWork, selectLibraryProduct, findKnowledge, at
             latestStep.current?.scrollIntoView({block:"start"});
           }}>Jump to latest step</FormButton>}
         <div role="log" aria-label="Questions and answers" className="space-y-5">
-          {thread.turns.map(turn => <Turn key={turn.id} turn={turn} conversation={thread.id} outdated={outdated || turn !== latest}
+          {thread.turns.map((turn,index) => <Turn key={turn.id}
+            libraryTarget={index>0 && summary.app==="estio" && libraryDraftAvailable && !readingSelection &&
+              !staleDetail && !turn.workflow ? libraryQuestionTarget(turn.question) : undefined} turn={turn} conversation={thread.id} outdated={outdated || turn !== latest}
             comparison={turn === latest && !outdated && comparePlan(summary)}
             stepRef={turn === latest && latest.workflow ? latestStep : undefined}
             progress={turn === latest ? summary.task?.label : undefined} products={products} refresh={refreshProducts} />)}
@@ -1133,10 +1149,22 @@ export function OwnerChat({ libraryWork, selectLibraryProduct, findKnowledge, at
           {endTaskControl(selection.id,latest,outdated)}
           {!outdated && planRuleEditor(summary,latest)}
           {latest.workflow.interrupt!=="stopped" && <FormButton size="sm" disabled={!!session.busy} onClick={() => void session.read(selection.id)}>Refresh task</FormButton>}
-        </> : !outdated && !latest?.askInput && <Composer label="Reply" placeholder="Continue this conversation" value={replyDraft}
+        </> : !outdated && !latest?.askInput && <>
+          {canAttach && <div className="space-y-2 rounded-lg bg-form-soft p-3 text-sm [overflow-wrap:anywhere]">
+            <p>Reviewer-reported · {target}</p>
+            <FormButton type="button" size="sm" disabled={!!replyDraft || !!session.busy} onClick={()=>{
+              if (!target || replyDraft || libraryDraftLabel(location.hash)!==target) return;
+              setReplies(current=>current[summary.id] ? current : {...current,[summary.id]:libraryHeading(target)+"\n\n"});
+              dismissTarget();
+              replyField.current?.focus();
+            }}>Add target to reply</FormButton>
+            {replyDraft && <p>Finish your existing reply first.</p>}
+          </div>}
+          {replyTarget && summary.app==="estio" && libraryDraftAvailable && <LibraryReturn target={replyTarget}/>}
+          <Composer fieldRef={replyField} label="Reply" placeholder="Continue this conversation" value={replyDraft}
           setValue={value => setReplies(current => ({ ...current, [summary.id]: value }))}
-          ready={!staleDetail && canSend && canReply && replyModelAvailable}
-          busy={session.busy?.action === "send" && session.busy.threadId === selection.id} submit={reply} hint={replyHint} />}
+          ready={!targetHint && !staleDetail && canSend && canReply && replyModelAvailable}
+          busy={session.busy?.action === "send" && session.busy.threadId === selection.id} submit={reply} hint={replyHint} /></>}
       </>}
     </section>;
     if (!linkedChanges) return conversation;
@@ -1387,7 +1415,8 @@ function NativeRequest({title}:{title:string}) {
   </span>;
 }
 
-function Turn({ turn, conversation, progress, products, refresh, stepRef, outdated, comparison }: {
+function Turn({ turn, conversation, progress, products, refresh, stepRef, outdated, comparison, libraryTarget }: {
+  libraryTarget?: LibraryTargetKey;
   comparison?: ReactNode;
   outdated?:boolean;
   turn: ChatTurn; conversation: string; progress?: string; stepRef?: React.RefObject<HTMLElement | null>;
@@ -1399,6 +1428,7 @@ function Turn({ turn, conversation, progress, products, refresh, stepRef, outdat
     <div className="ml-auto w-fit max-w-full rounded-2xl bg-form-soft px-3 py-2 sm:max-w-[85%]">
       <p className="text-xs font-medium text-form-muted">{turn.workflow?.automatic ? "Automatic step" : "You"}</p>
       <p className="whitespace-pre-wrap text-sm text-form-ink">{turn.question}</p>
+      {libraryTarget && <LibraryReturn target={libraryTarget}/>}
     </div>
     <div className="flex items-start gap-2.5">
       <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-form-tile-blue text-form-accent">

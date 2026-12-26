@@ -1,10 +1,11 @@
 import test from "node:test";
 import {randomUUID} from "node:crypto";
 import assert from "node:assert/strict";
-import {prepareWorkspace,origin} from "./offline-browser";
+import {libraryPicker} from "./library-picker.test.fixture";
+import {origin} from "./offline-browser";
 import {taskWorkspace} from "./owner-task.test.fixture";
 import {libraryDraftLabel,libraryQuestionTarget,libraryLocateTarget} from "@/lib/build/library-draft";
-import {libraryDraftProducts} from "./library-target-draft";
+import {libraryDraftProducts,matchesLibraryChat} from "./library-target-draft";
 
 const bin=process.env.DEARBUILD_TEST_PG_BIN;
 const id="pilot-20261220-studio-source-import";
@@ -13,6 +14,14 @@ test("the selection suggests only current Library identities and cannot carry ar
   const feature={id,app:"both",kind:"feature",primaryArea:"Studio",name:"Import renamed",revision:2} as const;
   assert.deepEqual(libraryDraftProducts([feature,{...feature,id:"matching-name-only"},{...feature,app:"substo"},
     {...feature,primaryArea:"CRM"},{...feature,kind:"process"}]),[feature]);
+  const same={id:randomUUID(),app:"estio",productId:id,productRevision:2,title:"Similar discussion",
+    model:"gpt-6.2-sol",updated:"2026-12-19T13:00:00Z"} as const;
+  assert.ok(matchesLibraryChat(same,feature));
+  assert.ok(!matchesLibraryChat({...same,productRevision:1},feature));
+  assert.ok(!matchesLibraryChat({...same,productRevision:undefined},feature));
+  assert.ok(!matchesLibraryChat({...same,askWaiting:"native"},feature));
+  assert.ok(!matchesLibraryChat({...same,pending:"active"},feature));
+  assert.ok(!matchesLibraryChat({...same,task:{label:"Task",state:"done"}},feature));
   assert.equal(libraryDraftLabel("#plan-studio.library.search?private"),undefined);
   assert.equal(libraryDraftLabel("#plan-studio.library.top-left#anything"),undefined);
   const page="Studio Library · Library page (reviewer-reported)";
@@ -33,32 +42,13 @@ test("pick a Library control or area and send only explicit review context", {sk
   assert.equal(review.status,200);
   assert.equal((await prepare({action:"approve-rule",draft:ruleDraft,version:(await review.json()).version})).status,200);
   assert.equal(await relay(poll),null);
-  const {browser,js,css}=await prepareWorkspace({launch:{channel:"chrome",args:["--disable-background-networking"]},contents:`
-    import {createRoot} from "react-dom/client";
-    import {LibraryPlanPicker} from "./app/(main)/studio/_components/library-plan-picker";
-    createRoot(document.getElementById("picker")).render(<LibraryPlanPicker/>);
-  `});
-  t.after(()=>browser.close());
+  const openPicker=await libraryPicker(t);
   for(const width of [390,1440]) {
     const {page}=await session(width);
-    const launch=page.getByRole("link",{name:/Pick a Library control/});
-    await launch.waitFor();
-    assert.equal(await launch.getAttribute("href"),"/studio/library?dearbuild=plan");
     const original=page.getByRole("textbox",{name:"Question",exact:true});
     await original.fill("Private unsent draft");
     const context=page.context();
-    await context.addInitScript("window.useBrowserBuildRequests = true; window.ownerDashboardFixtures = true");
-    await context.route(origin+"/studio/library?dearbuild=plan",route=>route.fulfill({contentType:"text/html",body:`<!doctype html>
-      <meta name="viewport" content="width=device-width, initial-scale=1">
-      <style>${css}</style><main data-library-view="sources">
-      <button type="button" data-dearbuild-placement="studio.library.add-source" data-dearbuild-placement-version="1"
-        onclick="localStorage.setItem('clicked','yes')" style="margin:30px;padding:12px">PRIVATE_SOURCE</button>
-      <input value="PRIVATE_QUERY"/><div id="picker"></div></main><script src="/picker.js"></script>`}));
-    await context.route(origin+"/picker.js",route=>route.fulfill({contentType:"text/javascript",body:js}));
-    const popup=context.waitForEvent("page");
-    await launch.click();
-    const draftTab=await popup;
-    draftTab.setDefaultTimeout(7000);
+    const draftTab=await openPicker(page);
     const area=draftTab.getByRole("button",{name:"Pick an area"});
     await area.click();
     const upperLeft=draftTab.getByRole("button",{name:"Top left of the visible Library"});
