@@ -14,7 +14,7 @@ import {readContextRules} from "./subject-briefing";
 
 const project="estio-pilot";
 const hash=(text:string)=>createHash("sha256").update(text).digest("hex");
-type Grant={revision:string;expires:Date|null};
+type Grant={revision:string;expires:Date|null;digest:string|null};
 
 export async function manageContext(command:ContextCommand, actor:BuildAdmin, recheck:()=>Promise<void>){
   const settings=chatPolicy();
@@ -22,18 +22,30 @@ export async function manageContext(command:ContextCommand, actor:BuildAdmin, re
   return db.$transaction(async tx=>{
     const who=await contextOwner(tx,project,actor.internalUserId,actor.clerkUserId);
     if(!who) throw new BuildForbidden();
+    // A Mac offer is not authority. Only the signed-in owner can bind it.
+    // Include the exact verifier in the pending revision, never the DTO.
+    const [offer]=await tx.$queryRaw<{digest:string}[]>`
+      SELECT "contextDigest" AS digest FROM "BuildChatRelay"
+      WHERE "projectId"=${project} AND "taskAccess"='full-access'
+        AND policy IN (${settings.taskPolicy},${settings.subagentPolicy})
+        AND "contextDigest" IS NOT NULL
+        AND "seenAt">clock_timestamp()-interval '45 seconds'
+      FOR SHARE`;
     const [existing]=await tx.$queryRaw<Grant[]> `
-      SELECT revision,CASE WHEN "ownerVersion"=${who.ownerVersion}::uuid AND "accountVersion"=${who.accountVersion}
+      SELECT revision,digest,CASE WHEN "ownerVersion"=${who.ownerVersion}::uuid AND "accountVersion"=${who.accountVersion}
         AND policy=${settings.policy} AND expires>clock_timestamp() THEN expires END AS expires
       FROM "BuildContextGrant" WHERE "projectId"=${project} AND "userId"=${who.userId} FOR UPDATE`;
     const view=(row?:Grant)=>contextView.parse({
-      revision:hash(JSON.stringify([who.userId,who.ownerVersion,who.accountVersion,settings.policy,row?.revision])),
+      revision:hash(JSON.stringify([who.userId,who.ownerVersion,who.accountVersion,settings.policy,row?.revision,row?.expires?null:offer?.digest])),
+      ...(offer && !row?.expires?{mac:"available"}:offer && row?.digest===offer.digest?{mac:"paired"}:{}),
       expires:row?.expires?.toISOString()??null,
     });
     let result=view(existing);
     if(command.kind!=="status"){
       if(result.revision!==command.revision) throw new ChatConflict();
-      const key=command.kind==="enable"?command.digest:null;
+      if(command.kind!=="revoke" && result.expires) throw new ChatConflict();
+      const key=command.kind==="pair-mac"?offer?.digest:command.kind==="enable"?command.digest:null;
+      if(key===undefined) throw new ChatConflict();
       const [changed]=await tx.$queryRaw<Grant[]> `
         INSERT INTO "BuildContextGrant" ("projectId","userId","ownerVersion","accountVersion",policy,digest,expires)
         VALUES (${project},${who.userId},${who.ownerVersion}::uuid,${who.accountVersion},${settings.policy},
@@ -42,7 +54,7 @@ export async function manageContext(command:ContextCommand, actor:BuildAdmin, re
           "ownerVersion"=EXCLUDED."ownerVersion","accountVersion"=EXCLUDED."accountVersion",policy=EXCLUDED.policy,
           digest=EXCLUDED.digest,expires=EXCLUDED.expires,revision=gen_random_uuid()
           WHERE "BuildContextGrant".revision=${existing?.revision??null}::uuid
-        RETURNING revision,expires`;
+        RETURNING revision,expires,digest`;
       if(!changed) throw new ChatConflict();
       result=view(changed);
     }

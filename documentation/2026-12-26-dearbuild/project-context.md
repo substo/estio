@@ -1,6 +1,31 @@
 # Context for conversations started in T3
 
-## Owner setup
+## Connected Mac
+
+Full access lets DearBuild start T3 tasks. The reverse connection lets Estio project agents read private guidance. It has a separate 30-day grant. Revoking the grant leaves the task connection intact.
+
+1. Open **DearBuild → Work → Context for new T3 chats**.
+2. Select **Connect this Mac**. This option appears when the linked Mac reports a prepared reader and there is no active grant.
+3. Check the expiry date. Start a fresh T3 conversation in the Estio project. Check for a `dearbuild_context` result with a relevant citation.
+4. To stop further reads, select **Revoke Mac access**. If the Mac is offline, the same control reads **Revoke key**. Earlier chat messages remain.
+
+If the Mac changes during setup, refresh the status before connecting. The status shows permission. Only a fresh lookup proves the client works. An existing grant must be revoked or expire before reconnecting.
+
+### One-time installation
+
+Deploy the web change and the nullable reader column first. Follow the [Mac upgrade procedure](../2026-12-21-dearbuild/relay-rollout.md) under owner authorization. Use a single private Mac account and a trusted T3 project.
+
+1. Compile `swiftc -parse-as-library scripts/build/mac-context.swift -o <private-directory>/dearbuild-context` on the Mac. Use a private directory outside the checkout with mode 0700. Keep the executable at mode 0700. Verify the signature and installed digest.
+2. Run the installed reader with `--prepare` once. It creates or reuses a random credential in the login Keychain. It prints only the public verifier. Set `DEARBUILD_MAC_CONTEXT_ID` on the Full access relay to that verifier. Never use an OAuth token or the relay secret.
+3. Verify the new relay against the live build. Switch only while idle. The relay reports the verifier on authenticated project polls. Each new poll replaces the previous offer. An offer expires after 45 seconds. It gives no read permission on its own.
+4. After the owner connects in Work, register the executable as a local stdio MCP server named `dearbuild` for the Estio project only. Use its absolute path with no arguments, environment secrets or HTTP headers. Never register it globally.
+5. Check a fresh read as described above. For removal, revoke in Work first. Remove the project registration and disable the offer on the next idle relay update. Reconnecting with the same installation reauthorizes that reader. Replace the Keychain item and verifier before reconnecting if compromise is suspected.
+
+The production binary sends requests only to the Estio context endpoint. It refuses redirects. The operating system account is a trust boundary. Other programs running as this Mac user could invoke the installed reader. The project registration controls where T3 offers the tool. It cannot isolate untrusted local code running under the same account.
+
+The [Mac test](../../app/%28main%29/dearbuild/mac-context.browser.test.ts) compiles a separate fixture with a loopback URL and a synthetic key. It checks stale and replacement offers, phone approval without a clipboard, a cited rule over stdio, redirect refusal and revocation from a fresh desktop session. It does not access the login Keychain.
+
+## Manual setup
 
 1. Deploy the web release and its context migration. No connection starts automatically.
 2. Open **DearBuild → Work → Context for new T3 chats**.
@@ -10,7 +35,7 @@
 6. Start a fresh conversation in a checkout with the updated [project instructions](../../AGENTS.md). Check for a `dearbuild_context` call and cited evidence before edits.
 7. Select **Revoke key** in Work to stop further reads. Remove the T3 registration. Previously returned evidence remains in the receiving conversation.
 
-If an agent registers the server, supply the key only through T3's secure secret request. Use the project-scoped MCP server update operation with that secret reference. Never use global registration. If setup is interrupted, refresh the status, revoke the existing key and issue a new one. The owner view cannot recover the original key.
+For manual HTTP registration by an agent, supply the key only through T3's secure secret request. Use the project-scoped MCP server update operation with that secret reference. Never use global registration. If setup is interrupted, refresh the status, revoke the existing key and issue a new one. The owner view cannot recover the original key.
 
 ## Scope and limits
 

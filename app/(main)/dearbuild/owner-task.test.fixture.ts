@@ -24,6 +24,7 @@ export async function taskWorkspace(t: TestContext, bin: string) {
 export async function taskHarness(t: TestContext, {request, sql}:Pick<Awaited<ReturnType<typeof reviewFixture>>,"request"|"sql">,
   filing?:{sent:unknown[]}) {
   sql("-f", "prisma/migrations/20261220120000_dearbuild_owner_chat/migration.sql");
+  sql("-f", "prisma/migrations/20261226140000_dearbuild_mac_reader/migration.sql");
   sql("-f", "prisma/migrations/20261220130000_dearbuild_chat_tasks/migration.sql");
   sql("-f","prisma/migrations/20261221170000_dearbuild_chat_input/migration.sql");
   sql("-f","prisma/migrations/20261222120000_dearbuild_task_access/migration.sql");

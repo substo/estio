@@ -20,6 +20,7 @@ export async function libraryFixture(t:TestContext, bin:string, measureImport:bo
   const previous = {...release,revision:"b".repeat(40),slot:"blue",at:"2026-01-01T12:00:00+00:00"} as const;
   await web.publish(release,previous);
   sql("-f","prisma/migrations/20261220120000_dearbuild_owner_chat/migration.sql");
+  sql("-f","prisma/migrations/20261226140000_dearbuild_mac_reader/migration.sql");
   sql("-f","prisma/migrations/20261220130000_dearbuild_chat_tasks/migration.sql");
   sql("-f","prisma/migrations/20261221140000_dearbuild_task_preferences/migration.sql");
   sql("-f","prisma/migrations/20261221170000_dearbuild_chat_input/migration.sql");

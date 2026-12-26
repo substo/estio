@@ -1,3 +1,4 @@
+import {digest,readerHeader} from "@/lib/build/context-api";
 import {syncHeader} from "@/lib/build/thread-sync";
 import { trackingHeader } from "@/lib/build/tracked-threads";
 import { reopenHeader, settlementDetailHeader, taskAccess, taskAccessHeader } from "@/lib/build/owner-chat-api";
@@ -19,12 +20,14 @@ export async function POST(request: Request) {
     if (!input) return fail(400);
     const access = taskAccess.optional().safeParse(request.headers.get(taskAccessHeader) ?? undefined);
     if (!access.success || (access.data && input.action !== "poll" && input.action !== "release" && input.action !== "check-model")) return fail(400);
+    const reader=request.headers.get(readerHeader);
+    if(reader!==null && (input.action!=="poll" || access.data!=="full-access" || !digest.safeParse(reader).success)) return fail(400);
     if (input.action === "preflight") {
       const result = await inspectRelay(input, config);
       return Response.json(preflightResult.parse({ ...result, buildId: await getRuntimeBuildId() }), { headers });
     }
     if (input.action === "settle-result" && input.settled && input.hold) return fail(400);
-    return Response.json(await relayChat(input, config, access.data, request.headers.get(trackingHeader)==="v1",request.headers.get(syncHeader)==="v1",request.headers.get("x-dearbuild-analysis")==="v1",request.headers.get("x-dearbuild-backfill")==="v1"), {
+    return Response.json(await relayChat(input, config, access.data, request.headers.get(trackingHeader)==="v1",request.headers.get(syncHeader)==="v1",request.headers.get("x-dearbuild-analysis")==="v1",request.headers.get("x-dearbuild-backfill")==="v1",reader??undefined), {
       headers: input.action === "settle-next" ? {...headers,[settlementDetailHeader]:"v1"} :
         input.action==="poll" ? {...headers,[reopenHeader]:"v1"} : headers,
     });

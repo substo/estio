@@ -7,7 +7,11 @@ import { routeIds } from "@/lib/build/chat-task";
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
 
 test("Mac reports command access separately from the owner's preferred workflow", { skip: !bin }, async t => {
-  const {session,post,poll,relay,db}=await taskWorkspace(t,bin!);
+  const {session,post,poll,relay,db,sql}=await taskWorkspace(t,bin!);
+  // An offline check also checks for background analysis before it reports a lost Mac.
+  for(const name of ["20261224090000_dearbuild_tracked_threads","20261224150000_dearbuild_thread_sync",
+    "20261224170000_dearbuild_project_threads","20261224180000_dearbuild_thread_knowledge","20261226090000_dearbuild_history"])
+    sql("-f","prisma/migrations/"+name+"/migration.sql");
   await relay(poll);
   const {page}=await session(390);
   const button=(name:string)=>page.getByRole("button",{name,exact:true});

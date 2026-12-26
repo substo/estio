@@ -4870,6 +4870,7 @@ model BuildTalk {
 }
 
 model BuildChatRelay {
+  contextDigest String?
   taskAccess     String?
   routes    String[] @default([])
   projectId String   @id

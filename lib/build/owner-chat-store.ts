@@ -1657,7 +1657,7 @@ async function boundRun(tx: Tx, turn: Turn, thread: string, access?: TaskAccess)
 
 // Poll discloses only a one-use reservation. The Mac must verify the empty or
 // previously bound T3 destination before release. A lost release never requeues.
-export async function relayChat(input: RelayRequest, config: Policy, access?: TaskAccess, tracking=false,sync=false,analysis=false,backfill=false) {
+export async function relayChat(input: RelayRequest, config: Policy, access?: TaskAccess, tracking=false,sync=false,analysis=false,backfill=false,reader?:string) {
   const project = "estio-pilot";
   return db.$transaction(async tx => {
     requireCurrent(chatPolicy()?.taskPolicy === config.taskPolicy);
@@ -1692,9 +1692,13 @@ export async function relayChat(input: RelayRequest, config: Policy, access?: Ta
             AND answer IS NULL AND "askInput" IS NULL
             AND (workflow IS NULL OR NOT (workflow ?| ARRAY['result','inquiry','pendingReply','interrupt']))
           ORDER BY created, id LIMIT 16 FOR UPDATE SKIP LOCKED)`;
-      await tx.$executeRaw`INSERT INTO "BuildChatRelay" ("projectId",policy,models,routes,"seenAt","taskAccess")
-        VALUES (${project},${policy},${models}::text[],${choices}::text[],clock_timestamp(),${choices.length ? access ?? null : null})
-        ON CONFLICT ("projectId") DO UPDATE SET policy=EXCLUDED.policy,models=EXCLUDED.models,routes=EXCLUDED.routes,"seenAt"=EXCLUDED."seenAt","taskAccess"=EXCLUDED."taskAccess"`;
+      // A replacement relay must clear the previous pairing offer, even
+      // when two polls arrive in the same millisecond.
+      const offer=choices.length && access==="full-access" ? reader ?? null : null;
+      await tx.$executeRaw`INSERT INTO "BuildChatRelay" ("projectId",policy,models,routes,"seenAt","taskAccess","contextDigest")
+        VALUES (${project},${policy},${models}::text[],${choices}::text[],clock_timestamp(),${choices.length ? access ?? null : null},${offer})
+        ON CONFLICT ("projectId") DO UPDATE SET policy=EXCLUDED.policy,models=EXCLUDED.models,routes=EXCLUDED.routes,
+          "seenAt"=EXCLUDED."seenAt","taskAccess"=EXCLUDED."taskAccess","contextDigest"=EXCLUDED."contextDigest"`;
       const [turn] = await tx.$queryRaw<Turn[]>`SELECT * FROM "BuildChatTurn"
         WHERE "projectId"=${project} AND status='queued' AND ((workflow IS NULL AND ${models.length > 0})
           OR (workflow IS NOT NULL AND ${choices.length > 0})) AND created > clock_timestamp()-interval '2 minutes'
@@ -1849,7 +1853,7 @@ export async function relayChat(input: RelayRequest, config: Policy, access?: Ta
         workflow=(workflow - 'waiting' - 'inquiry' - 'pendingReply' - 'interrupt') || ${JSON.stringify(fields)}::jsonb
         WHERE id=${turn.id}::uuid AND updated > clock_timestamp()-interval '15 minutes'`;
       requireCurrent(count === 1);
-      await tx.$executeRaw`UPDATE "BuildChatRelay" SET "seenAt"=clock_timestamp()
+      await tx.$executeRaw`UPDATE "BuildChatRelay" SET "seenAt"=clock_timestamp(),"contextDigest"=NULL
         WHERE "projectId"=${project} AND policy IN (${config.policy}, ${config.taskPolicy}, ${config.subagentPolicy})`;
       if(release) return {ok:true,interrupt:{id:turn.id,thread:turn.t3Thread,run:turn.t3Run}};
       return answers && offer ? { ok:true, ref:offer.ref, answers } : { ok: true };

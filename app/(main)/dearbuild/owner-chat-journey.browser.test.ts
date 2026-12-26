@@ -9,6 +9,7 @@ const bin = process.env.DEARBUILD_TEST_PG_BIN;
 test("Ask only shows late and replacement questions across phone and desktop and clears on revocation", { skip: !bin }, async t => {
   const { request, sql, db } = await reviewFixture(t, bin!);
   sql("-f", "prisma/migrations/20261220120000_dearbuild_owner_chat/migration.sql");
+  sql("-f", "prisma/migrations/20261226140000_dearbuild_mac_reader/migration.sql");
   sql("-f", "prisma/migrations/20261220130000_dearbuild_chat_tasks/migration.sql");
   sql("-f","prisma/migrations/20261221170000_dearbuild_chat_input/migration.sql");
   sql("-f","prisma/migrations/20261222120000_dearbuild_task_access/migration.sql");

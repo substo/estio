@@ -15,7 +15,7 @@ import { buildTestDatabase } from "../../lib/build/test-postgres";
 test("Built Estio accepts the planner heartbeat and keeps the owner workspace private", async t => {
   requireBuildArchive();
   const { db, sql, url } = await buildTestDatabase(t, "/opt/homebrew/opt/postgresql@17/bin");
-  for (const migration of ["20261220120000_dearbuild_owner_chat","20261220130000_dearbuild_chat_tasks",
+  for (const migration of ["20261220120000_dearbuild_owner_chat","20261226140000_dearbuild_mac_reader","20261220130000_dearbuild_chat_tasks",
       "20261221140000_dearbuild_task_preferences","20261221170000_dearbuild_chat_input","20261222120000_dearbuild_task_access","20261223040000_dearbuild_thread_settlement"]) {
     sql("-f", "prisma/migrations/" + migration + "/migration.sql");
   }
