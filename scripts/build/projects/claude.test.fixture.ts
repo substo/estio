@@ -30,7 +30,7 @@ function answer(res:ServerResponse, index:number, tool?:{name:string;input:objec
   res.end();
 }
 
-export async function checkClaude(cli:string,root:string,feature:string,expected:"original"|"replacement"|"revoked") {
+export async function checkClaude(cli:string,root:string,feature:string,expected:"original"|"replacement"|"revoked",reader:"client"|"replacement"="client") {
   assert.ok(cli.startsWith("/") && process.platform==="darwin" && process.env.NODE_ENV==="test");
   const home=root+"/claude-"+randomUUID(), socket=root+"/connector.sock";
   mkdirSync(home,{mode:0o700});
@@ -83,7 +83,7 @@ export async function checkClaude(cli:string,root:string,feature:string,expected
       socket+'")) (remote tcp "localhost:'+addr.port+'"))';
     const config={mcpServers:{dearbuild:{command:process.execPath,
       args:["--import",pathToFileURL(require.resolve("tsx")).href,resolve("scripts/build/projects/device.ts"),"mcp"],
-      env:{NODE_ENV:"test",DEARBUILD_DEVICE_DIR:root+"/client",DEARBUILD_DEVICE_SOCKET:socket,
+      env:{NODE_ENV:"test",DEARBUILD_DEVICE_DIR:root+"/"+reader,DEARBUILD_DEVICE_SOCKET:socket,
         DEARBUILD_CONNECTOR_UID:String(process.getuid!())}}}};
     try {
       await promisify(execFile)("/usr/bin/sandbox-exec",["-p",policy,realpathSync(cli),"--bare",

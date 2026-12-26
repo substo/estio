@@ -14,6 +14,26 @@ Use the private **DearBuild Projects** window on the enrolled Mac. The hosted da
 
 Use the same check after a policy or page map change. The owner must explicitly save the new profile. A failed check can leave a saved profile. Verify the device list before retrying. A previous check describes that specific read only.
 
+## Recover a paired reader
+
+Use the [isolated recovery procedure](../2026-12-21-dearbuild/project-service.md#recovery) before opening the restored project. The operator must compare the restored records with the last trusted permissions and receipts. Keep other projects paused. A backup can contain a key that the owner revoked later.
+
+1. Open the authorized project. Confirm **Connections · Paused**. The previous reader must show **This key is unavailable**.
+2. Have the operator provision a new reader in a separate private directory. Reopen the console with that reader.
+3. Open the page and select the feature. Check its current decision, reason and source.
+4. Select **Review reader**. Compare the public key and select **Pair read-only tool**.
+5. Check every device and the request limits before resuming the project. Confirm the selected feature is still open.
+6. Select **Save profile and check access**. Verify the decision number and text. A page count alone only proves access to the map.
+7. Verify the old reader still cannot read the project. If the rule differs or the old device succeeds, pause connections and check the restored permissions.
+
+### Recovery check on 27 December 2026
+
+The [390 px Chrome journey](../../scripts/build/projects/reader.browser.test.ts) restored a private PostgreSQL backup taken before revocation. The operator restored access to the orders repository only. The previous login failed. The old reader remained unavailable. The owner selected **Catalog → Search** and checked the decision before pairing.
+
+Initially, pairing cleared the feature link. A reader check could then confirm the map without checking the rule. The console now reopens the selected feature under current permissions after pairing and after a limits change. The link survived both actions. A fresh Claude Code session received the corrected rule, reason and source with the new profile. The previous profile failed in a fresh session. The running reader could neither replay an old read nor make a new one.
+
+The first combined run timed out because the test queued a nested check behind its parent. After correcting that test, all six reader checks passed without skips. The other seven connector, device and console checks had passed. This used synthetic repositories, Chrome, two reader directories on one Mac and a local model simulator. A second physical device and a live owner repository remain unverified.
+
 ## Operator setup
 
 Complete [isolation and access](../2026-12-21-dearbuild/project-service.md#isolation-and-access) first. Use a separate PostgreSQL database and login. Run the existing **socket** service with a private Unix socket named `connector.sock`. Keep the connector and console database logins separate.
@@ -55,7 +75,7 @@ test -x "$DEARBUILD_TEST_CLAUDE_BIN" &&
   node --import tsx --test scripts/build/projects/reader.browser.test.ts
 ```
 
-Check for all four passing tests. Without the executable setting, the base test runs alone. The fixture intentionally rejects two unsafe database bootstrap attempts. It then uses a separate disposable database.
+Check for all six passing tests. Without the executable setting, the base test runs alone. The fixture intentionally rejects two unsafe database bootstrap attempts. It then uses a separate disposable database.
 
 On 26 December, Claude Code 2.1.353 received the selected project and current rule through MCP. The owner changed the rule in the console. The old event could no longer read either rule. A fresh client received only the replacement, reason and source. The owner retained the earlier decision. Revocation denied both the connected reader and a fresh Claude Code session.
 

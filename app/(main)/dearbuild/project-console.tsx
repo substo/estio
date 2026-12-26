@@ -556,6 +556,13 @@ export function ProjectConsole({request}:{request:ProjectClient}) {
       let result=await request(input);
       if(id!==active.current) return;
       if(result.kind==="registered") result=await request({action:"open",project:result.project});
+      // Pairing and changing limits return the project overview. Reopen the
+      // selection with fresh authority so a reader check includes its rule.
+      if(input.action==="manage" && (input.command.action==="pair" || input.command.action==="policy") &&
+        view?.kind==="detail" && view.detail.project===input.project && view.detail.target &&
+        result.kind==="detail" && result.detail.project===input.project && result.detail.controls?.local?.paired) {
+        result=await request({action:"open",project:input.project,feature:view.detail.target.id});
+      }
       if(id===active.current) {
         if(result.kind==="work-receipt") {
           if(input.action!=="work-receipt" || result.project!==input.project ||
