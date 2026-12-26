@@ -3,7 +3,7 @@ import {randomUUID} from "node:crypto";
 import assert from "node:assert/strict";
 import {prepareWorkspace,origin} from "./offline-browser";
 import {taskWorkspace} from "./owner-task.test.fixture";
-import {libraryDraftLabel} from "@/lib/build/library-draft";
+import {libraryDraftLabel,libraryQuestionTarget,libraryLocateTarget} from "@/lib/build/library-draft";
 import {libraryDraftProducts} from "./library-target-draft";
 
 const bin=process.env.DEARBUILD_TEST_PG_BIN;
@@ -15,6 +15,12 @@ test("the selection suggests only current Library identities and cannot carry ar
     {...feature,primaryArea:"CRM"},{...feature,kind:"process"}]),[feature]);
   assert.equal(libraryDraftLabel("#plan-studio.library.search?private"),undefined);
   assert.equal(libraryDraftLabel("#plan-studio.library.top-left#anything"),undefined);
+  const page="Studio Library · Library page (reviewer-reported)";
+  assert.equal(libraryQuestionTarget(page+"\n\nprivate detail"),"studio.library");
+  assert.equal(libraryQuestionTarget("quoted\n"+page),undefined);
+  assert.equal(libraryQuestionTarget(page+"?private"),undefined);
+  assert.equal(libraryLocateTarget("#locate-studio.library.search/anything"),undefined);
+  assert.equal(libraryLocateTarget("#locate-__proto__"),undefined);
 });
 
 test("pick a Library control or area and send only explicit review context", {skip:!bin,timeout:90000},async t=>{
@@ -124,6 +130,36 @@ test("pick a Library control or area and send only explicit review context", {sk
     assert.ok(await submit.isDisabled());
     await question.fill(draft+"Make the button easier to find.");
     assert.ok(await submit.isEnabled());
+    const locate = async (from:typeof page, key:string) => {
+      const link=from.getByRole("link",{name:"Find in Library",exact:true});
+      const href="/studio/library?dearbuild=plan#locate-"+key;
+      assert.equal(await link.getAttribute("href",{timeout:3000}),href);
+      const opened=context.waitForEvent("page");
+      await link.press("Enter");
+      const result=await opened;
+      result.setDefaultTimeout(5000);
+      await result.waitForURL(origin+href);
+      await result.getByRole("heading",{name:label,exact:true}).waitFor();
+      assert.ok(await result.getByRole("link",{name:"Exit preview"}).evaluate(el=>el===document.activeElement));
+      assert.equal(await result.evaluate(()=>window.opener),null);
+      assert.ok(await result.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      assert.equal(await result.getByRole("button",{name:"Pick an area"}).count(),0);
+      return result;
+    };
+    if(width===390) {
+      const region=await locate(draftTab,"studio.library.top-left");
+      await region.getByText(/current screen/).waitFor();
+      await region.route(origin+"/studio/library",route=>route.fulfill({contentType:"text/html",body:"Library"}));
+      await region.keyboard.press("Escape");
+      await region.waitForURL(origin+"/studio/library");
+      await region.close();
+      const edition=draftTab.getByLabel("Chat edition");
+      await edition.selectOption("substo");
+      assert.ok(await submit.isDisabled());
+      await draftTab.getByText(/Choose Estio or remove the Library target/).waitFor();
+      await edition.selectOption("estio");
+      assert.ok(await submit.isEnabled());
+    }
     assert.equal(await relay(poll),null);
     assert.equal(await original.inputValue(),"Private unsent draft");
     assert.ok(await draftTab.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
@@ -162,6 +198,23 @@ test("pick a Library control or area and send only explicit review context", {sk
       const tasks=revisit.getByRole("region",{name:"Open Ask AI tasks"});
       await tasks.getByRole("button",{name:/Studio Library/}).press("Enter",{timeout:7000});
       await page.getByRole("heading",{name:/Studio Library/}).waitFor({timeout:5000});
+      const found=await locate(page,"studio.library.add-source");
+      const outline=found.locator("[data-library-highlight]");
+      await outline.waitFor();
+      const current=found.locator("[data-dearbuild-placement]");
+      assert.deepEqual(await outline.boundingBox(),await current.boundingBox());
+      await current.evaluate(el=>el.setAttribute("data-dearbuild-placement-version","2"));
+      await outline.waitFor({state:"detached"});
+      await current.evaluate(el=>el.setAttribute("data-dearbuild-placement-version","1"));
+      await outline.waitFor();
+      await found.evaluate(()=>{
+        const control=document.querySelector("[data-dearbuild-placement]")!;
+        control.after(control.cloneNode(true));
+      });
+      await found.getByText(/Cannot identify this control/).waitFor();
+      assert.equal(await outline.count(),0);
+      assert.equal(await found.evaluate(()=>localStorage.getItem("clicked")),null);
+      await found.close();
       await page.getByRole("button",{name:"Home",exact:true}).click();
       assert.equal(await chosen.inputValue(),id+":1");
       assert.ok(await revisit.getByRole("button",{name:"Finish the open draft first"}).isDisabled());

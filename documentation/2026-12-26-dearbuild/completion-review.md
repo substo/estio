@@ -1,5 +1,9 @@
 # DearBuild owner verification · 26 December 2026
 
+## Local Library return check
+
+The [Library journey](library-plan-feedback.md#find-the-reported-target-again) opened a region from an unsent phone draft and a control from a reopened Estio chat. Changing editions blocked submission. A changed placement version or duplicate button removed the outline. The test kept the original draft and exactly one submitted task. The page and identities were fixtures. Live verification and persistent Library saves remain separate.
+
 ## Signed-in Work on 1e21fdce1
 
 System Health showed two healthy samples on blue at 18:07 and 18:12 UTC. Both sites reported zero request errors for the release. The prior slot retired. No migration was pending or unfinished.

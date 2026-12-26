@@ -14,7 +14,7 @@ import { PlanRuleCheck } from "./owner-plan-rules";
 import { UpdatedTaskProduct } from "./owner-task-product";
 import { planRules } from "./plan-rule-comparison";
 import { OwnerInquiry, useInquiryDraft } from "./owner-chat-inquiry";
-import { libraryDraftLabel, libraryDraftLabels } from "@/lib/build/library-draft";
+import { libraryDraftLabel, libraryHeading, libraryQuestionTarget, type LibraryTargetKey } from "@/lib/build/library-draft";
 import { OwnerPanels } from "./owner-panels";
 import type {WorkRow} from "./work-pipeline";
 import { ThreadRecall } from "./thread-recall";
@@ -103,6 +103,11 @@ function canSubmit(question: string) {
 type Mode = "ask" | "review" | "auto";
 function ModeOptions() {
   return <><option value="ask">Ask only</option><option value="review">Review plan</option><option value="auto">Autonomous</option></>;
+}
+
+function LibraryReturn({target}:{target:LibraryTargetKey}) {
+  return <a className="inline-block py-2 text-sm font-medium text-form-accent underline" target="_blank"
+    rel="noopener noreferrer" href={"/studio/library?dearbuild=plan#locate-"+target}>Find in Library</a>;
 }
 
 export function OwnerChat({ libraryWork, selectLibraryProduct, findKnowledge, attentionHost, ruleRecorded, planning, cancelPlanning, recheckPlanning, visible = true, onAttention, onAvailable, linked, returnProduct, openProduct, allChats, products, refreshProducts, refreshingProduct, contextRequest = 0, navigate, view, app, product, draft, setDraft }: OwnerChatProps) {
@@ -327,9 +332,11 @@ export function OwnerChat({ libraryWork, selectLibraryProduct, findKnowledge, at
     if (!profile) try { window.localStorage.setItem(modelKey, model); } catch { /* The preference can stay in this tab. */ }
   }
 
-  const needsDescription=Object.values(libraryDraftLabels).some(label=>draft.trim()==="Studio Library · "+label+" (reviewer-reported)");
+  const reportedTarget=libraryQuestionTarget(draft);
+  const wrongLibraryEdition=!!reportedTarget && edition!=="estio";
+  const needsDescription=!!reportedTarget && !draft.trim().includes("\n");
   function start() {
-    if (needsDescription || !canSend || staleStart || (task && reviewerIssue) || !edition || !currentModel || !canSubmit(draft) || (context && !isInEdition(context, edition))) return;
+    if (wrongLibraryEdition || needsDescription || !canSend || staleStart || (task && reviewerIssue) || !edition || !currentModel || !canSubmit(draft) || (context && !isInEdition(context, edition))) return;
     const input = chatRequest.safeParse({
       ...(mode==="auto" && loadedVersion ? {defaultsVersion:loadedVersion} : {}),
       ...(mode === "ask" ? {} : { task: { stage: "plan", planner: true, options: { execution: "adaptive", models: savedModels, mode, ...(maxSteps < 6 ? {maxSteps} : {}), ...(independent ? {independent:true} : {}), push: mode === "auto" && push } } }),
@@ -630,6 +637,7 @@ export function OwnerChat({ libraryWork, selectLibraryProduct, findKnowledge, at
     : task && reviewerIssue ? reviewerIssue
     : task && !plannerAvailable && choices.length ? "Choose an available planning model in Settings."
     : task && !plannerAvailable ? "Planning is unavailable. Check your connection and planning model in Settings."
+    : wrongLibraryEdition ? "Choose Estio or remove the Library target before sending."
     : needsDescription ? "Describe what should change before creating your plan."
     : !edition ? "Choose Estio or Substo, or paste a link to one app."
     : !currentModel ? "Choose a model for this conversation."
@@ -857,11 +865,11 @@ export function OwnerChat({ libraryWork, selectLibraryProduct, findKnowledge, at
         if (item) selectLibraryProduct?.(item);
         setRemovedProduct(item ? "" : productKey);
         setHomeThread(undefined);
-        setDraft("Studio Library · "+target+" (reviewer-reported)\n\n");
+        setDraft(libraryHeading(target)+"\n\n");
         dismissTarget();
       }}/>}
     {planning ? filingPlan(planning) : <Composer fieldRef={draftField} label="Question" actionName={mode === "auto" ? "Start autonomous task" : task ? "Create plan" : undefined} placeholder={task ? "What would you like to change?" : "What would you like to understand or plan?"} value={draft} setValue={setDraft}
-      ready={!needsDescription && canSend && !staleStart && (task ? plannerAvailable && !reviewerIssue : models.length > 0) && (!context || !edition || isInEdition(context, edition))}
+      ready={!wrongLibraryEdition && !needsDescription && canSend && !staleStart && (task ? plannerAvailable && !reviewerIssue : models.length > 0) && (!context || !edition || isInEdition(context, edition))}
       busy={session.busy?.action === "send" && !session.busy.threadId} submit={start} hint={guidance}>
       {app ? <span className="shrink-0 rounded-md bg-form-soft px-2.5 py-1.5 text-sm font-medium">{editionName[app]}</span>
         : <label className="fm-label">
@@ -902,9 +910,10 @@ export function OwnerChat({ libraryWork, selectLibraryProduct, findKnowledge, at
         <span className="min-w-0 truncate">{context.name}</span><X className="size-3.5 shrink-0" aria-hidden="true" />
       </Chip>}
     </Composer>}
-    {visible && !planning && edition && draft.trim() && session.snapshot?.routes &&
+    {!planning && reportedTarget && !wrongLibraryEdition && libraryDraftAvailable && <LibraryReturn target={reportedTarget}/>}
+    {visible && !planning && !wrongLibraryEdition && edition && draft.trim() && session.snapshot?.routes &&
       <ThreadRecall key={"recall-"+edition} app={edition} query={draft} product={context?.name} productId={context?.id} preview/>}
-    {!planning && !target && navigate && libraryDraftAvailable && edition!=="substo" &&
+    {!planning && !reportedTarget && !target && navigate && libraryDraftAvailable && edition!=="substo" &&
       <a className="inline-block py-1 text-sm font-medium text-form-accent" target="_blank" rel="noopener noreferrer"
         href="/studio/library?dearbuild=plan">Pick a Library control to change ↗</a>}
     {!planning && task && existingNotice(draft, edition, context)}
@@ -1057,6 +1066,7 @@ export function OwnerChat({ libraryWork, selectLibraryProduct, findKnowledge, at
     const earlier = !!originalRevision && record && originalRevision < record.revision;
     const outdated = !!earlier || thread?.productOutdated;
     const currentRecord = record && originalRevision && (earlier || !outdated && originalRevision === record.revision) ? record : undefined;
+    const originalTarget = summary.app==="estio" && thread?.turns[0] && libraryQuestionTarget(thread.turns[0].question);
     const replyDraft = replies[summary.id] ?? "";
     const replyHint = isOngoing(latest) ? "Wait for the current answer before replying."
       : !online ? "Check the Mac connection in Settings."
@@ -1080,6 +1090,7 @@ export function OwnerChat({ libraryWork, selectLibraryProduct, findKnowledge, at
       {notices}
       {earlier &&
         <p className="text-sm text-form-muted">This conversation used Product revision {originalRevision}. The current revision is {record.revision}.</p>}
+      {originalTarget && libraryDraftAvailable && !readingSelection && !staleDetail && <LibraryReturn target={originalTarget}/>}
       {latest && !readingSelection && settlementControl(summary.id,latest)}
       {outdated && changedProduct}
       {thread && !readingSelection && !staleDetail && currentRecord && openProduct && <div className="flex flex-wrap items-center gap-2">

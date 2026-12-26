@@ -22,3 +22,17 @@ export function libraryDraftLabel(hash:string) {
   for(const [key,label] of Object.entries(libraryDraftLabels))
     if(hash==="#plan-"+key) return label;
 }
+
+export type LibraryTargetKey = keyof typeof libraryDraftLabels;
+const keys = Object.keys(libraryDraftLabels) as LibraryTargetKey[];
+export const libraryHeading = (label:string) => "Studio Library · "+label+" (reviewer-reported)";
+
+// A label is a navigation hint only. Never copy free text into the URL.
+export function libraryQuestionTarget(question:string) {
+  const first = question.trim().split(/\r?\n/,1)[0];
+  return keys.find(key=>first===libraryHeading(libraryDraftLabels[key]));
+}
+
+export function libraryLocateTarget(hash:string) {
+  return keys.find(key=>hash==="#locate-"+key);
+}

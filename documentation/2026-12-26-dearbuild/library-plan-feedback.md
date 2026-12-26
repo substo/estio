@@ -13,6 +13,18 @@ The original tab keeps its draft. The new tab carries only a fixed target code i
 
 The [picker](../../app/%28main%29/studio/_components/library-plan-picker.tsx) requires the existing Estio Studio access and DearBuild owner checks. The [selection card](../../app/%28main%29/dearbuild/library-target-draft.tsx) offers confirmed shared Studio features by their existing Library, import and search IDs. It never infers a feature from a name. The task request binds the selected ID and revision through the normal owner API. A draft grants no authority to save a comment, edit the feature, send a task, or approve a deployment.
 
+## Find the reported target again
+
+1. Open a Library draft on Home or its original Estio conversation in Chats.
+2. Select **Find in Library**. The preview opens the current Library in a separate tab.
+3. Check the outline. Use **Exit preview** or Escape to open the normal Library. Close the tab to return to DearBuild.
+
+The link uses only the exact reviewer-reported heading on the first line. Editing or removing that heading can remove the link. A typed heading can also produce a link. It gives no proof of a selection, release or account. The server still checks Studio and DearBuild access.
+
+The preview requires one visible, enabled control with the expected placement and version. If that check fails, it shows no control outline. A region identifies a section of the current viewport. A page target refers to the current Library. Neither restores earlier page content.
+
+The composer blocks a reported Estio target after a change to Substo. Select Estio again or remove the heading. The preview creates no saved Library comment and starts no task.
+
 ## Local check
 
 The [Chrome journey](../../app/%28main%29/dearbuild/library-plan-picker.browser.test.ts) opens the actual new tab from Home at 390 and 1440 pixels. It uses a synthetic Studio page with private example text, the actual picker and DearBuild UI, local API handlers, simulated identity and disposable PostgreSQL. The phone journey leaves a draft unsent. The desktop journey checks the stored Product ID, revision and outgoing planner prompt. It opens the linked task, returns Home and checks the unsent draft and the task count. It starts no model. Live Library saves and the separate private review service remain off.

@@ -1,18 +1,23 @@
 "use client";
 import {useLayoutEffect,useRef,useState} from "react";
 import {listLibraryPinTargets} from "@/lib/build/library-pin-resolution";
-import {libraryAreas,libraryDraftLabels} from "@/lib/build/library-draft";
+import {libraryAreas,libraryDraftLabels,libraryLocateTarget} from "@/lib/build/library-draft";
 
 type Target=ReturnType<typeof listLibraryPinTargets>[number];
 
 export function LibraryPlanPicker() {
+  const [hash,setHash]=useState("");
+  const locate=libraryLocateTarget(hash);
+  const locating=hash.startsWith("#locate-");
+  const exitPreview=useRef<HTMLAnchorElement>(null);
   const [areaMode, setAreaMode] = useState(false);
   const areaTrigger = useRef<HTMLButtonElement>(null);
   const firstArea = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
-    if (areaMode) firstArea.current?.focus();
+    if (locating) exitPreview.current?.focus({preventScroll:true});
+    else if (areaMode) firstArea.current?.focus();
     else areaTrigger.current?.focus();
-  }, [areaMode]);
+  }, [areaMode,locating]);
   const panel=useRef<HTMLDialogElement>(null);
   const [targets,setTargets]=useState<Target[]>([]);
   function current() {
@@ -24,15 +29,28 @@ export function LibraryPlanPicker() {
   useLayoutEffect(()=>{
     const dialog=panel.current!;
     dialog.showModal();
-    const update=()=>setTargets(current());
+    const update=()=>{
+      setHash(location.hash);
+      setTargets(current());
+    };
     update();
     const observer=new ResizeObserver(update);
     const root=dialog.closest("main");
     if(root) observer.observe(root);
+    // A replacement or duplicate can invalidate a placement without resizing the page.
+    const mutations=new MutationObserver(records=>{
+      if(records.some(record=>!dialog.contains(record.target))) update();
+    });
+    if(root) mutations.observe(root,{childList:true,subtree:true,attributes:true,
+      attributeFilter:["type","disabled","hidden","aria-hidden","class","style","data-library-view",
+        "data-dearbuild-placement","data-dearbuild-placement-version"]});
+    window.addEventListener("hashchange",update);
     window.addEventListener("resize",update);
     window.addEventListener("scroll",update,true);
     return ()=>{
       observer.disconnect();
+      mutations.disconnect();
+      window.removeEventListener("hashchange",update);
       window.removeEventListener("resize",update);
       window.removeEventListener("scroll",update,true);
       dialog.close();
@@ -48,13 +66,31 @@ export function LibraryPlanPicker() {
     }
     location.replace("/dearbuild#plan-"+match.key);
   }
+  const area=locate ? Object.keys(libraryAreas).indexOf(locate) : -1;
+  const control=targets.find(t=>t.key===locate);
+  const page=locate==="studio.library";
+  const upper=area>=6 || (control && control.rect.top>innerHeight/2);
   return <dialog ref={panel} aria-labelledby="plan-target" onCancel={e=>{
     e.preventDefault();
-    if (areaMode) setAreaMode(false);
+    if (areaMode && !locating) setAreaMode(false);
     else location.replace("/studio/library");
   }}
     className="fixed inset-0 m-0 h-full max-h-none w-full max-w-none overflow-hidden border-0 bg-transparent p-0 text-form-ink backdrop:bg-black/20">
-    {areaMode ? <div className="grid h-full grid-cols-3 grid-rows-3">
+    {locating ? <>
+      {(control || area>=0) && <div aria-hidden="true" data-library-highlight=""
+        className="pointer-events-none absolute rounded-lg border-2 border-form-accent ring-2 ring-white"
+        style={control ? {top:control.rect.top,left:control.rect.left,width:control.rect.width,height:control.rect.height} :
+          {top:Math.floor(area/3)*100/3+"%",left:(area%3)*100/3+"%",width:"33.333%",height:"33.333%"}}/>}
+      <div className={"absolute inset-x-3 mx-auto max-h-[45%] max-w-lg space-y-2 overflow-auto rounded-2xl bg-form-surface p-4 shadow-lg "+(upper?"top-4":"bottom-4")}>
+        <p className="text-xs text-form-muted">Reviewer-reported · Estio</p>
+        <h2 id="plan-target" className="font-semibold">{locate ? libraryDraftLabels[locate] : "Unknown Library target"}</h2>
+        <p role="status" className="text-sm">{page ? "This is the current Library page." :
+          area>=0 ? "This area uses the current screen. The content can differ from the original view." :
+          control ? "The outline shows the matching control on this page today." :
+          "Cannot identify this control in the current view."}</p>
+        <a ref={exitPreview} className="inline-block rounded-xl bg-form-soft px-3 py-2 text-sm" href="/studio/library">Exit preview</a>
+      </div>
+    </> : areaMode ? <div className="grid h-full grid-cols-3 grid-rows-3">
       <h2 id="plan-target" className="sr-only">Pick an area of the visible Library</h2>
       {Object.entries(libraryAreas).map(([key,label],index) =>
         <button key={key} type="button" ref={index===0 ? firstArea : undefined} aria-label={label}
