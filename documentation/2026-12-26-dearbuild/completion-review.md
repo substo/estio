@@ -1,8 +1,16 @@
 # DearBuild owner verification · 26 December 2026
 
+## Signed-in Work and Library on 0c04a4644
+
+Green build `s89GGf23fQZ4wr0bl6bxt` passed both health samples. Work showed 44 items on both layouts. A phone sync timed out with 40 items. All 44 returned automatically. The new release stayed visible. The test did not disconnect the Mac.
+
+The owner selected **Add source** and **Import video** and used **Find in Library** from an unsent draft. The outline matched the button at 1280 × 800 and 390 × 844. Escape returned to the Library. The draft stayed in DearBuild until cleared. No new chat, comment or model request ran.
+
+On run 195 the desktop showed context for both editions. A phone with an older revision recovered both results. A later automatic check showed **Unconfirmed**. A local regression test reproduced the loss when the available activity ended without a lookup. The fix keeps earlier results for the same identified run and marks coverage partial. It still needs production verification.
+
 ## Local Library return check
 
-The [Library journey](library-plan-feedback.md#find-the-reported-target-again) opened a region from an unsent phone draft and a control from a reopened Estio chat. Changing editions blocked submission. A changed placement version or duplicate button removed the outline. The test kept the original draft and exactly one submitted task. The page and identities were fixtures. Live verification and persistent Library saves remain separate.
+The [Library journey](library-plan-feedback.md#find-the-reported-target-again) opened a region from an unsent phone draft and a control from a reopened Estio chat. Changing editions blocked submission. A changed placement version or duplicate button removed the outline. The test kept the original draft and exactly one submitted task. The page and identities were fixtures. Reopening a submitted task was tested locally. Persistent Library saves remain off.
 
 ## Signed-in Work on 1e21fdce1
 

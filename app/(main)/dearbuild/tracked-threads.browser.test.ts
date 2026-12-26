@@ -82,7 +82,15 @@ test("partial checks preserve only the same run and honor newer edition results"
   assert.equal(result.updated,next.updated);
   const changed=retainRunLookups(result,{...next,context:{run:4,partial:true,estio:"empty"}});
   assert.deepEqual(changed.context,{run:4,partial:true,estio:"empty",substo:"empty"});
-  assert.deepEqual(retainRunLookups(before,{...next,context:{run:4,partial:false}}).context,{run:4,partial:false});
+  // An exhausted activity page can still omit results already seen on this run.
+  const missing=retainRunLookups(before,{...next,context:{run:4,partial:false}});
+  assert.deepEqual(missing.context,result.context);
+  const one=retainRunLookups(missing,{...next,context:{run:4,partial:false,estio:"empty"}});
+  assert.deepEqual(one.context,{run:4,partial:true,estio:"empty",substo:"empty"});
+  const both={run:4,partial:false,estio:"empty",substo:"returned"} as const;
+  assert.deepEqual(retainRunLookups(one,{...next,context:both}).context,both);
+  const noEvidence={run:4,partial:false};
+  assert.deepEqual(retainRunLookups(undefined,{...next,context:noEvidence}).context,noEvidence);
   for(const other of [
     {...next,runs:5}, {...next,environment:randomUUID()}, {...next,recent:undefined},
     {...next,recent:[...recent,...recent]}, {...next,recent:[{...recent[0],at:next.updated}]},
@@ -225,6 +233,13 @@ test("track outside work, verify receipt, save a blocker and draft a separate Re
   await phone.getByRole("button").filter({hasText:"Review navigation"}).click();
   await phone.getByText(/This older summary has no feature outcomes yet/).waitFor();
   await phone.getByText("DearBuild context · Run 4 · Context returned").waitFor();
+  await desktop.getByRole("button",{name:"Check T3 status"}).click();
+  await desktop.getByText("Checking with the Mac…").waitFor();
+  const emptyWindow=await inspect();
+  assert.deepEqual(await relay({...receipt,...emptyWindow,snapshot:{
+    ...receipt.snapshot,context:{run:4,partial:false}
+  }}),{ok:true});
+  await desktop.getByText("DearBuild context · Run 4 · Context returned").waitFor({timeout:7500});
   await desktop.getByRole("button",{name:"Check T3 status"}).click();
   await desktop.getByText("Checking with the Mac…").waitFor();
   assert.equal(await desktop.getByText(/Context returned/).count(),0);

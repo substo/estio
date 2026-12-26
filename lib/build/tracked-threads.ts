@@ -54,15 +54,18 @@ function runStart(snapshot:Snapshot) {
 // can also lose its stable page while the agent is writing. Keep observations
 // only within the locked owner's thread and the same identifiable run.
 export function retainRunLookups(previous:unknown, next:Snapshot):Snapshot {
-  if(next.context && !next.context.partial) return next;
   const before=threadSnapshot.safeParse(previous).data;
-  if(!before?.context || (!before.context.estio && !before.context.substo) ||
+  if(!before?.context ||
     before.environment!==next.environment || before.runs!==next.runs ||
     Date.parse(next.updated)<Date.parse(before.updated)) return next;
+  // hasMore=false describes the available activity, not every past observation.
+  // Only an explicit result (including "empty") can replace an edition's receipt.
+  const estio=next.context?.estio ?? before.context.estio;
+  const substo=next.context?.substo ?? before.context.substo;
+  if(estio===next.context?.estio && substo===next.context?.substo) return next;
   const start=runStart(next);
   if(!start || start!==runStart(before)) return next;
-  // A new response, including an explicit no-match, wins per edition.
-  return {...next,context:{...before.context,...next.context,partial:true}};
+  return {...next,context:{run:next.runs,estio,substo,partial:true}};
 }
 
 export const trackingList = z.array(z.object({

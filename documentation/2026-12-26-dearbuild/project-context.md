@@ -33,7 +33,7 @@ During a tracked status read, the Mac checks up to 100 recent activity items wit
 
 #### Retaining a lookup during a busy run
 
-During a partial check, Work can keep a response from an earlier check of the same run. The owner, account, thread, environment, run number and start time must match. A newer response replaces the earlier result for that edition, including **No match**. A full activity check replaces the record. A missing or ambiguous start time, rollback or new run prevents carryover. The stored record contains no search text or result body.
+Work can keep a response from an earlier check of the same run. The owner, account, thread, environment, run number and start time must match. A newer response replaces the earlier result for that edition, including **No match**. A check can reach the end of available activity without seeing a previous lookup. Work marks the combined result as partial when it retains an earlier observation. A missing or ambiguous start time, rollback or new run prevents carryover. The stored record contains no search text or result body.
 
 When a phone and desktop check the same status, the second view reads the latest saved list after a conflict. It never repeats the command. An edit or removal still needs the current revision.
 
