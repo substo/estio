@@ -363,7 +363,7 @@ export const publishedTask=z.object({
 }).strict();
 export type PublishedTask=z.infer<typeof publishedTask>;
 export const memoryResponse=z.object({sources:recallSources,tasks:z.array(publishedTask).max(128),
-  importCheck:z.object({app:z.enum(["estio","substo"]),commit:z.string().regex(/^[a-f0-9]{12}$/)}).strict().optional()
+  importCheck:z.object({app:z.enum(["estio","substo"]),commit:z.string().regex(/^[a-f0-9]{12}$/).nullable()}).strict().optional()
 }).strict();
 
 export function matchingTasks(tasks:PublishedTask[],app:"estio"|"substo"|undefined,query:string,productId?:string|null){

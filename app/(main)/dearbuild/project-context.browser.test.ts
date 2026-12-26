@@ -185,6 +185,10 @@ test("owner pairs the read-only T3 context tool on a phone, checks both editions
   await check.click();
   await result.getByText(/No matching history/).waitFor();
   assert.doesNotMatch(await result.textContent()??"",/retained the original notes/);
+  const missing="No verified repeat-import result is available for this build.";
+  await result.getByText(missing,{exact:true}).waitFor();
+  assert.ok((await query("estio","Import video")).includes(missing));
+  assert.ok(!(await query("estio","Library search")).includes(missing));
   await page.getByRole("button",{name:"Revoke key"}).click();
   await page.getByText(/Key revoked/).waitFor();
   assert.equal((await state()).expires,null);

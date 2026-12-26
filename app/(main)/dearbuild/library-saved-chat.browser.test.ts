@@ -101,11 +101,21 @@ test("Saved comments opens a separate Ask only question without copying private 
   const productCheck = other.getByRole("region", {name:"Isolated import check"});
   await productCheck.waitFor();
   await writeFile(web.artifact("dearbuild-import-check.json"), "{}");
-  const refreshed = other.waitForResponse(r=>r.request().headers()["x-dearbuild-import-check"]==="v1");
+  const refreshed = other.waitForResponse(r=>r.request().headers()["x-dearbuild-import-check"]==="v2");
   await productCheck.getByRole("button",{name:"Recheck build"}).click();
   const body = await (await refreshed).json();
-  assert.ok(Array.isArray(body.tasks) && !body.importCheck);
+  assert.ok(Array.isArray(body.tasks));
+  assert.deepEqual(body.importCheck,{app:"estio",commit:null});
   await productCheck.waitFor({state:"detached"});
+  const missing = other.getByRole("region", {name:"Import result unavailable"});
+  await missing.getByText("No verified repeat-import result is available for this build.").waitFor();
+  assert.doesNotMatch(await missing.innerText(), /aaaaaaaaaaaa|kept the original notes/);
+  assert.equal(importCheck(root,{
+    head:release.revision, buildId:release.buildId, fingerprint:release.fingerprint,
+  }),true);
+  await missing.getByRole("button",{name:"Recheck build"}).press("Enter");
+  await productCheck.getByText(/kept the original notes/).waitFor();
+  assert.equal(await missing.count(),0);
   // A fresh tab after the first answer must offer that exact conversation.
   const second = context.waitForEvent("page");
   await link.click();

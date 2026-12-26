@@ -2,6 +2,9 @@
 import {useEffect,useRef,useState} from "react";
 import {z} from "zod";
 import {contextAction,contextKeyPrefix,contextUrl,contextView,contextTopic,contextPreview} from "@/lib/build/context-api";
+import {projectedGuidance} from "@/lib/build/owner-chat-api";
+import {importCheckText,importUnavailable} from "@/lib/build/isolated-import";
+import {LibrarySample} from "./library-sample";
 import {useBuildRequests} from "./access-boundary";
 
 function hex(bytes:Uint8Array){
@@ -38,13 +41,20 @@ function readableLine(line:string):{label:string;paragraphs:string[];sources:str
 }
 
 function PreviewResult({preview}:{preview:Preview}){
-  const entries=preview.text.split("\n").flatMap(readableLine);
+  const lines=preview.text.split("\n");
+  const entries=lines.flatMap(readableLine);
+  const marker=lines.indexOf("<dearbuild-evidence>");
+  const guidance=marker>=0 && lines[marker+2]==="</dearbuild-evidence>"
+    ? projectedGuidance(lines[marker+1],preview.app,"estio-pilot") : undefined;
+  const sample=guidance?.name===preview.subject ? guidance?.check : undefined;
+  const missing=lines.includes(importCheckText(undefined,preview.app).trimEnd());
   return <section aria-label="Context preview" className="space-y-2 break-words">
     <strong>{preview.app==="estio"?"Estio":"Substo"} · {preview.topic}</strong>
     <p>{preview.subject?"Product match · "+preview.subject:entries.some(item=>item.page)
       ?"Linked by page. No owner-confirmed product match.":"No confirmed product match."}</p>
     {!preview.hasHistory && <p>No matching history for this edition. A report can mention both editions and still be private to one.</p>}
     {preview.hasHistory && <p>Reported history can be incomplete. Check the full response for warnings and guidance.</p>}
+    {sample ? <LibrarySample check={sample}/> : missing && <p role="status">{importUnavailable}</p>}
     {entries.map((item,i)=><div key={i} className="space-y-1 border-t border-form-line pt-2">
       <strong>{item.label}</strong>
       {item.page && <p className="text-xs">Page in this build · {item.page}</p>}

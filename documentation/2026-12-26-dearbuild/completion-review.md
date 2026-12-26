@@ -14,6 +14,14 @@ Five separate offline journeys passed on this revision using disposable database
 
 The saved answer displayed Markdown punctuation and a local checkout path in the source line. A display-only correction is separate from this release. It keeps filenames and line numbers in Mac file citations. Model links and images stay inactive. The stored answer stays unchanged. All 41 browser checks and scoped strict TypeScript passed. The new phone test reproduced the original issue before the fix.
 
+## Local release comparison and recovery after da6d415b4
+
+1. Open **Work → Context for new T3 chats**. Preview **Import video** in Estio. Expand **Compare rule and result**. The [phone check](../../app/%28main%29/dearbuild/project-context-sample.browser.test.ts) showed the approved rule, the conflicting result and both revision references. Substo received no Estio comparison.
+2. Repeat the preview after a simulated rollback. Work kept the rule and removed the obsolete measurement. The T3 response and the [next Ask AI prompt](../../lib/build/library-check.db.test.ts) reported that no verified result was available.
+3. In **Product → Import video**, select **Recheck build**. A [missing or invalid result](../../app/%28main%29/dearbuild/library-saved-chat.browser.test.ts) leaves a warning and a retry button. A valid isolated check restored the summary. It cannot certify production behavior.
+
+All 50 focused checks passed with zero skips. Scoped strict TypeScript passed. The checks used disposable PostgreSQL, simulated sign-in, temporary credentials and test releases. No production data changed. Independent production signers and a measurement of the serving importer remain outstanding.
+
 ## Local Library acceptance after da6d415b4
 
 The [single-comment journey](../2026-12-20-dearbuild/one-library-story.md#browser-verification-on-26-december) now uses Chrome for each owner action. The test checks the same question in a separate visit before approval and in a new visit after approval. The approved Estio rule and both citations reached the simulated first prompt. Substo received no Estio guidance. No work started.

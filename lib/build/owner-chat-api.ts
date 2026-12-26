@@ -192,6 +192,27 @@ export const chatGuidance = z.object({
   value.rules.every(rule => rule.app === value.app || rule.app === "both") &&
   (!value.check || (value.id==="pilot-20261220-studio-source-import" && value.check.edition===value.app &&
     value.rules.filter(rule => matchesLibraryRule(value.check!,rule)).length===1)));
+// Accept the server's briefing block only. Keep the same subject, edition and
+// citation checks in the owner's T3 preview and in saved chat answers.
+export function projectedGuidance(line:string, app:"estio"|"substo", project:string,
+  related?:z.infer<typeof relatedCounts>, commits?:z.infer<typeof linkedCommits>) {
+  try {
+    const {subject,scopes,match,release} = JSON.parse(line);
+    if (subject?.app !== app || !Array.isArray(scopes)) return;
+    const rules = [];
+    for (const scope of scopes) {
+      for (const {kind,text,citation,feedbackCitation} of scope.accepted) {
+        if (![citation,feedbackCitation].every(ref => ref.projectId === project &&
+            ref.subjectId === subject.id && ref.app === scope.app)) return;
+        rules.push({kind,text,app:scope.app,
+          decision:{recordId:citation.recordId,revision:citation.revision},
+          feedback:{recordId:feedbackCitation.recordId,revision:feedbackCitation.revision}});
+      }
+    }
+    return chatGuidance.parse({related,commits,check:release?.status==="sampled" ? release : undefined,name:subject.name,id:subject.id,revision:subject.revision,app,match,rules});
+  } catch { return; }
+}
+
 const askInput = z.object({ waiting:z.literal(true), inquiry:inquiryView.optional() }).strict();
 const turn = z.object({
   retryFullRequest:z.literal(true).optional(),

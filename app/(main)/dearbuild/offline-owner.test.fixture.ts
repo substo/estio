@@ -53,6 +53,7 @@ export async function ownerSession<T extends Owner>(t: TestContext, prepare: () 
   const workspace = await import("../../api/build/route");
   const handlers = {
     "GET /api/build": workspace.GET,
+    "POST /api/build/owner-chat": async (req: NextRequest) => (await import("../../api/build/owner-chat/route")).POST(req),
     "GET /api/build/owner-panels": (await import("../../api/build/owner-panels/route")).GET,
     "POST /api/build/pilot-setup": (await import("../../api/build/pilot-setup/route")).POST,
     "POST /api/build": workspace.POST,

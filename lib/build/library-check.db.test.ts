@@ -161,7 +161,7 @@ test("Ask AI checks an independently signed Library observation against the appr
   const lookup=(app:"estio"|"substo")=>projectContext(credential,{app,topic:hinted.question});
   const external=await lookup("estio");
   assert.match(external,/Use a separate source/);
-  assert.doesNotMatch(external,/Isolated import check/);
+  assert.doesNotMatch(external,/Isolated import check|No verified repeat-import result/);
   assert.match(external,/"differences":\["source"\]/);
   assert.match(external,/Other Ask AI tasks .*"plan":1/);
   assert.doesNotMatch(external,/Private project feedback|textDigest|Signature|fingerprint|Fixture0001|user_local|My notes for east|d34db001/);
@@ -171,6 +171,16 @@ test("Ask AI checks an independently signed Library observation against the appr
   const rolledBack=await lookup("estio");
   assert.doesNotMatch(rolledBack,/"differences"|"sampled"/);
   assert.match(rolledBack,/Use a separate source/);
+  assert.match(rolledBack,/No verified repeat-import result/);
+  await ask({...hinted,threadId:randomUUID(),turnId:randomUUID()});
+  const missingTurn=await relayChat(poll,config);
+  assert.ok(missingTurn && "claim" in missingTurn && "id" in missingTurn);
+  const missingTicket={claim:missingTurn.claim,id:missingTurn.id,thread:"missing"};
+  const missingPrompt=await relayChat({...missingTicket,action:"release"},config);
+  assert.ok(missingPrompt && "prompt" in missingPrompt && missingPrompt.prompt);
+  assert.match(missingPrompt.prompt,/No verified repeat-import result/);
+  assert.doesNotMatch(missingPrompt.prompt,/Isolated import check|"differences"|"sampled"/);
+  await relayChat({...missingTicket,action:"finish",run:"missing-run",answer:"No result."},config);
   await web.publish(release,previous);
   await grant({kind:"revoke",revision:enabled.revision});
   await assert.rejects(lookup("estio"));

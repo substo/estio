@@ -2,7 +2,7 @@
 import {useEffect, useMemo, useState} from "react";
 import {matchingTasks, memoryResponse, taskRecallHeader, type PublishedTask, identityLabel, featureOutcomes, type FeatureOutcome, forAgentOutcomes, forAgent, recall, recallSources} from "@/lib/build/thread-recall";
 import {useBuildRequests} from "./access-boundary";
-import {importCheckHeader, importResult, matchesImport} from "@/lib/build/isolated-import";
+import {importCheckHeader, importResult, importUnavailable, matchesImport} from "@/lib/build/isolated-import";
 
 import {ArchitectureView} from "./architecture-view";
 import type {LookupProduct} from "./owner-lookup-read";
@@ -40,7 +40,7 @@ export function ThreadRecall({app,query,product,preview,productId,productRevisio
     async function read() {
       const response=await fetch("/api/build/owner-chat",{
         method:"POST",mode:"same-origin",cache:"no-store",redirect:"error",
-        headers:{"Content-Type":"application/json",[taskRecallHeader]:"v2",...(includeImport?{[importCheckHeader]:"v1"}:{})},
+        headers:{"Content-Type":"application/json",[taskRecallHeader]:"v2",...(includeImport?{[importCheckHeader]:"v2"}:{})},
         signal:AbortSignal.any([controller.signal,AbortSignal.timeout(12000)]),
         body:JSON.stringify({action:"tracked",command:{kind:"recall",app}})
       });
@@ -82,10 +82,12 @@ export function ThreadRecall({app,query,product,preview,productId,productRevisio
   const browse=!query && !productId && !sourceThread && !active;
   const expanded=!preview && !browse;
   return <>
-    {check && <section aria-label="Isolated import check" className="min-w-0 rounded-2xl border border-form-line px-4 py-3 text-sm [overflow-wrap:anywhere]">
-      <strong>Isolated import check · {check.commit}</strong>
-      <p>{importResult}</p>
-      <p className="text-form-muted">Simulated database and metadata. Live behavior needs a separate check.</p>
+    {check && <section aria-label={check.commit?"Isolated import check":"Import result unavailable"} className="min-w-0 rounded-2xl border border-form-line px-4 py-3 text-sm [overflow-wrap:anywhere]">
+      {check.commit ? <>
+        <strong>Isolated import check · {check.commit}</strong>
+        <p>{importResult}</p>
+        <p className="text-form-muted">Simulated database and metadata. Live behavior needs a separate check.</p>
+      </> : <p role="status">{importUnavailable}</p>}
       <button type="button" className="py-2 text-form-accent underline" onClick={()=>{setMemory(undefined);setRetry(n=>n+1);}}>Recheck build</button>
     </section>}
     {pending && <p className="text-sm text-form-muted">Earlier history needs feature analysis before Ask AI can use it.</p>}

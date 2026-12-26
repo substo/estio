@@ -26,7 +26,8 @@ export async function POST(request: Request) {
       if (input.action==="threads") return Response.json(await ownerTracking({sync:input.command},actor,check,config),{headers});
       if (input.action==="tracked") {
         const recall=request.headers.get(taskRecallHeader);
-        const importCheck=recall==="v2" && request.headers.get(importCheckHeader)==="v1";
+        const version=recall==="v2" && request.headers.get(importCheckHeader);
+        const importCheck=version==="v2" ? "v2" : version==="v1";
         return Response.json(await ownerTracking(input.command,actor,check,config,recall==="v2"?"v2":recall==="v1",importCheck),{headers});
       }
       const version = request.headers.get(releaseReadHeader);

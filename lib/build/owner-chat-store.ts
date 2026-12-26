@@ -22,7 +22,7 @@ import { currentAgentWork, readAgentBriefing } from "./agent-briefing";
 import { currentLibraryCheck, checkedBriefing } from "./library-check";
 import { confirmedProductSubject } from "./product-identity-store";
 import { reviewScopes } from "./owner-scope-review";
-import { type TaskAccess, handoffReviewHeader, fullRequestHeader, taskAccessHeader, needsProduct, revisionMessage, updateProductMessage, selectionMessage, scopeMessage, scopeReviewHeader, linkedCommits, linkedCommitsHeader, releaseGapsHeader, pushPublicationHeader, inclusionHeader, reviewedEditHeader, analysisStatusHeader, activityHeader, relatedCounts, relatedWorkHeader, chooseProductHeader, chooseProductConflict, scopeBeforePlanning, existingTask, taskWording, researchExcerpt, taskDefaults, chatGuidance, chatModel, chatSnapshot, type ChatRequest, type ExistingTask, type ContextChange } from "./owner-chat-api";
+import { type TaskAccess, handoffReviewHeader, fullRequestHeader, taskAccessHeader, needsProduct, revisionMessage, updateProductMessage, selectionMessage, scopeMessage, scopeReviewHeader, linkedCommits, linkedCommitsHeader, releaseGapsHeader, pushPublicationHeader, inclusionHeader, reviewedEditHeader, analysisStatusHeader, activityHeader, relatedCounts, relatedWorkHeader, chooseProductHeader, chooseProductConflict, scopeBeforePlanning, existingTask, taskWording, researchExcerpt, taskDefaults, projectedGuidance, chatModel, chatSnapshot, type ChatRequest, type ExistingTask, type ContextChange } from "./owner-chat-api";
 import { reopenHeader, settlementDetailHeader, settlementHeader, settlementHold, type SettlementHold } from "./owner-chat-api";
 import { chatPrompt, reopenJob, settlementJob, chatAssignment, type PreflightRequest, type RelayRequest } from "./owner-chat-protocol";
 import { heldEditReport, handoffRequest, executionChecks, failedExecutionChecks, mayInterrupt, separatePublicationHead, delayedTaskLabel, failedReleaseHead, unconfirmedPushHead, unconfirmedReleaseHead, pushCheck, releaseCheck, completedPush, missingChildEvidence, needsChild, requiresSubagents, advance, conversationLimit, revisionRequest, turnsNeeded, canAutomate, requiredRoutes, validatePlan, nextCommand, reportText, routes, taskText, workflow, type Workflow, type Route } from "./chat-task";
@@ -183,21 +183,9 @@ function displayedGuidance(evidence: string, app: Turn["app"], project: string, 
   const block = /\n<dearbuild-evidence>\n([^\n]+)\n<\/dearbuild-evidence>$/.exec(evidence);
   if (!block) return;
   try {
-    const {subject,scopes,match,release} = JSON.parse(block[1]);
-    if (subject?.app !== app || !Array.isArray(scopes)) return;
-    const rules = [];
-    for (const scope of scopes) {
-      for (const {kind,text,citation,feedbackCitation} of scope.accepted) {
-        if (![citation,feedbackCitation].every(ref => ref.projectId === project &&
-            ref.subjectId === subject.id && ref.app === scope.app)) return;
-        rules.push({kind,text,app:scope.app,
-          decision:{recordId:citation.recordId,revision:citation.revision},
-          feedback:{recordId:feedbackCitation.recordId,revision:feedbackCitation.revision}});
-      }
-    }
     const related = showWork ? savedCounts(evidence) ?? undefined : undefined;
     const commits = showCommits ? savedCommits(evidence) ?? undefined : undefined;
-    return chatGuidance.parse({related,commits,check:release?.status==="sampled" ? release : undefined,name:subject.name,id:subject.id,revision:subject.revision,app,match,rules});
+    return projectedGuidance(block[1],app,project,related,commits);
   } catch { return; }
 }
 
@@ -874,7 +862,7 @@ async function ownerDefaults(tx: Tx, o: Identity, config: Policy, input: ChatReq
   return {version:defaultsVersion(o,revision),settings};
 }
 
-export async function ownerTracking(command:TrackCommand|{sync:SyncCommand}, actor:BuildAdmin, check:()=>Promise<void>, config:Policy, includeTasks:boolean|"v2"=false, includeImport=false) {
+export async function ownerTracking(command:TrackCommand|{sync:SyncCommand}, actor:BuildAdmin, check:()=>Promise<void>, config:Policy, includeTasks:boolean|"v2"=false, includeImport:boolean|"v2"=false) {
   const project=projectIdOf(adminProject(actor,"read"));
   return db.$transaction(async tx=>{
     const o=await owner(tx,project,actor.internalUserId,actor.clerkUserId);
@@ -885,10 +873,12 @@ export async function ownerTracking(command:TrackCommand|{sync:SyncCommand}, act
     if(includeTasks && "kind" in command && command.kind==="recall") {
       const tasks=await publishedTasks(tx,o,command.app);
       const app=command.app;
-      const commit=includeImport && app && await productCurrent(tx,{...o,app,productId:importId,revision:1}) &&
-        !await currentLibraryCheck(app,importId)
-        ? await isolatedImportCommit() : undefined;
-      result={sources:list,tasks,...(commit ? {importCheck:{app,commit}} : {})};
+      const eligible=includeImport && app && await productCurrent(tx,{...o,app,productId:importId,revision:1}) &&
+        !await currentLibraryCheck(app,importId);
+      const commit=eligible ? await isolatedImportCommit() : undefined;
+      // Older clients accept only successful checks. A null commit lets a new
+      // dashboard retry without exposing deployment diagnostics.
+      result={sources:list,tasks,...(commit || (eligible && includeImport==="v2") ? {importCheck:{app,commit:commit??null}} : {})};
     }
     await check();
     requireCurrent(chatPolicy()?.taskPolicy===config.taskPolicy);
@@ -1932,10 +1922,11 @@ export async function relayChat(input: RelayRequest, config: Policy, access?: Ta
         const importScope=turn.productId ? matchesImport(turn.productId,turn.revision) :
           matchesImport(subject?.id,subject?.revision) &&
           await productCurrent(tx,{...turn,productId:importId,revision:1});
-        const commit=importScope && !subject?.check && !await currentLibraryCheck(turn.app,importId)
+        const needsImport=importScope && !subject?.check;
+        const commit=needsImport && !await currentLibraryCheck(turn.app,importId)
           ? await isolatedImportCommit() : undefined;
         if(query.trim() || turn.productId) history=budget=>{
-          const isolated=commit ? importCheckText(commit,turn.app) : "";
+          const isolated=needsImport ? importCheckText(commit,turn.app) : "";
           const prefix=isolated.length<=budget ? isolated : "";
           return prefix+knowledgeBrief(sources,turn.app,query,
             subject && subject.id===turn.productId ? subject.name : "",turn.productId,budget-prefix.length,
