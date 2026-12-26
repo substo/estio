@@ -3,6 +3,7 @@ import type {ReactNode} from "react";
 import type {WorkRow} from "./work-pipeline";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { parseThreadLink, trackingList, trackingRequest, type TrackCommand, type TrackedThread } from "@/lib/build/tracked-threads";
+import {taskRecallHeader} from "@/lib/build/thread-recall";
 import {ThreadKnowledge} from "./thread-knowledge";
 import {ThreadCenter} from "./thread-center";
 import { useBuildRequests } from "./access-boundary";
@@ -30,7 +31,7 @@ export function TrackedThreads({findKnowledge,app,prepare,draftBusy,resume,onSyn
     setError("");
     try {
       const response=await fetch("/api/build/owner-chat",{method:"POST",mode:"same-origin",cache:"no-store",
-        redirect:"error",headers:{"Content-Type":"application/json"},
+        redirect:"error",headers:{"Content-Type":"application/json",[taskRecallHeader]:"v2"},
         signal:AbortSignal.any([controller.signal,AbortSignal.timeout(12000)]),
         body:JSON.stringify(trackingRequest.parse({action:"tracked",command}))});
       if(response.status===401 || response.status===403) { denyAccess();return; }
@@ -130,6 +131,20 @@ function ExternalTask({findKnowledge,item,read,busy,draftBusy,prepare,app,newer}
       <span>T3 Code</span><span>{item.app==="project"?"Project":item.app==="estio"?"Estio":"Substo"} · {outcomes[item.outcome]}</span>
     </div>
     <p role="status">{item.analysis==="queued"?null:checking?"Checking with the Mac…":item.requested?"Check timed out. Check the Mac connection.":!s?"Thread unavailable. Check the ID and project.":null}</p>
+    {s && !newer && !item.requested && s.runs>0 && <details className="rounded-xl bg-form-soft p-3 text-sm">
+      <summary className="cursor-pointer font-medium">DearBuild context · Run {s.runs} · {s.context
+        ? s.context.estio==="returned" || s.context.substo==="returned" ? "Context returned"
+          : s.context.estio || s.context.substo ? "No match" : "Unconfirmed"
+        : "Not checked"}</summary>
+      {s.context ? <>
+        {(["estio","substo"] as const).map(app=>s.context?.[app] &&
+          <p key={app}>{app==="estio"?"Estio":"Substo"} · {s.context[app]==="returned"?"Context returned":"No match"}</p>)}
+        <p>{s.context.estio || s.context.substo
+          ? "T3 recorded a response. This does not show whether the agent followed it."
+          : "No successful lookup found in the checked activity."}</p>
+        {s.context.partial && <p>Only part of the activity could be checked.</p>}
+      </> : <p>Use Check T3 status to look for a context read.</p>}
+    </details>}
     <ThreadKnowledge findKnowledge={findKnowledge} item={item} newer={newer} busy={busy||!!checking||!!editing}
       retry={()=>void read({kind:"analyze",threadId,revision})}/>
     {s && <>

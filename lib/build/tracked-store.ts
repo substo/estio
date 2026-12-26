@@ -132,7 +132,10 @@ export async function trackedWork(tx:Tx,o:Owner,command:TrackCommand,linkFeature
   }
   const rows=await tx.$queryRaw<unknown[]>`SELECT "threadId",revision,app,outcome,note,snapshot,requested,checked,knowledge,analysis
     FROM "BuildTrackedThread" WHERE ${scope(o)} ORDER BY coalesce(requested,checked) DESC,"threadId"`;
-  return trackingList.parse(JSON.parse(JSON.stringify(rows)));
+  const list=trackingList.parse(JSON.parse(JSON.stringify(rows)));
+  // Older Work clients reject unknown snapshot fields.
+  if(!linkFeatures) for(const row of list) if(row.snapshot) delete row.snapshot.context;
+  return list;
 }
 
 // A claim is valid only for this owner generation and a single read. Never automatically repeat a claimed model request.

@@ -14,8 +14,61 @@ const list={projectId,nextCursor:null,threads:[thread]};
 const snapshot=()=>inspectTrackedThread(projectId,threadId,async(name,args)=>{
   if(name==="t3_thread_list") return list;
   assert.equal(name,"t3_thread_read");
-  assert.deepEqual(args,{threadId,view:"messages",limit:1,runLimit:12,maxCharsPerItem:1});
+  assert.deepEqual(args,{threadId,view:"activity",limit:100,runLimit:12,maxCharsPerItem:1});
   return {thread,items:[{text:"private"}]};
+});
+
+const run={...thread,latestRunId:"current"};
+const lookup={itemId:"estio",sourceThreadId:threadId,runId:run.latestRunId,position:2,
+  type:"dynamic_tool",visibility:"local",title:"dearbuild context",status:"completed"};
+const miss="No confirmed subject match. Check approved rules before changing behavior. Match status: unknown.\n";
+const answer=(app:string)=>JSON.stringify({toolName:"dearbuild.dearbuild_context",
+  input:{app,topic:"secret topic"},output:[{type:"text",text:miss+(app==="estio"
+    ?"Private feature outcomes. secret result":"No matching shareable thread outcomes. Keep existing constraints.")}]});
+const lookupSnapshot=(items:unknown[]=[lookup,{...lookup,itemId:"substo",position:1}],
+  patch:Record<string,unknown>={},update:Record<string,unknown>={},reads:string[]=[]) =>
+  inspectTrackedThread(projectId,threadId,async(name,args)=>{
+    if(name==="t3_thread_list") return list;
+    if(!args.itemId) return {thread:run,items,hasMore:false};
+    const id=String(args.itemId);
+    reads.push(id);
+    return {thread:{...run,...update},items:[{...lookup,itemId:id,position:id==="substo"?1:2,
+      textTruncated:false,text:answer(id),...patch}]};
+  });
+
+test("report only latest-run, local context responses and never the topic or output",async()=>{
+  const reads:string[]=[];
+  const item=await lookupSnapshot(undefined,{},{},reads);
+  assert.deepEqual(reads,["estio","substo"]);
+  assert.deepEqual(item?.context,{run:4,partial:false,estio:"returned",substo:"empty"});
+  assert.doesNotMatch(JSON.stringify(item),/secret topic|secret result/);
+  const subject=JSON.parse(answer("estio"));
+  for(const app of ["estio","substo"]){
+    subject.output[0].text="Guidance\n<dearbuild-evidence>\n"+JSON.stringify({subject:{id:"navigation",app}})+"\n</dearbuild-evidence>";
+    const check=await lookupSnapshot([lookup],{text:JSON.stringify(subject)});
+    assert.equal(check?.context?.estio,app==="estio"?"returned":undefined);
+  }
+  const ignored=[{runId:"earlier"},{senderThreadId:"sender"},{subagentId:"other"},
+    {type:"message"},{visibility:"inherited"},{sourceThreadId:"other"},{status:"failed"}];
+  const ignoredReads:string[]=[];
+  const unknown=await lookupSnapshot(ignored.map(other=>({...lookup,...other})),{},{},ignoredReads);
+  assert.deepEqual(ignoredReads,[]);
+  assert.deepEqual(unknown?.context,{run:4,partial:true});
+  const bounded:string[]=[];
+  const partial=await lookupSnapshot(Array(5).fill(lookup),{},{},bounded);
+  assert.equal(bounded.length,3);
+  assert.equal(partial?.context?.partial,true);
+});
+
+test("incomplete, changed and failed reads cannot establish a context match",async()=>{
+  for(const other of [{textTruncated:true},{status:"failed"},{text:"invalid"},
+    {text:answer("estio").replace("dearbuild_context","other_tool")},
+    {text:answer("estio").replace("Private feature outcomes.","not authorized")}])
+    assert.deepEqual((await lookupSnapshot([lookup],other))?.context,{run:4,partial:true});
+  for(const other of [{itemId:"other"},{position:3},{runId:"old"},{sourceThreadId:"another"}])
+    assert.equal((await lookupSnapshot([lookup],other))?.context,undefined);
+  for(const other of [{latestRunId:"next"},{projectId:"another"},{updatedAt:"later"},{runCount:5}])
+    assert.equal((await lookupSnapshot([lookup],{},other))?.context,undefined);
 });
 
 test("only owner-selected project metadata passes through the Mac",async()=>{
@@ -81,8 +134,13 @@ test("track outside work, verify receipt, save a blocker and draft a separate Re
   const ticket=await inspect();
   assert.equal(ticket.inspect,threadId);
   assert.equal(await inspect(),null);
-  const receipt={...ticket,action:"tracked-result",snapshot:await snapshot()};
+  const receipt={...ticket,action:"tracked-result",snapshot:await lookupSnapshot()};
   assert.equal(await relay({...receipt,claim:randomUUID()}),null);
+  const wrongRun=await POST(new Request("https://estio.co/api/build/chat-relay",{
+    method:"POST",headers:{host:"estio.co",authorization:"Bearer "+secret,"content-type":"application/json",[trackingHeader]:"v1"},
+    body:JSON.stringify({...receipt,snapshot:{...receipt.snapshot,runs:5}})
+  }));
+  assert.equal(wrongRun.status,400);
   assert.deepEqual(await relay(receipt),{ok:true});
   assert.equal(await relay(receipt),null);
   assert.equal(await inspect(),null,"metadata-only relays cannot claim analysis");
@@ -109,7 +167,11 @@ test("track outside work, verify receipt, save a blocker and draft a separate Re
   await page.getByText(/Run finished/).waitFor();
   assert.equal(await page.getByLabel("Task status").inputValue(),"open");
   assert.equal(await page.getByRole("link",{name:"Open in T3 Code"}).getAttribute("href"),`t3-thread://v2/${environment}/${threadId}`);
+  await page.getByText("DearBuild context · Run 4 · Context returned").click();
+  await page.getByText("Estio · Context returned",{exact:true}).waitFor();
+  await page.getByText("Substo · No match",{exact:true}).waitFor();
   const original=(await read())[0];
+  assert.equal(original.snapshot?.context,undefined,"older clients retain their original contract");
   await page.getByLabel("Task status").selectOption("blocked");
   await page.getByLabel("Next step").fill("Check layout on phones");
   await button("Save status").click();
@@ -128,11 +190,14 @@ test("track outside work, verify receipt, save a blocker and draft a separate Re
   await desktop.getByRole("button",{name:"Work",exact:true}).click();
   await desktop.getByRole("button").filter({hasText:"Review navigation"}).press("Enter");
   await desktop.getByText("Project · Blocked",{exact:true}).waitFor();
+  await desktop.getByText("DearBuild context · Run 4 · Context returned").press("Enter");
+  await desktop.getByText("Estio · Context returned",{exact:true}).waitFor();
   await desktop.getByRole("button",{name:"Check T3 status"}).click();
   await desktop.getByText("Checking with the Mac…").waitFor();
+  assert.equal(await desktop.getByText(/Context returned/).count(),0);
   const again=await inspect();
   assert.equal(again.inspect,threadId);
-  assert.deepEqual(await relay({...receipt,...again,snapshot:{...receipt.snapshot,settled:true}}),{ok:true});
+  assert.deepEqual(await relay({...receipt,...again,snapshot:{...await snapshot(),settled:true}}),{ok:true});
   assert.equal(await inspect(true),null,"settlement alone must not trigger analysis");
   const {page:phone}=await session(390);
   phone.setDefaultTimeout(7500);
@@ -140,6 +205,8 @@ test("track outside work, verify receipt, save a blocker and draft a separate Re
   await click("Work");
   await phone.getByRole("button").filter({hasText:"Review navigation"}).click();
   await phone.getByText(/This older summary has no feature outcomes yet/).waitFor();
+  await phone.getByText("DearBuild context · Run 4 · Not checked").waitFor();
+  assert.equal(await phone.getByText(/Context returned/).count(),0);
   await click("Find related decisions in Product");
   const search=phone.getByRole("searchbox",{name:"Name, alias or subject link"});
   const found=phone.getByRole("region",{name:"Thread knowledge"});
@@ -182,7 +249,7 @@ test("track outside work, verify receipt, save a blocker and draft a separate Re
     const revision=(await read())[0].revision;
     assert.equal((await track({kind:"refresh",threadId,revision})).status,200);
     const next=await inspect();
-    const snapshot={...receipt.snapshot,runs,status,updated};
+    const snapshot={...receipt.snapshot,context:undefined,runs,status,updated};
     assert.deepEqual(await relay({...receipt,...next,snapshot}),{ok:true});
     return snapshot;
   };

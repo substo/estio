@@ -111,4 +111,10 @@ test("Work pairs only the current Mac and revokes an already running T3 reader w
   await second.page.getByText(/Mac access revoked/).waitFor();
   assert.equal((await state()).expires,null);
   await assert.rejects(query(),/unavailable/);
+  await advertise(reader);
+  await second.page.getByRole("button",{name:"Refresh key status"}).click();
+  await second.page.getByRole("button",{name:"Connect this Mac"}).click();
+  await second.page.getByText(/Mac access expires/).waitFor();
+  assert.notEqual((await state()).revision,live.revision);
+  assert.match(JSON.stringify((await query()).content),/Use one shared Location/);
 });

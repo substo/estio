@@ -23,7 +23,16 @@ export const trackingRequest = z.object({
   ])
 }).strict();
 export type TrackCommand = z.infer<typeof trackingRequest>["command"];
+// T3 activity is evidence of a returned lookup, never proof the model
+// followed it. No query, result, tool arguments, item ID or run ID is stored.
+const lookupResult=z.enum(["returned","empty"]);
+export const lookupCheck=z.object({
+  run:z.number().int().positive(),partial:z.boolean(),
+  estio:lookupResult.optional(),substo:lookupResult.optional()
+}).strict();
+export type LookupCheck=z.infer<typeof lookupCheck>;
 export const threadSnapshot = z.object({
+  context:lookupCheck.optional(),
   environment:uuid, title:label, model:label, branch:label.nullable(),
   status:z.enum(["idle","preparing","queued","starting","running","waiting","completed","interrupted","failed","cancelled","rolled_back"]),
   background:z.number().int().nonnegative().optional(), waiting:z.boolean().optional(),
@@ -32,7 +41,7 @@ export const threadSnapshot = z.object({
   recent:z.array(z.object({ordinal:z.number().int().positive(),status:label,at:z.string().datetime({offset:true})}).strict()).max(12).optional(),
   pinned:z.boolean().optional(), settled:z.boolean(), snoozed:z.boolean(),
   updated:z.string().datetime({offset:true})
-}).strict();
+}).strict().refine(s=>!s.context || s.context.run===s.runs,"Context check belongs to another run");
 export const trackingList = z.array(z.object({
   knowledge:threadKnowledge.nullish(),analysis:z.enum(["queued","failed"]).nullish(),
   ...selected,...taskFields,app:edition, snapshot:threadSnapshot.nullable(),

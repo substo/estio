@@ -21,6 +21,16 @@ If the Mac changes during setup, refresh the status before connecting. The statu
 
 The owner preview uses the same server lookup as the project reader. It checks the current grant and never sends the question to a model. It does not test the Mac or confirm that an agent used the result. A new search can return different evidence after a release, rollback or source change. Refresh to detect access changes from another session. A displayed preview clears after five minutes or at grant expiry, whichever comes first.
 
+### Check a tracked T3 conversation
+
+1. Open **Work**. Select a tracked conversation that you started in T3.
+2. Expand **DearBuild context**. Check the run number and edition.
+3. Select **Check T3 status** to update an older snapshot.
+
+**Context returned** means T3 recorded a response with product or history material. **No match** means the reader returned no subject or related outcomes. **Unconfirmed** means no successful lookup was identifiable in the checked activity. **Not checked** means the snapshot has no check. A response cannot establish that the agent followed it. Revoking the reader blocks new lookups. A previously recorded result can still appear.
+
+During a tracked status read, the Mac checks up to 100 recent activity items with one character of text per item. It can read up to three local DearBuild tool results from the latest run, each limited to 20,000 characters. For each edition it reports the newest recognizable response. Older calls, delegated work and incomplete items can escape the check. It sends only the run number, coverage flag and edition results with the snapshot. The receipt adds no topic, response text or tool ID. This check is separate from thread analysis.
+
 ### One-time installation
 
 Deploy the web change and the nullable reader column first. Follow the [Mac upgrade procedure](../2026-12-21-dearbuild/relay-rollout.md) under owner authorization. Use a single private Mac account and a trusted T3 project.
