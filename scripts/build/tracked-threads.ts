@@ -10,14 +10,18 @@ const metadata=z.object({
   createdBy:z.literal("user"),parentThreadId:z.null(),archived:z.literal(false),
   updatedAt:z.string(),runCount:z.number(),pendingRequestCount:z.number(),
   model:z.string(),branch:z.string().nullable(),status:z.string(),
-  settled:z.boolean(),snoozed:z.boolean(),pinned:z.boolean().optional()
+  readOnly:z.literal(false).nullish(),activeRunId:z.string().nullish(),blockedOnThreadWait:z.boolean().nullish(),
+  queuedMessageCount:z.number().int().nonnegative().nullish(),waitingForInput:z.boolean().nullish(),
+  pendingBackgroundTasks:z.array(z.unknown()).nullish(),
+  settled:z.boolean(),snoozed:z.boolean(),pinned:z.boolean().nullish()
 });
 
 // Check project membership before the minimum metadata read. Never forward messages.
 export async function inspectTrackedThread(projectId:string,id:string,
   call:(name:string,args:Record<string,unknown>)=>Promise<unknown>) {
   let cursor:number|null=0;
-  for(let page=0;page<20 && cursor!==null;page++) {
+  const deadline=Date.now()+40000;
+  while(cursor!==null && Date.now()<deadline) {
     const data:z.infer<typeof pageSchema>=pageSchema.parse(await call("t3_thread_list",{projectId,limit:100,cursor}));
     if(data.projectId!==projectId) return null;
     const found=data.threads.find(t=>t.threadId===id);
@@ -33,12 +37,16 @@ export async function inspectTrackedThread(projectId:string,id:string,
       const stable=t.updatedAt===found.updatedAt && t.status===found.status;
       return threadSnapshot.parse({environment:link.environment,title:t.title,model:t.model,branch:t.branch,
         ...(recentRuns?{recent:recentRuns.map(r=>({ordinal:r.ordinal,status:r.status,at:r.requestedAt}))}:{}),
-        status:t.status,pending:t.pendingRequestCount,runs:t.runCount,settled:t.settled,
-        ...(stable ? {pinned:found.pinned, waiting:found.waitingForInput ?? undefined,
-          background:Array.isArray(found.pendingBackgroundTasks)?found.pendingBackgroundTasks.length:undefined,
+        status:t.status,pending:t.pendingRequestCount+(t.queuedMessageCount??0),runs:t.runCount,settled:t.settled,
+        waiting:!!(t.waitingForInput || t.blockedOnThreadWait || t.activeRunId ||
+          (stable && (found.waitingForInput || found.blockedOnThreadWait))),
+        background:t.pendingBackgroundTasks?.length ??
+          (stable && Array.isArray(found.pendingBackgroundTasks)?found.pendingBackgroundTasks.length:undefined),
+        ...(stable ? {pinned:t.pinned ?? found.pinned ?? undefined,
           pullRequests:found.pullRequestCount ?? undefined} : {}),
         snoozed:t.snoozed,updated:t.updatedAt});
     }
+    if(data.nextCursor!==null && data.nextCursor<=cursor) return null;
     cursor=data.nextCursor;
   }
   return null;

@@ -102,7 +102,7 @@ async function main() {
       const stage = "web " + input.action;
       const response = await fetch("https://estio.co/api/build/chat-relay", {
         method: "POST", redirect: "error", cache: "no-store", signal,
-        headers: { ...(input.action==="poll" ? {[trackingHeader]:"v1","x-dearbuild-analysis":"v1",[syncHeader]:"v1"} : {}), ...(access ? {[taskAccessHeader]:access} : {}), Authorization: "Bearer " + key, "Content-Type": "application/json" }, body: JSON.stringify(input),
+        headers: { ...(input.action==="poll" ? {[trackingHeader]:"v1","x-dearbuild-analysis":"v1","x-dearbuild-backfill":"v1",[syncHeader]:"v1"} : {}), ...(access ? {[taskAccessHeader]:access} : {}), Authorization: "Bearer " + key, "Content-Type": "application/json" }, body: JSON.stringify(input),
       }).catch(error => failure(error, stage + (signal.aborted ? " (timeout)" : " (connection failed)")));
       if (response.status !== 200) failure(new Error("Relay rejected the request"), stage + " (HTTP " + response.status + ")");
       try {

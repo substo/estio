@@ -4864,7 +4864,23 @@ model BuildChatRelay {
   project   BuildProject @relation(fields: [projectId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 }
 
+model BuildThreadKnowledgeRevision {
+  projectId String
+  userId String
+  ownerVersion String @db.Uuid
+  accountVersion String
+  threadId String @db.Uuid
+  revision String @db.Uuid
+  saved DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  knowledge Json
+  tracked BuildTrackedThread @relation(fields: [projectId, userId, ownerVersion, threadId], references: [projectId, userId, ownerVersion, threadId], onDelete: Cascade, onUpdate: Restrict)
+
+  @@id([projectId, userId, ownerVersion, threadId, revision])
+}
+
 model BuildTrackedThread {
+  revisions BuildThreadKnowledgeRevision[]
+  historical Boolean @default(false)
   knowledge Json?
   analysis String?
   projectId String

@@ -80,6 +80,7 @@ export function OwnerLookupView({ initial, atlas, libraryLinks, pilotSetup, prod
   const [linked, setLinked] = useState<{ product: LookupProduct; app: LookupEdition; initial?: ChatSummary }>();
   const [chatView, setChatView] = useState<"home" | "chats" | "settings" | "work">("home");
   const [input, setInput] = useState("");
+  const [sourceThread, setSourceThread] = useState<string>();
   const [invalidLink, setInvalidLink] = useState(false);
   const [product, setProduct] = useState<LookupProduct>();
   const [history, setHistory] = useState<{
@@ -101,6 +102,7 @@ export function OwnerLookupView({ initial, atlas, libraryLinks, pilotSetup, prod
     setLinked(undefined);
     if (view === "product") heading.current?.focus();
     clear();
+    setSourceThread(undefined);
     setInput("");
     setInvalidLink(false);
     setProduct(undefined);
@@ -196,6 +198,7 @@ export function OwnerLookupView({ initial, atlas, libraryLinks, pilotSetup, prod
   }
 
   function chooseProduct(item: LookupProduct) {
+    setSourceThread(undefined);
     setDifferenceVisit(undefined);
     navigate("product");
     setHistory(undefined);
@@ -213,6 +216,7 @@ export function OwnerLookupView({ initial, atlas, libraryLinks, pilotSetup, prod
   }
 
   function filter(edition?: LookupEdition) {
+    setSourceThread(undefined);
     if (linked && edition && visibleIn(linked.product, edition)) setLinked({ product: linked.product, app: edition });
     else if (linked) navigate("product");
     setDifferenceVisit(undefined);
@@ -252,6 +256,7 @@ export function OwnerLookupView({ initial, atlas, libraryLinks, pilotSetup, prod
     const hash = window.location.hash;
     if (mapReady && products.length && parseProductHash(hash)?.kind === "subject") {
       navigate("product");
+      setSourceThread(undefined);
       setInput(hash);
       void find({ hash }, app);
     }
@@ -309,7 +314,9 @@ export function OwnerLookupView({ initial, atlas, libraryLinks, pilotSetup, prod
   return <OwnerDashboardShell taskAttention={taskAttention} view={view} setView={navigate} app={app} setApp={filter}>
     <div className={view === "home" ? "grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(21rem,1fr)] lg:gap-6" : "contents"}>
       <div ref={composer} hidden={!chatVisible} className="min-w-0 empty:hidden">
-        <OwnerChat findKnowledge={text=>{
+        <OwnerChat findKnowledge={(text,threadId)=>{
+          setSourceThread(threadId);
+          setHistory(undefined);
           clear();
           setInvalidLink(false);
           setProduct(undefined);
@@ -419,6 +426,7 @@ export function OwnerLookupView({ initial, atlas, libraryLinks, pilotSetup, prod
                 className="fm-field block min-h-11 w-full !rounded-lg !pl-9 text-sm sm:w-64" value={input} onChange={event => {
                   clear();
                   setInvalidLink(false);
+                  setSourceThread(undefined);
                   setInput(event.target.value);
                 }} />
             </label>
@@ -431,9 +439,14 @@ export function OwnerLookupView({ initial, atlas, libraryLinks, pilotSetup, prod
           <FormButton size="sm" onClick={() => void refresh()}>Retry Product refresh</FormButton>
         </>}
         {reload === "done" && <p role="status">Product refreshed. Select the current record to check its guidance.</p>}
-        {mapReady && mapVisible && chatAccess?.snapshot.routes && (historyQuery || (view==="product" && product)) &&
-          <ThreadRecall key={!historyQuery ? selectionEdition ?? app : app} app={historyQuery ? app : selectionEdition ?? app}
-            query={historyQuery} product={!historyQuery ? product?.name : undefined}/>}
+        {mapReady && mapVisible && chatAccess?.snapshot.routes && (historyQuery || view==="product" && !product) &&
+          <ThreadRecall key={app} app={app} sourceThread={sourceThread} query={historyQuery} products={products}
+            openProduct={target=>{
+              clear();
+              setInvalidLink(false);
+              setInput("");
+              chooseProduct(target);
+            }}/>}
         {invalidLink && <p role="alert">Enter a product name, alias or link that begins with #!subject/.</p>}
         {result?.status === "loading" && <p role="status">Finding product…</p>}
         {result?.status === "error" && <p role="alert">Couldn’t find a confirmed product for this link. Check the entry and try again.</p>}
@@ -468,6 +481,9 @@ export function OwnerLookupView({ initial, atlas, libraryLinks, pilotSetup, prod
                 setHistory(undefined);
               }}>Close product</FormButton>
             </div>
+            {view==="product" && mapReady && chatAccess?.snapshot.routes && !historyQuery &&
+              <ThreadRecall key={selectionEdition} app={selectionEdition} query="" product={product.name}
+                productId={product.id} products={products}/>}
             {selectionEdition ? <LookupOverview key={`${product.id}:${product.revision}:${selectionEdition}:${differenceVisit?.version ?? 0}:${ruleVersion}`}
               savedIdeas={filedControl(true)}
               askWork={view === "product" && mapReady && chatAccess?.snapshot.routes &&

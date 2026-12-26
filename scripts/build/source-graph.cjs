@@ -166,6 +166,24 @@ function graph(root, watch) {
   }
   const models = new Map(Array.from(read("prisma/schema.prisma").matchAll(/^model\s+(\w+)\s*\{/gm),
     ([,model])=>[model[0].toLowerCase()+model.slice(1),model]));
+  // Some tables are owned directly by SQL migrations. Only recognize literal
+  // unquoted names with a public CREATE TABLE declaration, never arbitrary aliases.
+  const tables = new Set();
+  const migrations = path.join(root,"prisma/migrations");
+  if (fs.existsSync(migrations) && fs.lstatSync(migrations).isDirectory()) {
+    watch?.addContextDependency(migrations);
+    for (const dir of fs.readdirSync(migrations).sort()) {
+      if (!/^\d+_[\w-]+$/.test(dir) || !fs.lstatSync(path.join(migrations,dir)).isDirectory()) continue;
+      const script = "prisma/migrations/"+dir+"/migration.sql";
+      if (!fs.existsSync(path.join(root,script))) continue;
+      const sql = read(script).replace(/\/\*[\s\S]*?\*\//g," ");
+      for (const [,action,table] of sql.matchAll(/^\s*(create|drop)\s+table\s+(?:if\s+(?:not\s+)?exists\s+)?(?:public\.)?([a-z_]\w*)\s*(?=[(;])/gim)) {
+        const name = table.toLowerCase();
+        if (action.toLowerCase()==="create") tables.add(name);
+        else tables.delete(name);
+      }
+    }
+  }
   const features = JSON.parse(read("lib/build/pilot/features.json"));
   const files = new Set(paths);
   const target = requestTarget(paths);
@@ -191,7 +209,22 @@ function graph(root, watch) {
       link(resolved,kind,node);
       return resolved;
     }
+    const headings=new Set();
     function visit(node) {
+      // Only literal screen headings qualify. Avoid dynamic content, nested
+      // elements, arbitrary title attributes and component implementation text.
+      if (file.endsWith("/page.tsx")) {
+        let title;
+        if(ts.isJsxElement(node) && node.openingElement.tagName.getText(source)==="h1" &&
+          node.children.length===1 && ts.isJsxText(node.children[0])) title=node.children[0].text;
+        if((ts.isJsxOpeningElement(node)||ts.isJsxSelfClosingElement(node)) &&
+          /^(SettingsPage|FormPage|PageHeader)$/.test(node.tagName.getText(source))) {
+          const attr=node.attributes.properties.find(p=>ts.isJsxAttribute(p) && p.name.getText(source)==="title");
+          if(attr?.initializer && ts.isStringLiteral(attr.initializer)) title=attr.initializer.text;
+        }
+        const label=title?.trim().replace(/\s+/g," ").replace(/&amp;/g,"&");
+        if(label && label.length<=100 && !/[<>]/.test(label)) headings.add(label);
+      }
       if (node.name && ts.isIdentifier(node.name) && !ts.isImportSpecifier(node)) shadowed.add(node.name.text);
       if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier) {
         const clause = node.importClause;
@@ -234,6 +267,11 @@ function graph(root, watch) {
         const parts = ts.isTemplateExpression(node.template)
           ? [node.template.head,...node.template.templateSpans.map(span=>span.literal)] : [node.template];
         for (const part of parts) {
+          const literal = (part.text + (part===parts.at(-1) ? "" : ".")).replace(/'[^']*'|--[^\n]*|\/\*[\s\S]*?\*\//g," ");
+          for (const [,name] of literal.matchAll(/\b(?:FROM|JOIN|UPDATE|INTO)\s+(?:public\.)?([a-z_]\w*)\b(?!\.)/ig)) {
+            const table = name.toLowerCase();
+            if (tables.has(table)) link("public/"+table,"sql",part);
+          }
           for (const [,table] of part.text.matchAll(/\b(?:FROM|JOIN|UPDATE|INTO)\s+studio\.([a-z_]\w*)\b/ig))
             link("studio/"+table,"sql",part);
           for (const [,table] of part.text.matchAll(/\b(?:FROM|JOIN|UPDATE|INTO)\s+(?:public\.)?"(\w+)"/ig)) {
@@ -255,7 +293,7 @@ function graph(root, watch) {
       file.startsWith("scripts/") ? "Worker" : directive==="use server" ? "Server" :
       file.endsWith(".tsx") || directive==="use client" ? "UI" :
       source.statements.some(s=>s.moduleSpecifier?.text==="server-only") ? "Server" : "Module";
-    return {file,layer,partial,edges:[...edges.values()]};
+    return {file,layer,partial,edges:[...edges.values()],...(headings.size===1?{heading:[...headings][0]}:{})};
   });
   // Keep the edge at the caller. Adding all destinations to the shared client
   // would incorrectly connect unrelated features that use the same helper.

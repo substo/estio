@@ -42,3 +42,30 @@ test("reject non-owner decisions, made-up sources, changed history, and other pr
   await assert.rejects(analyzeThread(projectId,id,env,updated,async(_,a)=>changed?{...pages[0],thread:{...thread,updatedAt:"new"}}:
     pages[a.afterPosition===-1?0:1],async()=>{changed=true;return brief;}),/Source changed/);
 });
+
+test("one analysis assigns a catalog feature, accepts new topics and keeps private URLs out",async()=>{
+  const text="Implemented https://estio.co/admin/contacts?email=private@example.com and /admin/invoices.";
+  const entry={area:"CRM",feature:"Invoices",topic:"Exports",featureId:null,pages:["/admin/invoices","/admin/unknown"],
+    edition:"estio",position:11,summary:"Invoice exports now include totals.",status:"implemented",value:null,replaces:[]};
+  const items=[owner,{...reply,text}];
+  const analyze=(outcomes:unknown[])=>analyzeThread(projectId,id,env,updated,async()=>({
+    thread:{...thread,readOnly:null},items,hasMore:false}),async prompt=>{
+      assert.match(prompt,/pilot-20261220-crm-contacts/);
+      assert.match(prompt,/Earlier subject/);
+      assert.doesNotMatch(prompt,/example.com|https:/);
+      return {...brief,decisions:[],outcomes};
+    },[{area:"CRM",feature:"Invoices",topic:"Earlier subject"}]);
+  const result=await analyze([entry,{...entry,featureId:"pilot-20261220-crm-contacts",pages:["/admin/contacts"]}]);
+  assert.deepEqual(result.outcomes?.map(o=>[o.feature,o.pages]),[["Invoices",["/admin/invoices"]],["Contacts",["/admin/contacts"]]]);
+  for(const change of [{featureId:"pilot-20261220-nonexistent"},{position:0},{position:400},{pages:["//bad"]}])
+    await assert.rejects(analyze([{...entry,...change}]));
+});
+
+test("do not analyze a reopened or busy source, even on a later page",async()=>{
+  for(const extra of [{waitingForInput:true},{queuedMessageCount:1},{activeRunId:"running"},{pendingBackgroundTasks:[1]}]){
+    let generated=false;
+    await assert.rejects(analyzeThread(projectId,id,env,updated,async(_,a)=>a.afterPosition===-1?pages[0]:
+      {...pages[1],thread:{...thread,...extra}},async()=>{generated=true;return brief;}));
+    assert.equal(generated,false);
+  }
+});

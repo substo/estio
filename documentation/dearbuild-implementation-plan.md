@@ -4,6 +4,10 @@
 
 DearBuild helps a team explain a decision once. A later agent can find the goal, the applicable decisions, the last verified behavior and the open work. A person can give feedback on the real product and see where it went. The first proof is Studio Library → Add source. The first host is Estio at `/dearbuild`. No new domain is required.
 
+## DearBuild knowledge workflow · 26 December 2026
+
+The [five acceptance checks](2026-12-26-dearbuild/feature-outcomes.md#acceptance-record) track feature assignment, current outcomes, architecture links, agent delivery and settled thread history. This is a local candidate. Production verification and owner activation remain open.
+
 ## Release checkpoint · 24 December 2026
 
 [Finish after push](2026-12-23-dearbuild/architecture-release.md#finish-after-push-and-work-summaries) reached production at `2847a4959`. Work includes five more descriptions for earlier releases. The [scanner correction](2026-12-24-dearbuild/architecture-evidence.md) for tasks 2.2 and 2.4 reached production at [`a789cf09d`](2026-12-23-dearbuild/architecture-release.md#database-links-and-t3-follow-up--24-december). The owner can follow database links from Import video. Four models have no traced caller.

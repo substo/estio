@@ -143,14 +143,17 @@ export function ThreadCenter({edition,tracked,busy,tasks,toolbar,details,refresh
     const newer=!!(item&&s&&Date.parse(item.updated)>Date.parse(s.updated));
     const k=row.knowledge;
     const summary=row.analysis==="queued"?"Analyzing":row.analysis==="failed"?"Check analysis":
-      k&&k.runs===s?.runs&&!newer?k.decisions.length+" "+(k.decisions.length===1?"decision":"decisions"):
+      k&&k.runs===s?.runs&&!newer?(k.outcomes?.length
+        ? k.outcomes.length+" "+(k.outcomes.length===1?"outcome":"outcomes")
+        : k.decisions.length+" "+(k.decisions.length===1?"decision":"decisions")):
         finished?"Analysis pending":undefined;
     rows.set(row.threadId,{id:row.threadId,source:"T3 Code",title:item?.title??s?.title??row.threadId,
       at:item?.updated??s?.updated??row.requested??row.checked??new Date(0).toISOString(),
       lane:waiting?"attention":done?"results":failed?"blockers":review?"attention":"progress",
       status:waiting?"Input needed":settled?"Settled":done?"Done":failed?"Blocked":review?"Review result":
         item?.state==="protected"?"Protected":s?"In progress":"Checking T3",
-      detail:true,summary,search:[row.note,row.knowledge?.intent.text,...(row.knowledge?.decisions.flatMap(d=>[d.text,d.reason])??[])].join(" "),
+      detail:true,summary,search:[row.note,k?.intent.text,...(k?.decisions.flatMap(d=>[d.text,d.reason])??[]),
+        ...(k?.outcomes?.flatMap(o=>[o.area,o.feature,o.topic,o.summary,...o.pages])??[])].join(" "),
       content:<>
         {details(row,newer)}
         <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-form-line pt-3">
@@ -169,6 +172,18 @@ export function ThreadCenter({edition,tracked,busy,tasks,toolbar,details,refresh
     <span role="status">{data?.pending?"Checking T3…":data?.result==="verified"?"T3 confirmed the change.":
       data?.result==="review"?"Change unconfirmed. Check T3 before trying again.":
       data?.result==="unavailable"?"The Mac did not confirm the status. Refresh T3.":data?.checked?"Synced "+new Date(data.checked).toLocaleTimeString():""}</span>
-    {tracked.length>=50&&<span>50 tracked threads. Remove finished tasks to make space.</span>}
+    {data?.backfill && <details className="min-w-0 text-sm">
+      <summary className="cursor-pointer underline">Settled thread history{data.backfill.enabled &&
+        (data.backfill.pending ? " · "+data.backfill.pending+" pending" : data.backfill.complete ? " · Scanned" : " · Scanning")}</summary>
+      <div className="my-2 max-w-lg space-y-2 rounded-xl border border-form-line p-3">
+        <p>Include settled project threads and update older summaries. The Mac sends selected messages to Sol through your ChatGPT subscription. Redaction is partial. This uses model allowance.</p>
+        <p>Threads stay settled. Pausing stops new historical jobs after current work finishes.</p>
+        <p role="status">{data.backfill.scanned} checked · {data.backfill.imported} linked · {data.backfill.pending} pending · {data.backfill.failed} failed</p>
+        <button type="button" className={button} disabled={loading||!!confirmation||(!data.backfill.enabled&&locked)}
+          onClick={()=>void request({kind:"backfill",enabled:!data.backfill!.enabled,revision:data.revision})}>
+          {data.backfill.enabled?"Pause history analysis":data.backfill.scanned?"Resume history analysis":"Analyze settled threads"}
+        </button>
+      </div>
+    </details>}
   </>}}/>;
 }

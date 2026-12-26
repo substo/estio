@@ -1,12 +1,13 @@
 "use client";
 import type {TrackedThread} from "@/lib/build/tracked-threads";
 
-export function ThreadKnowledge({item,busy,retry,newer,findKnowledge}:{findKnowledge?:(text:string)=>void;item:TrackedThread;busy:boolean;retry:()=>void;newer:boolean}){
+export function ThreadKnowledge({item,busy,retry,newer,findKnowledge}:{findKnowledge?:(text:string,threadId:string)=>void;item:TrackedThread;busy:boolean;retry:()=>void;newer:boolean}){
   const {knowledge:k,snapshot:s}=item;
   const live=s && (s.pending || s.waiting || s.background || s.status!=="completed");
   const stale=!!k && (!s || k.runs!==s.runs || newer);
   const processing=item.analysis==="queued" && item.requested && Date.now()-Date.parse(item.requested)<180000;
   const failed=item.analysis==="failed" || (item.analysis==="queued" && !processing);
+  const outcomes=k?.outcomes ?? [];
   const card="min-w-0 space-y-3 rounded-2xl border border-form-line p-4";
   return <section aria-label="Thread knowledge" className="space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-form-muted" role="status">
@@ -18,14 +19,31 @@ export function ThreadKnowledge({item,busy,retry,newer,findKnowledge}:{findKnowl
     </div>
     {k && <>
       {stale && <p className="text-sm text-form-notice">Earlier summary through run {k.runs}. Check for recent changes.</p>}
+      {outcomes.length>0 && <div className={card}>
+        <h3 className="font-semibold">Outcomes from this thread</h3>
+        <p className="text-sm text-form-muted">Product combines these reports with later changes from related threads.</p>
+        <ul className="divide-y divide-form-line [overflow-wrap:anywhere]">
+          {outcomes.map((o,i)=><li className="space-y-1 py-3" key={i}>
+            <p className="text-xs text-form-muted">{o.area} → {o.feature} · {{estio:"Estio",substo:"Substo",both:"Estio and Substo",unknown:"Edition unclear"}[o.edition]}</p>
+            <h4 className="font-semibold">{o.topic}</h4>
+            <p className="leading-relaxed">{o.summary}</p>
+            <p className="text-xs text-form-muted">Reported · {o.status} · Message #{o.position}</p>
+          </li>)}
+        </ul>
+        {findKnowledge && s && !live && !stale && !item.requested && !item.analysis &&
+          <button type="button" className="py-2 text-sm font-medium text-form-accent underline"
+            onClick={()=>findKnowledge(s.title,item.threadId)}>View outcomes in Product</button>}
+      </div>}
       <div className="space-y-2 rounded-2xl bg-form-soft p-4">
         <h3 className="text-sm font-semibold">Original goal</h3>
         <p className="text-base leading-relaxed">{k.intent.text}</p>
         <p className="text-xs text-form-muted">Message #{k.intent.position} · {k.ownerMessages-1} {k.ownerMessages===2?"follow-up":"follow-ups"} · {k.messages} messages</p>
-        {findKnowledge && s && !live && !stale && !item.requested && !item.analysis &&
+        {!outcomes.length && findKnowledge && s && !live && !stale && !item.requested && !item.analysis &&
           <button type="button" className="py-1 text-sm font-medium text-form-accent underline"
-            onClick={()=>findKnowledge(s.title)}>Find related decisions in Product</button>}
+            onClick={()=>findKnowledge(s.title,item.threadId)}>Find related decisions in Product</button>}
       </div>
+      <details open={!outcomes.length}>
+      <summary className="cursor-pointer py-2 font-medium">Decisions and progress · {k.open.length} open</summary>
       <div className="grid gap-4 md:grid-cols-2">
         <div className={card}>
           <h3 className="font-semibold">Decisions <span className="text-form-muted">{k.decisions.length}</span></h3>
@@ -48,6 +66,7 @@ export function ThreadKnowledge({item,busy,retry,newer,findKnowledge}:{findKnowl
         </div>
       </div>
       <p className="text-xs text-form-muted">AI summary · Sol 6.2 · References use T3 message positions. {k.partial?"The model received excerpts. ":""}Check the original before using a decision. Playbook rules stay separate.</p>
+      </details>
     </>}
     {s?.recent?.length ? <details className={card}>
       <summary className="cursor-pointer font-medium">Run history · Latest {s.recent.length} of {s.runs}</summary>

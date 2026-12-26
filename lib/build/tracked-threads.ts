@@ -1,4 +1,4 @@
-import {threadKnowledge} from "./thread-knowledge";
+import {threadKnowledge,outcomeSchema} from "./thread-knowledge";
 import { z } from "zod";
 
 export const trackingHeader = "x-dearbuild-track";
@@ -37,9 +37,10 @@ export const trackingList = z.array(z.object({
   knowledge:threadKnowledge.nullish(),analysis:z.enum(["queued","failed"]).nullish(),
   ...selected,...taskFields,app:edition, snapshot:threadSnapshot.nullable(),
   requested:z.string().datetime().nullable(),checked:z.string().datetime().nullable()
-}).strict()).max(50);
+}).strict());
 export type TrackedThread = z.infer<typeof trackingList>[number];
-export const trackTicket = z.object({inspect:uuid,claim:uuid,analyze:z.string().datetime({offset:true}).optional()}).strict();
+export const namingHints=z.array(outcomeSchema.pick({area:true,feature:true,topic:true})).max(32);
+export const trackTicket = z.object({inspect:uuid,claim:uuid,hints:namingHints.optional(),analyze:z.string().datetime({offset:true}).optional()}).strict();
 export const trackResult = trackTicket.extend({action:z.literal("tracked-result"),knowledge:threadKnowledge.optional(),snapshot:threadSnapshot.nullable()}).strict();
 export function parseThreadLink(input:string) {
   const raw=/^\[.*\]\((t3-thread:\/\/[^()]+)\)$/.exec(input)?.[1] ?? input;

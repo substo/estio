@@ -63,7 +63,7 @@ export async function readOwnerRequest<T>(request: Request, schema: { parse(valu
   const source = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   const input = schema.parse(JSON.parse(source));
   if (bytes.length > ownerLimit && (!input || typeof input !== "object" || !("action" in input) ||
-    input.action !== "finish")) throw new Error();
+    (input.action !== "finish" && input.action !== "sync-result" && input.action !== "tracked-result"))) throw new Error();
   // JSON.parse retains the last duplicate. Count every colon outside strings
   // against the validated fields. Both strict schemas have bounded depth and
   // neither adds defaults nor removes fields.

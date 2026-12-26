@@ -2,7 +2,7 @@ import {createHash} from "node:crypto";
 import {join} from "node:path";
 import {isDeepStrictEqual} from "node:util";
 import {z} from "zod";
-import {inventoryItem,syncJob,type AppTarget,type SyncJob,type InventoryItem} from "../../lib/build/thread-sync";
+import {historyPage,inventoryItem,syncJob,type AppTarget,type SyncJob,type InventoryItem} from "../../lib/build/thread-sync";
 import type {RelayRequest} from "../../lib/build/owner-chat-protocol";
 import {readPrivateJson} from "../../lib/build/worker-storage";
 import {taskBranch} from "../../lib/build/chat-task";
@@ -55,6 +55,28 @@ export async function scanThreads(config:Config,job:SyncJob,call:Call) {
     if(items.length===targets.size+known.size && recent.length===20) break;
   }
   return [...items,...recent];
+}
+
+// One bounded page per idle scan. Never include chat transcripts, app-launched
+// tasks, children, archived records or protected work in historical discovery.
+export async function scanHistory(projectId:string,cursor:number,call:Call) {
+  const data=page.parse(await call("t3_thread_list",{projectId,cursor,limit:100}));
+  check(data.projectId===projectId);
+  const roots=new Map<string,{id:string;updated:string}>();
+  const reopened=new Map<string,{id:string;updated:string}>();
+  for(const t of data.threads) {
+    // The list can omit archived and pendingRequestCount. The detail read
+    // verifies both before this candidate can receive an analysis ticket.
+    if(t.projectId!==projectId || t.archived) continue;
+    const entry=item(t);
+    if(!entry) continue;
+    if(!entry.settled) reopened.set(entry.id,{id:entry.id,updated:entry.updated});
+    else if(t.status==="completed" && !t.pinned && t.snoozed===false && !t.activeRunId && !t.pendingRequestCount &&
+      !t.queuedMessageCount && !t.waitingForInput && !t.blockedOnThreadWait &&
+      (!t.pendingBackgroundTasks || z.tuple([]).safeParse(t.pendingBackgroundTasks).success))
+      roots.set(entry.id,{id:entry.id,updated:entry.updated});
+  }
+  return historyPage.parse({cursor,next:data.nextCursor,scanned:data.threads.length,roots:Array.from(roots.values()),reopened:Array.from(reopened.values())});
 }
 
 // Organization never starts a run. Revalidate the exact idle root and reject
@@ -115,5 +137,7 @@ export async function syncThreads(config:Config,job:SyncJob,call:Call,relay:(inp
     }
     items=await scanThreads(config,job,call);
   } catch { /* No automatic retry of an uncertain organization action. */ }
-  await relay({action:"sync-result",sync:job.sync,items,verified});
+  const backfill=items && !job.instruction && job.backfill!==undefined
+    ? await scanHistory(config.projectId,job.backfill,call).catch(()=>undefined) : undefined;
+  await relay({action:"sync-result",sync:job.sync,items,verified,...(backfill?{backfill}:{})});
 }

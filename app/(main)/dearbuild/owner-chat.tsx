@@ -30,7 +30,7 @@ import { useCommittedCallback } from "./use-committed-callback";
 type Edition = ChatSummary["app"];
 const accessLabel = { "full-access":"Full access", "approval-required":"Supervised" } as const;
 type OwnerChatProps = {
-  findKnowledge?: (text:string)=>void;
+  findKnowledge?: (text:string,threadId:string)=>void;
   attentionHost?: HTMLDivElement | null;
   ruleRecorded?: () => void;
   planning?: PlanningOffer;
@@ -836,7 +836,7 @@ export function OwnerChat({ findKnowledge, attentionHost, ruleRecorded, planning
       </Chip>}
     </Composer>}
     {visible && !planning && edition && draft.trim() && session.snapshot?.routes &&
-      <ThreadRecall key={edition} app={edition} query={draft} product={context?.name} preview/>}
+      <ThreadRecall key={edition} app={edition} query={draft} product={context?.name} productId={context?.id} preview/>}
     {!planning && !target && navigate && !!choices.length && edition!=="substo" && app!=="substo" &&
       <a className="inline-block py-1 text-sm font-medium text-form-accent" target="_blank" rel="noopener noreferrer"
         href="/studio/library?dearbuild=plan">Pick a Library control to change ↗</a>}

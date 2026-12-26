@@ -4,11 +4,11 @@ const edition = z.enum(["estio", "substo"]);
 export type MapEdition = z.infer<typeof edition>;
 export const architectureRequest = z.object({ view: z.literal("architecture"), app: edition.optional() }).strict();
 export const layers = ["Screen", "UI", "API", "Server", "Module", "Worker", "Data"] as const;
-const file = z.string().max(400).regex(/^(?:middleware\.ts|(?:app|lib|components|utils|scripts\/build)\/[.a-zA-Z0-9_()\[\]@+/-]+\.tsx?|(?:studio|Prisma)\/\w+)$/)
+const file = z.string().max(400).regex(/^(?:middleware\.ts|(?:app|lib|components|utils|scripts\/build)\/[.a-zA-Z0-9_()\[\]@+/-]+\.tsx?|(?:studio|Prisma|public)\/\w+)$/)
   .refine(p => !p.split("/").some(part => !part || part === "." || part === ".."));
 const edge = z.tuple([file, z.enum(["import","type","lazy","fetch","model","sql"]), z.number().int().positive()]);
 const node = z.object({
-  file, layer: z.enum(layers), partial: z.boolean(), edges: z.array(edge).max(500),
+  file, heading:z.string().min(1).max(100).regex(/^[^<>\x00-\x1f]+$/).optional(), layer: z.enum(layers), partial: z.boolean(), edges: z.array(edge).max(500),
 }).strict();
 const entry = z.object({
   id: z.string().regex(/^pilot-20261220-[a-z0-9-]+$/), name: z.string().min(1).max(160),

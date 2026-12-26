@@ -1,49 +1,81 @@
 import "server-only";
 import { Prisma } from "@prisma/client";
 import { randomUUID } from "node:crypto";
-import { recallSources } from "./thread-recall";
+import { recallSources, priorFindings, outcomeIdentity } from "./thread-recall";
 import { threadSnapshot, trackingList, type TrackCommand, type trackResult } from "./tracked-threads";
+import { withhold } from "./briefing-safety";
 import { threadKnowledge } from "./thread-knowledge";
 import type { z } from "zod";
 
 type Tx=Prisma.TransactionClient;
 type Owner={projectId:string;userId:string;ownerVersion:string;accountVersion:string};
-type Entry=Owner & {threadId:string;requested:Date|null; claim:string|null;analysis:string|null;snapshot:{updated:string;runs:number}|null};
-const scope=(o:Owner)=>Prisma.sql`"projectId"=${o.projectId} AND "userId"=${o.userId} AND "ownerVersion"=${o.ownerVersion}::uuid`;
+type Entry=Owner & {app:"project"|"estio"|"substo";historical:boolean;knowledge:{runs:number;outcomes?:unknown[]}|null;threadId:string;requested:Date|null; claim:string|null;analysis:string|null;snapshot:{updated:string;runs:number}|null};
+const scope=(o:Owner)=>Prisma.sql`"projectId"=${o.projectId} AND "userId"=${o.userId} AND "ownerVersion"=${o.ownerVersion}::uuid AND "accountVersion"=${o.accountVersion}`;
 
 // Only finished, idle roots are eligible. Metadata-only changes such as
 // pinning and settlement must not spend another model call.
-const ready=Prisma.sql`snapshot->>'status'='completed' AND snapshot->>'runs'<>'0'
+const historyConsent=Prisma.sql`EXISTS (SELECT FROM "BuildThreadSync" sync
+  WHERE sync."projectId"="BuildTrackedThread"."projectId" AND sync."userId"="BuildTrackedThread"."userId"
+  AND sync."ownerVersion"="BuildTrackedThread"."ownerVersion"
+  AND sync."accountVersion"="BuildTrackedThread"."accountVersion" AND sync."historyEnabled")`;
+const eligible=Prisma.sql`snapshot->>'status'='completed' AND snapshot->>'runs'<>'0'
   AND snapshot->>'pending'='0' AND coalesce(snapshot->>'waiting','false')='false'
   AND coalesce(snapshot->>'background','0')='0'
-  AND (knowledge IS NULL OR ((knowledge->>'runs')::bigint < (snapshot->>'runs')::bigint
-    AND (knowledge->>'updated')::timestamptz <= (snapshot->>'updated')::timestamptz))`;
+  AND (knowledge IS NULL OR (knowledge->>'updated')::timestamptz <= (snapshot->>'updated')::timestamptz)`;
+const ready=Prisma.sql`${eligible} AND (knowledge IS NULL OR (knowledge->>'runs')::bigint < (snapshot->>'runs')::bigint)`;
+const legacy=Prisma.sql`${eligible} AND NOT knowledge ? 'outcomes' AND knowledge->>'runs'=snapshot->>'runs'`;
 
 // Read the latest completed analysis at use time. Pending refreshes and
-// failed analyses retain their previous summary in Work only.
+// different source revisions stay out. A failed same-run upgrade keeps its prior summary.
 export async function readRecall(tx:Tx,o:Owner,app?:"estio"|"substo") {
   // A rolling upgrade can still have the older chat-only schema.
   const [schema]=await tx.$queryRaw<{ready:boolean}[]>`SELECT EXISTS (
     SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('"BuildTrackedThread"')
-    AND attname='knowledge' AND NOT attisdropped) AS ready`;
+    AND attname='knowledge' AND NOT attisdropped) AND to_regclass('"BuildThreadKnowledgeRevision"') IS NOT NULL AS ready`;
   if(!schema.ready) return [];
-  const rows=await tx.$queryRaw<{threadId:string;app:string;snapshot:unknown;knowledge:unknown}[]>`
-    SELECT "threadId",app,snapshot,knowledge FROM "BuildTrackedThread"
-    WHERE ${scope(o)} AND "accountVersion"=${o.accountVersion} AND requested IS NULL
-      AND analysis IS NULL AND knowledge IS NOT NULL AND snapshot IS NOT NULL
+  const rows=await tx.$queryRaw<{threadId:string;app:Entry["app"];requested:Date|null;snapshot:unknown;knowledge:unknown;prior:unknown[]|null}[]>`
+    SELECT "threadId",app,requested,snapshot,knowledge,
+      (SELECT jsonb_agg(h.knowledge ORDER BY h.saved DESC) FROM "BuildThreadKnowledgeRevision" h
+        WHERE h."projectId"=t."projectId" AND h."userId"=t."userId" AND h."ownerVersion"=t."ownerVersion"
+          AND h."accountVersion"=t."accountVersion" AND h."threadId"=t."threadId") AS prior
+    FROM "BuildTrackedThread" t
+    WHERE ${scope(o)} AND knowledge IS NOT NULL
       ${app?Prisma.sql`AND app IN ('project',${app})`:Prisma.empty}
-    ORDER BY knowledge->>'updated' DESC,"threadId" LIMIT 50`;
-  return rows.flatMap(row=>{
+    ORDER BY knowledge->>'updated' DESC,"threadId"`;
+  const pending=new Set<string>();
+  const sources=rows.flatMap(row=>{
     const s=threadSnapshot.safeParse(row.snapshot).data;
     const k=threadKnowledge.safeParse(row.knowledge).data;
-    if(!s || !k || Date.parse(s.updated)<Date.parse(k.updated) || s.status!=="completed" || s.waiting || s.background || s.pending || s.runs!==k.runs) return [];
+    if(!k) return [];
+    if(!s || row.requested || Date.parse(s.updated)<Date.parse(k.updated) || s.status!=="completed" || s.waiting || s.background || s.pending || s.runs!==k.runs) {
+      // A stale correction must not make an older report current again.
+      // Keep only the subject key, never the stale text.
+      for(const item of k.outcomes??[]) {
+        const subject=outcomeIdentity(item,row);
+        if(subject) pending.add(subject.key);
+      }
+      return [];
+    }
+    const prior=(row.prior??[]).flatMap(previous=>{
+      const parsed=threadKnowledge.safeParse(previous);
+      return parsed.success ? priorFindings(parsed.data) : [];
+    });
     const source=recallSources.element.safeParse({
+      ...(prior.length?{prior}:{}),outcomes:k.outcomes,
       threadId:row.threadId,app:row.app,title:s.title,environment:s.environment,
       updated:k.updated,messageDates:k.messageDates,
       intent:k.intent,decisions:k.decisions,stages:k.stages,partial:k.partial,analyzed:k.analyzed
     });
     return source.success ? [source.data] : [];
   });
+  if(pending.size) for(const source of sources) {
+    const keys=(source.outcomes??[]).flatMap(item=>{
+      const subject=outcomeIdentity(item,source);
+      return subject && pending.has(subject.key) ? [subject.key] : [];
+    });
+    if(keys.length) source.pendingTopics=keys;
+  }
+  return sources;
 }
 
 export async function trackedWork(tx:Tx,o:Owner,command:TrackCommand) {
@@ -58,8 +90,9 @@ export async function trackedWork(tx:Tx,o:Owner,command:TrackCommand) {
     if(!existing && !(await tx.$executeRaw`INSERT INTO "BuildTrackedThread"
       ("projectId","userId","ownerVersion","accountVersion","threadId",app)
       SELECT ${o.projectId},${o.userId},${o.ownerVersion}::uuid,${o.accountVersion},${command.threadId}::uuid,${command.app}
-      WHERE (SELECT count(*) FROM "BuildTrackedThread" WHERE ${scope(o)})<50
-      AND NOT EXISTS (SELECT 1 FROM "BuildChatTurn" WHERE "projectId"=${o.projectId} AND "t3Thread"=${command.threadId})`)) return null;
+      WHERE (SELECT count(*) FROM "BuildTrackedThread" WHERE ${scope(o)} AND NOT historical)<50
+      AND NOT EXISTS (SELECT 1 FROM "BuildChatTurn" WHERE "projectId"=${o.projectId} AND "t3Thread"=${command.threadId})
+      ON CONFLICT DO NOTHING`)) return null;
     await tx.$executeRaw`UPDATE "BuildThreadSync" SET ignored=array_remove(ignored,${command.threadId}::uuid)
       WHERE ${scope(o)} AND ${command.threadId}::uuid=ANY(ignored)`;
   } else if(command.kind!=="list") {
@@ -77,7 +110,7 @@ export async function trackedWork(tx:Tx,o:Owner,command:TrackCommand) {
       : command.kind==="analyze"
       ? await tx.$executeRaw`UPDATE "BuildTrackedThread" SET requested=clock_timestamp(),analysis='queued',claim=NULL,"claimAt"=NULL,
           "accountVersion"=${o.accountVersion},revision=gen_random_uuid() WHERE ${current}
-          AND ${ready}
+          AND ((${ready}) OR (${historyConsent} AND ${legacy})) AND (NOT historical OR ${historyConsent})
           AND (requested IS NULL OR requested<clock_timestamp()-interval '3 minutes')`
       : await tx.$executeRaw`UPDATE "BuildTrackedThread" SET requested=clock_timestamp(),claim=NULL,"claimAt"=NULL,
           analysis=CASE WHEN analysis='queued' THEN 'failed' ELSE analysis END,
@@ -86,13 +119,13 @@ export async function trackedWork(tx:Tx,o:Owner,command:TrackCommand) {
     if(count!==1) return null;
   }
   const rows=await tx.$queryRaw<unknown[]>`SELECT "threadId",revision,app,outcome,note,snapshot,requested,checked,knowledge,analysis
-    FROM "BuildTrackedThread" WHERE ${scope(o)} ORDER BY coalesce(requested,checked) DESC,"threadId" LIMIT 50`;
+    FROM "BuildTrackedThread" WHERE ${scope(o)} ORDER BY coalesce(requested,checked) DESC,"threadId"`;
   return trackingList.parse(JSON.parse(JSON.stringify(rows)));
 }
 
 // A claim is valid only for this owner generation and a single read. Never automatically repeat a claimed model request.
 export async function trackedPoll(tx:Tx,project:string,owner:(tx:Tx,p:string,u:string)=>Promise<Owner|undefined>,
-  result?:z.infer<typeof trackResult>,canAnalyze=false) {
+  result?:z.infer<typeof trackResult>,canAnalyze=false,canBackfill=false) {
   if(!result && canAnalyze) {
     // A timed-out analysis needs explicit recovery, even when the reply was lost.
     await tx.$executeRaw`UPDATE "BuildTrackedThread" SET analysis='failed',requested=NULL,claim=NULL,"claimAt"=NULL,
@@ -101,20 +134,30 @@ export async function trackedPoll(tx:Tx,project:string,owner:(tx:Tx,p:string,u:s
   }
   const match=result ? Prisma.sql`claim=${result.claim}::uuid AND "threadId"=${result.inspect}::uuid
       AND "claimAt">clock_timestamp()-CASE WHEN analysis='queued' THEN interval '150 seconds' ELSE interval '60 seconds' END`
-    : Prisma.sql`((requested IS NULL AND ${canAnalyze} AND analysis IS NULL AND ${ready}) OR (requested IS NOT NULL AND requested>clock_timestamp()-interval '5 minutes'
+    : Prisma.sql`(NOT historical OR (${canBackfill} AND ${historyConsent})) AND
+      ((requested IS NULL AND ${canAnalyze} AND analysis IS NULL AND
+       ((${ready}) OR (${canBackfill} AND ${historyConsent} AND ${legacy}))) OR (requested IS NOT NULL
       AND CASE WHEN analysis='queued' THEN ${canAnalyze} AND claim IS NULL AND requested>clock_timestamp()-interval '3 minutes'
         ELSE claim IS NULL OR "claimAt"<clock_timestamp()-interval '60 seconds' END))`;
   const [row]=await tx.$queryRaw<Entry[]>`SELECT * FROM "BuildTrackedThread" WHERE "projectId"=${project} AND ${match}
-    ORDER BY requested NULLS LAST,checked DESC LIMIT 1 FOR UPDATE SKIP LOCKED`;
+    ORDER BY historical,requested NULLS LAST,knowledge IS NOT NULL,checked DESC,"threadId" LIMIT 1 FOR UPDATE SKIP LOCKED`;
   if(!row) return null;
   const who=await owner(tx,project,row.userId);
   const allowed=who && who.ownerVersion===row.ownerVersion && who.accountVersion===row.accountVersion;
   const key=Prisma.sql`${scope(row)} AND "threadId"=${row.threadId}::uuid`;
   const analyzing=row.analysis==="queued" || (!result && !row.requested);
   if(result && (analyzing!==!!result.analyze || (analyzing && result.analyze!==row.snapshot?.updated) ||
-    (result.knowledge && (!analyzing || result.knowledge.runs!==result.snapshot?.runs || result.knowledge.updated!==result.analyze || result.snapshot?.updated!==result.analyze)))) return null;
+    (result.knowledge && (!analyzing || result.knowledge.runs!==row.snapshot?.runs || result.knowledge.runs!==result.snapshot?.runs || result.knowledge.updated!==result.analyze || result.snapshot?.updated!==result.analyze)))) return null;
   if(!allowed || result) {
-    const brief=allowed && result?.knowledge ? JSON.stringify(result.knowledge) : null;
+    // A failed upgrade leaves the last good same-run summary readable. A
+    // missing outcomes field must not repeatedly schedule a paid upgrade.
+    const needsOutcomes=row.historical || row.knowledge?.outcomes!==undefined || (row.knowledge && result?.knowledge?.runs===row.knowledge.runs);
+    const brief=allowed && result?.knowledge && (!needsOutcomes || result.knowledge.outcomes)
+      ? JSON.stringify(result.knowledge) : null;
+    if(brief && row.knowledge) await tx.$executeRaw`INSERT INTO "BuildThreadKnowledgeRevision"
+      ("projectId","userId","ownerVersion","accountVersion","threadId",revision,knowledge)
+      SELECT "projectId","userId","ownerVersion","accountVersion","threadId",revision,knowledge
+      FROM "BuildTrackedThread" WHERE ${key}`;
     await tx.$executeRaw`UPDATE "BuildTrackedThread" SET requested=NULL,checked=clock_timestamp(),claim=NULL,"claimAt"=NULL,
         analysis=CASE WHEN snapshot->>'runs' IS DISTINCT FROM ${String(result?.snapshot?.runs)} THEN NULL
           WHEN ${analyzing} THEN CASE WHEN ${brief}::jsonb IS NULL THEN 'failed' ELSE NULL END ELSE analysis END,
@@ -127,5 +170,25 @@ export async function trackedPoll(tx:Tx,project:string,owner:(tx:Tx,p:string,u:s
   await tx.$executeRaw`UPDATE "BuildTrackedThread" SET claim=${claim}::uuid,"claimAt"=clock_timestamp(),
     requested=CASE WHEN ${analyzing} THEN clock_timestamp() ELSE requested END,
     analysis=CASE WHEN ${analyzing} THEN 'queued' ELSE analysis END WHERE ${key}`;
-  return {inspect:row.threadId,claim,...(analyzing ? {analyze:row.snapshot!.updated} : {})};
+  if(!analyzing) return {inspect:row.threadId,claim};
+  // Give later analyses a small, owner-scoped vocabulary. Never forward a
+  // previous conclusion, a title, an identifier, or the private source text.
+  const hints: {area:string;feature:string;topic:string}[]=[];
+  if(canBackfill) {
+    const rows=await tx.$queryRaw<{knowledge:unknown}[]>`SELECT knowledge FROM "BuildTrackedThread" WHERE ${scope(row)}
+      AND app=${row.app} AND knowledge ? 'outcomes' AND snapshot->>'runs'=knowledge->>'runs'
+      ORDER BY ("threadId"=${row.threadId}::uuid) DESC, checked DESC, "threadId" LIMIT 64`;
+    const seen=new Set<string>();
+    for(const entry of rows) {
+      const known=threadKnowledge.safeParse(entry.knowledge).data?.outcomes??[];
+      for(const {area,feature,topic} of known) {
+        const key=JSON.stringify([area,feature,topic]);
+        if(hints.length<32 && !seen.has(key) && ![area,feature,topic].some(withhold)) {
+          seen.add(key);
+          hints.push({area,feature,topic});
+        }
+      }
+    }
+  }
+  return {inspect:row.threadId,claim,analyze:row.snapshot!.updated,...(hints.length?{hints}:{})};
 }

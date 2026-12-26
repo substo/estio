@@ -8,7 +8,8 @@ import {inventory,syncJob,syncView,type SyncView,type SyncCommand,type SyncJob,t
 
 type Tx=Prisma.TransactionClient;
 type Owner={projectId:string;userId:string;ownerVersion:string;accountVersion:string};
-type Row=Owner & {revision:string;inventory:unknown;requested:Date|null;checked:Date|null;result:string|null;
+type Row=Owner & {historyEnabled:boolean;historyClaim:string|null;historyCursor:number;historySeen:bigint;historyComplete:boolean;
+  revision:string;inventory:unknown;requested:Date|null;checked:Date|null;result:string|null;
   claim:string|null;released:boolean;instruction:SyncJob["instruction"];replacements:Record<string,string>};
 const scope=(o:Owner)=>Prisma.sql`"projectId"=${o.projectId} AND "userId"=${o.userId} AND "ownerVersion"=${o.ownerVersion}::uuid AND "accountVersion"=${o.accountVersion}`;
 const fresh=(date:Date|null,limit:number)=>date && Date.now()-date.getTime()<limit;
@@ -34,7 +35,7 @@ async function context(tx:Tx,r:Row,policy:string) {
     WHERE f.ordinal=1 AND f.status='answered' AND f."t3Thread" ~ '^mcp:launch:[a-f0-9]{64}$' AND f."t3Run" IS NOT NULL
     ORDER BY l.updated DESC,f.id LIMIT 30`;
   const tracked=await tx.$queryRaw<{threadId:string;revision:string;snapshot:{environment:string}|null}[]>`
-    SELECT "threadId",revision,snapshot FROM "BuildTrackedThread" WHERE ${scope(r)} ORDER BY "threadId" LIMIT 50`;
+    SELECT "threadId",revision,snapshot FROM "BuildTrackedThread" WHERE ${scope(r)} ORDER BY historical,"threadId" LIMIT 50`;
   const eligible=(c:Chat)=>c.success && c.status==="answered" && (c.stage==="push"||c.stage==="ship") && c.head;
   const published=chats.some(eligible)?await readPublicationStatus():undefined;
   const apps:SyncView["apps"]=chats.map(c=>({
@@ -66,18 +67,40 @@ function authorize(r:Row,ctx:Context,c:Change) {
   return {item,operation:c.operation,target:target(chat),revision:chat.turn,...(c.replacement?{replacement:c.replacement}:{})};
 }
 
+async function progress(tx:Tx,r:Row) {
+  const [counts]=await tx.$queryRaw<{imported:number;pending:number;failed:number}[]>`
+    SELECT count(*) FILTER(WHERE historical)::int AS imported,
+      count(*) FILTER(WHERE analysis IS DISTINCT FROM 'failed' AND
+        (requested IS NOT NULL OR (snapshot->>'status'='completed' AND
+          (knowledge IS NULL OR NOT knowledge ? 'outcomes' OR (knowledge->>'runs')::bigint < (snapshot->>'runs')::bigint))))::int AS pending,
+      count(*) FILTER(WHERE analysis='failed' OR (snapshot IS NULL AND requested IS NULL))::int AS failed
+    FROM "BuildTrackedThread" WHERE ${scope(r)} AND (historical OR (knowledge IS NOT NULL AND NOT knowledge ? 'outcomes'))`;
+  return {enabled:r.historyEnabled,complete:r.historyComplete,scanned:Number(r.historySeen),...counts};
+}
+
 export async function syncOwner(tx:Tx,o:Owner,policy:string,c:SyncCommand){
   if(c.kind==="scan") await tx.$executeRaw`INSERT INTO "BuildThreadSync"
       ("projectId","userId","ownerVersion","accountVersion") VALUES
       (${o.projectId},${o.userId},${o.ownerVersion}::uuid,${o.accountVersion})
       ON CONFLICT ("projectId","userId","ownerVersion") DO UPDATE SET "accountVersion"=EXCLUDED."accountVersion",
-        revision=gen_random_uuid(),inventory='[]',requested=NULL,claim=NULL,instruction=NULL,released=false,checked=NULL,result=NULL
+        revision=gen_random_uuid(),inventory='[]',requested=NULL,claim=NULL,instruction=NULL,released=false,checked=NULL,result=NULL,
+        "historyEnabled"=false,"historyClaim"=NULL,"historyCursor"=0,"historySeen"=0,"historyComplete"=false
       WHERE "BuildThreadSync"."accountVersion"<>EXCLUDED."accountVersion"`;
   const [r]=await tx.$queryRaw<Row[]>`SELECT * FROM "BuildThreadSync" WHERE ${scope(o)} FOR UPDATE`;
   if(!r) return null;
   const ctx=await context(tx,r,policy);
   let pending=!!fresh(r.requested,90000);
   const expired=!!r.requested&&!pending;
+  if(c.kind==="backfill") {
+    // Pausing invalidates discovery in flight. Never cancel or retry an organization action.
+    if(r.revision!==c.revision || r.instruction || c.enabled===r.historyEnabled) return null;
+    r.historyEnabled=c.enabled;
+    r.revision=randomUUID();
+    await tx.$executeRaw`UPDATE "BuildThreadSync" SET "historyEnabled"=${c.enabled},revision=${r.revision}::uuid,
+      "historyClaim"=NULL,requested=CASE WHEN ${c.enabled} THEN clock_timestamp() ELSE NULL END,claim=NULL
+      WHERE ${scope(r)}`;
+    pending=c.enabled;
+  }
   if("id" in c || (c.kind==="scan" && !pending)){
     const op="id" in c ? authorize(r,ctx,{...c,operation:c.kind}):null;
     if("id" in c && (pending || expired || c.revision!==r.revision || !fresh(r.checked,180000) || !op)) return null;
@@ -87,12 +110,12 @@ export async function syncOwner(tx:Tx,o:Owner,policy:string,c:SyncCommand){
       instruction=${op?JSON.stringify(op):null}::jsonb,claim=NULL,released=false,result=${r.result} WHERE ${scope(o)}`;
     pending=true;
   }
-  return syncView.parse({revision:r.revision,pending,checked:r.checked?.toISOString()??null,
+  return syncView.parse({revision:r.revision,backfill:await progress(tx,r),pending,checked:r.checked?.toISOString()??null,
     result:expired?"unavailable":r.result,items:r.inventory,apps:ctx.apps});
 }
 
 export async function syncPoll(tx:Tx,project:string,owner:(tx:Tx,p:string,u:string)=>Promise<Owner|undefined>,
-    policy:string,input?:z.infer<typeof syncCheck>|z.infer<typeof syncResult>){
+    policy:string,input?:z.infer<typeof syncCheck>|z.infer<typeof syncResult>,canBackfill=false){
   // Once an owner has opened Work, the idle Mac keeps this project current.
   // Never retry an expired organization instruction as a background scan.
   if(!input) await tx.$executeRaw`UPDATE "BuildThreadSync" SET requested=clock_timestamp(),revision=gen_random_uuid(),claim=NULL
@@ -110,11 +133,12 @@ export async function syncPoll(tx:Tx,project:string,owner:(tx:Tx,p:string,u:stri
     return null;
   }
   const ctx=await context(tx,r,policy),op=r.instruction;
+  const includeHistory=!op && r.historyEnabled && canBackfill;
   const job=syncJob.parse({sync:r.claim??randomUUID(),apps:ctx.chats.map(target),
-    tracked:ctx.tracked.map(t=>t.threadId),instruction:op});
+    tracked:ctx.tracked.map(t=>t.threadId),instruction:op,...(includeHistory?{backfill:r.historyCursor}:{})});
   const valid=!op || isDeepStrictEqual(op,authorize(r,ctx,{...op,...op.item}));
   if(!input && valid) {
-    await tx.$executeRaw`UPDATE "BuildThreadSync" SET claim=${job.sync}::uuid WHERE ${scope(r)}`;
+    await tx.$executeRaw`UPDATE "BuildThreadSync" SET claim=${job.sync}::uuid,"historyClaim"=${includeHistory?job.sync:null}::uuid WHERE ${scope(r)}`;
     return job;
   }
   if(input?.action==="sync-check"){
@@ -123,6 +147,8 @@ export async function syncPoll(tx:Tx,project:string,owner:(tx:Tx,p:string,u:stri
     return job;
   }
   const items=input?.items;
+  const history=input?.backfill;
+  if(history && (!items || op || !r.historyEnabled || input.sync!==r.historyClaim || history.cursor!==r.historyCursor)) return null;
   const confirmed=valid && op && r.released && input?.verified && items?.some(t=>
     t.id===op.item.id && t.source===op.item.source && t.settled===(op.operation==="settle") && t.state==="finished");
   if(confirmed && op) {
@@ -154,8 +180,31 @@ export async function syncPoll(tx:Tx,project:string,owner:(tx:Tx,p:string,u:stri
         AND NOT EXISTS (SELECT FROM "BuildChatTurn" WHERE "projectId"=${project} AND "t3Thread"=candidate.id::text)
       ORDER BY candidate.position
       LIMIT (SELECT greatest(0,50-count(*)) FROM "BuildTrackedThread"
-        WHERE "projectId"=${r.projectId} AND "userId"=${r.userId} AND "ownerVersion"=${r.ownerVersion}::uuid)
+        WHERE "projectId"=${r.projectId} AND "userId"=${r.userId} AND "ownerVersion"=${r.ownerVersion}::uuid AND NOT historical)
       ON CONFLICT DO NOTHING`;
+  }
+  if(history) {
+    // Record the cursor with the insert. A dropped response or repeated page
+    // cannot duplicate a row or reset an existing owner's status or note.
+    await tx.$executeRaw`INSERT INTO "BuildTrackedThread"
+      ("projectId","userId","ownerVersion","accountVersion","threadId",app,historical)
+      SELECT ${r.projectId},${r.userId},${r.ownerVersion}::uuid,${r.accountVersion},candidate.id,'project',true
+      FROM unnest(${history.roots.map(t=>t.id)}::uuid[]) AS candidate(id)
+      WHERE NOT EXISTS (SELECT FROM "BuildThreadSync" WHERE ${scope(r)} AND candidate.id=ANY(ignored))
+        AND NOT EXISTS (SELECT FROM "BuildChatTurn" WHERE "projectId"=${project} AND "t3Thread"=candidate.id::text)
+      ON CONFLICT DO NOTHING`;
+    // Keep sweeping after the first pass. Offset cursors can move when a
+    // conversation is updated, and new roots may settle between regular scans.
+    await tx.$executeRaw`UPDATE "BuildThreadSync" SET "historyCursor"=${history.next??0},
+      "historySeen"=CASE WHEN "historyComplete" THEN "historySeen" ELSE "historySeen"+${history.scanned} END,
+      "historyComplete"="historyComplete" OR ${history.next===null}
+      WHERE ${scope(r)}`;
+    const watch=[...history.roots.map(t=>({...t,settled:true})),...(history.reopened??[]).map(t=>({...t,settled:false}))];
+    await tx.$executeRaw`UPDATE "BuildTrackedThread" SET requested=clock_timestamp(),claim=NULL,"claimAt"=NULL
+      WHERE ${scope(r)} AND requested IS NULL AND snapshot IS NOT NULL AND EXISTS (
+        SELECT 1 FROM jsonb_to_recordset(${JSON.stringify(watch)}::jsonb) AS h(id uuid,updated timestamptz,settled boolean)
+          WHERE h.id="threadId" AND (h.updated>(snapshot->>'updated')::timestamptz
+            OR h.settled IS DISTINCT FROM (snapshot->>'settled')::boolean))`;
   }
   if(items) for(const entry of ctx.tracked){
     const t=items.find(i=>i.source==="external" && i.id===entry.threadId);
@@ -167,6 +216,6 @@ export async function syncPoll(tx:Tx,project:string,owner:(tx:Tx,p:string,u:stri
   const result=op?(confirmed?"verified":"review"):items?null:"unavailable";
   await tx.$executeRaw`UPDATE "BuildThreadSync" SET revision=gen_random_uuid(),requested=NULL,instruction=NULL,
     checked=clock_timestamp(),claim=NULL,released=false,result=${result},inventory=${JSON.stringify(items??[])}::jsonb,
-    replacements=${JSON.stringify(r.replacements)}::jsonb WHERE ${scope(r)}`;
+    "historyClaim"=NULL,replacements=${JSON.stringify(r.replacements)}::jsonb WHERE ${scope(r)}`;
   return input?{ok:true}:null;
 }

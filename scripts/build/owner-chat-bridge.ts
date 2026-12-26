@@ -381,10 +381,11 @@ async function poll(config:Connection, call:Call, relay:Relay, receiptKey?:strin
   const inspection=trackTicket.safeParse(response);
   if (inspection.success && choices?.length) {
     const snapshot=await inspectTrackedThread(config.projectId,inspection.data.inspect,call).catch(()=>null);
-    const {analyze,inspect}=inspection.data;
+    const {hints,...ticket}=inspection.data;
+    const {analyze,inspect}=ticket;
     const knowledge=snapshot && analyze && snapshot.updated===analyze && choices.includes("sol-low")
-      ? await analyzeThread(config.projectId,inspect,snapshot.environment,analyze,call).catch(()=>undefined) : undefined;
-    await relay({action:"tracked-result",...inspection.data,snapshot,...(knowledge?{knowledge}:{})});
+      ? await analyzeThread(config.projectId,inspect,snapshot.environment,analyze,call,undefined,hints).catch(()=>undefined) : undefined;
+    await relay({action:"tracked-result",...ticket,snapshot,...(knowledge?{knowledge}:{})});
     return true;
   }
   const task=chatAssignment.nullable().parse(response);

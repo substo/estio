@@ -52,3 +52,39 @@ test("changes, protection and incomplete evidence prevent organization",async()=
     assert.deepEqual(await attempt(patch),["review"]);
   }
 });
+
+test("historical discovery reads one requested page beyond entry 2000, without organization writes",async()=>{
+  const keys=Array.from({length:60},()=>randomUUID());
+  const roots=keys.map(threadId=>({...original,threadId,settled:true,link:original.link.replace(id,threadId)}));
+  // T3's list contract omits fields which only a detail read verifies.
+  Object.assign(roots[0],{archived:undefined,pendingRequestCount:undefined,pinned:null,waitingForInput:null,
+    blockedOnThreadWait:null,pendingBackgroundTasks:null,readOnly:null});
+  const excluded=[{projectId:"elsewhere"},{archived:true},{createdBy:"agent"},{parentThreadId:id},
+    {readOnly:true},{pinned:true},{snoozed:true},{settled:false},{activeRunId:"busy"},{pendingRequestCount:1},
+    {pendingBackgroundTasks:[{}]},{waitingForInput:true},{status:"running"}].map(o=>({...original,settled:true,...o}));
+  const calls:number[]=[];
+  await syncThreads(config,{...job,backfill:2600},async(name,args)=>{
+    assert.equal(name,"t3_thread_list");
+    assert.equal(args.projectId,projectId);
+    calls.push(Number(args.cursor));
+    return args.cursor===0 ? {threads:[original],projectId,nextCursor:null} :
+      {threads:[...roots,...excluded,roots[0]],projectId,nextCursor:2700};
+  },async report=>{
+    assert.equal(report.action,"sync-result");
+    assert.equal(report.verified,false);
+    assert.deepEqual(report.backfill?.roots.map(r=>r.id),keys);
+    assert.equal(report.backfill?.scanned,roots.length+excluded.length+1);
+    assert.equal(report.backfill?.next,2700);
+    assert.deepEqual(Object.keys(report.backfill!.roots[0]),["id","updated"]);
+  });
+  assert.deepEqual(calls,[0,2600]);
+});
+test("invalid history cursors do not advance a checkpoint or discard the current scan",async()=>{
+  await syncThreads(config,{...job,backfill:200},async(_name,args)=>({
+    projectId,nextCursor:args.cursor===0?null:200,threads:[original]
+  }),async report=>{
+    assert.equal(report.action,"sync-result");
+    assert.equal(report.items?.[0].id,id);
+    assert.equal(report.backfill,undefined);
+  });
+});

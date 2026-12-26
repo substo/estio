@@ -1,0 +1,151 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {randomUUID} from "node:crypto";
+import {open} from "./offline-browser";
+
+const environment=randomUUID();
+const title="Billing provider review";
+const update="2026-12-24T11:00:00.000Z";
+const first="2026-12-20T11:00:00.000Z";
+const current="The billing screen now sends receipts through Aurora. Teams can inspect delivery status and retry failed receipts.";
+const old="The billing screen sends receipts through Copper.";
+const outcome={featureId:null,area:"Platform",feature:"Receipt delivery",topic:"Receipt provider",
+  edition:"both",status:"implemented",summary:current,position:23,value:"Aurora",replaces:["Copper"],
+  pages:["/admin/billing","/admin/unknown"]};
+const base={environment,app:"estio",intent:{text:"Deliver receipts.",position:0},decisions:[],stages:[],partial:false,
+  analyzed:update,updated:update,title,threadId:randomUUID(),outcomes:[outcome],messageDates:[{position:23,at:update}]};
+const earlier={...base,threadId:randomUUID(),outcomes:[{...outcome,value:"Copper",replaces:[],summary:old}],messageDates:[{position:23,at:first}]};
+const graph={version:1,digest:"a".repeat(64),app:null,entries:[],nodes:[
+  {file:"app/(main)/admin/billing/page.tsx",partial:false,layer:"Screen",edges:[["lib/billing.ts","import",4]]},
+  {file:"lib/billing.ts",partial:false,layer:"Server",edges:[["Prisma/Receipt","model",15]]},
+  {file:"Prisma/Receipt",partial:false,layer:"Data",edges:[]},
+]};
+const group={items:[],more:false};
+const thread={threadId:earlier.threadId,revision:randomUUID(),app:"estio",analysis:null,
+  note:"",outcome:"done",requested:null,checked:update,
+  knowledge:{model:"gpt-6.2-sol",analyzed:update,updated:update,partial:false,runs:1,ownerMessages:1,messages:2,
+    outcomes:earlier.outcomes,decisions:[],stages:[],open:[],intent:base.intent},
+  snapshot:{environment,title,status:"completed",model:"gpt-6.2-sol",branch:null,pending:0,runs:1,settled:true,snoozed:false,updated:update}};
+
+for(const width of [390,1440]) test("Product links Work to the latest cross-thread outcome and verified source paths at "+width,async t=>{
+  let graphs=0,deny=false,revision=randomUUID();
+  const toggles:boolean[]=[];
+  const {page}=await open(t,{width,ownerDashboard:true,network:async route=>{
+    const url=new URL(route.request().url());
+    const input=route.request().postDataJSON();
+    if(url.pathname==="/api/build") return route.fulfill({json:{mode:"lookup-only",products:[]}});
+    if(url.pathname==="/api/build/owner-panels"){
+      const view=url.searchParams.get("view");
+      if(view==="architecture") {
+        assert.equal(url.searchParams.has("app"),false);
+        graphs++;
+        return route.fulfill(deny ? {status:403} : {json:graph});
+      }
+      const panel={mode:"lookup-only",app:null,view,attention:group,blockers:group};
+      return route.fulfill({json:view==="work" ? {...panel,progress:group,results:group} : panel});
+    }
+    assert.equal(url.pathname,"/api/build/owner-chat");
+    switch(input.action){
+      case "list": return route.fulfill({json:{online:true,models:["gpt-6.2-sol"],routes:["sol-medium"],threads:[],thread:null}});
+      case "threads": {
+        if(input.command.kind==="backfill"){
+          assert.equal(input.command.revision,revision);
+          toggles.push(input.command.enabled);
+          revision=randomUUID();
+        } else assert.ok(["scan","read"].includes(input.command.kind));
+        const enabled=toggles.at(-1)??false;
+        const backfill={enabled,complete:false,scanned:toggles.length?20:0,imported:toggles.length?2:0,pending:enabled?2:0,failed:0};
+        return route.fulfill({json:{revision,pending:false,checked:update,result:"verified",items:[],apps:[],backfill}});
+      }
+      case "tracked":
+        if(input.command.kind==="list") return route.fulfill({json:[thread]});
+        assert.equal(input.command.kind,"recall");
+        return route.fulfill({json:[
+          base, earlier,
+          {...base,threadId:randomUUID(),outcomes:[{...outcome,topic:"Unrelated same title"}]},
+        ]});
+      default: assert.fail("Unexpected owner request "+input.action);
+    }
+  }});
+  const press=async(name:string|RegExp)=>page.getByRole("button",{name,exact:typeof name==="string"}).press("Enter");
+  const section=page.getByRole("region",{name:"Feature outcomes"});
+  const fits=async()=>assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await press("Work");
+  await page.getByText("Settled thread history",{exact:true}).press("Enter");
+  await page.getByText(/This uses model allowance/).waitFor();
+  await fits();
+  assert.deepEqual(toggles,[]);
+  await press("Analyze settled threads");
+  await page.getByText(/20 checked · 2 linked · 2 pending/).waitFor();
+  await press("Pause history analysis");
+  await page.getByRole("button",{name:"Resume history analysis"}).waitFor();
+  assert.deepEqual(toggles,[true,false]);
+  await press(/Billing provider review/);
+  await page.getByText("Outcomes from this thread").waitFor();
+  await press("View outcomes in Product");
+  await section.getByText(current).waitFor();
+  assert.equal(await section.getByText("Unrelated same title").count(),0);
+  assert.ok(!(await section.innerText()).includes(old));
+  await fits();
+  assert.equal(graphs,0);
+  await section.getByText("Sources and history").press("Enter");
+  await section.getByText(old).waitFor();
+  assert.ok(await section.locator('a[href$="'+earlier.threadId+'"]').count());
+  await section.getByText("Sources and history").press("Enter");
+  await press("Pages & backend");
+  const dialog=page.getByRole("dialog");
+  await dialog.getByText("Prisma/Receipt").waitFor();
+  assert.equal(await dialog.getByRole("link").getAttribute("href"),"/admin/billing");
+  assert.ok(!(await dialog.innerText()).includes("/admin/unknown"));
+  await fits();
+  await page.keyboard.press("Escape");
+  const search=page.getByRole("searchbox",{name:"Name, alias or subject link"});
+  await search.fill("Copper");
+  await section.getByText(current).first().waitFor();
+  assert.ok(!(await section.innerText()).includes(old));
+  await search.fill("");
+  await section.getByText(/Feature outcomes · 2/).press("Enter");
+  await section.locator("summary").filter({hasText:"Receipt provider"}).press("Enter");
+  await section.getByText(current).waitFor();
+  deny=true;
+  await press("Pages & backend");
+  await page.getByText("DearBuild access denied").waitFor();
+  assert.ok(!(await page.locator("body").innerText()).includes(current));
+  assert.deepEqual(toggles,[true,false]);
+});
+
+test("A confirmed feature keeps its permanent ID across a rename and isolates each edition",async t=>{
+  const product={id:"pilot-20261220-crm-contacts",name:"People",app:"both",kind:"feature",revision:2,primaryArea:"CRM"};
+  const contacts={...outcome,featureId:product.id,area:"CRM",feature:"Contacts",topic:"Duplicates",pages:[]};
+  const source={...base,app:"project",outcomes:[
+    {...contacts,edition:"estio",summary:"Check the matching record first."},
+    {...contacts,edition:"substo",summary:"Prompt the owner to keep both records.",position:28},
+  ]};
+  const {page}=await open(t,{width:390,ownerDashboard:true,network:async route=>{
+    const url=new URL(route.request().url());
+    const input=route.request().postDataJSON();
+    if(url.pathname==="/api/build") return route.fulfill({json:{mode:"lookup-only",products:[product]}});
+    if(url.pathname==="/api/build/owner-panels") return route.fulfill({
+      json:{mode:"lookup-only",app:null,view:"home",attention:group,blockers:group}});
+    assert.equal(url.pathname,"/api/build/owner-chat");
+    if(input.action==="list") return route.fulfill({json:{online:true,models:["gpt-6.2-sol"],routes:["sol-medium"],threads:[],thread:null}});
+    assert.equal(input.command.kind,"recall");
+    return route.fulfill({json:[source]});
+  }});
+  await page.getByRole("button",{name:"Product",exact:true}).click();
+  const search=page.getByRole("searchbox",{name:"Name, alias or subject link"});
+  await search.fill("Contacts");
+  const section=page.getByRole("region",{name:"Feature outcomes"});
+  const edition=page.getByRole("combobox",{name:"Edition",exact:true});
+  await edition.selectOption("substo");
+  await section.getByText("Prompt the owner to keep both records.").waitFor();
+  assert.ok(!(await section.innerText()).includes("matching record"));
+  await edition.selectOption("");
+  await section.getByText("Check the matching record first.").waitFor();
+  await section.getByRole("button",{name:"Open People"}).first().press("Enter");
+  await page.waitForFunction(()=>document.activeElement?.textContent==="People");
+  const selected=page.locator("#lookup-product-details");
+  await selected.getByText("Check the matching record first.").waitFor();
+  await selected.getByText("Prompt the owner to keep both records.").waitFor();
+  assert.equal(await search.inputValue(),"");
+});

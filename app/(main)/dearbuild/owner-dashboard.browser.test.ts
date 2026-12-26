@@ -195,7 +195,7 @@ for (const width of [390, 1440]) test(`Home groups confirmed records and keeps a
   await button(page, "Chats").press("Enter");
   assert.equal(await button(page, "Chats").getAttribute("aria-current"), "page");
   await button(page, "Work").press("Enter");
-  await page.getByText(reviewTitle, { exact: true }).waitFor();
+  await page.getByRole("region", { name: "Active tasks" }).getByText(reviewTitle, { exact: true }).filter({ visible: true }).waitFor();
   await button(page, "Playbook").press("Enter");
   await page.getByRole("heading", { name: "Playbook", exact: true }).waitFor();
   await button(page, "Settings").press("Enter");

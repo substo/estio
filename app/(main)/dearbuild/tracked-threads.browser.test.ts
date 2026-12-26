@@ -57,6 +57,7 @@ test("track outside work, verify receipt, save a blocker and draft a separate Re
   sql("-f","prisma/migrations/20261224150000_dearbuild_thread_sync/migration.sql");
   sql("-f","prisma/migrations/20261224170000_dearbuild_project_threads/migration.sql");
   sql("-f","prisma/migrations/20261224180000_dearbuild_thread_knowledge/migration.sql");
+  sql("-f","prisma/migrations/20261226090000_dearbuild_history/migration.sql");
   const {POST}=await import("../../api/build/chat-relay/route");
   const inspect=async(analysis=false)=>await (await POST(new Request("https://estio.co/api/build/chat-relay",{
     method:"POST",headers:{host:"estio.co",authorization:"Bearer "+secret,"content-type":"application/json",[trackingHeader]:"v1",...(analysis?{"x-dearbuild-analysis":"v1"}:{})},
@@ -221,4 +222,24 @@ test("track outside work, verify receipt, save a blocker and draft a separate Re
   assert.equal(await relay({...receipt,...retry,snapshot:last,knowledge:{...updated,runs:6,updated:last.updated}}),null);
   assert.equal((await track({kind:"list"})).status,403);
   assert.equal((await track({kind:"recall"})).status,403);
+});
+
+test("metadata lookup checks later pages and rejects loops",async()=>{
+  const lookup=(advance:boolean)=>inspectTrackedThread(projectId,threadId,async(name,args)=>{
+    if(name==="t3_thread_read") return {thread};
+    const cursor=Number(args.cursor);
+    return cursor===2200 ? list : {projectId,threads:[],nextCursor:advance?cursor+100:cursor};
+  });
+  assert.equal((await lookup(true))?.runs,4);
+  assert.equal(await lookup(false),null);
+  const sparse={...thread,pinned:null,readOnly:null,activeRunId:null};
+  const check=(patch:Record<string,unknown>)=>inspectTrackedThread(projectId,threadId,async name=>
+    name==="t3_thread_list"?{...list,threads:[{...sparse,archived:undefined,pendingRequestCount:undefined}]}:
+      {thread:{...sparse,...patch}});
+  assert.equal((await check({}))?.pending,0);
+  assert.equal((await check({waitingForInput:true}))?.waiting,true);
+  assert.equal((await check({pendingBackgroundTasks:[{}]}))?.background,1);
+  assert.equal((await check({pendingRequestCount:1}))?.pending,1);
+  await assert.rejects(check({archived:true}));
+  await assert.rejects(check({readOnly:true}));
 });

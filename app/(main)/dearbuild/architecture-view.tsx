@@ -5,6 +5,8 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowLeft, ArrowRight, Boxes, Braces, Cable, Database, Monitor, Network, Server, Workflow } from "lucide-react";
 import { FormButton, FormDialog } from "@/components/form";
 import { architecture, layers, type Architecture, type Edge, type MapEdition, type SourceNode } from "@/lib/build/architecture-api";
+import { resolveOutcomePaths } from "@/lib/build/outcome-architecture";
+import type { FeatureOutcome } from "@/lib/build/thread-recall";
 import { sourceLinks } from "@/lib/build/architecture-links";
 import { useBuildRequests } from "./access-boundary";
 import type { LookupProduct } from "./owner-lookup-read";
@@ -20,7 +22,10 @@ function compact(file:string) {
   return parts.at(-1)!.replace(/\.tsx?$/, "");
 }
 
-export function ArchitectureView({ app, product, products }: {
+type Topic = Pick<FeatureOutcome, "featureId" | "pages" | "screens" | "topic" | "app">;
+
+export function ArchitectureView({ app, product, products, topic }: {
+  topic?: Topic;
   app?: MapEdition; product?: LookupProduct; products: LookupProduct[];
 }) {
   const [open,setOpen] = useState(false);
@@ -98,20 +103,24 @@ export function ArchitectureView({ app, product, products }: {
     if (document.activeElement === document.body && chart.current?.contains(previous)) previous.focus();
   },[checking]);
 
-  return <FormDialog wide title="App architecture" open={open} onOpenChange={next => { setOpen(next); setData(undefined); setChecking(false); }}
-    description={app ? "Sources reachable from " + (app === "estio" ? "Estio" : "Substo") + " and shared features." : "Both editions · Web app and Build workers"}
-    trigger={<FormButton size="sm" icon={<Network aria-hidden="true" />}>App architecture</FormButton>}>
+  return <FormDialog wide title={topic ? "Pages & backend" : "App architecture"} open={open} onOpenChange={next => { setOpen(next); setData(undefined); setChecking(false); }}
+    description={topic ? "Static project paths · " + topic.topic : app ? "Sources reachable from " + (app === "estio" ? "Estio" : "Substo") + " and shared features." : "Both editions · Web app and Build workers"}
+    trigger={<FormButton size="sm" icon={<Network aria-hidden="true" />}>{topic ? "Pages & backend" : "App architecture"}</FormButton>}>
     {checking ? <p role="status">Checking access to source links…</p> : !data ? <p role="status">Loading source links…</p> : data === "error" ?
       <div role="alert">Source links are unavailable. <FormButton size="sm" onClick={() => {setData(undefined); retry(n => n+1);}}>Try again</FormButton></div> : null}
     {data && data !== "error" && <div ref={chart} hidden={checking}>
       {changed && <p role="status">Source links changed while you were away. The chart has reset.</p>}
-      <Explorer key={data.digest} data={data} product={product} products={products}/>
+      <Explorer key={data.digest} data={data} product={product} products={products} topic={topic}/>
     </div>}
   </FormDialog>;
 }
 
-function Explorer({ data,product,products }: { data:Architecture; product?:LookupProduct; products:LookupProduct[] }) {
+function Explorer({ data,product,products,topic }: { data:Architecture; topic?:Topic; product?:LookupProduct; products:LookupProduct[] }) {
   const graph = useMemo(() => sourceLinks(data),[data]);
+  // The graph supplies every actual link. A page name in an AI summary
+  // cannot directly become a browser destination.
+  const paths = useMemo(() => topic ? resolveOutcomePaths(data,topic.featureId,topic.pages,
+    topic.app === "project" ? undefined : topic.app,topic.screens) : [], [data,topic]);
   const entries = data.entries.map(e => ({...e, name:products.find(p => p.kind === "feature" && p.id === e.id && p.app === e.app)?.name ?? e.name}));
   const [id,choose] = useState(entries.find(e => e.id === product?.id)?.id ?? "");
   const entry = entries.find(e => e.id === id);
@@ -142,6 +151,19 @@ function Explorer({ data,product,products }: { data:Architecture; product?:Looku
   const matches = entries.filter(e => !layer && (!area || e.area === area) && e.name.toLowerCase().includes(query.trim().toLowerCase()));
   const impacted = useMemo(() => source && graph.linkedFeatures(source.file), [graph,source]);
   const trail = source && graph.trail(source.file);
+  if (topic && !path.length && !id && !browsing && !area) {
+    return <div className="space-y-3 text-sm [overflow-wrap:anywhere]">
+      <h3 ref={title} tabIndex={-1} className="font-semibold">{topic.topic}</h3>
+      {!paths.length && <p>No matching source path in this build.</p>}
+      {paths.map(({page,steps,partial},i) => <section key={i} className="space-y-2">
+        {page && /^\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+$/.test(page) &&
+          <a className="inline-block py-1 font-medium text-form-accent underline" target="_blank" rel="noopener noreferrer" href={page}>Open {page} ↗</a>}
+        <SourceSteps label={"Source path "+(i+1)} steps={steps} current="" follow={follow}/>
+        {partial && <p className="text-xs text-form-muted">The source path is incomplete.</p>}
+      </section>)}
+      <p className="text-xs text-form-muted">Build scan {data.digest.slice(0,8)} · Static links can miss dynamic calls. They do not prove runtime behavior.</p>
+    </div>;
+  }
   return <div className="min-w-0 space-y-3 text-sm [overflow-wrap:anywhere]">
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-2">
       <input type="search" aria-label="Find a feature or file" className="fm-field min-w-0" placeholder="Find a feature or file" value={query} onChange={e => {search(e.target.value);group("");}}/>
@@ -151,7 +173,7 @@ function Explorer({ data,product,products }: { data:Architecture; product?:Looku
       </select>
     </div>
     {(browsing || entry || path.length > 0 || area) && <div className="flex flex-wrap gap-2">
-      <FormButton size="sm" variant="secondary" onClick={() => change("")}>All features</FormButton>
+      <FormButton size="sm" variant="secondary" onClick={() => change("")}>{topic ? "Back to pages" : "All features"}</FormButton>
       {!!path.length && !browsing && <FormButton size="sm" variant="ghost" icon={<ArrowLeft/>} onClick={() => change(id,path.slice(0,-1))}>Back</FormButton>}
     </div>}
     <h3 ref={title} tabIndex={-1} className="text-base font-semibold">{browsing ? "Search results" : source && path.length ? compact(source.file) : entry?.name ?? (area || "System overview")}</h3>

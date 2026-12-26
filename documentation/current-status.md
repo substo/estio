@@ -2,6 +2,10 @@
 
 Updated 2026-11-08. This is the task/status source of truth; [architecture and decisions](how-the-app-works.md) owns product rules. Historical checkpoints do not override this page.
 
+## DearBuild knowledge workflow · 26 December 2026
+
+The [five acceptance checks](2026-12-26-dearbuild/feature-outcomes.md#acceptance-record) track feature assignment, current outcomes, architecture links, agent delivery and settled thread history. This is a local candidate. Production verification and owner activation remain open.
+
 ## DearBuild web release (24 December 2026)
 
 [Finish after push and Work summaries](2026-12-23-dearbuild/architecture-release.md#finish-after-push-and-work-summaries) reached blue at `2847a4959`. The owner can close a pushed task without asking for deployment. Work describes five earlier releases. Private Library saves remain off.

@@ -1,13 +1,13 @@
 import "server-only";
 import {syncOwner,syncPoll} from "./thread-sync-store";
 import type {SyncCommand} from "./thread-sync";
-import { forAgent, recall, recallContext } from "./thread-recall";
+import { knowledgeBrief } from "./thread-recall";
 import { readRecall, trackedPoll, trackedWork } from "./tracked-store";
 import type { TrackCommand } from "./tracked-threads";
 import { inquiryAnswers, validAnswers, type InquiryView } from "./chat-inquiry";
 import { isDeepStrictEqual } from "node:util";
 import { studioNavigationPreference } from "./studio-preferences";
-import { planningTrail } from "./architecture";
+import { outcomePaths, planningTrail } from "./architecture";
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
@@ -581,7 +581,7 @@ async function readExecutionChecks(tx: Tx, turn: Turn, remote: string, access?: 
 }
 
 function promptText(task: Workflow | null, threadId: string, app: Turn["app"], evidence: string,
-  question: string, research?: string, checks?: string, trail?: string, history?: ReturnType<typeof recall>) {
+  question: string, research?: string, checks?: string, trail?: string, history?: (budget:number)=>string) {
   const message = task?.stage === "implement" ? "Implement only step " + (task.index + 1) + " of the current plan." : question;
   const lines = [
     task ? taskPrompt(task, threadId, checks) : "DearBuild Ask AI. Research and planning only. Do not edit files, start jobs, change settings, merge, spend or deploy.",
@@ -593,7 +593,7 @@ function promptText(task: Workflow | null, threadId: string, app: Turn["app"], e
   const includeTrail=trail && chatPrompt.shape.prompt.safeParse([...lines,trail,...context].join("\n")).success;
   if(includeTrail) lines.push(trail);
   const base=[...lines,...context].join("\n");
-  const memory=history?.length ? recallContext(history,24000-base.length) : "";
+  const memory=history?.(24000-base.length) ?? "";
   return memory ? [...lines,memory+context.join("\n")].join("\n") : base;
 }
 
@@ -1638,7 +1638,7 @@ async function boundRun(tx: Tx, turn: Turn, thread: string, access?: TaskAccess)
 
 // Poll discloses only a one-use reservation. The Mac must verify the empty or
 // previously bound T3 destination before release. A lost release never requeues.
-export async function relayChat(input: RelayRequest, config: Policy, access?: TaskAccess, tracking=false,sync=false,analysis=false) {
+export async function relayChat(input: RelayRequest, config: Policy, access?: TaskAccess, tracking=false,sync=false,analysis=false,backfill=false) {
   const project = "estio-pilot";
   return db.$transaction(async tx => {
     requireCurrent(chatPolicy()?.taskPolicy === config.taskPolicy);
@@ -1682,10 +1682,10 @@ export async function relayChat(input: RelayRequest, config: Policy, access?: Ta
         ORDER BY created LIMIT 1 FOR UPDATE SKIP LOCKED`;
       if (!turn) {
         if(sync && choices.length) {
-          const job=await syncPoll(tx,project,owner,config.policy);
+          const job=await syncPoll(tx,project,owner,config.policy,undefined,backfill && analysis && choices.includes("sol-low"));
           if(job) return job;
         }
-        return tracking && choices.length ? trackedPoll(tx,project,owner,undefined,analysis && choices.includes("sol-low")) : null;
+        return tracking && choices.length ? trackedPoll(tx,project,owner,undefined,analysis && choices.includes("sol-low"),backfill) : null;
       }
       const task = turn.workflow && workflow.parse(turn.workflow);
       const ready = task ? requiredRoutes(task).every(r => choices.includes(r)) &&
@@ -1881,11 +1881,15 @@ export async function relayChat(input: RelayRequest, config: Policy, access?: Ta
         ? planningTrail(turn.projectId, turn.app, turn.productId) : undefined;
       // Resolve again under relay authorization. The browser never supplies
       // history, and history cannot replace a rule or displace owner input.
-      let history: ReturnType<typeof recall> | undefined;
-      if(turn.ordinal===1 && config.tasks && turn.projectId==="estio-pilot" && (!turn.workflow || turn.workflow.stage==="plan")) {
+      let history: ((budget:number)=>string) | undefined;
+      const task=turn.workflow;
+      if(config.tasks && turn.projectId==="estio-pilot" && (!task || ["plan","implement","verify"].includes(task.stage))) {
         const subject=turn.productId ? displayedGuidance(turn.evidence,turn.app,turn.projectId,false,false) : undefined;
-        history=forAgent(recall(await readRecall(tx,turn,turn.app),turn.app,turn.question,
-          subject && subject.id===turn.productId ? subject.name : ""),turn.question);
+        const sources=await readRecall(tx,turn,turn.app);
+        const query=task?.stage==="implement" ? task.steps[task.index]?.title ?? turn.question : turn.question;
+        if(query.trim() || turn.productId) history=budget=>knowledgeBrief(sources,turn.app,query,
+          subject && subject.id===turn.productId ? subject.name : "",turn.productId,budget,
+          (id,pages,screens)=>outcomePaths(turn.projectId,turn.app,id,pages,screens));
       }
       return chatPrompt.parse({prompt:promptText(turn.workflow ? workflow.parse(turn.workflow) : null,
         turn.threadId,turn.app,turn.evidence.replace(researchStamp,""),turn.question,research,checks,trail,history)});
