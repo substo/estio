@@ -3,6 +3,7 @@ import { EventEmitter, once } from "node:events";
 import { after, test, type TestContext } from "node:test";
 import type { Route } from "playwright";
 import { chatRequest, type ChatRequest, type ChatSnapshot } from "@/lib/build/owner-chat-api";
+import { trackingRequest } from "@/lib/build/tracked-threads";
 import { origin, prepareWorkspace } from "./offline-browser";
 
 type Send = Extract<ChatRequest, { action: "send" }>;
@@ -61,10 +62,24 @@ async function openChat(t: TestContext, width: number, navigation = false) {
   page.on("pageerror", error => errors.push(error.message));
   await context.route("**/*", route => {
     switch (route.request().url()) {
-      case endpoint:
+      case endpoint: {
+        // The composer can read authorized history while a draft is open.
+        // Match only the strict read shape. Any wording or mutation still
+        // enters the action trace and must be expected by the test.
+        const tracked = trackingRequest.safeParse(route.request().postDataJSON());
+        if (route.request().method() === "POST" && tracked.success && tracked.data.command.kind === "recall") {
+          return route.fulfill({ json: [] });
+        }
         requests.push(route);
         events.emit("request");
         return;
+      }
+      case origin + "/api/build/owner-panels?view=work&app=estio": {
+        assert.equal(route.request().method(), "GET");
+        const empty = { items: [], more: false };
+        return route.fulfill({ json: { mode: "lookup-only", view: "work", app: "estio",
+          attention: empty, progress: empty, blockers: empty, results: empty } });
+      }
       case origin + "/fixture.js": return route.fulfill({ contentType: "text/javascript", body: js });
       case origin + "/fixture.css": return route.fulfill({ contentType: "text/css", body: css });
       case origin + "/dearbuild": return route.fulfill({ contentType: "text/html", body: `
