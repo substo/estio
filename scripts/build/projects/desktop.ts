@@ -7,6 +7,7 @@ import postcss from "postcss";
 import tailwindcss from "tailwindcss";
 import { projectConsole, type ProjectCommand } from "./console";
 import { directorySession } from "./host";
+import type { LocalReader } from "./reader";
 import type { QuestionChannel, QuestionHistory } from "./console-question";
 
 const origin="https://projects.dearbuild.invalid";
@@ -17,13 +18,13 @@ const csp="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inlin
 // A separate, nonpersistent browser context. Serve only local assets, without a
 // listening web port. The credential stays in this process, outside the page.
 export async function desktopConsole(db:PrismaClient,credential:string,options:{
-  headless?:boolean;width?:number;channel?:QuestionChannel;history?:QuestionHistory;
+  headless?:boolean;width?:number;reader?:LocalReader;channel?:QuestionChannel;history?:QuestionHistory;
 }={}) {
   const authorize=directorySession(db,credential);
   const initial=await authorize();
   const stopped=new AbortController();
   const client=await projectConsole(db,authorize,options.channel && {...options.channel,
-    revoked:AbortSignal.any([stopped.signal,options.channel.revoked])},options.history);
+    revoked:AbortSignal.any([stopped.signal,options.channel.revoked])},options.history,options.reader);
   const bundle=await build({
     stdin:{resolveDir:process.cwd(),loader:"tsx",contents:`
       import {createRoot} from "react-dom/client";

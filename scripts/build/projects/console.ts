@@ -8,7 +8,8 @@ import { offerQuestion, type QuestionChannel, type QuestionHistory } from "./con
 import type { QuestionReceipt } from "./question-receipts";
 import { projectQuestionContext } from "./question-context";
 import { reviewPageMap } from "./page-map";
-import { brief, previewProject, projectId, registerProject, type Registration } from "./onboard";
+import type { LocalReader } from "./reader";
+import { brief, previewProject, projectId, registerProject, verifyCheckout, type Registration } from "./onboard";
 
 type Source = Omit<Registration,"brief"> & { checkout:string };
 export type Session = {
@@ -20,6 +21,8 @@ export type Session = {
 const select = z.object({action:z.literal("open"),project:projectId,feature:z.string().uuid().optional(),page:z.string().regex(/^[a-f0-9]{64}$/).optional()}).strict();
 const request = z.discriminatedUnion("action",[
   select,
+  z.object({action:z.literal("check-reader"),project:projectId,generation:z.string().uuid(),
+    device:z.string().uuid(),feature:z.string().uuid().optional()}).strict(),
   z.object({action:z.literal("work-receipt"),project:projectId,generation:z.string().uuid(),event:z.string().uuid()}).strict(),
   z.object({action:z.literal("ask"),project:projectId,token:z.string().uuid(),
     includeContext:z.literal(true).optional(),
@@ -36,7 +39,7 @@ export type ProjectCommand=z.infer<typeof request>;
 // One console per authenticated host session. Never mount this on the Estio
 // operator endpoint. No browser path, repository URL, role or actor is trusted.
 export async function projectConsole(db:PrismaClient,authorize:(tx?:Prisma.TransactionClient)=>Promise<Session>,
-  channel?:QuestionChannel,history:QuestionHistory|undefined=channel) {
+  channel?:QuestionChannel,history:QuestionHistory|undefined=channel,reader?:LocalReader) {
   const {user,version}=await authorize();
   function requireValid(value:unknown):asserts value {
     if(!value) throw Error("Project access changed");
@@ -100,7 +103,18 @@ export async function projectConsole(db:PrismaClient,authorize:(tx?:Prisma.Trans
       },current);
       if(value && !visit.aborted) offer={project,feature:map.target.id,value};
     }
-    return {...base,controls:{repository,generation,paused,daily,days,devices,reviewers,work,changed,receipts}};
+    let local:{publicKey:string;paired?:string;revoked:boolean}|undefined;
+    if(reader && reader.account===user && reader.repository===repository &&
+        session.sources.some(s=>s.repository===repository && s.revision===map.revision)) {
+      const match=devices.find(d=>d.publicKey===reader.publicKey);
+      const [registered]=await db.$queryRaw<{id:string;valid:boolean}[]>`
+        SELECT id,(sponsor=${user} AND membership=${record.membership}::uuid AND revoked IS NULL) AS valid
+        FROM build_connection.device WHERE project=${project} AND public_key=${reader.publicKey}`;
+      const paired=match && registered?.valid && registered.id===match.id && match.harness==="external" &&
+        isDeepStrictEqual(match.capabilities,reader.grant.capabilities) ? match.id : undefined;
+      local={publicKey:reader.publicKey,paired,revoked:!paired && !!registered};
+    }
+    return {...base,controls:{repository,generation,paused,daily,days,devices,reviewers,work,changed,receipts,local}};
   }
   return async (input:ProjectCommand)=>{
     const value=request.parse(input);
@@ -127,6 +141,25 @@ export async function projectConsole(db:PrismaClient,authorize:(tx?:Prisma.Trans
       return {kind:"detail",detail,answer,question:value.question,
         invitation:answer.status==="withheld"?latestInvitation():undefined,
         included:value.includeContext && answer.status==="answered" ? selected.value.summary.context : undefined} as const;
+    }
+    if(value.action==="check-reader") {
+      const {project,generation,device,feature}=value;
+      const inspect=async()=>{
+        const detail=await open(session,project,undefined,feature);
+        const c=detail.controls;
+        requireValid(c && !c.paused && c.generation===generation && c.local?.paired===device && !visit.aborted);
+        const source=session.sources.find(s=>s.repository===c.repository && s.revision===detail.revision);
+        requireValid(source);
+        verifyCheckout(source.checkout,source);
+        await confirmSession();
+        return detail;
+      };
+      requireValid(reader);
+      const initial=await inspect();
+      const checked=await reader.check(initial,generation,device).then(()=>true,()=>false);
+      const detail=await inspect();
+      requireValid(!visit.aborted && isDeepStrictEqual(initial,detail));
+      return {kind:"detail",detail,readerChecked:checked} as const;
     }
     if(value.action==="work-receipt") {
       proposal=undefined;
@@ -178,6 +211,11 @@ export async function projectConsole(db:PrismaClient,authorize:(tx?:Prisma.Trans
     let target: string | undefined;
     if(value.action==="manage") {
       const change=value.command;
+      if(reader && "device" in change && change.device.publicKey===reader.publicKey) {
+        const c=(await open(session,value.project)).controls;
+        requireValid(c?.local && !c.local.paired && !c.local.revoked && change.action==="pair" &&
+          isDeepStrictEqual(change.device,reader.grant));
+      }
       if(change.action==="reviewer" && change.enabled) requireValid(session.reviewers.some(r=>r.id===change.subject));
       const result=await administer(db,value.project,user,change,value.generation,confirmSession);
       await current();

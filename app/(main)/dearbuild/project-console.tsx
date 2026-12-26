@@ -386,6 +386,48 @@ function ProjectMap({detail,send,focusEditor}:{
   </>;
 }
 
+function ReaderSetup({detail,send,checked}:{
+  detail:Detail;send:(command:ProjectCommand)=>void;checked?:boolean;
+}) {
+  const [confirm,setConfirm]=useState(false);
+  const c=detail.controls;
+  if(!c?.local) return null;
+  const {publicKey,paired,revoked}=c.local;
+  const decision=detail.history[0];
+  return <section className={group} aria-label="Local coding tool">
+    <h3 className="text-lg font-semibold">Local coding tool · Read only</h3>
+    {revoked ? <p>This key is unavailable. Ask the operator for a new reader.</p> :
+      !paired ? <>
+        <p>Let the tool read this project’s goal, page map, features and current decisions. It cannot change work or run code through this connection.</p>
+        {!confirm ? <FormButton onClick={()=>setConfirm(true)}>Review reader</FormButton> :
+          <div className="grid gap-2" tabIndex={-1} ref={element=>element?.focus()}>
+            <p>Check this public key against the one on the enrolled device.</p>
+            <code>{publicKey}</code>
+            <FormButton onClick={()=>send({action:"manage",project:detail.project,generation:c.generation,
+              command:{action:"pair",device:{harness:"external",publicKey,capabilities:["read-context","read-guidance"]}}})}>
+              Pair read-only tool
+            </FormButton>
+            <FormButton onClick={()=>setConfirm(false)}>Cancel</FormButton>
+          </div>}
+      </> : c.paused ? <>
+        <p>Reader paired. Review the project limits before you activate connections for all devices.</p>
+        <FormButton onClick={()=>document.querySelector<HTMLInputElement>('input[name="paused"]')?.focus()}>Go to connection limits</FormButton>
+      </> : <>
+        <p>Save the profile on this Mac and read the map{detail.target?" and the selected feature’s guidance":""}.
+          This uses up to {detail.target?3:2} requests. No AI question is sent.</p>
+        <FormButton onClick={()=>send({action:"check-reader",project:detail.project,generation:c.generation,
+          device:paired,feature:detail.target?.id})}>Save profile and check access</FormButton>
+        {checked!==undefined && <div role="status" tabIndex={-1} ref={element=>element?.focus()}>
+          {checked ? <>
+            <p>Last check passed · {detail.pages.length} {detail.pages.length===1?"page":"pages"} · {detail.features.length} {detail.features.length===1?"feature":"features"}</p>
+            {detail.target && <p>{decision?.rule && decision.version===detail.target.version?
+              "Decision "+decision.number+" received · "+decision.rule:"No current rule for this feature."}</p>}
+          </> : <p>Could not verify access. The profile may have been saved. Check the connector, key and remaining request limit.</p>}
+        </div>}
+      </>}
+  </section>;
+}
+
 function OwnerSettings({controls:c,detail,change,editorId}:{
   detail:Detail;controls:NonNullable<Detail["controls"]>;change:(value:Manage)=>void;editorId:string;
 }) {
@@ -544,7 +586,9 @@ export function ProjectConsole({request}:{request:ProjectClient}) {
     return ()=>{++active.current;window.removeEventListener("hashchange",navigate);};
   },[request]);
   useEffect(()=>{
-    if(view?.kind==="detail" && view.answer) {
+    if(view?.kind==="detail" && view.readerChecked!==undefined) {
+      document.querySelector<HTMLElement>('[aria-label="Local coding tool"] [role="status"]')?.focus();
+    } else if(view?.kind==="detail" && view.answer) {
       document.querySelector<HTMLElement>('[aria-label="Codex response"]')?.focus();
     } else if(view||failed) heading.current?.focus();
   },[view,failed]);
@@ -607,6 +651,7 @@ export function ProjectConsole({request}:{request:ProjectClient}) {
       </>}
     </section>}
     {view?.kind==="detail" && <>
+      <ReaderSetup detail={view.detail} send={send} checked={view.readerChecked}/>
       <FeatureDecision view={view} send={send} back={()=>send({action:"open",project:view.detail.project})} change={command=>send({
         action:"manage",project:view.detail.project,generation:view.detail.controls!.generation,command
       })}/>

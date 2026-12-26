@@ -6,7 +6,7 @@ import { isDeepStrictEqual } from "node:util";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
-import { body, checkoutBinding, envelope, guidance, pair, signingBytes } from "./device-contract";
+import { body, checkoutBinding, envelope, guidance, pair, readerRegistration, signingBytes } from "./device-contract";
 import { trustedSocket } from "./device-socket";
 import { brief, revision } from "./onboard";
 
@@ -65,16 +65,30 @@ async function main() {
   const stat=await lstat(dir);
   if(!stat.isDirectory() || stat.uid!==process.getuid!() || (stat.mode&0o077)) throw Error();
   const file=dir+"/device.pem";
-  if(mode==="init") {
+  if(mode==="init" || mode==="init-reader") {
     const key=generateKeyPairSync("ed25519");
+    const publicKey=key.publicKey.export({format:"der",type:"spki"}).toString("base64");
+    const reader=mode==="init-reader"?readerRegistration.parse({publicKey,account:process.env.DEARBUILD_READER_ACCOUNT,
+      repository:process.env.DEARBUILD_READER_REPOSITORY}):undefined;
     await writeFile(file,key.privateKey.export({format:"pem",type:"pkcs8"}),{mode:0o600,flag:"wx"});
-    console.log(key.publicKey.export({format:"der",type:"spki"}).toString("base64"));
+    if(reader) await writeFile(dir+"/reader.json",JSON.stringify(reader),{mode:0o600,flag:"wx"});
+    console.log(publicKey);
     return;
   }
   const socket=process.env.DEARBUILD_DEVICE_SOCKET??"";
   const service=process.env.DEARBUILD_CONNECTOR_UID;
   if(mode!=="mcp" || !socket || !service || !/^[1-9][0-9]{0,9}$/.test(service)) throw Error();
   const id=profile.parse(JSON.parse(await privateText(dir+"/profile.json")));
+  // A local reader must never expose additional capabilities, even if a
+  // generic profile is accidentally copied into its private directory.
+  const descriptor=await privateText(dir+"/reader.json").catch(error=>{
+    if(error.code!=="ENOENT") throw error;
+  });
+  if(descriptor!==undefined) {
+    const reader=readerRegistration.parse(JSON.parse(descriptor));
+    if(reader.publicKey!==id.publicKey || reader.repository!==id.repository || id.harness!=="external" ||
+       !isDeepStrictEqual(id.capabilities,["read-context","read-guidance"])) throw Error();
+  }
   const key=createPrivateKey(await privateText(file));
   if(key.asymmetricKeyType!=="ed25519" ||
      createPublicKey(key).export({format:"der",type:"spki"}).toString("base64")!==id.publicKey) throw Error();

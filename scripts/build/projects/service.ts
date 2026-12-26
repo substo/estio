@@ -38,11 +38,14 @@ async function main() {
     } else if(mode==="console") {
       const {desktopConsole}=await import("./desktop");
       const credential=await login();
+      const dir=process.env.DEARBUILD_PROJECT_READER_DIR;
+      const reader=dir?await (await import("./reader")).localReader(dir,process.env.DEARBUILD_DEVICE_SOCKET??"",
+        Number(process.env.DEARBUILD_CONNECTOR_UID)):undefined;
       const config=process.env.DEARBUILD_PROJECT_QUESTION_FILE;
       const connection=config ? await (await import("./console-channel")).openQuestionConsole(config).catch(()=>undefined) : undefined;
       if(config && !connection?.channel) console.warn("Codex is unavailable. Opening the project console without questions.");
       try {
-        const window=await desktopConsole(db,credential,{channel:connection?.channel,history:connection?.history});
+        const window=await desktopConsole(db,credential,{reader,channel:connection?.channel,history:connection?.history});
         await Promise.race([window.closed,stopSignal()]);
         await window.close();
       } finally {connection?.close();}

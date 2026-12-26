@@ -34,3 +34,9 @@ export function signingBytes(value:unknown) {
   return Buffer.from("dearbuild/connector/v1\n" + JSON.stringify(signed.parse(value)));
 }
 export const pair = z.object({harness, capabilities, publicKey:z.string().max(120)}).strict();
+
+// A public descriptor for an operator-provisioned, read-only local device.
+export const readerRegistration=z.object({
+  repository,account:z.string().min(1).max(500),
+  publicKey:z.string().regex(/^MCowBQYDK2VwAyEA[A-Za-z0-9+/]{43}=$/),
+}).strict();
