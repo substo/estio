@@ -31,6 +31,12 @@ The owner preview uses the same server lookup as the project reader. It checks t
 
 During a tracked status read, the Mac checks up to 100 recent activity items with one character of text per item. It can read up to three local DearBuild tool results from the latest run, each limited to 20,000 characters. For each edition it reports the newest recognizable response. Older calls, delegated work and incomplete items can escape the check. It sends only the run number, coverage flag and edition results with the snapshot. The receipt adds no topic, response text or tool ID. This check is separate from thread analysis.
 
+#### Retaining a lookup during a busy run
+
+During a partial check, Work can keep a response from an earlier check of the same run. The owner, account, thread, environment, run number and start time must match. A newer response replaces the earlier result for that edition, including **No match**. A full activity check replaces the record. A missing or ambiguous start time, rollback or new run prevents carryover. The stored record contains no search text or result body.
+
+When a phone and desktop check the same status, the second view reads the latest saved list after a conflict. It never repeats the command. An edit or removal still needs the current revision.
+
 ### One-time installation
 
 Deploy the web change and the nullable reader column first. Follow the [Mac upgrade procedure](../2026-12-21-dearbuild/relay-rollout.md) under owner authorization. Use a single private Mac account and a trusted T3 project.

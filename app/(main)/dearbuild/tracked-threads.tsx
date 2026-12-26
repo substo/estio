@@ -30,10 +30,16 @@ export function TrackedThreads({findKnowledge,app,prepare,draftBusy,resume,onSyn
     setBusy(true);
     setError("");
     try {
-      const response=await fetch("/api/build/owner-chat",{method:"POST",mode:"same-origin",cache:"no-store",
+      const request=(command:TrackCommand)=>fetch("/api/build/owner-chat",{method:"POST",mode:"same-origin",cache:"no-store",
         redirect:"error",headers:{"Content-Type":"application/json",[taskRecallHeader]:"v2"},
         signal:AbortSignal.any([controller.signal,AbortSignal.timeout(12000)]),
         body:JSON.stringify(trackingRequest.parse({action:"tracked",command}))});
+      let response=await request(command);
+      // A phone and a desktop can check the same revision simultaneously.
+      // Read the winner once. Never replay a command or discard an edit.
+      if(response.status===409 && command.kind==="refresh" && !controller.signal.aborted && !isDenied()) {
+        response=await request({kind:"list"});
+      }
       if(response.status===401 || response.status===403) { denyAccess();return; }
       if(response.status===409) {
         if(!controller.signal.aborted) setError("Check the edition and existing tasks. Reload the list before trying again.");
@@ -142,7 +148,8 @@ function ExternalTask({findKnowledge,item,read,busy,draftBusy,prepare,app,newer}
         <p>{s.context.estio || s.context.substo
           ? "T3 recorded a response. This does not show whether the agent followed it."
           : "No successful lookup found in the checked activity."}</p>
-        {s.context.partial && <p>Only part of the activity could be checked.</p>}
+        {s.context.partial && <p>Only part of the activity could be checked.
+          {(s.context.estio || s.context.substo) && " Earlier results from this run may be included."}</p>}
       </> : <p>Use Check T3 status to look for a context read.</p>}
     </details>}
     <ThreadKnowledge findKnowledge={findKnowledge} item={item} newer={newer} busy={busy||!!checking||!!editing}

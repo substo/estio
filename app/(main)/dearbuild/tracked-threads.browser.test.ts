@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { defaults } from "@/lib/build/chat-task";
 import { taskWorkspace } from "./owner-task.test.fixture";
 import { inspectTrackedThread } from "../../../scripts/build/tracked-threads";
-import { parseThreadLink, trackingHeader, trackingList } from "@/lib/build/tracked-threads";
+import { parseThreadLink, retainRunLookups, trackingHeader, trackingList } from "@/lib/build/tracked-threads";
 
 const projectId=randomUUID(),threadId=randomUUID(),environment=randomUUID();
 const thread={projectId,threadId,title:"Review navigation",link:`[Review navigation](t3-thread://v2/${environment}/${threadId})`,
@@ -71,6 +71,26 @@ test("incomplete, changed and failed reads cannot establish a context match",asy
     assert.equal((await lookupSnapshot([lookup],{},other))?.context,undefined);
 });
 
+test("partial checks preserve only the same run and honor newer edition results",async()=>{
+  const existing=await lookupSnapshot();
+  assert.ok(existing);
+  const recent=[{ordinal:4,status:"running",at:thread.updatedAt}];
+  const before={...existing,recent,status:"running" as const};
+  const next={...before,context:undefined,updated:new Date(Date.parse(before.updated)+1000).toISOString()};
+  const result=retainRunLookups(before,next);
+  assert.deepEqual(result.context,{run:4,partial:true,estio:"returned",substo:"empty"});
+  assert.equal(result.updated,next.updated);
+  const changed=retainRunLookups(result,{...next,context:{run:4,partial:true,estio:"empty"}});
+  assert.deepEqual(changed.context,{run:4,partial:true,estio:"empty",substo:"empty"});
+  assert.deepEqual(retainRunLookups(before,{...next,context:{run:4,partial:false}}).context,{run:4,partial:false});
+  for(const other of [
+    {...next,runs:5}, {...next,environment:randomUUID()}, {...next,recent:undefined},
+    {...next,recent:[...recent,...recent]}, {...next,recent:[{...recent[0],at:next.updated}]},
+    {...next,status:"rolled_back" as const}, {...next,recent:[{...recent[0],status:"rolled_back"}]},
+    {...next,updated:new Date(0).toISOString()},
+  ]) assert.equal(retainRunLookups(before,other).context,undefined);
+});
+
 test("only owner-selected project metadata passes through the Mac",async()=>{
   assert.equal(parseThreadLink(thread.link)?.threadId,threadId);
   assert.equal(parseThreadLink("https://example.com/"+threadId),undefined);
@@ -134,7 +154,10 @@ test("track outside work, verify receipt, save a blocker and draft a separate Re
   const ticket=await inspect();
   assert.equal(ticket.inspect,threadId);
   assert.equal(await inspect(),null);
-  const receipt={...ticket,action:"tracked-result",snapshot:await lookupSnapshot()};
+  const checked=await lookupSnapshot();
+  assert.ok(checked);
+  const recent=[{ordinal:4,status:"completed",at:thread.updatedAt}];
+  const receipt={...ticket,action:"tracked-result",snapshot:{...checked,recent}};
   assert.equal(await relay({...receipt,claim:randomUUID()}),null);
   const wrongRun=await POST(new Request("https://estio.co/api/build/chat-relay",{
     method:"POST",headers:{host:"estio.co",authorization:"Bearer "+secret,"content-type":"application/json",[trackingHeader]:"v1"},
@@ -150,7 +173,9 @@ test("track outside work, verify receipt, save a blocker and draft a separate Re
   const knowledge={updated:automatic.analyze,analyzed:new Date().toISOString(),runs:4,model:"gpt-6.2-sol",partial:false,
     messages:7,ownerMessages:3,intent:{text:"Make navigation consistent",position:0},
     decisions:[{position:12,text:"Keep breadcrumbs",reason:"Help visitors go back"}],stages:[],open:[]};
-  const analysis={...receipt,...automatic,knowledge};
+  // An analysis refresh can inspect the same run without a stable activity
+  // page. Reopening Work must still show the observed results for both apps.
+  const analysis={...receipt,...automatic,knowledge,snapshot:{...receipt.snapshot,context:undefined}};
   assert.equal(await relay({...analysis,knowledge:{...knowledge,runs:5}}),null);
   assert.deepEqual(await relay(analysis),{ok:true});
   assert.equal(await relay(analysis),null);
@@ -167,7 +192,8 @@ test("track outside work, verify receipt, save a blocker and draft a separate Re
   await page.getByText(/Run finished/).waitFor();
   assert.equal(await page.getByLabel("Task status").inputValue(),"open");
   assert.equal(await page.getByRole("link",{name:"Open in T3 Code"}).getAttribute("href"),`t3-thread://v2/${environment}/${threadId}`);
-  await page.getByText("DearBuild context · Run 4 · Context returned").click();
+  await page.getByText("DearBuild context · Run 4 · Context returned").click({timeout:4000});
+  await page.getByText(/Earlier results from this run/).waitFor({timeout:4000});
   await page.getByText("Estio · Context returned",{exact:true}).waitFor();
   await page.getByText("Substo · No match",{exact:true}).waitFor();
   const original=(await read())[0];
@@ -192,6 +218,13 @@ test("track outside work, verify receipt, save a blocker and draft a separate Re
   await desktop.getByText("Project · Blocked",{exact:true}).waitFor();
   await desktop.getByText("DearBuild context · Run 4 · Context returned").press("Enter");
   await desktop.getByText("Estio · Context returned",{exact:true}).waitFor();
+  const {page:phone}=await session(390);
+  phone.setDefaultTimeout(7500);
+  const click=(name:string)=>phone.getByRole("button",{name,exact:true}).click();
+  await click("Work");
+  await phone.getByRole("button").filter({hasText:"Review navigation"}).click();
+  await phone.getByText(/This older summary has no feature outcomes yet/).waitFor();
+  await phone.getByText("DearBuild context · Run 4 · Context returned").waitFor();
   await desktop.getByRole("button",{name:"Check T3 status"}).click();
   await desktop.getByText("Checking with the Mac…").waitFor();
   assert.equal(await desktop.getByText(/Context returned/).count(),0);
@@ -199,14 +232,15 @@ test("track outside work, verify receipt, save a blocker and draft a separate Re
   assert.equal(again.inspect,threadId);
   assert.deepEqual(await relay({...receipt,...again,snapshot:{...await snapshot(),settled:true}}),{ok:true});
   assert.equal(await inspect(true),null,"settlement alone must not trigger analysis");
-  const {page:phone}=await session(390);
-  phone.setDefaultTimeout(7500);
-  const click=(name:string)=>phone.getByRole("button",{name,exact:true}).click();
-  await click("Work");
-  await phone.getByRole("button").filter({hasText:"Review navigation"}).click();
-  await phone.getByText(/This older summary has no feature outcomes yet/).waitFor();
+  // The phone still has the desktop's old revision. Read the new status
+  // once instead of queuing the same inspection twice.
+  const conflict=phone.waitForResponse(r=>r.request().postDataJSON()?.command?.kind==="refresh");
+  await click("Check T3 status");
+  assert.equal((await conflict).status(),409);
   await phone.getByText("DearBuild context · Run 4 · Not checked").waitFor();
   assert.equal(await phone.getByText(/Context returned/).count(),0);
+  assert.equal(await phone.getByText(/Check the edition and existing tasks/).count(),0);
+  assert.equal(await inspect(),null);
   await click("Find related decisions in Product");
   const search=phone.getByRole("searchbox",{name:"Name, alias or subject link"});
   const found=phone.getByRole("region",{name:"Thread knowledge"});

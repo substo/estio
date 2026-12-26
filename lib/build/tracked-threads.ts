@@ -42,6 +42,29 @@ export const threadSnapshot = z.object({
   pinned:z.boolean().optional(), settled:z.boolean(), snoozed:z.boolean(),
   updated:z.string().datetime({offset:true})
 }).strict().refine(s=>!s.context || s.context.run===s.runs,"Context check belongs to another run");
+
+type Snapshot=z.infer<typeof threadSnapshot>;
+function runStart(snapshot:Snapshot) {
+  const latest=snapshot.recent?.filter(run=>run.ordinal===snapshot.runs);
+  if(snapshot.status==="rolled_back" || latest?.length!==1 || latest[0].status==="rolled_back") return;
+  return latest[0].at;
+}
+
+// The activity window can move past a lookup during a long run. A refresh
+// can also lose its stable page while the agent is writing. Keep observations
+// only within the locked owner's thread and the same identifiable run.
+export function retainRunLookups(previous:unknown, next:Snapshot):Snapshot {
+  if(next.context && !next.context.partial) return next;
+  const before=threadSnapshot.safeParse(previous).data;
+  if(!before?.context || (!before.context.estio && !before.context.substo) ||
+    before.environment!==next.environment || before.runs!==next.runs ||
+    Date.parse(next.updated)<Date.parse(before.updated)) return next;
+  const start=runStart(next);
+  if(!start || start!==runStart(before)) return next;
+  // A new response, including an explicit no-match, wins per edition.
+  return {...next,context:{...before.context,...next.context,partial:true}};
+}
+
 export const trackingList = z.array(z.object({
   knowledge:threadKnowledge.nullish(),analysis:z.enum(["queued","failed"]).nullish(),
   ...selected,...taskFields,app:edition, snapshot:threadSnapshot.nullable(),

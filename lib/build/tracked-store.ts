@@ -2,7 +2,7 @@ import "server-only";
 import { Prisma } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 import { recallSources, priorFindings, outcomeIdentity } from "./thread-recall";
-import { threadSnapshot, trackingList, type TrackCommand, type trackResult } from "./tracked-threads";
+import { retainRunLookups, threadSnapshot, trackingList, type TrackCommand, type trackResult } from "./tracked-threads";
 import { withhold } from "./briefing-safety";
 import { recallProducts } from "./recall-products";
 import { linkedPage } from "./architecture";
@@ -177,7 +177,7 @@ export async function trackedPoll(tx:Tx,project:string,owner:(tx:Tx,p:string,u:s
         analysis=CASE WHEN snapshot->>'runs' IS DISTINCT FROM ${String(result?.snapshot?.runs)} THEN NULL
           WHEN ${analyzing} THEN CASE WHEN ${brief}::jsonb IS NULL THEN 'failed' ELSE NULL END ELSE analysis END,
         knowledge=CASE WHEN ${!!allowed} THEN coalesce(${brief}::jsonb,knowledge) ELSE NULL END,
-        snapshot=${allowed && result?.snapshot ? JSON.stringify(result.snapshot) : null}::jsonb,
+        snapshot=${allowed && result?.snapshot ? JSON.stringify(retainRunLookups(row.snapshot,result.snapshot)) : null}::jsonb,
         revision=gen_random_uuid() WHERE ${key}`;
     return allowed ? {ok:true} : null;
   }
