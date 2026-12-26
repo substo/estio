@@ -166,3 +166,24 @@ test("published task reports need safe text, the same edition and room for a com
   assert.match(complete,/Retain notes/);
   assert.equal(brief(complete.length-1),"");
 });
+
+test("a selected feature limits both the preview and the prompt even when release wording overlaps",()=>{
+  const question="How does the Latest release link work on Home?";
+  const id="pilot-20261220-crm-contacts";
+  const report=publishedTask.parse({app:"estio",area:"CRM",feature:"Contacts",id,revision:1,commit:"abcdef012345",
+    at:"2026-03-20T12:00:00Z",what:"Added the Latest release link",how:"Open from Home",why:"Find recent changes"});
+  const other={...old,title:"Latest release",outcomes:[{...entry,summary:"Invoice release changed."}]};
+  const legacy={...sample,threadId:randomUUID(),title:"Home link",intent:{text:"Unassigned link",position:1}};
+  const sources=recallSources.parse([other,legacy]);
+  assert.equal(featureOutcomes(sources,"estio",question).length,1);
+  assert.deepEqual(featureOutcomes(sources,"estio",question,"Contacts",id),[]);
+  const brief=knowledgeBrief(sources,"estio",question,"Contacts",id,5200,undefined,[report]);
+  assert.match(brief,/abcdef012345/);
+  assert.doesNotMatch(brief,/Invoice release|Unassigned link/);
+  const same=recallSources.parse([{...other,outcomes:[...other.outcomes,{...entry,
+    featureId:id,summary:"Allow viewing the contact history."}]}]);
+  const prompt=knowledgeBrief(same,"estio",question,"Contacts",id,5200,undefined,[report]);
+  assert.match(prompt,/contact history/);
+  assert.match(prompt,/abcdef012345/);
+  assert.doesNotMatch(prompt,/Invoice release/);
+});

@@ -31,6 +31,7 @@ import { useCommittedCallback } from "./use-committed-callback";
 type Edition = ChatSummary["app"];
 const accessLabel = { "full-access":"Full access", "approval-required":"Supervised" } as const;
 type OwnerChatProps = {
+  libraryWork?: (item: LookupProduct) => ReactNode;
   selectLibraryProduct?: (item: LookupProduct) => void;
   findKnowledge?: (text:string,threadId:string)=>void;
   attentionHost?: HTMLDivElement | null;
@@ -104,7 +105,7 @@ function ModeOptions() {
   return <><option value="ask">Ask only</option><option value="review">Review plan</option><option value="auto">Autonomous</option></>;
 }
 
-export function OwnerChat({ selectLibraryProduct, findKnowledge, attentionHost, ruleRecorded, planning, cancelPlanning, recheckPlanning, visible = true, onAttention, onAvailable, linked, returnProduct, openProduct, allChats, products, refreshProducts, refreshingProduct, contextRequest = 0, navigate, view, app, product, draft, setDraft }: OwnerChatProps) {
+export function OwnerChat({ libraryWork, selectLibraryProduct, findKnowledge, attentionHost, ruleRecorded, planning, cancelPlanning, recheckPlanning, visible = true, onAttention, onAvailable, linked, returnProduct, openProduct, allChats, products, refreshProducts, refreshingProduct, contextRequest = 0, navigate, view, app, product, draft, setDraft }: OwnerChatProps) {
   const [checkingPlan, setCheckingPlan] = useState<"checking"|"held">();
   const [planningDraft, setPlanningDraft] = useState("");
   const [homeThread, setHomeThread] = useState<string>();
@@ -189,15 +190,22 @@ export function OwnerChat({ selectLibraryProduct, findKnowledge, attentionHost, 
   },[browserOnly]);
 
   const [target,setTarget]=useState<string>();
+  // The target survives a visit to a related chat. Only retain the selected
+  // ID and revision. Reopen decisions with a fresh read on return.
+  const [librarySelection,selectLibraryFeature]=useState("");
   const draftField = useRef<HTMLTextAreaElement>(null);
   function dismissTarget() {
+    selectLibraryFeature("");
     setTarget(undefined);
     if (libraryDraftLabel(window.location.hash) === target)
       window.history.replaceState(window.history.state,"",location.pathname+location.search);
     draftField.current?.focus();
   }
   useEffect(()=>{
-    const pick=()=>setTarget(libraryDraftLabel(window.location.hash));
+    const pick=()=>{
+      selectLibraryFeature("");
+      setTarget(libraryDraftLabel(window.location.hash));
+    };
     pick();
     window.addEventListener("hashchange",pick);
     return ()=>window.removeEventListener("hashchange",pick);
@@ -221,6 +229,9 @@ export function OwnerChat({ selectLibraryProduct, findKnowledge, attentionHost, 
     ? "T3 cannot start your fresh reviewer. Check the connection or change the preference in Settings." : null;
   const upgrade = online && session.snapshot?.relayIssue === "upgrade"
     ? "Questions work. Update or enable tasks on the Mac relay." : null;
+  // Reading Estio guidance or preparing a local draft needs no model.
+  // Sending still requires a current route and an available Mac.
+  const libraryDraftAvailable = session.availability==="ready" && !!session.snapshot?.routes && app!=="substo";
   const analyzing = !online && session.snapshot?.relayIssue==="analysis";
   const occupied = online && !!session.snapshot?.busy;
   const canSend = (!profile || loadedVersion!==undefined) && online && !occupied && !session.busy && !session.recovery;
@@ -788,7 +799,8 @@ export function OwnerChat({ selectLibraryProduct, findKnowledge, attentionHost, 
         T3 Code
       </button>}
     </div>
-    {target && !planning && app!=="substo" && !!choices.length && <LibraryTargetDraft key={target} target={target}
+    {target && !planning && libraryDraftAvailable && <LibraryTargetDraft key={target} target={target}
+      selection={librarySelection} select={selectLibraryFeature} refresh={refreshProducts} relatedWork={libraryWork}
       products={selectLibraryProduct && products ? products : []} occupied={!!draft} dismiss={dismissTarget}
       busy={!!session.busy || (!!profile && !loadedVersion) || refreshingProduct==="loading" || refreshingProduct==="failed"}
       prepare={item=>{
@@ -845,8 +857,8 @@ export function OwnerChat({ selectLibraryProduct, findKnowledge, attentionHost, 
       </Chip>}
     </Composer>}
     {visible && !planning && edition && draft.trim() && session.snapshot?.routes &&
-      <ThreadRecall key={edition} app={edition} query={draft} product={context?.name} productId={context?.id} preview/>}
-    {!planning && !target && navigate && !!choices.length && edition!=="substo" && app!=="substo" &&
+      <ThreadRecall key={"recall-"+edition} app={edition} query={draft} product={context?.name} productId={context?.id} preview/>}
+    {!planning && !target && navigate && libraryDraftAvailable && edition!=="substo" &&
       <a className="inline-block py-1 text-sm font-medium text-form-accent" target="_blank" rel="noopener noreferrer"
         href="/studio/library?dearbuild=plan">Pick a Library control to change ↗</a>}
     {!planning && task && existingNotice(draft, edition, context)}
@@ -859,7 +871,7 @@ export function OwnerChat({ selectLibraryProduct, findKnowledge, attentionHost, 
     {pendingChats}
     {taskList}
     {visible && navigate && session.availability === "ready" && session.snapshot?.changes &&
-      <LatestRelease key={app ?? "all"} app={app ?? null} summary={session.snapshot.changes}
+      <LatestRelease key={"release-"+(app ?? "all")} app={app ?? null} summary={session.snapshot.changes}
         read={session.request} open={() => {
           jumpToChanges.current = true;
           navigate("work");

@@ -3,7 +3,11 @@
 1. Open **DearBuild → Home** in Estio. Select **Pick a Library control to change**.
 2. Select an outlined control, **Whole page**, or **Pick an area**. For an area, choose one of nine visible regions.
 3. Check the reviewer-reported target. Under **Product context**, select the feature and revision that match the change. Use **No feature** when the change applies to the whole page.
-4. Choose **Use selected target**. Describe the change in the draft. Check the feature chip and **Review plan** before choosing **Create plan**.
+4. For a selected feature, choose **Check decisions and work**. Check approved rules, reported outcomes and open Ask AI tasks.
+5. Open **Reason and citations**. Select the cited revision. Choose **Close history** to return to the citation.
+6. Choose **Use selected target**. Describe the change in the draft. Check the feature chip and **Review plan** before choosing **Create plan**.
+
+Changing the feature clears the previous review. Opening Chats and returning Home retains the selected ID and revision. Open the review again to read current guidance. If the feature changed, choose it again. When the Mac relay is offline, you can still check guidance and prepare a draft. Sending waits for a new connection check and your action.
 
 The original tab keeps its draft. The new tab carries only a fixed target code in the URL fragment. It carries no screenshot, record, search text or page data. Region names describe the visible screen when selected. A region cannot identify a specific record after scrolling.
 
@@ -11,4 +15,7 @@ The [picker](../../app/%28main%29/studio/_components/library-plan-picker.tsx) re
 
 ## Local check
 
-The [Chrome journey](../../app/%28main%29/dearbuild/library-plan-picker.browser.test.ts) opens the actual new tab from Home at 390 and 1440 pixels. It uses a synthetic Studio page with private example text, the actual picker and DearBuild UI, local API handlers, simulated identity and disposable PostgreSQL. The phone journey leaves a draft unsent. The desktop journey checks the persisted Product ID, revision and outgoing planner prompt. It starts no model. Live Library saves and the separate private review service remain off.
+The [Chrome journey](../../app/%28main%29/dearbuild/library-plan-picker.browser.test.ts) opens the actual new tab from Home at 390 and 1440 pixels. It uses a synthetic Studio page with private example text, the actual picker and DearBuild UI, local API handlers, simulated identity and disposable PostgreSQL. The phone journey leaves a draft unsent. The desktop journey checks the stored Product ID, revision and outgoing planner prompt. It opens the linked task, returns Home and checks the unsent draft and the task count. It starts no model. Live Library saves and the separate private review service remain off.
+
+
+The [offline check](../../app/%28main%29/dearbuild/library-plan-context.browser.test.ts) delays responses during selection changes. It checks that an old reply cannot change the draft. A late access denial closes the private view. The test reconnects the Mac and verifies that the prepared request stays unsent.

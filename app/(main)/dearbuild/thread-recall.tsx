@@ -48,7 +48,7 @@ export function ThreadRecall({app,query,product,preview,productId,sourceThread,p
     const all=featureOutcomes(list,app,sourceThread?"":query,product,productId);
     const topics=sourceThread ? all.filter(o=>[...o.citations,...o.history].some(h=>h.source.threadId===sourceThread)) : all;
     if (preview && topics.length) return {topics:forAgentOutcomes(topics,query),hits:[]};
-    const legacy=list.filter(s=>!s.outcomes?.length && (!sourceThread || sourceThread===s.threadId));
+    const legacy=productId?[]:list.filter(s=>!s.outcomes?.length && (!sourceThread || sourceThread===s.threadId));
     const results=recall(legacy,app,query,product);
     const eligible=preview ? forAgent(results,query) : results;
     const pending=preview && eligible.some(({source})=>source.decisions.length+source.stages.length+1>6);

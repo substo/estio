@@ -168,6 +168,9 @@ export function featureOutcomes(sources:Source[],app:"estio"|"substo"|undefined,
   const results:{score:number;outcome:FeatureOutcome}[]=[];
   for(const {subject,entries,past} of groups.values()) {
     const {feature,area,topic,featureId}=subject;
+    // A selected record scopes recall. Common words like "release" may
+    // rank its topics but must never add another feature to this briefing.
+    if(productId && featureId!==productId) continue;
     const aliases=catalog.find(f=>f.id===featureId)?.aliases??[];
     const selected=productId ? featureId===productId : !!product && normalize(feature)===normalize(product);
     const exact=entries.some(({hit:{source}})=>source.threadId===related || normalize(source.title)===title);
@@ -276,6 +279,8 @@ function threadBriefing(sources:Source[],app:"estio"|"substo",query:string,produ
   budget:number,resolve?:PathLookup){
   const found=featureOutcomes(sources,app,query,product,productId);
   if(found.length) return outcomeContext(forAgentOutcomes(found,query),budget,resolve);
+  // Older extracts have no feature identity. Keep them in unscoped search.
+  if(productId) return "";
   // During upgrade, never present an older subset as a complete account.
   // This guard matters when the latest correction uses different wording.
   const legacy=sources.filter(s=>!s.outcomes?.length);

@@ -1,12 +1,16 @@
 # DearBuild owner verification · 26 December 2026
 
-The signed-in checks used the deployed release `6efdab00f`. The new code has separate Chrome checks in an isolated environment. The tests use disposable data, simulated sign-in and controlled replies from external services. They do not prove a live model response or an actual deployment.
+## Signed-in checks on 554db83bb
+
+After the release record appeared, I followed **Home → Latest release** on a 390-pixel screen. **Work → Recent changes** identified the deployed release and its reviewed description. In **Show all**, I expanded the published Home shortcut. **Review DearBuild Product lookup in Product** selected revision 1. Product and **Ask AI about this** showed the same published task commit. No question was sent. The first history read failed. **Retry history** recovered. Neither the isolated tests nor this check prove that a new model answer used the report.
+
+The signed-in preview also included unrelated features that matched common words. The separate local correction restricts both preview and prompt to the selected feature ID. Removing the selection allows broad discovery, including older excerpts without a feature ID. The Library draft now uses the same feature check before preparing a plan. The local browser test also checked that clearing a question clears its preview when the release link uses the same edition. These changes require their own release.
 
 ## Signed-in checks on d0bafd178
 
 The release passed both health samples. The context migration ran once. Work showed the new release and no active context key. The Mac relay switched after a quiet interval and a successful version and queue check. Settings confirmed the existing task access.
 
-I enabled **Analyze settled threads** once in Work. DearBuild updated an older summary automatically. Work kept the thread settled. The original ten decisions became seven reported outcomes in Work and six consolidated topics in Product. The current policy took precedence over an earlier one. A provider search found three matching topics. **Pages & backend** showed the page, mail module and database table.
+I enabled **Analyze settled threads** once in Work. The signed-in history panel reached **Scanned** with 853 checked, 21 linked, zero pending and zero failed. These counts cover eligible work under the configured project filters. They do not establish that all 853 threads had summaries. DearBuild updated an older summary automatically. Work kept the thread settled. The original ten decisions became seven reported outcomes in Work and six consolidated topics in Product. The current policy took precedence over an earlier one. A provider search found three matching topics. **Pages & backend** showed the page, mail module and database table.
 
 I sent one **Ask only** question without suggesting either provider. The answer identified both providers, their roles, the source thread, message number and the same three paths. I reopened the saved answer in a second browser tab. This checks recall. It does not test email delivery.
 

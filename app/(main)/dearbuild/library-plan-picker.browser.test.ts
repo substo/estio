@@ -1,4 +1,5 @@
 import test from "node:test";
+import {randomUUID} from "node:crypto";
 import assert from "node:assert/strict";
 import {prepareWorkspace,origin} from "./offline-browser";
 import {taskWorkspace} from "./owner-task.test.fixture";
@@ -17,7 +18,14 @@ test("the selection suggests only current Library identities and cannot carry ar
 });
 
 test("pick a Library control or area and send only explicit review context", {skip:!bin,timeout:90000},async t=>{
-  const {session,relay,poll,db}=await taskWorkspace(t,bin!);
+  const {session,relay,poll,db,prepare}=await taskWorkspace(t,bin!);
+  process.env.DEARBUILD_OWNER_PRODUCT_RULES_ENABLED="1";
+  const rule="Retain research notes when adding a video again.";
+  const ruleDraft={requestId:randomUUID(),target:{subjectId:id,kind:"feature",app:"estio",nodeRevision:1},
+    name:"Import video",kind:"decision",text:rule,reason:"Keep the edits made by the researcher.",replaces:null};
+  const review=await prepare({action:"review-rule",draft:ruleDraft});
+  assert.equal(review.status,200);
+  assert.equal((await prepare({action:"approve-rule",draft:ruleDraft,version:(await review.json()).version})).status,200);
   assert.equal(await relay(poll),null);
   const {browser,js,css}=await prepareWorkspace({launch:{channel:"chrome",args:["--disable-background-networking"]},contents:`
     import {createRoot} from "react-dom/client";
@@ -62,7 +70,47 @@ test("pick a Library control or area and send only explicit review context", {sk
     const feature=draftTab.getByRole("combobox",{name:"Product context"});
     await feature.waitFor();
     assert.equal(await feature.inputValue(),"");
-    if(width===1440) await feature.selectOption({label:"Import video · revision 1"});
+    const reported="A repeated import keeps notes on the original video.";
+    const at="2026-12-20T11:00:00.000Z";
+    const outcome={featureId:id,feature:"Import video",area:"Studio",topic:"Duplicates",edition:"estio",
+      status:"implemented",summary:reported,position:1,value:null,replaces:[],pages:[]};
+    const source={environment:randomUUID(),app:"estio",intent:{text:"Improve imports.",position:0},decisions:[],
+      stages:[],partial:false,analyzed:at,updated:at,title:"Library update",threadId:randomUUID(),
+      outcomes:[outcome,{...outcome,featureId:null,area:"Media",summary:"Different record with the same label."},
+        {...outcome,edition:"substo",summary:"Other edition only."}],
+      messageDates:[{position:1,at:at}]};
+    await draftTab.route(origin+"/api/build/owner-chat",route=>{
+      const input=route.request().postDataJSON();
+      if(input.action!=="tracked" || input.command.kind!=="recall") return route.fallback();
+      assert.equal(input.command.app,"estio");
+      return route.fulfill({status:200,json:{sources:[source],tasks:[]}});
+    });
+    await feature.selectOption({label:"Import video · revision 1"});
+    const selection=draftTab.getByRole("region",{name:"Library selection"});
+    const check=selection.getByRole("button",{name:"Check decisions and work"});
+    await check.waitFor({timeout:3000});
+    await check.press("Enter");
+    await selection.getByText(rule,{exact:true}).waitFor();
+    await selection.getByText(reported,{exact:true}).waitFor();
+    assert.doesNotMatch(await selection.innerText(),/Different record|Other edition/);
+    await selection.getByText("No open Ask AI tasks linked to this product in this edition.").waitFor();
+    await selection.getByText("Reason and citations",{exact:true}).press("Enter");
+    const citation=selection.getByRole("button",{name:/Open Accepted revision/});
+    await citation.press("Enter");
+    await selection.getByRole("heading",{name:"Estio decisions and feedback"}).waitFor();
+    await selection.getByRole("button",{name:"Close history"}).press("Enter");
+    assert.ok(await citation.evaluate(el=>document.activeElement===el));
+    assert.ok(await draftTab.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    assert.equal(await db.buildChatTurn.count(),0);
+    if(width===390) {
+      await feature.selectOption({label:"Library search · revision 1"});
+      assert.equal(await selection.getByText(rule,{exact:true}).count(),0);
+      assert.equal(await selection.getByText(reported,{exact:true}).count(),0);
+      await check.click();
+      await selection.getByText(/No accepted guidance was found/).waitFor();
+      await feature.selectOption({label:"No feature"});
+      assert.equal(await check.count(),0);
+    }
     await draftTab.getByRole("button",{name:"Use selected target"}).click();
     const question=draftTab.getByRole("textbox",{name:"Question",exact:true});
     const draft=await question.inputValue();
@@ -80,6 +128,15 @@ test("pick a Library control or area and send only explicit review context", {sk
     assert.equal(await original.inputValue(),"Private unsent draft");
     assert.ok(await draftTab.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     if(width===1440) {
+      const preview=draftTab.getByRole("region",{name:"Feature outcomes"});
+      await preview.getByText("Related feature outcomes · 1",{exact:true}).click();
+      await preview.getByText(reported,{exact:true}).waitFor();
+      assert.doesNotMatch(await preview.innerText(),/Different record|Other edition/);
+      // The release link and preview must not share a React key when
+      // the dashboard and composer both have Estio selected.
+      await question.fill("");
+      await preview.waitFor({state:"detached"});
+      await question.fill(draft+"Make the button easier to find.");
       await submit.click();
       await draftTab.getByText("Waiting for the Mac…").first().waitFor({timeout:8000});
       const assignment=await relay(poll);
@@ -92,8 +149,25 @@ test("pick a Library control or area and send only explicit review context", {sk
       assert.equal(turn.app,"estio");
       const {prompt}=await relay({id:assignment.id,claim:assignment.claim,thread:"picker-thread",action:"release"});
       assert.match(prompt,/Import video/);
+      assert.ok(prompt.includes(rule));
       assert.match(prompt,/Make the button easier to find/);
       assert.doesNotMatch(prompt,/PRIVATE_SOURCE|PRIVATE_QUERY|Private unsent draft/);
+      // Returning to the same target should reveal the open task. Reading
+      // its details must neither start another plan nor lose the selection.
+      await page.evaluate(()=>location.hash="#plan-studio.library.add-source");
+      const revisit=page.getByRole("region",{name:"Library selection"});
+      const chosen=revisit.getByRole("combobox",{name:"Product context"});
+      await chosen.selectOption({label:"Import video · revision 1"});
+      await revisit.getByRole("button",{name:"Check decisions and work"}).click();
+      const tasks=revisit.getByRole("region",{name:"Open Ask AI tasks"});
+      await tasks.getByRole("button",{name:/Studio Library/}).press("Enter",{timeout:7000});
+      await page.getByRole("heading",{name:/Studio Library/}).waitFor({timeout:5000});
+      await page.getByRole("button",{name:"Home",exact:true}).click();
+      assert.equal(await chosen.inputValue(),id+":1");
+      assert.ok(await revisit.getByRole("button",{name:"Finish the open draft first"}).isDisabled());
+      assert.equal(await revisit.getByText(rule,{exact:true}).count(),0);
+      assert.equal(await original.inputValue(),"Private unsent draft");
+      assert.equal(await db.buildChatTurn.count(),1);
     } else {
       await draftTab.evaluate(()=>location.hash="#plan-studio.library.search");
       await draftTab.getByRole("button",{name:"Finish the open draft first"}).waitFor();

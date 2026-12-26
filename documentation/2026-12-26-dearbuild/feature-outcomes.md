@@ -1,6 +1,6 @@
 # Feature outcomes and settled thread history
 
-Local implementation for the [DearBuild plan](../dearbuild-implementation-plan.md#phase-2--permanent-memory-and-a-first-useful-agent-briefing). Production acceptance remains open.
+Local implementation for the [DearBuild plan](../dearbuild-implementation-plan.md#phase-2--permanent-memory-and-a-first-useful-agent-briefing). See the [signed-in verification](completion-review.md) for the production results.
 
 ## Owner workflow
 

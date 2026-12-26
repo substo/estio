@@ -1,7 +1,11 @@
 "use client";
 
-import {useState} from "react";
+import {useState, type ReactNode} from "react";
 import {FormButton} from "@/components/form";
+import type {OverviewCitation} from "@/lib/build/product-overview-api";
+import {LookupOverview} from "./owner-lookup-evidence";
+import {ThreadRecall} from "./thread-recall";
+import {LookupHistory} from "./owner-lookup-history";
 import type {LookupProduct} from "./owner-lookup-read";
 
 // Keep the same pilot identities as the Library link editor. A draft can
@@ -13,11 +17,13 @@ export function libraryDraftProducts(products: LookupProduct[]) {
     p.primaryArea === "Studio" && libraryIds.has(p.id));
 }
 
-export function LibraryTargetDraft({target, products, busy, occupied, prepare, dismiss}: {
+export function LibraryTargetDraft({target, selection, select, products, busy, occupied, prepare, dismiss, refresh, relatedWork}: {
+  selection: string; select: (value: string) => void;
   target: string; products: LookupProduct[]; busy: boolean; occupied: boolean;
+  refresh?: () => void;
+  relatedWork?: (item: LookupProduct) => ReactNode;
   prepare: (item?: LookupProduct) => void; dismiss: () => void;
 }) {
-  const [selection, select] = useState("");
   const options = libraryDraftProducts(products);
   const key = (item: LookupProduct) => item.id + ":" + item.revision;
   const item = options.find(p => key(p) === selection);
@@ -26,13 +32,14 @@ export function LibraryTargetDraft({target, products, busy, occupied, prepare, d
     <strong>Reviewer-reported · {target}</strong>
     <p>Prepare a Review plan draft. Add your change before sending. No Library content is attached.</p>
     {!!options.length && <label className="fm-label">Product context
-      <select className="fm-field max-w-full" value={selection} disabled={busy || occupied}
+      <select className="fm-field max-w-full" value={selection} disabled={busy}
         onChange={event => select(event.target.value)}>
         <option value="">No feature</option>
         {options.map(p => <option key={key(p)} value={key(p)}>{p.name} · revision {p.revision}</option>)}
       </select>
     </label>}
     {stale && <p role="alert">This feature changed. Choose again or remove the selection.</p>}
+    {item && refresh && <LibraryFeatureReview key={key(item)} item={item} refresh={refresh} tasks={relatedWork}/>}
     <div className="flex flex-wrap gap-2">
       <FormButton type="button" size="sm" disabled={busy || occupied || stale} onClick={() => prepare(item)}>
         {occupied ? "Finish the open draft first" : "Use selected target"}
@@ -40,4 +47,31 @@ export function LibraryTargetDraft({target, products, busy, occupied, prepare, d
       <FormButton type="button" size="sm" variant="ghost" onClick={dismiss}>Dismiss target</FormButton>
     </div>
   </section>;
+}
+
+// Keep the check separate from the composer selection. Revisiting a feature
+// always reads its current advice. Closing it discards the cited revision.
+function LibraryFeatureReview({item,refresh,tasks}:{
+  item:LookupProduct; refresh:()=>void; tasks?:(item:LookupProduct)=>ReactNode;
+}) {
+  const [open,setOpen]=useState(false);
+  const [source,setSource]=useState<{citation:OverviewCitation;opener:HTMLElement|null}>();
+  return <>
+    <FormButton type="button" size="sm" variant="link" aria-expanded={open} onClick={()=>{
+      setSource(undefined);
+      setOpen(value=>!value);
+    }}>{open?"Hide decisions and work":"Check decisions and work"}</FormButton>
+    {open && <div className="space-y-3 rounded-lg bg-form-surface p-3">
+      <LookupOverview product={item} app="estio" refresh={refresh} askWork={tasks?.(item)}
+        clearPreview={()=>setSource(undefined)}
+        openCitation={citation=>setSource({citation,opener:document.activeElement instanceof HTMLElement ? document.activeElement : null})}/>
+      <ThreadRecall app="estio" query="" productId={item.id}/>
+      {source && <LookupHistory key={source.citation.recordId+":"+source.citation.revision}
+        product={item} visit={{scope:source.citation.app,citation:source.citation}}
+        refresh={refresh} close={()=>{
+          setSource(undefined);
+          source.opener?.focus();
+        }}/>}
+    </div>}
+  </>;
 }
