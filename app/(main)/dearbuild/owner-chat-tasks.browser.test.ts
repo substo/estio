@@ -10,6 +10,11 @@ import { inspectDelegatedInquiry, inspectInquiry } from "../../../scripts/build/
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
 test("Plan approval, same-thread execution, verification, release gate and automatic work", { skip: !bin }, async t => {
   const {attempts, web, session, post, relay, poll, plannerModel,model, sql, db, prepare, digest, decisions} = await taskWorkspace(t, bin!);
+  sql("-f","prisma/migrations/20261224090000_dearbuild_tracked_threads/migration.sql");
+  sql("-f","prisma/migrations/20261224150000_dearbuild_thread_sync/migration.sql");
+  sql("-f","prisma/migrations/20261224170000_dearbuild_project_threads/migration.sql");
+  sql("-f","prisma/migrations/20261224180000_dearbuild_thread_knowledge/migration.sql");
+  sql("-f","prisma/migrations/20261226090000_dearbuild_history/migration.sql");
   await relay({...poll,taskProtocol:undefined});
   const oldList = await post({action:"list"});
   assert.deepEqual((await oldList.json()).routes,[]);
@@ -567,7 +572,12 @@ test("Plan approval, same-thread execution, verification, release gate and autom
   await publication.getByText(/Checking for publication every minute/).waitFor();
   const afterHandoff:string[]=[];
   page.on("request",r=>{
-    if (new URL(r.url()).pathname==="/api/build/owner-chat") afterHandoff.push(r.postDataJSON().action);
+    if (new URL(r.url()).pathname!=="/api/build/owner-chat") return;
+    const input=r.postDataJSON();
+    // Work also checks inventory. Only exclude its known status reads.
+    if (input.action==="tracked" && input.command?.kind==="list") return;
+    if (input.action==="threads" && ["scan","read"].includes(input.command?.kind)) return;
+    afterHandoff.push(input.action);
   });
   const beforeRelease = await db.buildChatTurn.count();
   const checked=page.waitForResponse(r=>new URL(r.url()).pathname==="/api/build/owner-chat" &&
@@ -586,8 +596,10 @@ test("Plan approval, same-thread execution, verification, release gate and autom
   await button("Open task").waitFor();
   // A keeper can merge the approved task into a different revision. The owner
   // checks that release from the same chat, even after a later rollback.
+  // The release must follow this test's local edits or it belongs in earlier history.
+  const releaseTime = () => new Date().toISOString().replace("Z","000+00:00");
   const shipped = {revision:"7".repeat(40),buildId:"published",fingerprint:"8".repeat(64),slot:"blue",
-    at:"2026-12-21T11:00:00+00:00"} as const;
+    at:releaseTime()} as const;
   const previous = {...shipped,revision:a,slot:"green",at:"2026-12-21T10:00:00+00:00"} as const;
   await web.publish(shipped,previous);
   const graph = (release:typeof shipped | typeof previous, parents:string) => writeFile(web.artifact("dearbuild-parents.json"),
@@ -609,7 +621,7 @@ test("Plan approval, same-thread execution, verification, release gate and autom
   assert.equal(chatSnapshot.parse(response).threads.find(t=>t.id===deploy.threadId)?.task?.label,"Published");
   response.thread.publication.head=a;
   assert.equal(chatSnapshot.safeParse(response).success,false);
-  const rollback = {...previous,at:"2026-12-21T12:00:00+00:00"} as const;
+  const rollback = {...previous,at:releaseTime()} as const;
   const archived=await readFile(web.artifact("dearbuild-parents.json"),"utf8");
   await web.publish(rollback,shipped);
   await web.archivePreviousGraph(archived);
