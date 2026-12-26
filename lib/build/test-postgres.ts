@@ -94,6 +94,16 @@ export async function buildTestAdmin(t: TestContext, fixture: Awaited<ReturnType
     ALTER TABLE "User" ADD COLUMN "authRealm" "AuthRealm", ADD COLUMN "platformRole" "PlatformRole", ADD COLUMN "clerkId" text;
     CREATE UNIQUE INDEX realm_clerk ON "User" ("authRealm", "clerkId")`);
   await fixture.db.$executeRaw`INSERT INTO "User" VALUES (${id},'estio','PLATFORM_ADMIN','clerk')`;
+  // Mirror the production access migration. Middleware now checks this
+  // separate permission before the DearBuild handler checks membership.
+  fixture.sql("-c", `ALTER TABLE "User" ADD COLUMN email text, ADD COLUMN name text,
+    ADD COLUMN "firstName" text, ADD COLUMN "lastName" text,
+    ADD COLUMN "createdAt" timestamptz DEFAULT now();
+    UPDATE "User" SET email='owner@example.invalid' WHERE "clerkId"='clerk'`);
+  fixture.sql("-f","prisma/migrations/20261224080000_platform_access/migration.sql");
+  // Keep the minimal User contract for callers that install their own profile.
+  fixture.sql("-c", `ALTER TABLE "User" DROP COLUMN email, DROP COLUMN name,
+    DROP COLUMN "firstName", DROP COLUMN "lastName", DROP COLUMN "createdAt"`);
   return signInTestAdmin(t);
 }
 

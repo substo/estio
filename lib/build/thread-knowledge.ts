@@ -13,7 +13,7 @@ export const outcomeSchema=z.object({
   featureId:z.string().regex(/^pilot-20261220-[a-z0-9-]{1,90}$/).nullable(),
   area:label,feature:label,topic:label,screens:z.array(label).max(4).optional(),pages:z.array(route).max(4),
   edition:z.enum(["estio","substo","both","unknown"]),
-  status:z.enum(["planned","implemented","deployed","uncertain"]),
+  status:z.enum(["idea","planned","implemented","deployed","uncertain"]),
   summary:z.string().trim().min(1).max(1000).regex(/^[^\x00-\x1f\x7f]+$/),
   position:citation.position,
   // A concrete choice (e.g. a provider), and explicitly retired choices.

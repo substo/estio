@@ -126,3 +126,28 @@ test("a fragmented 21-statement legacy thread cannot leak its obsolete first six
   assert.match(prompt,/needs feature analysis/);
   assert.doesNotMatch(prompt,/CSV/);
 });
+
+test("current, next and ideas survive together, including after a proposal is delivered",()=>{
+  const row=(status:string,value:string,date:string)=>({...old,threadId:randomUUID(),
+    messageDates:[{at:date,position:8}],outcomes:[{...entry,status,summary:"Export "+value,value}]});
+  const proposed=row("planned","XLSX","2026-02-02T10:00:00Z");
+  const idea=row("idea","PDF","2026-02-03T10:00:00Z");
+  const earlyIdea=row("idea","XLSX","2026-02-01T10:00:00Z");
+  const records=recallSources.parse([proposed,old,idea,idea,earlyIdea]);
+  const topics=featureOutcomes(records,"estio","Invoices");
+  assert.deepEqual(topics.map(o=>o.status),["implemented","planned","idea"]);
+  assert.deepEqual(topics[2].paragraphs,["Export PDF"]);
+  const prompt=knowledgeBrief(records,"estio","Invoices","",null,24000);
+  assert.match(prompt,/"status":"planned","paragraphs":\["Export XLSX"/);
+  assert.match(prompt,/"status":"idea"/);
+  const updated=featureOutcomes(recallSources.parse([...records,change]),"estio","Invoices");
+  assert.deepEqual(updated.map(o=>o.status),["implemented","idea"]);
+  assert.deepEqual(updated[0].paragraphs,[change.outcomes[0].summary]);
+});
+
+test("consistent area and feature punctuation groups duplicates without merging different editions",()=>{
+  const variant=(feature:string,edition:string)=>({...old,app:"project",threadId:randomUUID(),outcomes:[{...entry,feature,edition}]});
+  const rows=recallSources.parse([variant("Sales & billing","estio"),variant("Sales and Billing","estio"),variant("Sales and Billing","substo")]);
+  assert.equal(featureOutcomes(rows,undefined,"billing").length,2);
+  assert.equal(featureOutcomes(rows,"estio","billing")[0].paragraphs.length,1);
+});

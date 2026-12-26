@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { ReleaseReview } from "./release-review";
+import type { LookupEdition, LookupProduct } from "./owner-lookup-read";
 import { FormButton } from "@/components/form";
 import type { ChangeRequest, ChatSnapshot, ReleaseGaps } from "@/lib/build/owner-chat-api";
 
@@ -54,6 +56,7 @@ export function groupActivity(changes:Change[]){
 }
 
 export function RecentChanges({
+  products, openProduct,
   title,
   snapshot,
   app,
@@ -66,6 +69,8 @@ export function RecentChanges({
   refreshProduct,
   refreshTasks,
 }: {
+  products?: LookupProduct[];
+  openProduct?: (item: LookupProduct, app: LookupEdition) => void;
   title: React.RefObject<HTMLHeadingElement | null>;
   snapshot: ChatSnapshot;
   app: ChangeRequest["app"];
@@ -206,10 +211,9 @@ export function RecentChanges({
       </select>}
       <div className="divide-y divide-form-line">
         {displayed.map(([c,...earlier], index) => (
-          <details
+          <ChangeDetails
             key={[c.thread, c.revision, c.thread ? "" : c.at + "/" + index, c.inclusion?.at, c.inclusion?.revision].join("-")}
-            className="py-2 text-sm [overflow-wrap:anywhere]"
-          >
+          >{inspecting=><>
             <summary className="cursor-pointer">
               <span className="font-medium">{c.what}</span>
               {c.priorEdits&&<span className="ml-1 text-xs text-form-muted">+{c.priorEdits} earlier</span>}
@@ -263,6 +267,7 @@ export function RecentChanges({
                 </dd>
               </>}
             </dl>
+            {inspecting && <ReleaseReview change={c} products={products} openProduct={openProduct}/>}
             {c.priorEdits&&c.thread&&<FormButton size="sm" onClick={()=>selectThread(c.thread!)}>Show thread history</FormButton>}
             {earlier.map((previous,i)=><details key={i} className="mb-2 rounded-lg bg-form-soft p-2">
               <summary className="cursor-pointer">{previous.what} · {states[previous.state]} · {previous.revision.slice(0,9)}</summary>
@@ -276,7 +281,7 @@ export function RecentChanges({
                 Open task
               </FormButton>
             )}
-          </details>
+          </>}</ChangeDetails>
         ))}
       </div>
       {!loading && !failed && (
@@ -331,4 +336,10 @@ function historyNotice(gaps?: ReleaseGaps) {
     gaps.commits && commits[gaps.commits],
     gaps.tasks && tasks[gaps.tasks],
   ].filter(Boolean).join(" ");
+}
+
+function ChangeDetails({children}:{children:(open:boolean)=>ReactNode}) {
+  const [open,setOpen]=useState(false);
+  return <details onToggle={e=>{if(e.target===e.currentTarget) setOpen(e.currentTarget.open);}}
+    className="py-2 text-sm [overflow-wrap:anywhere]">{children(open)}</details>;
 }

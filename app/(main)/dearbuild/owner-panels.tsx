@@ -377,6 +377,15 @@ function Settings({ data, tools }: { data: Extract<OwnerPanel, { view: "settings
         <Field name="Project editions">{project.editions.map(app => editions[app]).join(", ")}</Field>
         <Field name="Repository">{project.repositories.length ? project.repositories.join(", ") : "No repository recorded"}</Field>
       </dl>
+      <details className="mt-2 text-sm">
+        <summary className="cursor-pointer py-2 font-medium">Independent projects</summary>
+        <p>Use the private DearBuild Projects window on the enrolled Mac. Each project has its own access and data.</p>
+        <ol className="mt-2 list-decimal space-y-1 pl-5">
+          <li>Register an approved repository and check its page map.</li>
+          <li>Choose Review reader, then Pair read-only tool.</li>
+          <li>Activate connections. Choose Save profile and check access.</li>
+        </ol>
+      </details>
     </Tile>
     <Tile title="Worker and inventory" icon={Database}>
       <dl className="divide-y divide-form-line text-sm">

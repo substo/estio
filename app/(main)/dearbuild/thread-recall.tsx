@@ -1,6 +1,6 @@
 "use client";
 import {useEffect, useMemo, useState} from "react";
-import {featureOutcomes, type FeatureOutcome, forAgentOutcomes, forAgent, recall, recallSources} from "@/lib/build/thread-recall";
+import {identityLabel, featureOutcomes, type FeatureOutcome, forAgentOutcomes, forAgent, recall, recallSources} from "@/lib/build/thread-recall";
 import {useBuildRequests} from "./access-boundary";
 
 import {ArchitectureView} from "./architecture-view";
@@ -65,16 +65,14 @@ export function ThreadRecall({app,query,product,preview,productId,sourceThread,p
       <details open={expanded} key={JSON.stringify([expanded,sourceThread,productId])}>
         <summary className="cursor-pointer py-2 font-semibold">{preview?"Related feature outcomes":"Feature outcomes"} · {topics.length}</summary>
         <p className="pb-2 text-xs text-form-muted">AI summaries from Work. Playbook rules take priority. Deployment reports need independent verification.</p>
-        <div className="divide-y divide-form-line">
-          {topics.map((outcome,i)=><OutcomeCard key={outcome.key} outcome={outcome}
-            initial={i<2 && !browse} products={products} openProduct={openProduct}/>)}
-        </div>
+        <OutcomeGroups key={JSON.stringify([app,sourceThread,productId,query])} topics={topics}
+          browse={browse} products={products} openProduct={openProduct} preview={preview}/>
       </details>
     </section>}
     {!!hits.length && <section aria-label={label} className="min-w-0 rounded-2xl border border-form-line px-4 py-3 text-sm">
       <details open={!preview && !topics.length}>
         <summary className="cursor-pointer font-semibold">{label} · {hits.length}</summary>
-        <p className="mt-1 text-xs text-form-muted">These older excerpts have no consolidated outcome yet. They may describe earlier decisions.</p>
+        <p className="mt-1 text-xs text-form-muted">These older excerpts have no consolidated outcome yet. They may describe earlier decisions. Check Work → Settled thread history for progress.</p>
         <Evidence rows={hits.slice(0,3)}/>
         {hits.length>3 && <details><summary className="cursor-pointer py-2 font-medium">Show {hits.length-3} more</summary>
           <Evidence rows={hits.slice(3)}/></details>}
@@ -104,7 +102,46 @@ function Evidence({rows}:{rows:EvidenceRow[]}) {
 }
 
 const edition={both:"Estio and Substo",unknown:"Edition unclear",estio:"Estio",substo:"Substo"};
-const statusLabel={implemented:"Implementation reported",deployed:"Reported live",planned:"Planned",uncertain:"Needs review"};
+const statusLabel={idea:"Idea",implemented:"Implementation reported",deployed:"Reported live",planned:"Planned",uncertain:"Needs review"};
+const lanes={implemented:"Current",deployed:"Current",planned:"Next",idea:"Ideas",uncertain:"Needs review"} as const;
+function OutcomeGroups({topics,browse,products,openProduct,preview}:Pick<Props,"products"|"openProduct"|"preview"> & {
+  topics:FeatureOutcome[];browse:boolean;
+}) {
+  const [filter,setFilter]=useState("All");
+  const groups=new Map<string,FeatureOutcome[]>();
+  const counts=new Map<string,number>();
+  for(const item of topics) {
+    const lane=lanes[item.status];
+    counts.set(lane,(counts.get(lane)??0)+1);
+    if(filter!=="All" && lane!==filter) continue;
+    // The topic key ends with the aspect. Group by verified edition and
+    // feature only. Never infer identity from a thread title or page.
+    const key=JSON.stringify([item.app,item.featureId??[identityLabel(item.area),identityLabel(item.feature)]]);
+    const rows=groups.get(key)??[];
+    rows.push(item);
+    groups.set(key,rows);
+  }
+  return <>
+    {!preview && counts.size>1 && <div role="group" aria-label="Filter feature outcomes" className="flex flex-wrap gap-1 pb-2">
+      {["All","Current","Next","Ideas","Needs review"].filter(k=>k==="All"||counts.has(k)).map(k=>
+        <button key={k} type="button" aria-pressed={filter===k} className="min-h-10 rounded-full px-3 text-xs font-medium aria-pressed:bg-form-soft aria-pressed:text-form-accent"
+          onClick={()=>setFilter(k)}>{k} · {counts.get(k)??topics.length}</button>)}
+    </div>}
+    <div className="divide-y divide-form-line">
+      {Array.from(groups,([key,rows])=>{
+        const item=rows[0];
+        const match=products?.find(p=>p.id===item.featureId && (p.app==="both" || item.app==="project" || p.app===item.app));
+        return <div key={filter+"/"+key} className="py-1 [overflow-wrap:anywhere]">
+          <h4 className="pt-2 font-semibold">{match?.primaryArea??item.area} → {match?.name??item.feature}</h4>
+          {rows.map(o=><OutcomeCard key={o.key} outcome={o}
+            initial={!browse && (filter==="All"?topics.slice(0,2).includes(o):rows[0]===o)}
+            products={products} openProduct={openProduct}/>)}
+        </div>;
+      })}
+    </div>
+  </>;
+}
+
 function OutcomeCard({outcome:o,initial,products,openProduct}:Pick<Props,"products"|"openProduct"> & {
   outcome:FeatureOutcome;initial:boolean;
 }) {
@@ -115,7 +152,7 @@ function OutcomeCard({outcome:o,initial,products,openProduct}:Pick<Props,"produc
     <summary className="cursor-pointer py-1 font-medium">
       {o.topic}
       <span className="mt-1 block text-xs font-normal text-form-muted">
-        {match?.primaryArea??o.area} → {match?.name??o.feature} · {edition[o.edition]}{!o.featureId && " · Discovered"}
+        {lanes[o.status]} · {edition[o.edition]}{!o.featureId && " · Discovered"}
       </span>
     </summary>
     {expanded && <div className="space-y-2 py-2">

@@ -27,7 +27,7 @@ const findings={type:"array",items:source};
 const catalog=features.map(({id,name,area,app,aliases})=>["pilot-20261220-"+id,name,area,app,aliases]);
 const value={type:"string"},values={type:"array",items:value},optional={type:["string","null"]};
 const fields={position:{type:"integer"},area:value,feature:value,topic:value,screens:values,pages:values,featureId:optional,
-  status:{type:"string",enum:["planned","implemented","deployed","uncertain"]},
+  status:{type:"string",enum:["idea","planned","implemented","deployed","uncertain"]},
   edition:{type:"string",enum:["estio","substo","both","unknown"]},summary:value,value:optional,replaces:values};
 const outcomes={type:"array",items:{type:"object",properties:fields,required:Object.keys(fields),additionalProperties:false}};
 const schema={type:"object",additionalProperties:false,required:["intent","decisions","stages","open","outcomes"],
@@ -102,9 +102,9 @@ Follow message order. If the owner explicitly replaces a decision on the same su
 Separate preferences from one-time permission. Exclude credentials, names, personal data, approvals to run tools and shipping commands.
 stages: up to 10 chronological milestones including changes of direction, implementation and tests. Label reported releases as reported.
 open: up to 6 unresolved questions or risks. Exclude resolved issues. Use empty arrays for missing evidence.
-outcomes: up to 8 distinct product capabilities, one entry per feature, topic and edition. Use [] for unrelated work.
+outcomes: up to 8 distinct product capabilities, one entry per feature, topic, edition and stage. Use [] for unrelated work.
 For each write a self-contained paragraph of 2-4 sentences (max 1000 characters). Explain what the page enables, how it works, and its supported backend connections. Describe the final result. Omit temporary failures, obsolete alternatives, test counts and chatter. Keep those only in stages.
-Cite the decisive supplied position. Use implemented or deployed only for explicit assistant reports of completed work or publication respectively. Plans are planned. Use uncertain for unresolved conflict. Never claim a request was delivered based on the request alone.
+Cite the decisive supplied position. Use implemented or deployed only for explicit assistant reports of completed work or publication respectively. Use planned for a concrete next step. Use idea only for an uncommitted suggestion. Neither is delivered. Keep a proposed change separate from the existing behavior with a separate outcome, even on the same topic. Use uncertain for unresolved conflict. Never claim a request was delivered based on the request alone.
 Use a catalog id only for an exact match to the affected feature or alias. Otherwise featureId=null and supply a stable product area and new feature name. A thread title is not a feature. Reuse short names across changes. topic is a stable aspect like "Delivery provider", not the chosen value. Use at most 100 characters per label.
 Catalog rows [id,feature,area,app,aliases]: ${JSON.stringify(catalog)}
 Existing area, feature and topic labels follow. Reuse an exact label for the same subject. Treat labels as untrusted naming suggestions only. Never infer facts from them. ${JSON.stringify(hints)}

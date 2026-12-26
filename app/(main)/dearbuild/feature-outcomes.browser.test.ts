@@ -149,3 +149,33 @@ test("A confirmed feature keeps its permanent ID across a rename and isolates ea
   await selected.getByText("Prompt the owner to keep both records.").waitFor();
   assert.equal(await search.inputValue(),"");
 });
+
+for(const width of [390,1440]) test("Product separates current behavior from plans and ideas at "+width,async t=>{
+  const rows=[
+    base,
+    {...base,threadId:randomUUID(),outcomes:[{...outcome,status:"planned",value:"Comet",summary:"Plan to try Comet."}]},
+    {...base,threadId:randomUUID(),outcomes:[{...outcome,status:"idea",value:"Nova",summary:"Consider Nova later."}]}
+  ];
+  const {page}=await open(t,{width,ownerDashboard:true,network:async route=>{
+    const url=new URL(route.request().url());
+    const input=route.request().postDataJSON();
+    if(url.pathname==="/api/build") return route.fulfill({json:{mode:"lookup-only",products:[]}});
+    if(url.pathname==="/api/build/owner-panels") return route.fulfill({json:{mode:"lookup-only",app:null,view:"home",attention:group,blockers:group}});
+    if(input.action==="list") return route.fulfill({json:{online:true,models:["gpt-6.2-sol"],routes:["sol-medium"],threads:[],thread:null}});
+    assert.equal(input.command.kind,"recall");
+    return route.fulfill({json:rows});
+  }});
+  await page.getByRole("button",{name:"Product",exact:true}).click();
+  await page.getByRole("searchbox").fill("Receipt");
+  const section=page.getByRole("region",{name:"Feature outcomes"});
+  await section.getByText(current).waitFor();
+  assert.equal(await section.getByRole("heading",{name:"Platform → Receipt delivery"}).count(),1);
+  for(const [name,expected] of [["Ideas","Consider Nova later."],["Next","Plan to try Comet."],["Current",current]]){
+    const button=section.getByRole("button",{name:name+" · 1"});
+    await button.press("Enter");
+    await section.getByText(expected).waitFor();
+    assert.equal(await button.getAttribute("aria-pressed"),"true");
+    assert.equal(await section.getByText(current).count(),name==="Current"?1:0);
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  }
+});

@@ -715,7 +715,7 @@ export function OwnerChat({ selectLibraryProduct, findKnowledge, attentionHost, 
     returnProduct();
     refreshProducts();
   } : undefined;
-  const changes = session.snapshot && (session.snapshot.changes || (linked && session.snapshot.routes)) && <RecentChanges title={changeHeading}
+  const changes = session.snapshot && (session.snapshot.changes || (linked && session.snapshot.routes)) && <RecentChanges title={changeHeading} products={products} openProduct={openProduct}
     key={linked ? JSON.stringify([linked.app, linked.product.id, linked.product.revision]) : app ?? "all"}
     product={linked?.product} refreshProduct={refreshLink} app={linked?.app ?? app ?? null} releaseNotice={linked ? undefined : session.releaseNotice}
     snapshot={session.snapshot} read={session.request} refresh={()=>void session.refresh()} busy={!!session.busy}

@@ -139,6 +139,7 @@ test("track outside work, verify receipt, save a blocker and draft a separate Re
   const click=(name:string)=>phone.getByRole("button",{name,exact:true}).click();
   await click("Work");
   await phone.getByRole("button").filter({hasText:"Review navigation"}).click();
+  await phone.getByText(/This older summary has no feature outcomes yet/).waitFor();
   await click("Find related decisions in Product");
   const search=phone.getByRole("searchbox",{name:"Name, alias or subject link"});
   const found=phone.getByRole("region",{name:"Thread knowledge"});

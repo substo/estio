@@ -19,6 +19,8 @@ export function ThreadKnowledge({item,busy,retry,newer,findKnowledge}:{findKnowl
     </div>
     {k && <>
       {stale && <p className="text-sm text-form-notice">Earlier summary through run {k.runs}. Check for recent changes.</p>}
+      {k.outcomes===undefined && !live && !stale && !processing && !failed &&
+        <p className="text-sm text-form-muted">This older summary has no feature outcomes yet. Check Work → Settled thread history for analysis progress and controls.</p>}
       {outcomes.length>0 && <div className={card}>
         <h3 className="font-semibold">Outcomes from this thread</h3>
         <p className="text-sm text-form-muted">Product combines these reports with later changes from related threads.</p>
