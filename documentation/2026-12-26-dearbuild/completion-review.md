@@ -2,13 +2,29 @@
 
 The signed-in checks used the deployed release `6efdab00f`. The new code has separate Chrome checks in an isolated environment. The tests use disposable data, simulated sign-in and controlled replies from external services. They do not prove a live model response or an actual deployment.
 
-## Signed-in release
+## Signed-in checks on d0bafd178
+
+The release passed both health samples. The context migration ran once. Work showed the new release and no active context key. The Mac relay switched after a quiet interval and a successful version and queue check. Settings confirmed the existing task access.
+
+I enabled **Analyze settled threads** once in Work. DearBuild updated an older summary automatically. Work kept the thread settled. The original ten decisions became seven reported outcomes in Work and six consolidated topics in Product. The current policy took precedence over an earlier one. A provider search found three matching topics. **Pages & backend** showed the page, mail module and database table.
+
+I sent one **Ask only** question without suggesting either provider. The answer identified both providers, their roles, the source thread, message number and the same three paths. I reopened the saved answer in a second browser tab. This checks recall. It does not test email delivery.
+
+I selected a Library region and a confirmed feature. DearBuild prepared a reviewer-reported draft with the selected feature in Review plan. I sent no plan and saved no Library comment. During analysis the Mac could miss a heartbeat. **Check connection** restored the controls.
+
+## Follow-up verification in isolation
+
+Work preserves the selected Product revision when a release includes a linked edit. Product, the next question and a separate project client can read reports about published edits. The server checks up to 128 recent successful edits for the same owner, project, edition and current feature revision. It withholds reports after rollback or loss of access. These reports cannot approve decisions.
+
+A phone regression test reproduced the missed heartbeat. The page now checks again while a current analysis claim explains the delay. It retains the draft and keeps sending disabled until the Mac returns. The test also checks the offline state after that claim ends.
+
+## Earlier baseline on 6efdab00f
 
 I opened Work and followed Latest release. Product search returned four older excerpts for the provider query. The account approval summary still lacked a combined feature outcome. Settled thread history was off with four updates pending. App architecture traced the access pages through mail and policy code to requests and users. Those paths establish code relationships only.
 
 I checked the Ask only, Review plan and Autonomous controls with an unsent draft. Home opened the Library picker. Whole page and Use selected target returned a reviewer-reported Estio draft in Review plan with Astra high. I sent no request. No rule, account, thread or permission changed.
 
-## Candidate and remaining acceptance
+## Original acceptance checklist before the signed-in checks
 
 | Workflow | Owner action and local result | Live proof still needed |
 | --- | --- | --- |
@@ -20,4 +36,4 @@ I checked the Ask only, Review plan and Autonomous controls with an unsent draft
 | Learning from changes | Expand a release in **Work → Recent changes**. Check its linked Product revision and current decisions. **Recheck evidence** removes an obsolete Library sample. Access loss closes the workspace. | Provide a signed measurement for the serving release. The automated behavior comparison covers repeated Library imports. Other features require their own checks. |
 | [Independent projects](project-reader.md) | Register two repositories in the private console. Pair a read-only reader and revoke it. New and repeated reads both fail after revocation. | Verify another physical device and a second real coding client with an authorized repository. |
 
-Keep automatic history analysis, key creation, live Library saves and production delivery under independent owner controls. No test inserts production knowledge. Older summaries remain visible as excerpts until DearBuild processes them.
+Keep history analysis, key creation, live Library saves and production delivery under independent owner controls. No test inserts production knowledge. Older summaries remain visible as excerpts until DearBuild processes them.

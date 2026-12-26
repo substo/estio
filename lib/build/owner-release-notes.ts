@@ -17,6 +17,14 @@ type Note = {
 // only. The server independently verifies when the commit reached a build.
 export const reviewedEdits: readonly Omit<Note, "buildId">[] = [
   {
+    revision: "c52de3ddc3881a5c34eae8caf47c087171e2d248",
+    app: "estio",
+    what: "Find published task reports in Product and Ask AI",
+    why: "A completed DearBuild edit could appear in Work but be missing from the next question.",
+    how: "Search Product or ask a question about a linked feature. The report includes the commit while it remains in the current release.",
+    checks: "Chrome checked the selected feature, a rollback, the next prompt and a separate read-only client.",
+  },
+  {
     revision: "1fd1930de04bab2028cbbe1daf2d93b1d7afda29",
     app: "estio",
     what: "Separate feature outcomes, next steps and ideas in Product",
