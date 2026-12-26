@@ -6,7 +6,7 @@ DearBuild helps a team explain a decision once. A later agent can find the goal,
 
 ## DearBuild knowledge workflow · 26 December 2026
 
-The [five acceptance checks](2026-12-26-dearbuild/feature-outcomes.md#acceptance-record) track feature assignment, current outcomes, architecture links, agent delivery and settled thread history. This is a local candidate. Production verification and owner activation remain open.
+The [five acceptance checks](2026-12-26-dearbuild/feature-outcomes.md#acceptance-record) track feature assignment, current outcomes, architecture links, agent delivery and settled thread history. Release `6efdab00f` reached production with historical analysis off. See the [seven owner workflows and remaining checks](2026-12-26-dearbuild/completion-review.md) for the next candidate.
 
 ## Release checkpoint · 24 December 2026
 
