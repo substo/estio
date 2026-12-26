@@ -17,7 +17,7 @@ const firstQuestion = "  How should we handle a repeated video URL?\nKeep the or
 let fixture: ReturnType<typeof prepareWorkspace> | undefined;
 after(async () => { await (await fixture)?.browser.close(); });
 
-async function openChat(t: TestContext, width: number, navigation = false) {
+async function openChat(t: TestContext, width: number, navigation = false, delayedWork = false) {
   const { browser, css, js } = await (fixture ??= prepareWorkspace({
     launch: { channel: "chrome", args: ["--disable-background-networking"] },
     contents: `
@@ -34,7 +34,7 @@ async function openChat(t: TestContext, width: number, navigation = false) {
         const [product, setProduct] = useState(${JSON.stringify(product)});
         return <FormScope>
           <nav aria-label="Workspace">
-            {[["home", "Home"], ["chats", "Chats"], ["settings", "Settings"]].map(([value, name]) =>
+            {[["home", "Home"], ...(navigate ? [["work", "Work"]] : []), ["chats", "Chats"], ["settings", "Settings"]].map(([value, name]) =>
               <button key={value} onClick={() => setView(value)}>{name}</button>)}
             <label>Workspace edition <select value={app ?? ""} onChange={event => setApp(event.target.value || undefined)}>
               <option value="">All</option><option value="estio">Estio</option><option value="substo">Substo</option>
@@ -49,11 +49,12 @@ async function openChat(t: TestContext, width: number, navigation = false) {
       );
     `,
   }));
-  const context = await browser.newContext({ viewport: { width, height: 844 }, isMobile: width === 390, serviceWorkers: "block" });
+  const context = await browser.newContext({ viewport: { width, height: width === 1280 ? 800 : 844 }, isMobile: width === 390, serviceWorkers: "block" });
   const page = await context.newPage();
   const errors: string[] = [];
   const requests: Route[] = [];
   const events = new EventEmitter();
+  const work = new Promise<Route>(resolve => events.once("work", resolve));
   t.after(async () => {
     await context.close();
     assert.deepEqual(errors, []);
@@ -76,6 +77,10 @@ async function openChat(t: TestContext, width: number, navigation = false) {
       }
       case origin + "/api/build/owner-panels?view=work&app=estio": {
         assert.equal(route.request().method(), "GET");
+        if (delayedWork) {
+          events.emit("work", route);
+          return;
+        }
         const empty = { items: [], more: false };
         return route.fulfill({ json: { mode: "lookup-only", view: "work", app: "estio",
           attention: empty, progress: empty, blockers: empty, results: empty } });
@@ -115,7 +120,7 @@ async function openChat(t: TestContext, width: number, navigation = false) {
     };
   }
   const button = (name: string | RegExp) => page.getByRole("button", { name, exact: typeof name === "string" });
-  return { page, button, next, count: () => requests.length };
+  return { page, button, next, work, count: () => requests.length };
 }
 
 function snapshot(send?: Send, turns: Turn[] = [], online = true): ChatSnapshot {
@@ -666,14 +671,30 @@ const releaseRow = {
   what: "Updated search", why: "Find results", how: "Filter results", checks: "Checked search",
 } as const;
 
-for (const width of [390, 1440]) test(`Latest release opens Work and keeps the Home draft at ${width}px`, async t => {
-  const { page, button, next, count } = await openChat(t, width, true);
-  await (await next("list")).send({ ...snapshot(), routes: [], releaseHistoryPartial: true, changes: [
-    { ...releaseRow, app: "platform", publishedIn: "b".repeat(40) },
-    { ...releaseRow, publishedIn: "c".repeat(40) },
-    { ...releaseRow, app: "substo" },
-    { ...releaseRow, app: "substo", state: "requested" },
-  ] });
+const workRows = Array.from({ length: 16 }, (_, index) => ({
+  title: "Delayed task " + (index + 1), updatedAt: new Date(timestamp).toISOString(),
+  outcome: "Synthetic work", acceptance: ["Checked synthetic work"],
+}));
+
+async function sendWork(route: Route) {
+  const lane = (status: string) => ({
+    items: workRows.map(row => ({ ...row, status, title: row.title + " " + status })), more: false,
+  });
+  await route.fulfill({ json: { mode: "lookup-only", view: "work", app: "estio",
+    attention: lane("review"), progress: lane("working"), blockers: lane("external-blocked"),
+    results: lane("done") } });
+}
+
+const releaseSnapshot = () => ({ ...snapshot(), routes: [], releaseHistoryPartial: true, changes: [
+  { ...releaseRow, app: "platform" as const, publishedIn: "b".repeat(40) },
+  { ...releaseRow, publishedIn: "c".repeat(40) },
+  { ...releaseRow, app: "substo" as const },
+  { ...releaseRow, app: "substo" as const, state: "requested" as const },
+] });
+
+for (const width of [390, 1280]) test(`Latest release stays visible after delayed Work rows at ${width}px`, async t => {
+  const { page, button, next, work, count } = await openChat(t, width, true, true);
+  await (await next("list")).send(releaseSnapshot());
   const latest = button("Latest release");
   await latest.waitFor();
   const edition = page.getByLabel("Workspace edition");
@@ -686,12 +707,49 @@ for (const width of [390, 1440]) test(`Latest release opens Work and keeps the H
   await latest.press("Enter");
   const heading = page.getByRole("heading", { name: "Recent changes" });
   await heading.waitFor();
-  assert.ok(await heading.evaluate(h => h === document.activeElement && h.getBoundingClientRect().top < innerHeight));
-  assert.equal(await page.locator("summary").count(), 1);
+  assert.ok(await heading.evaluate(h => h === document.activeElement));
+  await sendWork(await work);
+  await page.getByText("Delayed task 16 done", { exact: true }).first().waitFor();
+  assert.ok(await page.evaluate(() => document.documentElement.scrollHeight > 3 * innerHeight));
+  const release = page.getByRole("region", { name: "Recent changes" }).locator("summary");
+  assert.equal(await release.count(), 1);
+  await release.getByText(releaseRow.what, { exact: true }).waitFor();
+  for (const target of [heading, release]) {
+    const rect = await target.evaluate(node => ({ top: node.getBoundingClientRect().top,
+      bottom: node.getBoundingClientRect().bottom, height: innerHeight }));
+    assert.ok(rect.top >= 0 && rect.bottom <= rect.height, JSON.stringify(rect));
+  }
+  assert.ok(await heading.evaluate(h => h === document.activeElement));
   await button("Home").click();
   assert.equal(await question.inputValue(), firstQuestion);
   assert.equal(await edition.inputValue(), "estio");
   assert.equal(count(), 1);
+});
+
+for (const action of ["scroll", "leave Work", "ordinary Work"]) test(`Delayed Work rows respect ${action}`, async t => {
+  const { page, button, next, work } = await openChat(t, 390, true, true);
+  await (await next("list")).send(releaseSnapshot());
+  await page.getByLabel("Workspace edition").selectOption("estio");
+  const heading = page.getByRole("heading", { name: "Recent changes" });
+  await button(action === "ordinary Work" ? "Work" : "Latest release").press("Enter");
+  await heading.waitFor();
+  const pending = await work;
+  if (action === "leave Work") {
+    await button("Home").click();
+    await sendWork(pending);
+    await button("Latest release").waitFor();
+    assert.equal(await heading.count(), 0);
+    assert.ok(await button("Home").evaluate(b => b === document.activeElement));
+    return;
+  }
+  if (action === "scroll") {
+    await page.keyboard.press("Control+Home");
+    await page.waitForFunction(() => window.scrollY === 0, undefined, { polling: 20 });
+  }
+  await sendWork(pending);
+  await page.getByText("Delayed task 16 done", { exact: true }).first().waitFor();
+  assert.ok(await heading.evaluate(h => h.getBoundingClientRect().top >= innerHeight));
+  assert.equal(await heading.evaluate(h => h === document.activeElement), action === "scroll");
 });
 
 test("Latest release checks a full summary in the selected edition and hides failed reads", async t => {

@@ -111,13 +111,46 @@ export function OwnerChat({ libraryWork, selectLibraryProduct, findKnowledge, at
   const [homeThread, setHomeThread] = useState<string>();
   const changeOpener = useRef<HTMLElement | null>(null);
   const changeHeading = useRef<HTMLHeadingElement>(null);
+  const workView = useRef<HTMLDivElement>(null);
   const jumpToChanges = useRef(false);
   useEffect(() => {
-    if (view === "work" && jumpToChanges.current) {
-      jumpToChanges.current = false;
-      changeHeading.current?.focus();
+    const work = workView.current;
+    if (!work || !visible || view !== "work" || !jumpToChanges.current) return;
+    jumpToChanges.current = false;
+
+    const listeners = new AbortController();
+    const { signal } = listeners;
+    let focused = false;
+    function alignHeading() {
+      const heading = changeHeading.current;
+      if (!heading || !heading.getClientRects().length) return;
+      if (!focused) {
+        focused = true;
+        heading.focus({ preventScroll: true });
+      }
+      if (document.activeElement === heading) {
+        heading.scrollIntoView({ block: "start", behavior: "instant" });
+      }
     }
-  }, [view]);
+    const observer = new ResizeObserver(alignHeading);
+    function stop() {
+      observer.disconnect();
+      listeners.abort();
+    }
+    alignHeading();
+    // Work and release history can finish loading separately.
+    observer.observe(work);
+    window.addEventListener("focusin", event => {
+      if (event.target !== changeHeading.current) stop();
+    }, { signal });
+    for (const event of ["wheel", "pointerdown", "touchmove"] as const) {
+      window.addEventListener(event, stop, { capture: true, passive: true, signal });
+    }
+    window.addEventListener("keydown", event => {
+      if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(event.key)) stop();
+    }, { capture: true, signal });
+    return stop;
+  }, [app, view, visible]);
   const [picked, setPicked] = useState<{ chat: ChatSummary; scope?: OwnerChatProps["linked"] }>();
   const selection = picked?.scope === linked ? picked?.chat : undefined;
   const setSelection = (chat?: ChatSummary) => setPicked(chat && { chat, scope: linked });
@@ -762,7 +795,7 @@ export function OwnerChat({ libraryWork, selectLibraryProduct, findKnowledge, at
     const toolbar=<>{tasks.length>3 && session.snapshot?.changes &&
       <button className="underline" onClick={()=>changeHeading.current?.focus()}>Jump to recent changes</button>}
       {pages.controls}</>;
-    return <div className="space-y-4 [&:has([data-thread-detail])_.work-history]:hidden">
+    return <div ref={workView} className="space-y-4 [&:has([data-thread-detail])_.work-history]:hidden">
       {staleList}
       {navigate && choices.length>0 ? <TrackedThreads findKnowledge={findKnowledge} app={app} rows={rows} toolbar={toolbar}
         onSync={()=>{if(!session.busy) void session.refresh();}}
