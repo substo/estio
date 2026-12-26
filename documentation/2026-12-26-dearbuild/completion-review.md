@@ -1,5 +1,11 @@
 # DearBuild owner verification · 26 December 2026
 
+## Connected Mac on aa0ff4c49
+
+The owner connected the Mac through **Work → Context for new T3 chats**. The phone view showed the expiry and the revoke action. One fresh Estio project conversation made two requested lookups. Estio returned the relevant notification routing source. Substo returned unrelated results for a shared search word. This check proved that the client could read the source. It did not establish that every agent requests context automatically.
+
+The follow-up limits incidental single-word matches in multi-word T3 topics. The [owner preview](project-context.md#check-a-topic-without-a-model-request) used the same response as a connected MCP client in a 390-pixel Chrome test. The test compared exact text for two editions, checked a published edit and its rollback, and denied a revoked connection. Signed-in production acceptance of the follow-up remains separate.
+
 ## Signed-in checks on 603e93fac and 8047ba62f
 
 At 390 and 1280 pixels, the unselected Home shortcut question showed one published task. Its commit matched Work. The previous version also showed 16 unrelated outcomes. Product found the current routing topic when searching for a former provider. **Sources and history** showed the earlier and current combined choices and the source message.
@@ -51,7 +57,7 @@ I checked the Ask only, Review plan and Autonomous controls with an unsent draft
 | Workflow | Owner action and local result | Live proof still needed |
 | --- | --- | --- |
 | Product memory | In [Work → Settled thread history](feature-outcomes.md), the owner can start, pause and resume the scan. The recovery test read beyond 50 threads and prevented an older report from replacing a correction. | Passed on the owner account. See the scan and cited answer below the release notes. |
-| New T3 conversations | [Work → Context for new T3 chats](project-context.md) issues a revocable read-only key. A phone and an MCP client verified both editions and revoked access. | Register the project connection with a protected secret. Check one new conversation. A client must honor the project instructions. |
+| New T3 conversations | [Work → Context for new T3 chats](project-context.md) issues a revocable read-only key. A phone and an MCP client verified both editions and revoked access. | The project reader and one new conversation passed on the Mac. Check the corrected Substo result in Work after release. Clients must honor the project instructions. |
 | Product organization | Search Product. Compare **Current**, **Next**, **Ideas** and **Needs review**. Check sources and pages. Plans and suggestions cannot displace delivered behavior. | Multi-topic lookup and the cited replacement label passed on phone and desktop. |
 | [Library feedback](library-plan-feedback.md) | Pick a control, region or page. Attach a confirmed feature and revision to the review draft. The original draft remains separate. | Region and control drafts passed. Persistent saves, sharing and delivery to an existing discussion require separate authorization and infrastructure. |
 | Delivery | In Autonomous mode, the isolated phone journey verified the optional branch push, review stop, failure recovery and later settlement. A competing publication blocked duplicate delivery. | Run a separately authorized task through release and settlement. Production approval remains separate. |

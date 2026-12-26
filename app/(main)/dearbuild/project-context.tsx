@@ -1,10 +1,55 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
-import {contextAction,contextKeyPrefix,contextUrl,contextView} from "@/lib/build/context-api";
+import {z} from "zod";
+import {contextAction,contextKeyPrefix,contextUrl,contextView,contextTopic,contextPreview} from "@/lib/build/context-api";
 import {useBuildRequests} from "./access-boundary";
 
 function hex(bytes:Uint8Array){
   return Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join("");
+}
+
+type Preview=ReturnType<typeof contextPreview.parse>["preview"];
+const source=z.object({title:z.string(),position:z.number(),partial:z.boolean()});
+const lineSchema=z.union([
+  z.object({feature:z.string(),topic:z.string(),status:z.string(),paragraphs:z.array(z.string()),sources:z.array(source)}),
+  source.extend({text:z.string()}),
+  z.object({feature:z.string(),what:z.string(),commit:z.string()}),
+  z.object({scopes:z.array(z.object({app:z.string(),accepted:z.array(z.object({text:z.string()}))}))}),
+]);
+
+// Show only whole entries from the actual response. Keep warnings, paths
+// and full citations in the unmodified text below the readable summary.
+function readableLine(line:string){
+  if(!line.startsWith("{")) return [];
+  try{
+    const item=lineSchema.parse(JSON.parse(line));
+    const cite=(c:z.infer<typeof source>)=>c.title+" · Message #"+c.position+(c.partial?" · Partial":"");
+    if("scopes" in item) return item.scopes.flatMap(scope=>scope.accepted.map(rule=>({
+      label:"Approved guidance · "+scope.app,paragraphs:[rule.text],sources:[] as string[],
+    })));
+    if("commit" in item) return [{label:item.feature+" · Published edit",paragraphs:[item.what],sources:[item.commit.slice(0,9)]}];
+    if("text" in item) return [{label:"Earlier excerpt",paragraphs:[item.text],sources:[cite(item)]}];
+    return [{label:item.feature+" · "+item.topic+" · "+item.status,paragraphs:item.paragraphs,sources:item.sources.map(cite)}];
+  }catch{return [];}
+}
+
+function PreviewResult({preview}:{preview:Preview}){
+  const entries=preview.text.split("\n").flatMap(readableLine);
+  return <section aria-label="Context preview" className="space-y-2 break-words">
+    <strong>{preview.app==="estio"?"Estio":"Substo"} · {preview.topic}</strong>
+    <p>{preview.subject?"Product match · "+preview.subject:"No confirmed product match."}</p>
+    {!preview.hasHistory && <p>No matching history for this edition. A report can mention both editions and still be private to one.</p>}
+    {preview.hasHistory && <p>Reported history can be incomplete. Check the full response for warnings and guidance.</p>}
+    {entries.map((item,i)=><div key={i} className="space-y-1 border-t border-form-line pt-2">
+      <strong>{item.label}</strong>
+      {item.paragraphs.map((paragraph,j)=><p key={j}>{paragraph}</p>)}
+      {item.sources.map((citation,j)=><p key={j} className="text-xs">{citation}</p>)}
+    </div>)}
+    <details>
+      <summary className="cursor-pointer py-2">Full response for T3</summary>
+      <pre className="whitespace-pre-wrap break-all text-xs">{preview.text}</pre>
+    </details>
+  </section>;
 }
 
 export function ProjectContext(){
@@ -12,11 +57,27 @@ export function ProjectContext(){
   const [view,setView]=useState<ReturnType<typeof contextView.parse>>();
   const [message,setMessage]=useState("");
   const [busy,setBusy]=useState(false);
+  const [app,setApp]=useState<"estio"|"substo">("estio");
+  const [topic,setTopic]=useState("");
+  const [preview,setPreview]=useState<Preview>();
+  const panel=useRef<HTMLDetailsElement>(null);
   const current=useRef<AbortController|null>(null);
   useEffect(()=>()=>{current.current?.abort();current.current=null;},[]);
 
-  async function send(kind:"status"|"enable"|"revoke"|"pair-mac"){
+  useEffect(()=>{
+    if(!preview || !view?.expires) return;
+    const timeout=setTimeout(()=>{setPreview(undefined);setMessage("Preview expired. Check again for current results.");},Math.min(300000,Math.max(0,Date.parse(view.expires)-Date.now())));
+    return ()=>clearTimeout(timeout);
+  },[preview,view?.expires]);
+
+  async function send(kind:"preview"|"status"|"enable"|"revoke"|"pair-mac"){
     if(current.current || isDenied()) return;
+    setPreview(undefined);
+    const input={app,topic:topic.trim()};
+    if(kind==="preview" && !contextTopic.safeParse(input).success){
+      setMessage("Enter a short topic without links, personal information or credentials.");
+      return;
+    }
     const c=new AbortController();
     current.current=c;
     setBusy(true);
@@ -32,7 +93,7 @@ export function ProjectContext(){
         digest=hex(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(key))));
       }
       if(c.signal.aborted || isDenied()) return;
-      const command=kind==="status"?{kind}:{kind,revision:view?.revision,...(digest?{digest}:{})};
+      const command=kind==="status"?{kind}:{kind,revision:view?.revision,...(digest?{digest}:{}),...(kind==="preview"?{input}:{})};
       sent=true;
       const result=await fetch("/api/build/owner-chat",{method:"POST",mode:"same-origin",redirect:"error",cache:"no-store",
         signal:AbortSignal.any([c.signal,AbortSignal.timeout(12000)]),headers:{"Content-Type":"application/json"},
@@ -44,8 +105,19 @@ export function ProjectContext(){
         return;
       }
       if(!result.ok) throw Error();
-      const state=contextView.parse(await result.json());
+      const body=await result.json();
       if(c.signal.aborted || isDenied()) return;
+      if(kind==="preview"){
+        const reply=contextPreview.parse(body);
+        if(reply.revision!==view?.revision || reply.preview.app!==app || reply.preview.topic!==input.topic ||
+          Date.parse(reply.expires)<=Date.now()) throw Error();
+        if(panel.current?.open){
+          setPreview(reply.preview);
+          setMessage("Preview ready for "+(app==="estio"?"Estio":"Substo")+".");
+        }
+        return;
+      }
+      const state=contextView.parse(body);
       setView(state);
       if(kind==="pair-mac") setMessage("Read access enabled. Check for a dearbuild_context lookup in a new Estio chat in T3.");
       if(kind==="enable") setMessage("Key copied. Paste it into the secure T3 secret field only. Clear your clipboard after setup.");
@@ -60,7 +132,11 @@ export function ProjectContext(){
     }
   }
 
-  return <details className="min-w-0 text-sm" onToggle={e=>{if(e.target===e.currentTarget && e.currentTarget.open) void send("status");}}>
+  return <details ref={panel} className="min-w-0 text-sm" onToggle={e=>{
+    if(e.target!==e.currentTarget) return;
+    if(e.currentTarget.open) void send("status");
+    else {setPreview(undefined);setMessage("");}
+  }}>
     <summary className="cursor-pointer underline">Context for new T3 chats</summary>
     <div className="my-2 max-w-lg space-y-2 rounded-xl border border-form-line p-3">
       <p>Let agents in the Estio T3 project look up private outcomes, approved guidance and related work for both editions. This cannot start jobs or change records.</p>
@@ -70,6 +146,19 @@ export function ProjectContext(){
           onClick={()=>void send("pair-mac")}>Connect this Mac</button>
       </>}
       {view?.expires && <p>{view.mac==="paired"?"Mac access expires ":"Key expires "}{new Date(view.expires).toLocaleString()}</p>}
+      {view?.expires && <form className="space-y-2" onSubmit={e=>{e.preventDefault();void send("preview");}}>
+        <p>Check what a new T3 chat can read. This preview uses no AI and cannot confirm that a chat used the information.</p>
+        <div className="flex flex-wrap gap-2">
+          <select aria-label="Preview edition" className="rounded-lg bg-form-soft p-2" value={app} disabled={busy}
+            onChange={e=>{setPreview(undefined);setMessage("");setApp(e.target.value==="substo"?"substo":"estio");}}>
+            <option value="estio">Estio</option><option value="substo">Substo</option>
+          </select>
+          <input aria-label="Preview topic" placeholder="Feature or topic" maxLength={256} disabled={busy} value={topic}
+            className="min-w-0 flex-1 rounded-lg bg-form-soft p-2" onChange={e=>{setPreview(undefined);setMessage("");setTopic(e.target.value);}}/>
+          <button type="submit" className="rounded-full bg-form-soft px-3 py-2 font-medium" disabled={busy || topic.trim().length<3}>Preview context</button>
+        </div>
+        {preview && <PreviewResult preview={preview}/>}
+      </form>}
       {view && !view.expires && <details open={!view.mac}>
         <summary className="cursor-pointer py-2">Manual setup</summary>
         <p>Connect once in T3. Use a project-only MCP server named <strong>dearbuild</strong> with the following address.</p>

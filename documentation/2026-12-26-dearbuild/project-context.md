@@ -11,6 +11,16 @@ Full access lets DearBuild start T3 tasks. The reverse connection lets Estio pro
 
 If the Mac changes during setup, refresh the status before connecting. The status shows permission. Only a fresh lookup proves the client works. An existing grant must be revoked or expire before reconnecting.
 
+### Check a topic without a model request
+
+1. Open **Work → Context for new T3 chats** with an active grant.
+2. Select an edition. Enter a short subject such as **Notification routing**. Omit links and personal information.
+3. Select **Preview context**. Read the product match, approved guidance and reported history separately.
+4. Open **Full response for T3** to inspect exact text, warnings and citations.
+5. Change the edition and repeat the check. A source can describe both editions while its read permission covers only one.
+
+The owner preview uses the same server lookup as the project reader. It checks the current grant and never sends the question to a model. It does not test the Mac or confirm that an agent used the result. A new search can return different evidence after a release, rollback or source change. Refresh to detect access changes from another session. A displayed preview clears after five minutes or at grant expiry, whichever comes first.
+
 ### One-time installation
 
 Deploy the web change and the nullable reader column first. Follow the [Mac upgrade procedure](../2026-12-21-dearbuild/relay-rollout.md) under owner authorization. Use a single private Mac account and a trusted T3 project.

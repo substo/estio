@@ -1,18 +1,15 @@
 import {McpServer} from "@modelcontextprotocol/sdk/server/mcp.js";
 import {WebStandardStreamableHTTPServerTransport} from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import {z} from "zod";
-import {contextKeyPrefix} from "@/lib/build/context-api";
+import {contextKeyPrefix,contextTopic as topic} from "@/lib/build/context-api";
 import {projectContext} from "@/lib/build/context-store";
 import {readOwnerRequest} from "@/lib/build/owner-request";
-import {withhold} from "@/lib/build/briefing-safety";
 
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
 const headers={"Cache-Control":"private, no-store"};
 const tools="dearbuild_context";
 const keyPattern=new RegExp("^Bearer ("+contextKeyPrefix+"[0-9a-f]{64})$");
-const topic=z.object({app:z.enum(["estio","substo"]),topic:z.string().min(3).max(256)
-  .refine(value=>value.trim().length>=3 && !/[\u0000-\u001f]/u.test(value) && !withhold(value))}).strict();
 const allowed=z.object({method:z.enum(["initialize","notifications/initialized","ping","tools/list","tools/call"])}).passthrough();
 
 // Stateless HTTP MCP. A project token cannot claim a turn, register a job,

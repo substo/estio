@@ -3,7 +3,7 @@ import {createHash} from "node:crypto";
 import {Prisma} from "@prisma/client";
 import db from "../db";
 import {adminProject, BuildForbidden, projectIdOf, type BuildAdmin} from "./project-access";
-import {type ContextCommand,contextView} from "./context-api";
+import {type ContextCommand,contextPreview,contextView} from "./context-api";
 import {chatPolicy, ChatConflict, contextOwner, contextWorkNote} from "./owner-chat-store";
 import {knowledgeBrief} from "./thread-recall";
 import {publishedTasks} from "./published-task-memory";
@@ -41,6 +41,18 @@ export async function manageContext(command:ContextCommand, actor:BuildAdmin, re
       expires:row?.expires?.toISOString()??null,
     });
     let result=view(existing);
+    if(command.kind==="preview"){
+      if(!result.expires || result.revision!==command.revision) throw new ChatConflict();
+      const preview=await buildContext(tx,who,command.input);
+      await recheck();
+      if(chatPolicy()?.policy!==settings.policy) throw new BuildForbidden();
+      // The row is locked above. A grant can still expire while the lookup runs.
+      const [active]=await tx.$queryRaw<{ok:boolean}[]>`
+        SELECT expires>clock_timestamp() AS ok FROM "BuildContextGrant"
+        WHERE revision=${existing.revision}::uuid AND "projectId"=${project} AND "userId"=${who.userId}`;
+      if(!active?.ok) throw new ChatConflict();
+      return contextPreview.parse({...result,preview:{...command.input,...preview}});
+    }
     if(command.kind!=="status"){
       if(result.revision!==command.revision) throw new ChatConflict();
       if(command.kind!=="revoke" && result.expires) throw new ChatConflict();
@@ -64,6 +76,26 @@ export async function manageContext(command:ContextCommand, actor:BuildAdmin, re
   });
 }
 
+// Build the same bounded, redacted response for the connected reader and the
+// signed-in owner's preview. Neither path queues a model request.
+async function buildContext(tx:Prisma.TransactionClient,who:Awaited<ReturnType<typeof contextOwner>>,
+  input:Extract<ContextCommand,{kind:"preview"}>["input"]){
+  const {app,topic}=input;
+  const rules=await readContextRules(tx,app,topic);
+  const sources=await readRecall(tx,who,app);
+  const history=knowledgeBrief(sources,app,topic,"",null,4300,(id,pages,screens)=>outcomePaths(project,app,id,pages,screens),await publishedTasks(tx,who,app),"topic");
+  let guidance=rules.promptBlock;
+  if("subject" in rules) {
+    const work=await contextWorkNote(tx,who,rules.subject);
+    const sample=await currentLibraryCheck(app,rules.subject.id);
+    const checked=checkedBriefing(rules,sample);
+    const warning=checked?.oversize ? "The full release comparison did not fit. Review the evidence in DearBuild before edits.\n" : "";
+    guidance=work+warning+(checked?.evidence ?? rules.promptBlock);
+  }
+  return {text:[guidance,history||"No matching shareable thread outcomes. Keep existing constraints."].join("\n"),
+    subject:"subject" in rules?rules.subject.name:null,hasHistory:!!history};
+}
+
 // Each MCP request has to prove an active, unexpired grant. A membership
 // replacement or account change invalidates the original grant permanently.
 export async function projectContext(key:string, input?:{app:"estio"|"substo";topic:string}){
@@ -79,19 +111,7 @@ export async function projectContext(key:string, input?:{app:"estio"|"substo";to
     if(!who || who.ownerVersion!==row.ownerVersion || who.accountVersion!==row.accountVersion) throw new BuildForbidden();
     let result="";
     if(input){
-      const {app,topic}=input;
-      const rules=await readContextRules(tx,app,topic);
-      const sources=await readRecall(tx,who,app);
-      const history=knowledgeBrief(sources,app,topic,"",null,4300,(id,pages,screens)=>outcomePaths(project,app,id,pages,screens),await publishedTasks(tx,who,app),"topic");
-      let guidance=rules.promptBlock;
-      if("subject" in rules) {
-        const work=await contextWorkNote(tx,who,rules.subject);
-        const sample=await currentLibraryCheck(app,rules.subject.id);
-        const checked=checkedBriefing(rules,sample);
-        const warning=checked?.oversize ? "The full release comparison did not fit. Review the evidence in DearBuild before edits.\n" : "";
-        guidance=work+warning+(checked?.evidence ?? rules.promptBlock);
-      }
-      result=[guidance,history||"No matching shareable thread outcomes. Keep existing constraints."].join("\n");
+      result=(await buildContext(tx,who,input)).text;
     }
     // A revocation racing the search aborts the repeatable-read transaction.
     const [current]=await tx.$queryRaw`
