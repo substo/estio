@@ -105,5 +105,5 @@ export async function routingOwner(t: TestContext, bin: string) {
     for (let i = 0; i < f.probes.length; i += pair.length)
       assert.deepEqual(f.probes.slice(i, i + pair.length), pair);
   }
-  return { entry, dispatch, issue, correct, uncertain, snapshot, setAccess, probes: f.probes, verifyProbes, search };
+  return { db, run, event, receipt, second, entry, dispatch, issue, correct, uncertain, snapshot, setAccess, probes: f.probes, verifyProbes, search };
 }

@@ -2,6 +2,7 @@
 
 import { useMemo, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { FormButton } from "@/components/form";
+import type { LookupProduct } from "./owner-lookup-read";
 import type { ReviewNoteFeatures } from "@/lib/build/review-note-features-api";
 import { routingOffer, describeClarification, routingClarification, type RoutingClarification, type PlanningOffer } from "@/lib/build/routing-clarification-api";
 import { describeRoutingPreview, routingPreviewFor, routingPreviewRequest, type OwnerRoutingPreview, type RoutingPreviewRequest } from "@/lib/build/routing-owner-preview-api";
@@ -312,7 +313,10 @@ export function useCommentDelivery({ eventId, session, filing, visible, comparis
     attempts: () => void run("attempts"), refresh: () => void run("delivery"), preview: () => void run("preview"), choose: (choice: string) => void run("preview", choice) };
 }
 
-export function CommentDelivery({ delivery, comparison, draftPlan }: {
+type FilingCatalog = {products:LookupProduct[];canReview:boolean};
+
+export function CommentDelivery({ delivery, comparison, draftPlan, catalog }: {
+  catalog?: FilingCatalog;
   draftPlan?: (offer:PlanningOffer)=>void;
   delivery: ReturnType<typeof useCommentDelivery>;
   comparison?: ReviewNoteFeatures;
@@ -345,7 +349,7 @@ export function CommentDelivery({ delivery, comparison, draftPlan }: {
         {check.state === "loading" && <p>Checking delivery…</p>}
         {check.state === "previewing" && <p>Checking routing advice…</p>}
         {check.state === "changed" && <p>Refresh delivery to check the latest assignment and delivery evidence.</p>}
-        {check.state === "ready" && <DeliveryResult status={check.data} comparison={comparison} advice={check.advice} pendingWait={clarification?.advice==="deferred"} />}
+        {check.state === "ready" && <DeliveryResult catalog={catalog} status={check.data} comparison={comparison} advice={check.advice} pendingWait={clarification?.advice==="deferred"} />}
         {clarification && clarification.advice !== "outcome" && <div>
           {"purpose" in clarification && <>
             <p className="font-medium">Selected purpose</p>
@@ -423,15 +427,21 @@ export function CommentDelivery({ delivery, comparison, draftPlan }: {
 
 const disposition = { idea: "Idea", request: "Request", undecided: "Undecided" };
 
-function DeliveryResult({ status, comparison, advice, pendingWait }: {
+function DeliveryResult({ status, comparison, advice, pendingWait, catalog }: {
+  catalog?: FilingCatalog;
   pendingWait: boolean;
   status: RoutingStatus; comparison?: ReviewNoteFeatures; advice?: OwnerRoutingPreview["advice"];
 }) {
   const { current } = status;
   const target = current?.target;
-  const feature = target?.comparison === "matched" && comparison?.eventId === status.eventId && !comparison.partial
-    ? comparison.candidates.find(candidate => candidate.id === target.id && candidate.revision === target.revision)
-    : undefined;
+  // Lookup owners see the Estio catalog, not the workspace comparison panel.
+  // Never borrow a name from a later revision or another edition.
+  const feature = target?.comparison !== "matched" ? undefined : catalog
+    ? catalog.products.find(item => item.kind === "feature" && item.app !== "substo" &&
+        item.id === target.id && item.revision === target.revision)
+    : comparison?.eventId === status.eventId && !comparison.partial
+      ? comparison.candidates.find(candidate => candidate.id === target.id && candidate.revision === target.revision)
+      : undefined;
   return <dl className="space-y-2">
     <div>
       <dt className="font-medium">Current assignment at last check</dt>
@@ -439,10 +449,11 @@ function DeliveryResult({ status, comparison, advice, pendingWait }: {
         {current ? <>
           <p>Change {current.revision} · {disposition[current.disposition]}</p>
           {target ? <>
-            <p>{feature?.name ?? target.id} · Product revision {target.revision}</p>
+            <p>{feature?.name ?? (catalog ? "Previously recorded feature" : target.id)} · Product revision {target.revision}</p>
             {target.comparison !== "matched" && <p>Review the filing. {target.comparison === "stale"
               ? "The feature comparison changed." : "DearBuild couldn’t verify the feature comparison."}</p>}
-            {target.comparison === "matched" && !feature && <p>Use Compare features to check the feature name.</p>}
+            {target.comparison === "matched" && !feature && (!catalog || catalog.canReview) &&
+              <p>Use {catalog ? "Review filing" : "Compare features"} to check the feature name.</p>}
           </> : <p>Unfiled · Assignment removed</p>}
         </> : <p>Unfiled · No changes yet</p>}
       </dd>

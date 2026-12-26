@@ -69,7 +69,7 @@ export function describeRoutingDelivery({ delivery }: Pick<RoutingStatus, "deliv
     ? `This result applies only to earlier classification ${delivery.classificationRevision}.`
     : `This result applies to classification ${delivery.classificationRevision}.`;
   switch (delivery.state) {
-    case "possible-send": return subject + " The note may have been sent. Check delivery before any retry.";
+    case "possible-send": return subject + " A reference may have been sent. Check delivery before any retry.";
     case "verified-rejection": return subject + " The destination rejected this attempt. A retry needs a separate decision.";
     case "confirmed": return subject + " Delivery was confirmed. This does not approve work.";
   }

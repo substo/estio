@@ -14,6 +14,16 @@ The [optional status request](../../lib/build/routing-owner-status-api.ts) accep
 
 The browser receives no discussion ID, worker ID, proof, receipt identifier or message text. No new roles or tables are necessary. Check read permission for the two recorded timestamps before enabling the pilot. The [phone journey](../../app/%28main%29/dearbuild/delivery-history.browser.test.ts) uses 21 local attempts and a confirmation after removal. It checks access loss and verifies that the view changes no data.
 
+## Receipt recovery across visits
+
+1. Open **Saved comments**. Select the **Library page** original and choose **Check delivery**.
+2. Check the current filing. A matching Estio or shared feature must have the same ID and revision. If DearBuild cannot confirm the name, it shows **Previously recorded feature**. Use **Review filing** when available.
+3. If the connection failed after confirmation, reopen the original and select **Check delivery**. Choose **Find receipt**, then **Show delivery history**. Check the filing change number before you act.
+
+On 27 December 2026, the [phone and desktop test](../../app/%28main%29/dearbuild/routing-receipt.browser.test.ts) dropped the response after the receiver queued one reference for **Import video**. On a second phone visit, the owner corrected the filing to **Search sources**. Desktop recovered the receipt for change 1. Change 2 remained current. No second reference or job appeared. An outdated revision and a Substo record could not supply a name.
+
+All 69 focused checks passed with zero skips. Scoped strict TypeScript passed. Chrome used simulated sign-in, two test discussions, the application handlers and an isolated PostgreSQL receiver. No live discussion received a reference. A production receiver still needs to check the prior run and record the reference atomically. Ordinary T3 chat sends lack that guarantee.
+
 ## Server conditions
 
 Apply the additive 20261221160000_dearbuild_routing_dispatch migration with the release. Preserve the binding table in every backup with the inbox, attempts and receipts. The immutable row stores digests, a public-key fingerprint and an expiry. It holds no message, session, raw discussion ID or reusable permission. A previous client can still read its attempt rows. Do not mix writers. An older client cannot validate a new signed receipt. Close the switch before rollback. Keep the table and restore with delivery closed until the complete signed history and grants are reconciled.

@@ -402,7 +402,7 @@ export function OwnerLookupView({ initial, atlas, libraryLinks, pilotSetup, prod
           {catalog.savedComments && mapReady && review &&
             <LocateHost.Provider value={connect}><div hidden={app === "substo"}>{review}</div></LocateHost.Provider>}
           {catalog.savedComments && mapReady && app !== "substo" &&
-            <SavedComments historyOnly visible={mapVisible} discussTarget={!!chatAccess?.snapshot.routes}
+            <SavedComments historyOnly products={products} visible={mapVisible} discussTarget={!!chatAccess?.snapshot.routes}
               work={catalog.commentFiling && chatAccess?.snapshot.routes ? {
                 access: chatAccess, products,
                 findPlan: catalog.conditionalRouting && catalog.commentRouting
