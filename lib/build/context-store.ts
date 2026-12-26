@@ -1,0 +1,81 @@
+import "server-only";
+import {createHash} from "node:crypto";
+import {Prisma} from "@prisma/client";
+import db from "../db";
+import {adminProject, BuildForbidden, projectIdOf, type BuildAdmin} from "./project-access";
+import {type ContextCommand,contextView} from "./context-api";
+import {chatPolicy, ChatConflict, contextOwner} from "./owner-chat-store";
+import {knowledgeBrief} from "./thread-recall";
+import {readRecall} from "./tracked-store";
+import {outcomePaths} from "./architecture";
+import {readContextRules} from "./subject-briefing";
+
+const project="estio-pilot";
+const hash=(text:string)=>createHash("sha256").update(text).digest("hex");
+type Grant={revision:string;expires:Date|null};
+
+export async function manageContext(command:ContextCommand, actor:BuildAdmin, recheck:()=>Promise<void>){
+  const settings=chatPolicy();
+  if(!settings?.tasks || projectIdOf(adminProject(actor,"read"))!==project) throw new BuildForbidden();
+  return db.$transaction(async tx=>{
+    const who=await contextOwner(tx,project,actor.internalUserId,actor.clerkUserId);
+    if(!who) throw new BuildForbidden();
+    const [existing]=await tx.$queryRaw<Grant[]> `
+      SELECT revision,CASE WHEN "ownerVersion"=${who.ownerVersion}::uuid AND "accountVersion"=${who.accountVersion}
+        AND policy=${settings.policy} AND expires>clock_timestamp() THEN expires END AS expires
+      FROM "BuildContextGrant" WHERE "projectId"=${project} AND "userId"=${who.userId} FOR UPDATE`;
+    const view=(row?:Grant)=>contextView.parse({
+      revision:hash(JSON.stringify([who.userId,who.ownerVersion,who.accountVersion,settings.policy,row?.revision])),
+      expires:row?.expires?.toISOString()??null,
+    });
+    let result=view(existing);
+    if(command.kind!=="status"){
+      if(result.revision!==command.revision) throw new ChatConflict();
+      const key=command.kind==="enable"?command.digest:null;
+      const [changed]=await tx.$queryRaw<Grant[]> `
+        INSERT INTO "BuildContextGrant" ("projectId","userId","ownerVersion","accountVersion",policy,digest,expires)
+        VALUES (${project},${who.userId},${who.ownerVersion}::uuid,${who.accountVersion},${settings.policy},
+          ${key},CASE WHEN ${!!key} THEN clock_timestamp()+interval '30 days' END)
+        ON CONFLICT ("projectId","userId") DO UPDATE SET
+          "ownerVersion"=EXCLUDED."ownerVersion","accountVersion"=EXCLUDED."accountVersion",policy=EXCLUDED.policy,
+          digest=EXCLUDED.digest,expires=EXCLUDED.expires,revision=gen_random_uuid()
+          WHERE "BuildContextGrant".revision=${existing?.revision??null}::uuid
+        RETURNING revision,expires`;
+      if(!changed) throw new ChatConflict();
+      result=view(changed);
+    }
+    await recheck();
+    if(chatPolicy()?.policy!==settings.policy) throw new BuildForbidden();
+    return result;
+  });
+}
+
+// Each MCP request has to prove an active, unexpired grant. A membership
+// replacement or account change invalidates the original grant permanently.
+export async function projectContext(key:string, input?:{app:"estio"|"substo";topic:string}){
+  const settings=chatPolicy();
+  if(!settings?.tasks) throw new BuildForbidden();
+  const digest=hash(key);
+  return db.$transaction(async tx=>{
+    const [row]=await tx.$queryRaw<{userId:string;ownerVersion:string;accountVersion:string;revision:string}[]>`
+      SELECT "userId","ownerVersion","accountVersion",revision FROM "BuildContextGrant"
+      WHERE "projectId"=${project} AND policy=${settings.policy} AND digest=${digest} AND expires>clock_timestamp()`;
+    if(!row) throw new BuildForbidden();
+    const who=await contextOwner(tx,project,row.userId);
+    if(!who || who.ownerVersion!==row.ownerVersion || who.accountVersion!==row.accountVersion) throw new BuildForbidden();
+    let result="";
+    if(input){
+      const {app,topic}=input;
+      const rules=await readContextRules(tx,app,topic);
+      const sources=await readRecall(tx,who,app);
+      const history=knowledgeBrief(sources,app,topic,"",null,4300,(id,pages,screens)=>outcomePaths(project,app,id,pages,screens));
+      result=[rules,history||"No matching shareable thread outcomes. Keep existing constraints."].join("\n");
+    }
+    // A revocation racing the search aborts the repeatable-read transaction.
+    const [current]=await tx.$queryRaw`
+      SELECT revision FROM "BuildContextGrant" WHERE revision=${row.revision}::uuid AND digest=${digest}
+        AND expires>clock_timestamp() FOR SHARE` as {revision:string}[];
+    if(!current || chatPolicy()?.policy!==settings.policy) throw new BuildForbidden();
+    return result;
+  },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
+}

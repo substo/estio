@@ -21,7 +21,7 @@ function isPathOrNested(pathname: string, root: string): boolean {
 /** Only the named first-party entries can serve this namespace. Never fall through to a builder site. */
 export function dearBuildRoute(pathname: string): "page" | "api" | "blocked" | null {
   if (pathname === "/api/build/owner-panels" || pathname === "/api/build/owner-chat" ||
-      pathname === "/api/build/chat-relay" || pathname === reviewPath || pathname === pilotSetupPath || isOwnerPost(pathname)) return "api";
+      pathname === "/api/build/context" || pathname === "/api/build/chat-relay" || pathname === reviewPath || pathname === pilotSetupPath || isOwnerPost(pathname)) return "api";
   if (/^\/(?:dearbuild|admin\/platform\/build)(?:\/design)?\/?$/.test(pathname)) return "page";
   if (/^\/api\/build(?:\/(?:worker|external|product-link|product-memory|product-identity))?\/?$/.test(pathname)) return "api";
   let path = pathname;

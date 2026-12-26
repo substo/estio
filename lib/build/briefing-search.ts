@@ -225,3 +225,9 @@ export async function searchNewConversation(
   return readVerifiedQuestion(verifier, (tx, projectId, input) =>
     search(input)(tx, projectId, target => direct(tx, projectId, target)));
 }
+
+// The server has already verified the dedicated connection and membership.
+// Do not accept a caller-selected project, product or subject revision.
+export function searchContextRules(tx:Tx,input:Pick<BriefingSearchQuery,"app"|"question">,direct:DirectBriefing){
+  return search({app:input.app,question:input.question})(tx,"estio-pilot",direct);
+}

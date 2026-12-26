@@ -4403,7 +4403,22 @@ enum BuildMemberRole {
 }
 
 // Explicit project membership only. The Estio pilot gate remains mandatory.
+model BuildContextGrant {
+  projectId String
+  userId String
+  ownerVersion String @db.Uuid
+  accountVersion String
+  policy String
+  revision String @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  digest String? @unique
+  expires DateTime? @db.Timestamptz(6)
+  member BuildProjectMember @relation(fields: [projectId, userId], references: [projectId, userId], onDelete: Cascade, onUpdate: Restrict)
+
+  @@id([projectId, userId])
+}
+
 model BuildProjectMember {
+  contextGrant BuildContextGrant?
   projectId String
   userId    String
   role      BuildMemberRole

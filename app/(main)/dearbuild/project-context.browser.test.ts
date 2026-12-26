@@ -1,0 +1,97 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {randomUUID,createHash} from "node:crypto";
+import {Client} from "@modelcontextprotocol/sdk/client/index.js";
+import {StreamableHTTPClientTransport} from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import {taskWorkspace} from "./owner-task.test.fixture";
+import {contextView,contextUrl} from "@/lib/build/context-api";
+import {dearBuildRoute} from "@/lib/auth/host-routing-policy";
+
+const bin=process.env.DEARBUILD_TEST_PG_BIN;
+test("owner pairs the read-only T3 context tool on a phone, checks both editions and revokes an open client",
+  {skip:!bin,timeout:90000},async t=>{
+  const {post,relay,poll,session,sql,prepare,digest,decisions,secret}=await taskWorkspace(t,bin!);
+  for(const name of ["20261224090000_dearbuild_tracked_threads","20261224150000_dearbuild_thread_sync",
+    "20261224170000_dearbuild_project_threads","20261224180000_dearbuild_thread_knowledge",
+    "20261226090000_dearbuild_history","20261226100000_dearbuild_context"])
+    sql("-f","prisma/migrations/"+name+"/migration.sql");
+  const {POST}=await import("../../api/build/context/route");
+  const probe=(key:string,extra:Record<string,string>={})=>POST(new Request(contextUrl,{method:"POST",
+    headers:{host:"estio.co","content-type":"application/json","accept":"application/json, text/event-stream",
+      authorization:"Bearer "+key,...extra},body:JSON.stringify({jsonrpc:"2.0",id:2,method:"tools/list"})}));
+  assert.equal(dearBuildRoute("/api/build/context"),"api");
+  assert.equal(dearBuildRoute("/api/build/context/child"),"blocked");
+  assert.equal((await probe(secret)).status,404);
+  const grant=(command:unknown)=>post({action:"project-context",command});
+  const state=async()=>contextView.parse(await (await grant({kind:"status"})).json());
+  const first=await state();
+  assert.equal(first.expires,null);
+  await relay(poll);
+  const {page}=await session(390);
+  page.setDefaultTimeout(11000);
+  // Keep the synthetic key off the actual system clipboard.
+  await page.evaluate(()=>Object.defineProperty(navigator,"clipboard",{value:{async writeText(s:string){
+    (window as Window & {scratch?:string}).scratch=s;
+  }}}));
+  await page.getByRole("button",{name:"Work",exact:true}).click();
+  await page.getByText("Context for new T3 chats",{exact:true}).press("Enter");
+  await page.getByRole("button",{name:"Enable and copy key"}).click();
+  await page.getByText(/Key copied/).waitFor();
+  const key=await page.evaluate(()=>(window as Window & {scratch?:string}).scratch??"");
+  assert.match(key,/^dbctx_[0-9a-f]{64}$/);
+  assert.equal((await page.content()).includes(key),false);
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  const live=await state();
+  assert.ok(live.expires);
+  assert.equal((await grant({kind:"revoke",revision:first.revision})).status,409);
+  const rejected:Record<string,string>[]=[{host:"substo.com"},{cookie:"x"},{origin:"https://estio.co"}];
+  for(const headers of rejected) assert.equal((await probe(key,headers)).status,404);
+  const updated="2026-12-01T10:00:00Z";
+  const snapshot={environment:randomUUID(),title:"Invoice exports",model:"gpt-6.2-sol",branch:null,status:"completed",pending:0,runs:1,settled:true,snoozed:false,updated};
+  const knowledge={updated,analyzed:updated,runs:1,model:"gpt-6.2-sol",partial:false,messages:2,ownerMessages:1,
+    intent:{text:"Offer invoice export",position:0},decisions:[],stages:[],open:[],
+    outcomes:[{featureId:null,feature:"Invoices",area:"Sales",topic:"Export",pages:[],edition:"estio",
+      status:"implemented",summary:"Invoices use the documented CSV layout.",position:1,value:"CSV",replaces:[]}]};
+  sql("-c",`INSERT INTO "BuildTrackedThread" ("projectId","userId","ownerVersion","accountVersion","threadId",app,requested,checked,snapshot,knowledge,note)
+    SELECT "projectId","userId","ownerVersion","accountVersion",gen_random_uuid(),'estio',NULL,now(),
+      '${JSON.stringify(snapshot)}','${JSON.stringify(knowledge)}','private draft' FROM "BuildContextGrant"`);
+  const rule="Use one shared Location for CRM and Studio.";
+  assert.equal((await prepare({action:"approve-decision",digest,decisionId:decisions[0].id,text:rule,
+    reason:"Keep business access consistent across the customer workspace."})).status,200);
+
+  const client=new Client({name:"synthetic-t3",version:"1.0"});
+  const transport=new StreamableHTTPClientTransport(new URL(contextUrl),{
+    requestInit:{headers:{authorization:"Bearer "+key}},
+    fetch:async(url,options)=>{
+      const req=new Request(url,options);
+      assert.equal(req.url,contextUrl);
+      if(req.method!=="POST") return new Response(null,{status:405});
+      req.headers.set("host","estio.co");
+      const res=await POST(req);
+      assert.match(res.headers.get("cache-control")??"",/no-store/);
+      return res;
+    }
+  });
+  await client.connect(transport);
+  t.after(()=>client.close());
+  assert.deepEqual((await client.listTools()).tools.map(x=>x.name),["dearbuild_context"]);
+  const query=async(app:string,topic:string)=>JSON.stringify((await client.callTool({name:"dearbuild_context",arguments:{app,topic}})).content);
+  const context=await query("estio","Invoice exports");
+  assert.match(context,/documented CSV layout/);
+  assert.doesNotMatch(context,/private draft|dbctx_/);
+  assert.doesNotMatch(await query("substo","Invoice exports"),/documented CSV layout/);
+  assert.match(await query("estio","Account and Location access"),/Use one shared Location/);
+  await page.getByRole("button",{name:"Revoke key"}).click();
+  await page.getByText(/Key revoked/).waitFor();
+  assert.equal((await state()).expires,null);
+  await assert.rejects(query("estio","Invoice exports"));
+  const newKey="dbctx_"+randomUUID().replaceAll("-","").repeat(2);
+  const fresh=await state();
+  assert.equal((await grant({kind:"enable",revision:fresh.revision,digest:createHash("sha256").update(newKey).digest("hex")})).status,200);
+  assert.equal((await probe(key)).status,404);
+  assert.equal((await probe(newKey)).status,200);
+  sql("-c",`UPDATE "BuildProjectMember" SET "revokedAt"=clock_timestamp()`);
+  assert.equal((await probe(newKey)).status,404);
+  sql("-c",`UPDATE "BuildProjectMember" SET "revokedAt"=NULL`);
+  assert.equal((await probe(newKey)).status,404);
+});

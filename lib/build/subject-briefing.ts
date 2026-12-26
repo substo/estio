@@ -225,3 +225,16 @@ export async function readNewConversationBriefing(
   const { searchNewConversation } = await import("./briefing-search");
   return searchNewConversation(verifier, briefing);
 }
+
+// Internal composition within the owner-authorized MCP transaction. Use
+// exactly the same filtering and paired citations as an advisory Ask AI match.
+export async function readContextRules(tx:Tx,app:"estio"|"substo",question:string){
+  const {searchContextRules}=await import("./briefing-search");
+  const memory=await searchContextRules(tx,{app,question},target=>briefing(tx,"estio-pilot",target));
+  if(!("subject" in memory) || !memory.subject)
+    return "No confirmed subject match. Check approved rules before changing behavior. Match status: "+memory.status+".";
+  const {projectAgentBriefing}=await import("./agent-briefing");
+  const {openWork}=await import("./briefing-work");
+  return projectAgentBriefing({...memory,openWork:await openWork(tx,"estio-pilot",memory.subject),
+    release:{status:"unknown"}},false).promptBlock;
+}

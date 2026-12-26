@@ -1,4 +1,6 @@
 import { z } from "zod";
+import {contextAction} from "@/lib/build/context-api";
+import {manageContext} from "@/lib/build/context-store";
 import {syncRequest} from "@/lib/build/thread-sync";
 import { trackingRequest } from "@/lib/build/tracked-threads";
 import { chatRequest, releaseReadHeader } from "@/lib/build/owner-chat-api";
@@ -16,8 +18,9 @@ export async function POST(request: Request) {
   if (!config) return fail(404);
   try {
     return await withOwnerLookup(request, "POST", async (actor, check) => {
-      const input = await readOwnerRequest(request, z.union([chatRequest,trackingRequest,syncRequest])).catch(() => null);
+      const input = await readOwnerRequest(request, z.union([chatRequest,trackingRequest,syncRequest,contextAction])).catch(() => null);
       if (!input) return fail(400);
+      if (input.action==="project-context") return Response.json(await manageContext(input.command,actor,check),{headers});
       if (input.action==="threads") return Response.json(await ownerTracking({sync:input.command},actor,check,config),{headers});
       if (input.action==="tracked") return Response.json(await ownerTracking(input.command,actor,check,config),{headers});
       const version = request.headers.get(releaseReadHeader);

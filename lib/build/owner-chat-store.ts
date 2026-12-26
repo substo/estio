@@ -79,6 +79,7 @@ async function owner(tx: Tx, project: string, user: string, clerk?: string) {
     FOR SHARE OF m,u`;
   return identity;
 }
+export {owner as contextOwner};
 type Turn = Identity & {
   workflow: Workflow | null;
   taskAccess: TaskAccess | null;

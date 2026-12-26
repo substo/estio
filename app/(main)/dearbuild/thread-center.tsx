@@ -1,4 +1,5 @@
 "use client";
+import {ProjectContext} from "./project-context";
 import type {ReactNode} from "react";
 import type {WorkRow} from "./work-pipeline";
 import {OwnerPanels} from "./owner-panels";
@@ -172,6 +173,7 @@ export function ThreadCenter({edition,tracked,busy,tasks,toolbar,details,refresh
     <span role="status">{data?.pending?"Checking T3…":data?.result==="verified"?"T3 confirmed the change.":
       data?.result==="review"?"Change unconfirmed. Check T3 before trying again.":
       data?.result==="unavailable"?"The Mac did not confirm the status. Refresh T3.":data?.checked?"Synced "+new Date(data.checked).toLocaleTimeString():""}</span>
+    <ProjectContext/>
     {data?.backfill && <details className="min-w-0 text-sm">
       <summary className="cursor-pointer underline">Settled thread history{data.backfill.enabled &&
         (data.backfill.pending ? " · "+data.backfill.pending+" pending" : data.backfill.complete ? " · Scanned" : " · Scanning")}</summary>
