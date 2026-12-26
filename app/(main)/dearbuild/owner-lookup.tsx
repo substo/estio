@@ -314,7 +314,11 @@ export function OwnerLookupView({ initial, atlas, libraryLinks, pilotSetup, prod
   return <OwnerDashboardShell taskAttention={taskAttention} view={view} setView={navigate} app={app} setApp={filter}>
     <div className={view === "home" ? "grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(21rem,1fr)] lg:gap-6" : "contents"}>
       <div ref={composer} hidden={!chatVisible} className="min-w-0 empty:hidden">
-        <OwnerChat findKnowledge={(text,threadId)=>{
+        <OwnerChat selectLibraryProduct={mapReady ? item => {
+          filter("estio");
+          setProduct(item);
+          requestContext(value => value + 1);
+        } : undefined} findKnowledge={(text,threadId)=>{
           setSourceThread(threadId);
           setHistory(undefined);
           clear();

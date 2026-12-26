@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { ArrowLeft, ArrowUp, ChevronRight, Cpu, MessageSquare, Radio, RefreshCw, Sparkles, X } from "lucide-react";
 import { Chip, EmptyState, FormButton, ListRowButton } from "@/components/form";
 import type { PlanningOffer } from "@/lib/build/routing-clarification-api";
+import { LibraryTargetDraft } from "./library-target-draft";
 import { LibrarySample } from "./library-sample";
 import { matchesLibraryRule } from "@/lib/build/library-check-api";
 import { askLaunchTitle, chatRequest, researchExcerpt, taskWording, type TaskDefaults } from "@/lib/build/owner-chat-api";
@@ -30,6 +31,7 @@ import { useCommittedCallback } from "./use-committed-callback";
 type Edition = ChatSummary["app"];
 const accessLabel = { "full-access":"Full access", "approval-required":"Supervised" } as const;
 type OwnerChatProps = {
+  selectLibraryProduct?: (item: LookupProduct) => void;
   findKnowledge?: (text:string,threadId:string)=>void;
   attentionHost?: HTMLDivElement | null;
   ruleRecorded?: () => void;
@@ -102,7 +104,7 @@ function ModeOptions() {
   return <><option value="ask">Ask only</option><option value="review">Review plan</option><option value="auto">Autonomous</option></>;
 }
 
-export function OwnerChat({ findKnowledge, attentionHost, ruleRecorded, planning, cancelPlanning, recheckPlanning, visible = true, onAttention, onAvailable, linked, returnProduct, openProduct, allChats, products, refreshProducts, refreshingProduct, contextRequest = 0, navigate, view, app, product, draft, setDraft }: OwnerChatProps) {
+export function OwnerChat({ selectLibraryProduct, findKnowledge, attentionHost, ruleRecorded, planning, cancelPlanning, recheckPlanning, visible = true, onAttention, onAvailable, linked, returnProduct, openProduct, allChats, products, refreshProducts, refreshingProduct, contextRequest = 0, navigate, view, app, product, draft, setDraft }: OwnerChatProps) {
   const [checkingPlan, setCheckingPlan] = useState<"checking"|"held">();
   const [planningDraft, setPlanningDraft] = useState("");
   const [homeThread, setHomeThread] = useState<string>();
@@ -187,6 +189,13 @@ export function OwnerChat({ findKnowledge, attentionHost, ruleRecorded, planning
   },[browserOnly]);
 
   const [target,setTarget]=useState<string>();
+  const draftField = useRef<HTMLTextAreaElement>(null);
+  function dismissTarget() {
+    setTarget(undefined);
+    if (libraryDraftLabel(window.location.hash) === target)
+      window.history.replaceState(window.history.state,"",location.pathname+location.search);
+    draftField.current?.focus();
+  }
   useEffect(()=>{
     const pick=()=>setTarget(libraryDraftLabel(window.location.hash));
     pick();
@@ -777,23 +786,21 @@ export function OwnerChat({ findKnowledge, attentionHost, ruleRecorded, planning
         T3 Code
       </button>}
     </div>
-    {target && !planning && app!=="substo" && !!choices.length && <div className="space-y-2 rounded-xl bg-form-soft p-3 text-sm">
-      <strong>Reviewer-reported · {target}</strong>
-      <p>Prepare a Review plan draft. Add your change before sending. No Library data is attached.</p>
-      <button type="button" className="rounded-full bg-form-surface px-3 py-2 font-medium" disabled={!!draft || (!!profile && !loadedVersion)}
-        onClick={()=>{
-          if(draft) return;
-          setMode("review");
-          setPush(false);
-          setLocalEdition("estio");
-          setRemovedProduct(productKey);
-          setHomeThread(undefined);
-          setDraft("Studio Library · "+target+" (reviewer-reported)\n\n");
-          setTarget(undefined);
-          window.history.replaceState(window.history.state,"",location.pathname+location.search);
-        }}>{draft?"Finish the open draft first":"Use selected target"}</button>
-    </div>}
-    {planning ? filingPlan(planning) : <Composer label="Question" actionName={mode === "auto" ? "Start autonomous task" : task ? "Create plan" : undefined} placeholder={task ? "What would you like to change?" : "What would you like to understand or plan?"} value={draft} setValue={setDraft}
+    {target && !planning && app!=="substo" && !!choices.length && <LibraryTargetDraft key={target} target={target}
+      products={selectLibraryProduct && products ? products : []} occupied={!!draft} dismiss={dismissTarget}
+      busy={!!session.busy || (!!profile && !loadedVersion) || refreshingProduct==="loading" || refreshingProduct==="failed"}
+      prepare={item=>{
+        if (draft || libraryDraftLabel(window.location.hash)!==target) return;
+        setMode("review");
+        setPush(false);
+        setLocalEdition("estio");
+        if (item) selectLibraryProduct?.(item);
+        setRemovedProduct(item ? "" : productKey);
+        setHomeThread(undefined);
+        setDraft("Studio Library · "+target+" (reviewer-reported)\n\n");
+        dismissTarget();
+      }}/>}
+    {planning ? filingPlan(planning) : <Composer fieldRef={draftField} label="Question" actionName={mode === "auto" ? "Start autonomous task" : task ? "Create plan" : undefined} placeholder={task ? "What would you like to change?" : "What would you like to understand or plan?"} value={draft} setValue={setDraft}
       ready={!needsDescription && canSend && !staleStart && (task ? plannerAvailable && !reviewerIssue : models.length > 0) && (!context || !edition || isInEdition(context, edition))}
       busy={session.busy?.action === "send" && !session.busy.threadId} submit={start} hint={guidance}>
       {app ? <span className="shrink-0 rounded-md bg-form-soft px-2.5 py-1.5 text-sm font-medium">{editionName[app]}</span>
@@ -1146,8 +1153,8 @@ function ResearchPlan({ edition, planner, product, turn, excerpt, disabled, unav
   </details>;
 }
 
-function Composer({ actionName, label, placeholder, value, setValue, ready, busy, submit, hint, children }: {
-  actionName?: string; label: string; placeholder: string; value: string; setValue: (value: string) => void; ready: boolean;
+function Composer({ fieldRef, actionName, label, placeholder, value, setValue, ready, busy, submit, hint, children }: {
+  fieldRef?: React.Ref<HTMLTextAreaElement>; actionName?: string; label: string; placeholder: string; value: string; setValue: (value: string) => void; ready: boolean;
   busy: boolean; submit: () => void; hint?: string; children?: ReactNode;
 }) {
   const id = useId();
@@ -1156,7 +1163,7 @@ function Composer({ actionName, label, placeholder, value, setValue, ready, busy
   return <form className={isQuestion ? "fm-panel !gap-2 !p-2.5 sm:!gap-3 sm:!p-4" : "fm-panel !gap-3"}
     onSubmit={event => { event.preventDefault(); submit(); }}>
     <label htmlFor={id} className="sr-only">{label}</label>
-    <textarea id={id} aria-describedby={`${id}-hint ${id}-length`} aria-invalid={invalid || undefined} rows={isQuestion ? 2 : 3}
+    <textarea ref={fieldRef} id={id} aria-describedby={`${id}-hint ${id}-length`} aria-invalid={invalid || undefined} rows={isQuestion ? 2 : 3}
       className={`fm-field !text-base ${isQuestion ? "!min-h-20 sm:!min-h-24" : "!min-h-24"}`} placeholder={placeholder} value={value}
       maxLength={questionLimit} onChange={event => setValue(event.target.value)} />
     <div className="flex flex-wrap items-center justify-between gap-2">
