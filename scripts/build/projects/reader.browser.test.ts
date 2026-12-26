@@ -110,12 +110,36 @@ test("a second repository can share current guidance with a read-only tool and r
   const read={name:"dearbuild_read_guidance",arguments:{event:randomUUID(),version:1,
     feature:(context.structuredContent as {features:{id:string}[]}).features[0].id}};
   assert.match(JSON.stringify((await client.callTool(read)).structuredContent),/Keep archived orders/);
+  const cli=process.env.DEARBUILD_TEST_CLAUDE_BIN;
+  if(cli) await t.test("Claude Code reads the selected project and approved rule offline",async()=>{
+    const {checkClaude}=await import("./claude.test.fixture");
+    await checkClaude(cli,root,read.arguments.feature,"original");
+  });
   await page.reload();
   await page.getByText("Change or withdraw decision",{exact:true}).waitFor();
   assert.equal(await setup.getByText(/Last check passed/).count(),0);
+  if(cli) await t.test("a new client receives the replacement while the owner retains the previous decision",async()=>{
+    await page.getByText("Change or withdraw decision",{exact:true}).click();
+    await page.getByLabel("Project rule").fill("Include archived orders only with the archive filter.");
+    await page.getByLabel("Reason",{exact:true}).fill("Audit search.");
+    await page.getByLabel("Source reference").fill("Owner follow-up");
+    await click("Review decision");
+    await click("Approve decision");
+    await page.getByText("Earlier decisions",{exact:true}).click();
+    await page.getByText("Keep archived orders out of search.",{exact:true}).waitFor();
+    const {checkClaude}=await import("./claude.test.fixture");
+    const replay=await client.callTool(read);
+    assert.ok(replay.isError);
+    assert.doesNotMatch(JSON.stringify(replay),/Keep archived orders|Include archived orders/);
+    await checkClaude(cli,root,read.arguments.feature,"replacement");
+  });
   await click("Revoke device");
   await click("Confirm change");
   await setup.getByText(/key is unavailable/).waitFor();
+  if(cli) await t.test("a fresh Claude Code session cannot read the revoked project",async()=>{
+    const {checkClaude}=await import("./claude.test.fixture");
+    await checkClaude(cli,root,read.arguments.feature,"revoked");
+  });
   for(const input of [request,read,{...request,arguments:{event:randomUUID()}}]) {
     const denied=await client.callTool(input);
     assert.ok(denied.isError);
