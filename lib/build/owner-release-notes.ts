@@ -17,6 +17,14 @@ type Note = {
 // only. The server independently verifies when the commit reached a build.
 export const reviewedEdits: readonly Omit<Note, "buildId">[] = [
   {
+    revision: "2f8db0a5a5e024da3affa94250ea638e2929f404",
+    app: "estio",
+    what: "See current feature outcomes in Product and Ask AI",
+    why: "Search could show an old choice and leave out the change that replaced it.",
+    how: "Open an analyzed thread in Work. Select View outcomes in Product to see the summary, sources and backend paths. Use Settled thread history to include older work.",
+    checks: "Offline Chrome and PostgreSQL checked later corrections, new questions and plans, pause and recovery. No live history analysis ran.",
+  },
+  {
     revision: "4fb556f722eb7c3f19f174f2728dd7e343c10c02",
     app: "estio",
     what: "Track T3 conversations and plan changes from Library",

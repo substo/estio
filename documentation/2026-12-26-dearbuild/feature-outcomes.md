@@ -13,6 +13,10 @@ Local implementation for the [DearBuild plan](../dearbuild-implementation-plan.m
 
 ## Acceptance record
 
+The local candidate `2f8db0a5a` passed 74 focused checks and two compiled tests with zero skips. Scoped TypeScript, Prisma validation and relay bundling passed. The isolated production build verified that the server and agent use the same source graph. The build skips repository-wide type validation and reported the existing protobuf dependency warning.
+
+The Work release description passed 23 release history checks separately. These results cover synthetic conversations and local databases. No live model or historical import ran.
+
 | Outcome | Local evidence | Production check |
 | --- | --- | --- |
 | Identify a feature and its pages | [Extraction](../../scripts/build/thread-knowledge.test.ts) checks catalog IDs, new features, source positions and invented routes. | Check the account approval and notification topics produced by the installed relay. |
