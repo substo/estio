@@ -10,7 +10,7 @@ import { runChatPoll } from "../../../scripts/build/owner-chat-bridge";
 import { offlineTaskRef, taskRepo } from "../../../scripts/build/chat-task-repo.test.fixture";
 import { taskWorkspace } from "./owner-task.test.fixture";
 
-export async function phoneRelease(t: TestContext, bin: string, scenario: "reopen-revoked" | "early-settlement" | "review-settlement" | "review-finding" | "second-review" | "select-models" | "reverted-edits" | "late-revoked" | "late-waiting" | "late-read" | "late-result" | "review" | "failed-handoff" | "lost-reply" | "auto" | "recovery" | "lost-claim" | "model-setup" | "verify-setup" | "unusable-edit" | "unusable-plan" | "unusable-verification" | "verify-again" | "external" | "external-auto" | "queued-publication" | "interrupt" | "late-stop" | "swapped-stop" | "stop-edit" | "stop-verify" | "branch-recovered" | "branch-mismatch" | "branch-outage",
+export async function phoneRelease(t: TestContext, bin: string, scenario: "reopen-revoked" | "early-settlement" | "review-settlement" | "review-finding" | "second-review" | "select-models" | "reverted-edits" | "late-revoked" | "late-waiting" | "late-read" | "late-result" | "review" | "failed-handoff" | "lost-reply" | "auto" | "auto-product" | "recovery" | "lost-claim" | "model-setup" | "verify-setup" | "unusable-edit" | "unusable-plan" | "unusable-verification" | "verify-again" | "external" | "external-auto" | "queued-publication" | "interrupt" | "late-stop" | "swapped-stop" | "stop-edit" | "stop-verify" | "branch-recovered" | "branch-mismatch" | "branch-outage",
   throughVerification?: Awaited<ReturnType<typeof taskWorkspace>>) {
   if (throughVerification) assert.equal(scenario,"review");
   const earlySettlement=scenario==="early-settlement" || scenario==="reopen-revoked";
@@ -27,7 +27,8 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "reope
   const badVerification = scenario === "unusable-verification" || recheck;
   const checkBranch = scenario.startsWith("branch-");
   const lateRead=scenario==="late-revoked" || scenario==="late-read" || scenario==="late-waiting";
-  const automatic = earlySettlement || reverted || badEdit || scenario === "verify-setup" || checkBranch || lateRead || scenario === "late-result" || scenario === "auto" || stopMode || unusable || badVerification;
+  const autonomousRelease = scenario === "auto-product";
+  const automatic = autonomousRelease || earlySettlement || reverted || badEdit || scenario === "verify-setup" || checkBranch || lateRead || scenario === "late-result" || scenario === "auto" || stopMode || unusable || badVerification;
   let beats=0;
   const stops:string[][]=[];
   const { session, post, settlementPage, legacySettlement, reopenRequest, relay, secret, db, web, sql } = throughVerification ?? await taskWorkspace(t, bin);
@@ -46,7 +47,7 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "reope
   const closeReview = scenario === "review-settlement";
   const secondReview = closeReview || finding || scenario === "second-review";
   const lostClaim = scenario === "lost-claim";
-  const full = earlySettlement || lostClaim || secondReview || selectModels || reverted || badEdit || scenario === "verify-setup" || checkBranch || lateRead || scenario === "late-result" || scenario === "review" || scenario === "auto" || scenario === "model-setup" || badVerification;
+  const full = autonomousRelease || earlySettlement || lostClaim || secondReview || selectModels || reverted || badEdit || scenario === "verify-setup" || checkBranch || lateRead || scenario === "late-result" || scenario === "review" || scenario === "auto" || scenario === "model-setup" || badVerification;
   const runtimeMode = full ? "full-access" : "approval-required";
   const settlements:string[]=[];
   const reopened:string[]=[];
@@ -58,7 +59,7 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "reope
       settlements.pop();
       throw Error("T3 lost the response after reopening the exact parent");
     } : undefined,
-    settle:(scenario==="external-auto" || earlySettlement || scenario==="review" || closeReview || stopMode) && !throughVerification ? async(target:string)=>{
+    settle:(autonomousRelease || scenario==="external-auto" || earlySettlement || scenario==="review" || closeReview || stopMode) && !throughVerification ? async(target:string)=>{
       settlements.push(target);
       if (target==="reviewer") throw Error("T3 lost the response after settling the reviewer");
     } : undefined,
@@ -66,7 +67,9 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "reope
       stops.push(ids);
       throw Error("T3 lost the stop receipt");
     } : undefined};
-  const question = "https://estio.co/admin/platform\n\nThe platform overview is not mobile friendly.";
+  const question = autonomousRelease
+    ? "On the platform overview, make the mobile layout work for Companies and Deals."
+    : "https://estio.co/admin/platform\n\nThe platform overview is not mobile friendly.";
   const base = {ok:true, why:"Keep the page inside the phone viewport.",how:"Constrain the table wrapper."};
   const results: Report[] = [
     {...base, what:"Plan the Platform layout", checks:"Compare phone and desktop.",
@@ -161,7 +164,9 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "reope
         };
         // The incomplete inventory at planning must still disable delegation.
         // A later poll can obtain a complete list after the observed stop.
-        return {threads:[parent],total:automatic && !observedStop && args.includeSubagents && !(earlySettlement && count===2) ? 2 : 1,nextCursor:null};
+        // The inventory is complete again by the time the release request finishes.
+        const afterHandoff = autonomousRelease && count === stages.length;
+        return {threads:[parent],total:automatic && !afterHandoff && !observedStop && args.includeSubagents && !(earlySettlement && count===2) ? 2 : 1,nextCursor:null};
       }
       case "t3_thread_configure":
         if (reviewer && args.threadId===reviewer.threadId) {
@@ -335,6 +340,7 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "reope
   const { page } = await session(390);
   const button = (name:string) => page.getByRole("button",{name,exact:true});
   await page.getByRole("textbox",{name:"Question",exact:true}).fill(question);
+  if (autonomousRelease) await page.getByRole("combobox",{name:"Chat edition"}).selectOption("estio");
   await page.getByRole("combobox",{name:"Task mode"}).selectOption(automatic ? "auto" : "review");
   await page.getByText("Mac at last check · "+(full?"Full access":"Supervised"),{exact:true}).waitFor({timeout:5000});
   if (automatic) {
@@ -343,8 +349,18 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "reope
     await allow.check();
   }
   await button(automatic ? "Start autonomous task" : "Create plan").click();
+  if (autonomousRelease) {
+    const choice = page.getByRole("combobox", { name: "Product for this task" });
+    await choice.waitFor({ timeout: 5000 });
+    assert.equal(await db.buildChatTurn.count(), 0);
+    assert.equal(await poll(), false);
+    assert.equal(launches, 0);
+    await choice.selectOption({label:"CRM · Companies"});
+    assert.ok(await page.getByRole("checkbox",{name:/Push the task branch/}).isChecked());
+    await button("Start autonomous task").click();
+  }
   await page.getByText("Waiting for the Mac…").waitFor();
-  const list = chatSnapshot.parse(await (await post({action:"list"})).json());
+  const list = chatSnapshot.parse(await (await post({action:"list"}, autonomousRelease ? "v3" : undefined)).json());
   assert.equal(list.threads.length,1);
   const id: string = list.threads[0].id;
   branch = taskBranch(id);
@@ -361,6 +377,11 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "reope
     assert.deepEqual(replay,["resume","stop"]);
   } else assert.equal(await poll(),true);
   assert.ok(sent[0].message.includes(question));
+  if (autonomousRelease) {
+    assert.equal(list.threads[0].productId, "pilot-20261220-crm-companies");
+    assert.equal(list.threads[0].productRevision, 1);
+    assert.match(sent[0].message, /"name":"Companies"/);
+  }
   if (runningQuestion) assert.equal(planningAnswers,1);
   assert.match(sent[0].message,/<table at line 1/);
   assert.equal(git("-C",tree,"rev-parse","HEAD"),baseline);
@@ -1454,9 +1475,10 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "reope
     action:"browse",kind:"active",app:"estio",before:null,
   },version)).json());
   const repeat=()=>post({action:"send",threadId:randomUUID(),turnId:randomUUID(),previous:null,
-    question,app:"estio",product:null,model:models[1],
+    question,app:"estio",model:models[1],
+    product:autonomousRelease ? {id:list.threads[0].productId,revision:list.threads[0].productRevision} : null,
     task:{stage:"plan",planner:true,options:allTurns[0].workflow!.options}},"v2");
-  if (scenario==="review") {
+  if (scenario==="review" || autonomousRelease) {
     assert.deepEqual(settlements,[]);
     const prior=await db.buildChatTurn.findFirstOrThrow({where:{threadId:id,ordinal:1}});
     assert.equal((prior.t3Settlement as {state:string}).state,"auto");
@@ -1484,14 +1506,15 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "reope
   await publish();
   await page.clock.runFor(61_000);
   await status.getByText("Published in 777777777777").waitFor();
-  if (scenario==="review") {
+  if (scenario==="review" || autonomousRelease) {
     const before=sent.length;
     const closed = chatSnapshot.parse(await (await settlementPage()).json()).threads;
     assert.deepEqual(closed.map(row=>[row.id,row.task?.label,row.t3Status]),[[id,"Published","pending"]]);
     await page.getByText("Waiting for the Mac to settle this T3 thread.").waitFor({timeout:5000});
     assert.equal(await poll(),false);
     assert.deepEqual(settlements,[threadId]);
-    await button("Check status").press("Enter");
+    if (autonomousRelease) await page.clock.runFor(6500);
+    else await button("Check status").press("Enter");
     await page.getByText(/T3 thread settled/).waitFor({timeout:5000});
     assert.equal(await poll(),false);
     assert.deepEqual(settlements,[threadId]);
@@ -1503,6 +1526,25 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "reope
   await button("Refresh task").click();
   await status.getByText("This commit is outside the current release history.").waitFor();
   await status.getByText("Commit excluded in "+baseline.slice(0,12)).waitFor();
+  if (autonomousRelease) {
+    // Rollback changes the release status, not the finished task or its receipt.
+    const {page: fresh} = await session(390);
+    fresh.setDefaultTimeout(7500);
+    const press = (name:string) => fresh.getByRole("button",{name,exact:true}).press("Enter");
+    await press("Chats");
+    await press("T3 follow-up");
+    await fresh.getByText("No closed tasks need T3 follow-up.").waitFor();
+    await press("All chats");
+    const chats = fresh.getByRole("region",{name:"Chats",exact:true});
+    await chats.getByRole("button",{name:/platform overview/i}).press("Enter");
+    await fresh.getByText(/T3 thread settled/).waitFor();
+    await fresh.getByText("This commit is outside the current release history.").waitFor();
+    assert.equal(await fresh.getByRole("button",{name:/Request deployment|Push task branch|Settle in T3/i}).count(),0);
+    assert.equal(await poll(),false);
+    assert.deepEqual(settlements,[threadId]);
+    assert.equal(sent.length,stages.length);
+    await fresh.close();
+  }
   const updated=chatSnapshot.parse(await (await post({action:"read", threadId:id},"v3",undefined,"v1")).json());
   const publication=updated.thread!.publication!;
   assert.deepEqual(publication.inclusion,{kind:"excluded",previous:published.revision,revision:baseline,at:"2026-12-21T12:00:00.000Z"});

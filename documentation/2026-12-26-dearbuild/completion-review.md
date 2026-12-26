@@ -39,6 +39,20 @@ The [phone test](../../app/%28main%29/dearbuild/owner-start-scope.browser.test.t
 
 This check runs on a new Autonomous request when product lookup reports a tie. A selected product, an older client, a reply or a previously filed request keeps its existing checks. A task may still stop for missing guidance or another approval. The tests used disposable PostgreSQL and simulated sign-in. The change shipped in `da6d415b4`. Live Autonomous acceptance remains pending.
 
+## Autonomous delivery after a product choice
+
+The [390 px Chrome check](../../app/%28main%29/dearbuild/owner-task-auto-product.browser.test.ts) tests the missing connection between the product choice and the final T3 receipt.
+
+1. Choose **Estio → Autonomous** on Home. Allow the task branch push. Enter a request that matches Companies and Deals.
+2. Select **Start autonomous task**. Before the owner chooses a product, there must be no new task, T3 thread or model request.
+3. Choose **CRM · Companies** and start the task. The first planning prompt identifies Companies. The original push choice stays selected. One thread handles one plan, the edit, verification and the push. A lost push result does not repeat the push.
+4. Check the commit before approving deployment. A separate visit shows **Awaiting publication**. A duplicate request points back to the same task. The Mac cannot settle the thread yet.
+5. After independent publication evidence arrives, the open page shows the settlement receipt automatically. After a simulated rollback, **Chats → T3 follow-up** is empty. **All chats** still shows the settled task and the exclusion from the current release. The rollback triggers no further send or settlement.
+
+The test runs the real handlers and relay code with disposable PostgreSQL and Git. It simulates authentication, T3, remote Git and release evidence. It advances the polling deadline in the test database. Five related tests passed. The new check initially used a legacy list response without the product revision for the duplicate request. The corrected test passed with the dashboard response version. Scoped strict TypeScript passed.
+
+Live acceptance still needs an authorized Autonomous task and a separate release decision. A test receipt does not authorize either action.
+
 ## Isolated import checks for da6d415b4
 
 1. Open **Product → Import video**. Choose Estio or Substo.
@@ -206,7 +220,7 @@ I checked the Ask only, Review plan and Autonomous controls with an unsent draft
 | New T3 conversations | [Work → Context for new T3 chats](project-context.md) issues a revocable read-only key. A phone and an MCP client verified both editions and revoked access. | The project reader and one new conversation passed on the Mac. The corrected Substo preview passed. Run 25 had no confirmed lookup. Run 195 showed both editions. The refresh and fresh phone read passed on 0b5dc6204. Clients must honor the project instructions. |
 | Product organization | Search Product. Compare **Current**, **Next**, **Ideas** and **Needs review**. Check sources and pages. Plans and suggestions cannot displace delivered behavior. | Multi-topic lookup and the cited replacement label passed on phone and desktop. |
 | [Library feedback](library-plan-feedback.md) | Pick a control, region or page. Attach a confirmed feature and revision to the review draft. The original draft remains separate. | Region and control drafts passed. A live picker check continued the same Ask only chat across two screen sizes on 88961f1a9. Persistent saves, sharing and delivery of a filed reference to an external discussion require separate authorization and infrastructure. |
-| Delivery | In Autonomous mode, the isolated phone journey verified the optional branch push, review stop, failure recovery and later settlement. A competing publication blocked duplicate delivery. | Live release passed with manual intervention. Verify uninterrupted Autonomous delivery and settlement on an authorized task. Production approval remains separate. |
+| Delivery | The [isolated phone journey](#autonomous-delivery-after-a-product-choice) verified the product choice, optional push, release approval, automatic settlement and rollback. A competing publication blocked duplicate delivery. | Live release passed with manual intervention. Verify uninterrupted Autonomous delivery and settlement on an authorized task. Production approval remains separate. |
 | Learning from changes | Expand a release in **Work → Recent changes**. Check its linked Product revision and current decisions. **Recheck evidence** removes an obsolete Library sample. Access loss closes the workspace. | Provide a signed measurement for the serving release. The automated behavior comparison covers repeated Library imports. Other features require their own checks. |
 | [Independent projects](project-reader.md) | Register two repositories in the private console. Pair a read-only reader and revoke it. New and repeated reads both fail after revocation. | Claude Code passed the [isolated check](project-reader.md#second-coding-client-on-the-same-mac). Verify another physical device with an authorized repository. |
 
