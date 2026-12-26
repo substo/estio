@@ -222,11 +222,12 @@ export async function linkedFilingPlan(tx: Tx, actor: BuildAdmin, project: strin
 }
 // Retain the distance to each check so a missing turn or a correction
 // breaks the sequence. Each conversation has at most 50 turns.
-function changeRows(tx: Tx, o: Identity, includeChecks: boolean, history?: { app: Turn["app"] | null; product?: {id:string; revision:number} }) {
+function changeRows(tx: Tx, o: Identity, includeChecks: boolean, includeProduct: boolean, history?: { app: Turn["app"] | null; product?: {id:string; revision:number} }) {
   type ChangeRow = Pick<Turn,"threadId" | "updated" | "app" | "workflow"> & { verifier?: unknown; product?: {id:string;revision:number} };
   return tx.$queryRaw<ChangeRow[]>`
     SELECT "threadId", updated, app, workflow
-      ${history?.product ? Prisma.sql`, jsonb_build_object('id',"productId",'revision',revision) AS product` : Prisma.empty}
+      ${includeProduct || history?.product ? Prisma.sql`, CASE WHEN "productId" IS NOT NULL AND revision > 0
+        THEN jsonb_build_object('id',"productId",'revision',revision) END AS product` : Prisma.empty}
       ${includeChecks ? Prisma.sql`, CASE WHEN edit.workflow->>'stage'='implement' THEN (
         SELECT jsonb_agg(jsonb_build_array(v.ordinal-edit.ordinal,v.workflow,v.status,v.question) ORDER BY v.ordinal)
         FROM "BuildChatTurn" v
@@ -980,7 +981,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
       requireCurrent(config.tasks);
       // Filter the owner and edition before imposing a query bound. Read only
       // successful steps. Never load a prompt, evidence field or T3 identity.
-      const history = await changes(await changeRows(tx, o, releaseRead === "v2", input), {history:input,inclusion,reviewed});
+      const history = await changes(await changeRows(tx, o, releaseRead === "v2", inclusion, input), {history:input,inclusion,reviewed});
       // Work groups before pagination so follow-ups cannot reappear as new
       // tasks on a later page. The ungrouped Product and legacy APIs stay intact.
       const {grouping}=input;
@@ -1341,7 +1342,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
       ["queued", "sending", "delayed"].includes(row.delivery);
     const pendingRead = (input.action==="read" && (newest?.status==="queued" || newest?.status==="sending")) ||
       (activityCheck && threads.some(pending));
-    const recent = config.tasks && !pendingRead && !activeOnly && !settlementOnly && !linked ? await changes(await changeRows(tx, o, releaseRead === "v2"), {
+    const recent = config.tasks && !pendingRead && !activeOnly && !settlementOnly && !linked ? await changes(await changeRows(tx, o, releaseRead === "v2", inclusion), {
       inclusion, reviewed, head: latest?.stage === "ship" && newest?.status === "answered" && latest.result?.ok ? latest.head :
         (input.action === "read" || input.action === "finish-branch") && releaseRead ? unconfirmedReleaseHead(turns) ??
           (pushPublication ? unconfirmedPushHead(turns) : undefined) ??

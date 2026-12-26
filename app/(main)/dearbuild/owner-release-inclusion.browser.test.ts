@@ -68,7 +68,7 @@ test("Work and Product date a change by its verified exclusion and return, witho
   }
   await web.publishAfter(rollback,[rollback.revision+" "+second,second].join("\n"));
   const legacy=await (await post({action:"list"},"v3")).json();
-  assert.ok(legacy.changes.every((c:object)=>!("inclusion" in c)));
+  assert.ok(legacy.changes.every((c:object)=>!("inclusion" in c) && !("product" in c)));
   for (const {page,history,button,width} of views) {
     phase="check exclusion at "+width;
     await button("Refresh changes").press("Enter");
@@ -79,6 +79,12 @@ test("Work and Product date a change by its verified exclusion and return, witho
     await history.getByText("Release 444444444444 → 555555555555").waitFor();
     await history.getByText(/First seen in 333333333333/).waitFor();
     await history.getByText("Checked one import",{exact:true}).first().waitFor();
+    // A Work summary must carry the same exact product binding as Product history.
+    // The displaced release keeps its link but must never claim a measurement.
+    const review = history.getByRole("region",{name:"Delivery and behavior"});
+    await review.getByText(/outside the current release/).waitFor();
+    assert.equal(await review.getByRole("button",{name:"Review Import video in Product"}).count(),1);
+    assert.equal(await review.getByRole("button",{name:"Recheck evidence"}).count(),0);
     assert.equal(await history.locator("summary").filter({hasText:"Retain notes"}).count(),1);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   }
@@ -93,11 +99,17 @@ test("Work and Product date a change by its verified exclusion and return, witho
     await row.press("Enter");
     await history.getByText("Release 555555555555 → 666666666666").waitFor();
     await history.getByText(/First seen in 333333333333/).waitFor();
+    await history.getByText("No approved decision to compare.").waitFor();
     assert.doesNotMatch(await history.innerText(),/fixture-|fingerprint|token|Commit excluded/);
     if (width===390) {
       await row.locator("..").getByRole("button",{name:"Open task"}).press("Enter");
       await page.getByRole("heading",{name:original.question}).waitFor();
     } else {
+      await button("Review Import video in Product").press("Enter");
+      await page.waitForFunction(()=>document.activeElement?.textContent==="Import video");
+      assert.equal(await edition.inputValue(),"estio");
+      await button("Work").press("Enter");
+      await history.getByText("Retain notes",{exact:true}).waitFor();
       await edition.selectOption("substo");
       await history.getByText("Retain notes").waitFor({state:"detached"});
     }
