@@ -1,5 +1,21 @@
 # DearBuild owner verification · 26 December 2026
 
+## Signed-in Work on 1e21fdce1
+
+System Health showed two healthy samples on blue at 18:07 and 18:12 UTC. Both sites reported zero request errors for the release. The prior slot retired. No migration was pending or unfinished.
+
+The public build was `JlvSSbe3QAlU38HzYV_qK`. During cutover, Work could not verify publication. The open desktop view recovered without a reload. The phone recovered after **Refresh changes**. Both showed 44 items and the new release under **All editions**.
+
+On the phone, searching for **Fix DearBuild Home** showed one published task in List and one card in the Done column. On desktop, filtering **Recent changes** by thread `d180649a` showed the published change `75e43a8d7`. Its Product link opened **DearBuild Product lookup** at Estio revision 1. Switching back to **All editions** restored the platform release.
+
+The first 390 × 844 shortcut check left focus on **Recent changes** with the heading below the viewport. Three repeats showed the heading and first release after all 44 items loaded. The 1280 × 800 check also passed. The first miss remains unexplained. No live planner request ran for this release.
+
+### Local recovery checks after 1e21fdce1
+
+A missed Mac heartbeat hid 31 saved items until **Check connection** succeeded. The local fix reads saved inventory and tracked threads while live task routes are unavailable. It disables T3 actions and labels the saved status. A denied reconnect closes the workspace. The [phone test](../../app/%28main%29/dearbuild/owner-chat.browser.test.ts) checks that the offline view sends no work.
+
+All 93 combined checks passed at `562ecb875` with zero skips. They include the same-run context checks in `87882c5bc`. Both changes still need release and signed-in verification. No test disconnected the production relay.
+
 ## Tracked context on 75e43a8d7
 
 In the signed-in desktop view, I opened **Work → DearBuild Product Platform → Check T3 status**. I expanded **DearBuild context** for run 195. It showed **Context returned** for Estio and Substo after the project reader looked up Account and Location access. T3 recorded both reads. This confirms delivery to the tool client. It cannot prove the model followed the results.
@@ -12,7 +28,7 @@ Work showed the release descriptions. The signed-in owner started one Estio task
 
 At 390 × 844 and 1280 × 800, **Home → Latest release** kept the heading and newest release visible as delayed rows arrived. Focus, edition and draft survived. Keyboard navigation interrupted the automatic scroll. Opening Work directly still started at the top. These checks used browser viewports.
 
-## Local follow-up checks
+## Planner and active task checks for 1e21fdce1
 
 Work now checks active Ask AI tasks when the owner opens Work. It keeps an existing publication check in control while T3 sync runs.
 
