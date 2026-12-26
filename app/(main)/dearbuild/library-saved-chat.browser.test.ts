@@ -53,6 +53,7 @@ test("Saved comments opens a separate Ask only question without copying private 
   assert.equal((await draft.inputValue()).trim(), heading);
   const submit = chat.getByRole("button", { name: "Send question", exact: true });
   assert.ok(await submit.isDisabled());
+  assert.ok(await chat.getByText("Describe your question below the Library target.", { exact: true }).isVisible());
   assert.equal(await relay(poll), null);
   const text = heading + "\n\nWhat happens to duplicate videos?";
   await draft.fill(text);

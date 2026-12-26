@@ -1,5 +1,13 @@
 # DearBuild owner verification · 26 December 2026
 
+## Signed-in Library question on 88961f1a9
+
+Work identified the same release at 1280 × 800 and 390 × 844. From Home on desktop, I picked **Add source**, chose **Import video** revision 1 and sent one Estio **Ask only** question about repeat imports. On a fresh phone visit, **Library search** offered no match. **Import video → Continue a recent chat** opened the same question and answer. **Add target to reply** filled only the heading. **Send reply** stayed disabled. I cleared that draft. **Find in Library** located the original control with keyboard focus on **Exit preview**. **Open in Product → Linked chats and changes** led back to the same answer.
+
+The answer cited a partial report. Product showed no accepted guidance about preserving notes. All 11 isolated import checks passed, including the case that preserves human notes. No live import, comment save or rule change occurred. Keep the distinction between local test results and verified live behavior.
+
+The live Ask only hint mentioned creating a plan. The local browser test reproduced the error. The correction distinguishes Ask only, Review plan and Autonomous. Four focused checks and scoped strict TypeScript passed. This correction was outside the release.
+
 ## Signed-in Work and Library on e4e768556
 
 The release keeper accepted green build `ZgvaCCzuUPeKWwB8G0wgU`. At 390 × 844 and 1280 × 800, **Latest release** opened the current Work entry. Run 195 stayed expanded during **Check T3 status**. It hid the earlier results while waiting. The completed check showed context for Estio and no match for Substo, with partial coverage.

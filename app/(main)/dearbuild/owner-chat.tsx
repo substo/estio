@@ -105,10 +105,12 @@ function ModeOptions() {
   return <><option value="ask">Ask only</option><option value="review">Review plan</option><option value="auto">Autonomous</option></>;
 }
 
+const libraryQuestionHint = "Describe your question below the Library target.";
+
 function libraryReplyHint(question:string, app:Edition) {
   if (!libraryQuestionTarget(question)) return;
   if (app!=="estio") return "Remove the Estio Library target before sending.";
-  if (!question.trim().includes("\n")) return "Describe your question below the Library target.";
+  if (!question.trim().includes("\n")) return libraryQuestionHint;
 }
 
 function LibraryReturn({target}:{target:LibraryTargetKey}) {
@@ -645,6 +647,8 @@ export function OwnerChat({ libraryWork, selectLibraryProduct, findKnowledge, at
     : task && !plannerAvailable && choices.length ? "Choose an available planning model in Settings."
     : task && !plannerAvailable ? "Planning is unavailable. Check your connection and planning model in Settings."
     : wrongLibraryEdition ? "Choose Estio or remove the Library target before sending."
+    : needsDescription && !task ? libraryQuestionHint
+    : needsDescription && mode === "auto" ? "Describe what should change before starting your task."
     : needsDescription ? "Describe what should change before creating your plan."
     : !edition ? "Choose Estio or Substo, or paste a link to one app."
     : !currentModel ? "Choose a model for this conversation."

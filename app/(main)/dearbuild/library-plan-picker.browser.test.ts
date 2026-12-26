@@ -118,6 +118,12 @@ test("pick a Library control or area and send only explicit review context", {sk
     else await draftTab.getByRole("button",{name:"Remove product context: Import video"}).waitFor();
     const submit=draftTab.getByRole("button",{name:"Create plan",exact:true});
     assert.ok(await submit.isDisabled());
+    assert.ok(await draftTab.getByText("Describe what should change before creating your plan.", { exact: true }).isVisible());
+    const mode = draftTab.getByLabel("Task mode");
+    await mode.selectOption("auto");
+    assert.ok(await draftTab.getByText("Describe what should change before starting your task.", { exact: true }).isVisible());
+    assert.ok(await draftTab.getByRole("button", { name: "Start autonomous task" }).isDisabled());
+    await mode.selectOption("review");
     await question.fill(draft+"Make the button easier to find.");
     assert.ok(await submit.isEnabled());
     const locate = async (from:typeof page, key:string) => {
