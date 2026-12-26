@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { webFixture } from "@/lib/build/serving-review-evidence.test.fixture";
 import { reviewFixture, origin } from "@/lib/build/review-authority.test.fixture";
-import { reopenHeader, settlementDetailHeader, fullRequestHeader, taskAccessHeader, type TaskAccess, scopeReviewHeader, linkedCommitsHeader, releaseGapsHeader, pushPublicationHeader, handoffReviewHeader, inclusionHeader, reviewedEditHeader, activityHeader, relatedWorkHeader, releaseReadHeader } from "@/lib/build/owner-chat-api";
+import { reopenHeader, settlementDetailHeader, fullRequestHeader, taskAccessHeader, type TaskAccess, scopeReviewHeader, linkedCommitsHeader, releaseGapsHeader, pushPublicationHeader, handoffReviewHeader, inclusionHeader, reviewedEditHeader, analysisStatusHeader, activityHeader, relatedWorkHeader, releaseReadHeader } from "@/lib/build/owner-chat-api";
 import { playbookSourcesHeader } from "@/lib/build/owner-panels-api";
 import { defaults, routeIds, routes as taskRoutes } from "@/lib/build/chat-task";
 import {taskRecallHeader} from "@/lib/build/thread-recall";
@@ -89,7 +89,7 @@ export async function taskHarness(t: TestContext, {request, sql}:Pick<Awaited<Re
           [reviewedEditHeader]:incoming.headers()[reviewedEditHeader] ?? null,
           [inclusionHeader]:incoming.headers()[inclusionHeader] ?? null,
           [relatedWorkHeader]:incoming.headers()[relatedWorkHeader] ?? null,
-          [activityHeader]:incoming.headers()[activityHeader] ?? null, [releaseReadHeader]:incoming.headers()[releaseReadHeader] ?? null}, body: incoming.postData() }));
+          [analysisStatusHeader]:incoming.headers()[analysisStatusHeader] ?? null, [activityHeader]:incoming.headers()[activityHeader] ?? null, [releaseReadHeader]:incoming.headers()[releaseReadHeader] ?? null}, body: incoming.postData() }));
       if (dropRule && incoming.postDataJSON()?.action==="approve-rule") {
         dropRule=false;
         assert.equal(response.status,200);

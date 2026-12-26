@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { failedReleaseHead, unconfirmedReleaseHead } from "@/lib/build/chat-task";
-import { reopenHeader, settlementDetailHeader, settlementHeader, fullRequestHeader, taskAccessHeader, needsProduct, selectionMessage, scopeReviewHeader, linkedCommitsHeader, releaseGapsHeader, pushPublicationHeader, handoffReviewHeader, inclusionHeader, reviewedEditHeader, activityHeader, relatedWorkHeader, releaseReadHeader, chatRunWindow, chatSnapshot, existingTask, taskWording, type ExistingTask, type ChatRequest, type ChatSnapshot } from "@/lib/build/owner-chat-api";
+import { reopenHeader, settlementDetailHeader, settlementHeader, fullRequestHeader, taskAccessHeader, needsProduct, selectionMessage, scopeReviewHeader, linkedCommitsHeader, releaseGapsHeader, pushPublicationHeader, handoffReviewHeader, inclusionHeader, reviewedEditHeader, analysisStatusHeader, activityHeader, relatedWorkHeader, releaseReadHeader, chatRunWindow, chatSnapshot, existingTask, taskWording, type ExistingTask, type ChatRequest, type ChatSnapshot } from "@/lib/build/owner-chat-api";
 import { useCommittedCallback } from "./use-committed-callback";
 import { useBuildRequests } from "./access-boundary";
 
@@ -76,7 +76,7 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
     try {
       const response = await fetch("/api/build/owner-chat", {
         method: "POST", cache: "no-store", mode: "same-origin", redirect: "error",
-        headers: { "content-type": "application/json", [releaseReadHeader]:"v3", [taskAccessHeader]:"v1", [settlementHeader]:"v1", [settlementDetailHeader]:"v1", [reopenHeader]:"v1", [fullRequestHeader]:"v1", [scopeReviewHeader]:"v1", [inclusionHeader]:"v1", [pushPublicationHeader]:"v1", [handoffReviewHeader]:"v1", [reviewedEditHeader]:"v1", [releaseGapsHeader]:"v1", [linkedCommitsHeader]:"v1", [relatedWorkHeader]:"v2", [activityHeader]:activityCheck ? "check-v1" : "v1" },
+        headers: { "content-type": "application/json", [releaseReadHeader]:"v3", [taskAccessHeader]:"v1", [settlementHeader]:"v1", [settlementDetailHeader]:"v1", [reopenHeader]:"v1", [fullRequestHeader]:"v1", [scopeReviewHeader]:"v1", [inclusionHeader]:"v1", [pushPublicationHeader]:"v1", [handoffReviewHeader]:"v1", [reviewedEditHeader]:"v1", [releaseGapsHeader]:"v1", [linkedCommitsHeader]:"v1", [relatedWorkHeader]:"v2", [analysisStatusHeader]:"v1", [activityHeader]:activityCheck ? "check-v1" : "v1" },
         body: JSON.stringify(input),
         signal: AbortSignal.any([signal, deadline.signal]),
       });
@@ -219,7 +219,7 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
   // A list check must not block a tap, replace settings or repeat a send.
   useEffect(() => {
     if (!snapshot || watch || recovery || availability !== "ready") return;
-    const active = snapshot.busy || snapshot.threads.some(t => t.pending === "active");
+    const active = snapshot.relayIssue === "analysis" || snapshot.busy || snapshot.threads.some(t => t.pending === "active");
     const delayed = snapshot.threads.some(t => t.pending === "delayed" ||
       (t.task?.state === "running" && !t.task.awaitingPublication));
     const checkRelay = !snapshot.online && snapshot.thread?.turns.at(-1)?.status === "answered";

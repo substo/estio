@@ -124,6 +124,7 @@ export const chatRequest = z.discriminatedUnion("action", [
 // Read capability only. Keep the strict JSON body compatible across slot switches.
 export const releaseReadHeader = "x-dearbuild-release-read";
 // Opt in separately. Older dashboards reject unknown summary fields.
+export const analysisStatusHeader = "x-dearbuild-analysis-status";
 export const activityHeader = "x-dearbuild-chat-activity";
 export const scopeReviewHeader = "x-dearbuild-scope-review";
 export const scopeMessage = "For this task I reviewed the shared and edition rules together. Apply all of them. " +
@@ -253,7 +254,7 @@ export const chatSnapshot = z.object({
   releaseHistoryPartial: z.literal(true).optional(),
   releaseGaps: releaseGaps.optional(),
   changes: z.array(change).max(24).optional(),
-  relayIssue: z.literal("upgrade").optional(),
+  relayIssue: z.enum(["upgrade","analysis"]).optional(),
   busy: z.literal(true).optional(), online: z.boolean(), models: z.array(chatModel).max(16), threads: z.array(summary).max(50),
   thread: z.object({
     settlement:z.enum(["available","pending","settled","review"]).optional(),

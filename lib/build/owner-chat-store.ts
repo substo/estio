@@ -20,7 +20,7 @@ import { currentAgentWork, readAgentBriefing } from "./agent-briefing";
 import { currentLibraryCheck, checkedBriefing } from "./library-check";
 import { confirmedProductSubject } from "./product-identity-store";
 import { reviewScopes } from "./owner-scope-review";
-import { type TaskAccess, handoffReviewHeader, fullRequestHeader, taskAccessHeader, needsProduct, revisionMessage, updateProductMessage, selectionMessage, scopeMessage, scopeReviewHeader, linkedCommits, linkedCommitsHeader, releaseGapsHeader, pushPublicationHeader, inclusionHeader, reviewedEditHeader, activityHeader, relatedCounts, relatedWorkHeader, existingTask, taskWording, researchExcerpt, taskDefaults, chatGuidance, chatModel, chatSnapshot, type ChatRequest, type ExistingTask, type ContextChange } from "./owner-chat-api";
+import { type TaskAccess, handoffReviewHeader, fullRequestHeader, taskAccessHeader, needsProduct, revisionMessage, updateProductMessage, selectionMessage, scopeMessage, scopeReviewHeader, linkedCommits, linkedCommitsHeader, releaseGapsHeader, pushPublicationHeader, inclusionHeader, reviewedEditHeader, analysisStatusHeader, activityHeader, relatedCounts, relatedWorkHeader, existingTask, taskWording, researchExcerpt, taskDefaults, chatGuidance, chatModel, chatSnapshot, type ChatRequest, type ExistingTask, type ContextChange } from "./owner-chat-api";
 import { reopenHeader, settlementDetailHeader, settlementHeader, settlementHold, type SettlementHold } from "./owner-chat-api";
 import { chatPrompt, reopenJob, settlementJob, chatAssignment, type PreflightRequest, type RelayRequest } from "./owner-chat-protocol";
 import { heldEditReport, handoffRequest, executionChecks, failedExecutionChecks, mayInterrupt, separatePublicationHead, delayedTaskLabel, failedReleaseHead, unconfirmedPushHead, unconfirmedReleaseHead, pushCheck, releaseCheck, completedPush, missingChildEvidence, needsChild, requiresSubagents, advance, conversationLimit, revisionRequest, turnsNeeded, canAutomate, requiredRoutes, validatePlan, nextCommand, reportText, routes, taskText, workflow, type Workflow, type Route } from "./chat-task";
@@ -1365,6 +1365,13 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
       WHERE "projectId"=${project} AND policy=${config.policy}
         AND ((status='sending' AND updated > clock_timestamp()-interval '45 seconds')
           OR (status='queued' AND created > clock_timestamp()-interval '2 minutes')) LIMIT 1`;
+    // A summary may outlast the chat heartbeat. The claim explains a delay
+    // but never advertises a model, extends the heartbeat or permits a send.
+    const analyzing = !active && !models.length && !choices.length && config.tasks && follow &&
+      request?.headers.get(analysisStatusHeader)==="v1" &&
+      (await tx.$queryRaw<unknown[]>`SELECT 1 FROM "BuildTrackedThread"
+        WHERE ${scope(o)} AND "accountVersion"=${o.accountVersion} AND analysis='queued'
+          AND claim IS NOT NULL AND "claimAt">clock_timestamp()-interval '150 seconds' LIMIT 1`).length>0;
     await check();
     requireCurrent(chatPolicy()?.taskPolicy === config.taskPolicy);
     if (confirmPlan) requireCurrent(confirmPlan());
@@ -1380,7 +1387,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
       ...(showGaps && recent?.gaps ? {releaseGaps:recent.gaps} : {}),
       ...(showAccess && newTaskAccess ? {newTaskAccess} : {}),
       ...(releaseRead === "v2" && choices.length && !subagents ? {directOnly:true} : {}),
-      ...(legacy && releaseRead === "v2" ? { relayIssue: "upgrade" } : {}),
+      ...(analyzing ? {relayIssue:"analysis"} : legacy && releaseRead === "v2" ? { relayIssue: "upgrade" } : {}),
       page: browse ? {request:browse, more} : undefined,
       preferences, online: models.length > 0 || choices.length > 0, ...(active ? { busy: true } : {}), models, ...(config.tasks ? { routes: choices, changes: recent?.entries, releaseHistoryPartial: recent?.partial ? true : undefined } : {}),
       threads: threads.map(row => {

@@ -83,7 +83,21 @@ test("owner can resume scoped history, upgrade once, recover failures and recall
   assert.deepEqual(await relay({action:"tracked-result",...ticket,snapshot}),{ok:true});
   const analysis=await worker(false);
   assert.equal(analysis.analyze,updated);
+  // A single subscription summary can last longer than the 45 second chat
+  // heartbeat. Show the real pending job without granting a stale send.
+  sql("-c",`UPDATE "BuildChatRelay" SET "seenAt"=now()-interval '65 seconds'`);
+  const {page:home}=await session(390);
+  home.setDefaultTimeout(7500);
+  await home.getByText("DearBuild is analyzing a thread. Your draft will stay here.",{exact:true}).waitFor();
+  const question=home.getByRole("textbox",{name:"Question",exact:true});
+  await question.fill("https://estio.co/admin/platform Check my draft");
+  assert.ok(await home.getByRole("button",{name:"Send question"}).isDisabled());
+
+
   assert.deepEqual(await relay({action:"tracked-result",...analysis,snapshot,knowledge}),{ok:true});
+  await home.getByText(/The Mac relay is offline/).first().waitFor({timeout:18000});
+  assert.match(await question.inputValue(),/Check my draft/);
+  await home.close();
   assert.equal((await recall()).length,55);
   assert.equal(await worker(false),null);
   sql("-c",`UPDATE "BuildTrackedThread" SET historical=false,knowledge='${JSON.stringify(legacy)}'

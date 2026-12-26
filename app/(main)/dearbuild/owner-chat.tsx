@@ -221,6 +221,7 @@ export function OwnerChat({ selectLibraryProduct, findKnowledge, attentionHost, 
     ? "T3 cannot start your fresh reviewer. Check the connection or change the preference in Settings." : null;
   const upgrade = online && session.snapshot?.relayIssue === "upgrade"
     ? "Questions work. Update or enable tasks on the Mac relay." : null;
+  const analyzing = !online && session.snapshot?.relayIssue==="analysis";
   const occupied = online && !!session.snapshot?.busy;
   const canSend = (!profile || loadedVersion!==undefined) && online && !occupied && !session.busy && !session.recovery;
   const readingSelection = session.busy?.action === "read" && session.busy.threadId === selection?.id;
@@ -559,11 +560,12 @@ export function OwnerChat({ selectLibraryProduct, findKnowledge, attentionHost, 
     : session.availability === "disabled" ? "Pilot setup required"
     : session.availability === "error" ? "Connection status unavailable"
     : !online && session.watching ? "Waiting for an answer…"
-    : occupied ? "Mac busy" : online ? "Mac online" : "Mac offline";
+    : analyzing ? "Analyzing a thread" : occupied ? "Mac busy" : online ? "Mac online" : "Mac offline";
   const guidance = session.availability === "checking" ? "Checking whether Ask AI is ready."
     : session.availability === "disabled" ? "Ask AI needs pilot setup. See Settings."
     : !online && session.watching ? "Waiting for the current answer."
     : session.availability === "error" ? "Couldn’t check the Mac connection. Your draft is still here."
+    : analyzing ? "DearBuild is analyzing a thread. Your draft will stay here."
     : !online ? "The Mac relay is offline. Check again when your Mac is ready."
     : occupied ? "The Mac is working on another step. You can keep writing here."
     : !task && !models.length && choices.length ? "Ask only is unavailable. Choose Review plan or Autonomous."
@@ -778,7 +780,7 @@ export function OwnerChat({ selectLibraryProduct, findKnowledge, attentionHost, 
       </span>
       <div>
         <h2 className={heading}>Ask AI</h2>
-        <p className="text-sm text-form-muted">{upgrade ?? (choices.length && !models.length ? "Start a T3 task." : choices.length || task ? "Ask a question or start a T3 task." : session.snapshot?.routes ? "Task planning is unavailable. Check the Mac connection in Settings." : "Explore product decisions and plans in a read-only chat.")}</p>
+        <p className="text-sm text-form-muted">{analyzing ? "Checking the connection automatically." : upgrade ?? (choices.length && !models.length ? "Start a T3 task." : choices.length || task ? "Ask a question or start a T3 task." : session.snapshot?.routes ? "Task planning is unavailable. Check the Mac connection in Settings." : "Explore product decisions and plans in a read-only chat.")}</p>
       </div>
       {navigate && <button type="button" className="ml-auto flex shrink-0 items-center gap-1.5 rounded-full bg-form-soft px-2.5 py-1 text-xs font-medium text-form-ink hover:underline"
         aria-label="T3 Code connection settings" onClick={() => navigate("settings")}>
