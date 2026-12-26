@@ -82,8 +82,8 @@ test("owner pairs the read-only T3 context tool on a phone, checks both editions
   assert.doesNotMatch(context,/private draft|dbctx_/);
   assert.doesNotMatch(await query("substo","Invoice exports"),/documented CSV layout/);
   assert.match(await query("estio","Account and Location access"),/Use one shared Location/);
-  // A second client reads only dated, published task evidence, even if it
-  // arrived after the client connected. A rollback must remove the report.
+  // A new task after connection contributes only stage counts until the edit
+  // is published. A rollback must withdraw the text of the report again.
   const product={id:"pilot-20261220-studio-source-import",revision:1};
   const source=randomUUID();
   assert.equal((await post({action:"send",threadId:source,turnId:randomUUID(),previous:null,model,
@@ -92,6 +92,11 @@ test("owner pairs the read-only T3 context tool on a phone, checks both editions
     result:{ok:true,what:"Import video retained the original notes.",how:"Reuse the record.",why:"Keep human edits."}};
   sql("-c",`UPDATE "BuildChatTurn" SET status='answered', answer='Private response.', "t3Thread"='test-thread', "t3Run"='test-run',
     workflow='${JSON.stringify(edit)}'::jsonb WHERE "threadId"='${source}'`);
+  const pending=await query("estio","Import video");
+  assert.match(pending,/Other Ask AI tasks .*implement.*:1/);
+  assert.doesNotMatch(pending,/Private owner request|Private response|retained the original notes|test-thread|test-run/);
+  assert.ok(!pending.includes(source));
+  assert.doesNotMatch(await query("estio","Account and Location access"),/Other Ask AI tasks/);
   const release={revision:edit.head,buildId:"task-report",fingerprint:"a".repeat(64),
     slot:"blue" as const,at:"2026-12-25T10:00:00+00:00"};
   const previous={...release,revision:"c".repeat(40),buildId:"previous",slot:"green" as const,at:"2026-12-25T09:00:00+00:00"};
@@ -103,7 +108,7 @@ test("owner pairs the read-only T3 context tool on a phone, checks both editions
   const task=await query("estio","Import video");
   assert.match(task,/retained the original notes/);
   assert.doesNotMatch(task,/Private owner request|Private response/);
-  assert.doesNotMatch(await query("substo","Import video"),/retained the original notes/);
+  assert.doesNotMatch(await query("substo","Import video"),/retained the original notes|Other Ask AI tasks/);
   await web.publishAfter({...previous,at:"2026-12-25T11:00:00+00:00"},previous.revision);
   assert.doesNotMatch(await query("estio","Import video"),/retained the original notes/);
   await page.getByRole("button",{name:"Revoke key"}).click();

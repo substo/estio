@@ -338,7 +338,7 @@ const storedContext = z.object({
 
 // Only this owner's explicitly linked tasks can contribute. Other conversations'
 // words, remote IDs and run data never enter the briefing or the browser.
-async function relatedWork(tx: Tx, o: Identity, threadId: string,
+async function relatedWork(tx: Tx, o: Identity, threadId: string | null,
   subject: z.infer<typeof talkSubject>, version: string) {
   // Group before returning rows. Even when the owner has hundreds of turns
   // the prompt receives only counts. Keep handoffs apart for release checks.
@@ -350,7 +350,7 @@ async function relatedWork(tx: Tx, o: Identity, threadId: string,
       FROM "BuildChatTurn"
       WHERE ${scope(o)} AND "accountVersion"=${o.accountVersion} AND app=${subject.app}
         AND "productId"=${subject.id} AND revision BETWEEN 1 AND ${subject.revision}
-        AND "threadId"<>${threadId}::uuid
+        ${threadId===null ? Prisma.empty : Prisma.sql`AND "threadId"<>${threadId}::uuid`}
     ), latest AS (
       SELECT DISTINCT ON ("threadId") id, revision, ordinal, workflow, status, created FROM linked
       ORDER BY "threadId", ordinal DESC
@@ -407,9 +407,16 @@ async function relatedWork(tx: Tx, o: Identity, threadId: string,
       (commits ? commitPrefix + JSON.stringify(commits) +
         "\nIncluded means present in the current release ancestry. Excluded means published earlier and now outside that ancestry. " +
         "Unknown means insufficient proof. Check the code before repeating a fix. Ancestry cannot prove behavior.\n" : "") +
-      (open.length ? "Task counts exclude this conversation. Earlier revisions are a subset. Consider overlap before proposing edits. " +
+      (open.length ? (threadId===null ? "" : "Task counts exclude this conversation. ") +
+        "Earlier revisions are a subset. Consider overlap before proposing edits. " +
         "They do not prove a duplicate, a release or permission to resume other work.\n" : ""),
   };
+}
+
+// An outside read has no DearBuild thread to exclude or approval to bind.
+// Expose only the same bounded totals as an owner chat, never the work stamp.
+export async function contextWorkNote(tx:Tx, owner:Identity, subject:z.infer<typeof talkSubject>) {
+  return (await relatedWork(tx,owner,null,subject,"")).note;
 }
 
 // Bind other tasks when the Mac collects a new question or plan. All later

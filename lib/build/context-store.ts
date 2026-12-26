@@ -4,11 +4,12 @@ import {Prisma} from "@prisma/client";
 import db from "../db";
 import {adminProject, BuildForbidden, projectIdOf, type BuildAdmin} from "./project-access";
 import {type ContextCommand,contextView} from "./context-api";
-import {chatPolicy, ChatConflict, contextOwner} from "./owner-chat-store";
+import {chatPolicy, ChatConflict, contextOwner, contextWorkNote} from "./owner-chat-store";
 import {knowledgeBrief} from "./thread-recall";
 import {publishedTasks} from "./published-task-memory";
 import {readRecall} from "./tracked-store";
 import {outcomePaths} from "./architecture";
+import {checkedBriefing, currentLibraryCheck} from "./library-check";
 import {readContextRules} from "./subject-briefing";
 
 const project="estio-pilot";
@@ -70,7 +71,15 @@ export async function projectContext(key:string, input?:{app:"estio"|"substo";to
       const rules=await readContextRules(tx,app,topic);
       const sources=await readRecall(tx,who,app);
       const history=knowledgeBrief(sources,app,topic,"",null,4300,(id,pages,screens)=>outcomePaths(project,app,id,pages,screens),await publishedTasks(tx,who,app));
-      result=[rules,history||"No matching shareable thread outcomes. Keep existing constraints."].join("\n");
+      let guidance=rules.promptBlock;
+      if("subject" in rules) {
+        const work=await contextWorkNote(tx,who,rules.subject);
+        const sample=await currentLibraryCheck(app,rules.subject.id);
+        const checked=checkedBriefing(rules,sample);
+        const warning=checked?.oversize ? "The full release comparison did not fit. Review the evidence in DearBuild before edits.\n" : "";
+        guidance=work+warning+(checked?.evidence ?? rules.promptBlock);
+      }
+      result=[guidance,history||"No matching shareable thread outcomes. Keep existing constraints."].join("\n");
     }
     // A revocation racing the search aborts the repeatable-read transaction.
     const [current]=await tx.$queryRaw`

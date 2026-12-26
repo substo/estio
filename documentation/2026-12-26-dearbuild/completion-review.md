@@ -1,5 +1,11 @@
 # DearBuild owner verification · 26 December 2026
 
+## Signed-in checks on 603e93fac and 8047ba62f
+
+At 390 and 1280 pixels, the unselected Home shortcut question showed one published task. Its commit matched Work. The previous version also showed 16 unrelated outcomes. Product found the current routing topic when searching for a former provider. **Sources and history** showed the earlier and current combined choices and the source message.
+
+On `603e93fac`, the Ask AI preview still matched 17 topics when the question named only one former service. On `8047ba62f`, the same question showed one matching topic and the same citation as Product. The Home task check passed again. Clearing the unsent drafts removed both previews. These checks exercised the signed-in UI without sending another model request.
+
 ## Signed-in acceptance on 802ccdfbe
 
 The release includes `6a862fcad`. Both post-drain samples passed. History remained enabled. The scan showed 853 checked, 21 linked, none pending and none failed. The relay was idle at acceptance. No context key was active.
@@ -46,7 +52,7 @@ I checked the Ask only, Review plan and Autonomous controls with an unsent draft
 | --- | --- | --- |
 | Product memory | In [Work → Settled thread history](feature-outcomes.md), the owner can start, pause and resume the scan. The recovery test read beyond 50 threads and prevented an older report from replacing a correction. | Passed on the owner account. See the scan and cited answer below the release notes. |
 | New T3 conversations | [Work → Context for new T3 chats](project-context.md) issues a revocable read-only key. A phone and an MCP client verified both editions and revoked access. | Register the project connection with a protected secret. Check one new conversation. A client must honor the project instructions. |
-| Product organization | Search Product. Compare **Current**, **Next**, **Ideas** and **Needs review**. Check sources and pages. Plans and suggestions cannot displace delivered behavior. | Multi-topic lookup passed. Recheck the new replacement label after release. |
+| Product organization | Search Product. Compare **Current**, **Next**, **Ideas** and **Needs review**. Check sources and pages. Plans and suggestions cannot displace delivered behavior. | Multi-topic lookup and the cited replacement label passed on phone and desktop. |
 | [Library feedback](library-plan-feedback.md) | Pick a control, region or page. Attach a confirmed feature and revision to the review draft. The original draft remains separate. | Region and control drafts passed. Persistent saves, sharing and delivery to an existing discussion require separate authorization and infrastructure. |
 | Delivery | In Autonomous mode, the isolated phone journey verified the optional branch push, review stop, failure recovery and later settlement. A competing publication blocked duplicate delivery. | Run a separately authorized task through release and settlement. Production approval remains separate. |
 | Learning from changes | Expand a release in **Work → Recent changes**. Check its linked Product revision and current decisions. **Recheck evidence** removes an obsolete Library sample. Access loss closes the workspace. | Provide a signed measurement for the serving release. The automated behavior comparison covers repeated Library imports. Other features require their own checks. |

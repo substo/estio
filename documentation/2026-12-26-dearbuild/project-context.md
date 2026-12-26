@@ -20,6 +20,16 @@ The server checks the current administrator, account version, project membership
 
 T3 controls which project may call the tool. A remote bearer request cannot establish the exact local checkout, individual thread or initiator. Use only a trusted project with trusted members and agent providers. Do not configure this connector in an independent project. The tool cannot enforce a first-turn hook on a harness that ignores repository instructions. An unconnected agent must preserve existing constraints.
 
+## Check a new conversation
+
+**Work → Context for new T3 chats** shows whether a key is active. An expiry date alone cannot confirm that a coding tool called DearBuild. In the new T3 conversation, inspect the tool result for the correct edition, feature and citations. A question with no matching feature can still return related thread history. Keep existing constraints when a source is missing.
+
+The local follow-up also reports counts for tasks linked to the matched feature and edition. It omits private prompts, task names and thread identifiers. Earlier Product revisions count separately within the totals. A release request alone cannot establish that an edit shipped.
+
+For **Import video**, compare the approved rule with the sample only when the server has a matching signed check. The check must match the current release, feature revision, edition and decision with its original feedback. After rollback, read again. An inapplicable check must disappear while the approved decision remains.
+
 ## Verification
 
 The [phone test](../../app/%28main%29/dearbuild/project-context.browser.test.ts) uses offline Chrome, simulated sign-in, a private PostgreSQL database and the MCP SDK client. It exercises owner key creation, role removal and restoration, delayed stale changes, revocation on an open connection, edition filtering and approved decisions. It keeps the synthetic secret off the system clipboard. Production authorization, project-scoped registration and actual model use need separate acceptance.
+
+The [Library integration test](../../lib/build/library-check.db.test.ts) checks a conflict after one open plan. It repeats the same lookup after a release rollback and after revocation. No real client credential or production measurement is required.

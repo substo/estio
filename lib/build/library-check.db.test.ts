@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import { libraryFixture } from "./library-check.test.fixture";
 import { defaults, reportText, routeIds, type Report } from "./chat-task";
@@ -11,7 +11,7 @@ import { differences } from "./library-check-api";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
 test("Ask AI checks an independently signed Library observation against the approved pair", {skip:!bin}, async t=>{
-  const {db,web,write,release,previous,item,now,file,raw,owner,operator,key,mapping,sample,proof,model,POST}=await libraryFixture(t,bin!,true);
+  const {db,sql,web,write,release,previous,item,now,file,raw,owner,operator,key,mapping,sample,proof,model,POST}=await libraryFixture(t,bin!,true);
   const {checkBundle}=await import("./library-check");
   const valid=checkBundle(raw,key(owner),key(operator),"estio",release,now);
   assert.ok(valid);
@@ -121,7 +121,7 @@ test("Ask AI checks an independently signed Library observation against the appr
   assert.equal(queuedRead.changes,undefined);
   assert.ok((await ask({action:"list"})).changes);
   const ticket=await relayChat(poll,config);
-  assert.ok(ticket && "claim" in ticket);
+  assert.ok(ticket && "claim" in ticket && "id" in ticket);
   const claim={thread:"thread",claim:ticket.claim,id:ticket.id};
   const released=await relayChat({...claim,action:"release"},config);
   assert.ok(released && "prompt" in released && released.prompt);
@@ -143,9 +143,35 @@ test("Ask AI checks an independently signed Library observation against the appr
   // difference and related task counts without linking the new conversation.
   const hinted = {...plain,threadId:randomUUID(),turnId:randomUUID(),product:null,
     question:"What should happen if I add the same video URL twice?"};
+  // A separate read-only T3 client should see the same rule, signed test
+  // and open plan, without submitting a duplicate task or copying its title.
+  sql("-f","prisma/migrations/20261226100000_dearbuild_context/migration.sql");
+  const {manageContext,projectContext}=await import("./context-store");
+  const grant=(command:Parameters<typeof manageContext>[0])=>withOwnerLookup(
+    new Request("https://estio.co/api/build/owner-chat",{method:"POST",headers}),"POST",
+    (actor,check)=>manageContext(command,actor,check));
+  const credential="dbctx_"+randomBytes(32).toString("hex");
+  const enabled=await grant({kind:"enable",revision:(await grant({kind:"status"})).revision,
+    digest:createHash("sha256").update(credential).digest("hex")});
+  const lookup=(app:"estio"|"substo")=>projectContext(credential,{app,topic:hinted.question});
+  const external=await lookup("estio");
+  assert.match(external,/Use a separate source/);
+  assert.match(external,/"differences":\["source"\]/);
+  assert.match(external,/Other Ask AI tasks .*"plan":1/);
+  assert.doesNotMatch(external,/Private project feedback|textDigest|Signature|fingerprint|Fixture0001|user_local|My notes for east|d34db001/);
+  assert.ok(!external.includes(threadId) && !external.includes(credential));
+  assert.doesNotMatch(await lookup("substo"),/Use a separate source|"differences"|Other Ask AI tasks/);
+  await web.publish(previous,release);
+  const rolledBack=await lookup("estio");
+  assert.doesNotMatch(rolledBack,/"differences"|"sampled"/);
+  assert.match(rolledBack,/Use a separate source/);
+  await web.publish(release,previous);
+  await grant({kind:"revoke",revision:enabled.revision});
+  await assert.rejects(lookup("estio"));
+  assert.equal(await relayChat(poll,config),null);
   await ask(hinted);
   const hintedTurn=await relayChat(poll,config);
-  assert.ok(hintedTurn && "claim" in hintedTurn);
+  assert.ok(hintedTurn && "claim" in hintedTurn && "id" in hintedTurn);
   const hintedTicket={claim:hintedTurn.claim,id:hintedTurn.id,thread:"advisory"};
   const hintedRelease=await relayChat({...hintedTicket,action:"release"},config);
   assert.ok(hintedRelease && "prompt" in hintedRelease);
@@ -159,7 +185,7 @@ test("Ask AI checks an independently signed Library observation against the appr
   await relayChat({...hintedTicket,action:"finish",run:"advisory-run",answer:"Check the separate source rule."},config);
   await ask(plain);
   const queued=await relayChat(poll,config);
-  assert.ok(queued && "claim" in queued);
+  assert.ok(queued && "claim" in queued && "id" in queued);
   const ticket2={claim:queued.claim,id:queued.id};
   await db.buildJob.create({data:{
     projectId:"estio-pilot", key:"other-task", spec:{nodeIds:["unrelated"],title:"Other task",outcome:"Unrelated work",acceptance:["Check unrelated work"]},
@@ -176,7 +202,7 @@ test("Ask AI checks an independently signed Library observation against the appr
   assert.equal((await ask(read)).thread!.turns[0].workflow?.guidanceChanged,undefined);
   await ask({...plain,threadId:randomUUID(),turnId:randomUUID()});
   const another=await relayChat(poll,config);
-  assert.ok(another && "claim" in another);
+  assert.ok(another && "claim" in another && "id" in another);
   const ticket3={claim:another.claim,id:another.id};
   await fs.unlink(file);
   assert.equal(readWithLibraryCheck(ownerOverview,await memory(overview)).check,undefined);
@@ -186,7 +212,7 @@ test("Ask AI checks an independently signed Library observation against the appr
   assert.equal((await ask({action:"read",threadId:plain.threadId})).thread!.turns[0].status,"blocked");
   await ask({...plain,threadId:randomUUID(),turnId:randomUUID()});
   const fresh=await relayChat(poll,config);
-  assert.ok(fresh && "claim" in fresh);
+  assert.ok(fresh && "claim" in fresh && "id" in fresh);
   const prompt=await relayChat({action:"release",claim:fresh.claim,id:fresh.id,thread:"updated"},config);
   assert.ok(prompt && "prompt" in prompt);
   assert.doesNotMatch(prompt.prompt!,/dearbuild-read-v1|library-video-import/);
