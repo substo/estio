@@ -26,6 +26,7 @@ type Source = z.infer<typeof recallSources>[number];
 type Match = {
   source:Source; kind:"decision"|"goal"|"progress"; text:string; position:number;
   reason?:string|null; score:number; messageAt?:string;
+  replacement?:{previous:string[];current:string};
 };
 
 const filler = new Set(("the and are was for our about with from where when what how why who can have has had could should " +
@@ -149,7 +150,7 @@ function report(source:Source,position:number,text:string): Match {
 // Resolve all authorized sources before searching. A query for an old choice
 // must still find its replacement, even if the new paragraph omits that word.
 export function featureOutcomes(sources:Source[],app:"estio"|"substo"|undefined,query:string,product="",productId?:string|null,
-  matchedReports:readonly PublishedTask[]=[]):FeatureOutcome[] {
+  matchedReports?:readonly PublishedTask[]):FeatureOutcome[] {
   const groups=new Map<string,{subject:NonNullable<ReturnType<typeof outcomeIdentity>>; entries:Evidence[]; past:Match[]}>();
   const wanted=terms(query),related=query.match(/Related T3 thread ID for reference only: ([0-9a-f-]{36})/)?.[1];
   const title=normalize(query);
@@ -166,7 +167,8 @@ export function featureOutcomes(sources:Source[],app:"estio"|"substo"|undefined,
     const subject=outcomeIdentity(past,source);
     if(subject) groups.get(subject.key)?.past.push({...report(source,past.position,past.summary),messageAt:past.at});
   }
-  const results:{score:number;outcome:FeatureOutcome}[]=[];
+  const results:{score:number;focused:boolean;outcome:FeatureOutcome}[]=[];
+  let namedChoice=false;
   for(const {subject,entries,past} of groups.values()) {
     const {feature,area,topic,featureId}=subject;
     // A selected record scopes recall. Common words like "release" may
@@ -176,23 +178,30 @@ export function featureOutcomes(sources:Source[],app:"estio"|"substo"|undefined,
     const selected=productId ? featureId===productId : !!product && normalize(feature)===normalize(product);
     const exact=entries.some(({hit:{source}})=>source.threadId===related || normalize(source.title)===title);
     const labels=terms([feature,area,topic,...aliases].join(" "));
-    const content=terms([...entries.flatMap(({item,hit})=>[hit.source.title,item.summary,item.value,...item.screens??[],...item.pages,...item.replaces]),
+    const titles=terms(entries.map(e=>e.hit.source.title).join(" "));
+    const content=terms([...entries.flatMap(({item})=>[item.summary,item.value,...item.screens??[],...item.pages,...item.replaces]),
       ...past.map(h=>h.text)].join(" "));
     let score=(exact?100:0)+(selected?50:0);
-    let labelHit=false, textHits=0;
+    let labelHits=0,textHits=0;
     for(const term of wanted) {
-      if(labels.has(term)) {labelHit=true; score+=5;}
-      else if(content.has(term)) {textHits++; score+=2;}
+      if(labels.has(term)) {labelHits++;score+=5;}
+      else if(content.has(term)) {textHits++;score+=2;}
+      else if(titles.has(term)) score++;
     }
     if(!score && (title || product || productId)) continue;
-    // A report matched at least two words. One incidental word in another
-    // feature's prose must not crowd it out. Keep label hits, exact links
-    // and earlier values so a search for a retired choice finds its correction.
-    if(matchedReports.length && wanted.size>1 && !exact && !selected && !labelHit && textHits===1 &&
-        !matchedReports.some(task=>task.id===featureId)) {
-      const values=terms(entries.flatMap(({item})=>[item.value,...item.replaces]).join(" "));
-      if(![...wanted].some(word=>values.has(word))) continue;
-    }
+    // A title describes the thread, not each topic in it. For agent reads,
+    // a specific choice can narrow a broad question even without a task.
+    // Keep an entire topic together, including conflicts and planned changes.
+    const named=matchedReports && wanted.size>1 && entries.some(({item})=>
+      [item.value,...item.replaces].some(value=>{
+        if(!value || withhold(value)) return false;
+        const words=terms(value);
+        return words.size>0 && [...words].every(word=>wanted.has(word));
+      }));
+    if(named) {namedChoice=true; score+=10;}
+    const focused=!!named || exact || selected || labelHits+textHits>=2 ||
+      !!matchedReports?.some(task=>task.id===featureId);
+    if(matchedReports?.length && wanted.size>1 && !focused && !labelHits) continue;
 
     const delivered=entries.filter(({item})=>item.status==="implemented"||item.status==="deployed");
     const pending=entries.some(e=>e.hit.source.pendingTopics?.includes(subject.key));
@@ -207,7 +216,7 @@ export function featureOutcomes(sources:Source[],app:"estio"|"substo"|undefined,
       if(!proposed.length) continue;
       const unique=new Map(proposed.map(e=>[normalize(e.item.summary),e]));
       const evidence=[...unique.values()];
-      results.push({score:score-(status==="planned"?0.1:0.2),outcome:{...subject,key:subject.key+"/"+status,
+      results.push({focused,score:score-(status==="planned"?0.1:0.2),outcome:{...subject,key:subject.key+"/"+status,
         status,edition:evidence.every(e=>e.item.edition===evidence[0].item.edition)?evidence[0].item.edition:"unknown",
         screens:[...new Set(evidence.flatMap(e=>e.item.screens??[]))],pages:[...new Set(evidence.flatMap(e=>e.item.pages))],
         paragraphs:evidence.map(e=>e.item.summary),citations:evidence.map(e=>e.hit),
@@ -232,6 +241,13 @@ export function featureOutcomes(sources:Source[],app:"estio"|"substo"|undefined,
       if(!distinct.has(key)) distinct.set(key,e);
     }
     const current=[...distinct.values()];
+    // A consolidated source may name a prior choice without a separate
+    // earlier message. Cite only the report that states the replacement.
+    if(!uncertain) for(const {item,hit} of current) {
+      if(!item.value || withhold(item.value)) continue;
+      const previous=item.replaces.filter(v=>!withhold(v) && normalize(v)!==normalize(item.value!));
+      if(previous.length) hit.replacement={previous,current:item.value};
+    }
     const history:Match[]=[...past];
     const seen=new Set<string>();
     for(const {hit} of entries) {
@@ -247,7 +263,7 @@ export function featureOutcomes(sources:Source[],app:"estio"|"substo"|undefined,
         ...s.decisions.map(d=>({...report(s,d.position,d.text),kind:"decision" as const,reason:d.reason})),
         ...s.stages.map(d=>report(s,d.position,d.text)));
     }
-    results.push({score,outcome:{...subject,
+    results.push({focused,score,outcome:{...subject,
       edition:active.every(e=>e.item.edition===active[0].item.edition)?active[0].item.edition:"unknown",
       status:uncertain?"uncertain":active.every(e=>e.item.status==="deployed")?"deployed":delivered.length?"implemented":"planned",
       screens:[...new Set(active.flatMap(e=>e.item.screens??[]))],
@@ -255,7 +271,8 @@ export function featureOutcomes(sources:Source[],app:"estio"|"substo"|undefined,
       paragraphs:pending?["A related thread changed. Check its new analysis before relying on earlier reports."]:current.map(e=>e.item.summary),
       citations:pending?[]:current.map(e=>e.hit),history:pending?[...current.map(e=>e.hit),...history]:history}});
   }
-  return results.sort((a,b)=>b.score-a.score || a.outcome.key.localeCompare(b.outcome.key)).map(r=>r.outcome);
+  return results.filter(r=>!namedChoice || r.focused)
+    .sort((a,b)=>b.score-a.score || a.outcome.key.localeCompare(b.outcome.key)).map(r=>r.outcome);
 }
 
 // Do not filter just one side of a conflict. Omit the entire finding if

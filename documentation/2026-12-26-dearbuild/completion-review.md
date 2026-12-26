@@ -1,5 +1,13 @@
 # DearBuild owner verification · 26 December 2026
 
+## Signed-in acceptance on 802ccdfbe
+
+The release includes `6a862fcad`. Both post-drain samples passed. History remained enabled. The scan showed 853 checked, 21 linked, none pending and none failed. The relay was idle at acceptance. No context key was active.
+
+In the phone layout, **Home → Latest release → Work** opened the serving release. Following the published Home change to Product selected revision 1. **Ask AI about this** showed the matching commit once. Clearing the draft cleared the preview. From **Pick a Library control**, selecting Add source and checking decisions and work returned two related outcomes. Changing the selection cleared them. The desktop preview excluded the Home edit while the Library feature was selected. No prompt or Library comment was submitted.
+
+Searching Product for a retired mail service found the current routing topic and its message citation. The unsent question without a selected feature also matched many unrelated topics. Recheck after deploying the local recall changes. Search for the former choice, open **Sources and history**, then check the unsent question. A replacement label requires an explicit, unambiguous reported change. One broad keyword must still support discovery.
+
 ## Release acceptance on 554db83bb
 
 The approved web release passed both health samples. Anonymous requests remained blocked. The relay was idle at acceptance. No context key was active. Library saves stayed off.
@@ -8,7 +16,7 @@ The approved web release passed both health samples. Anonymous requests remained
 
 After the release record appeared, I followed **Home → Latest release** on a 390-pixel screen. **Work → Recent changes** identified the deployed release and its reviewed description. In **Show all**, I expanded the published Home shortcut. **Review DearBuild Product lookup in Product** selected revision 1. Product and **Ask AI about this** showed the same published task commit. No question was sent. The first history read failed. **Retry history** recovered. Neither the isolated tests nor this check prove that a new model answer used the report.
 
-The signed-in preview also included unrelated features that matched common words. The separate local correction restricts both preview and prompt to the selected feature ID. Removing the selection allows broad discovery, including older excerpts without a feature ID. The Library draft now uses the same feature check before preparing a plan. The local browser test also checked that clearing a question clears its preview when the release link uses the same edition. The separate candidate `6a862fcad` passed 64 focused tests and strict scoped TypeScript. It needs its own release.
+The signed-in preview also included unrelated features that matched common words. The separate local correction restricts both preview and prompt to the selected feature ID. Removing the selection allows broad discovery, including older excerpts without a feature ID. The Library draft now uses the same feature check before preparing a plan. The local browser test also checked that clearing a question clears its preview when the release link uses the same edition. The separate candidate `6a862fcad` passed 64 focused tests and strict scoped TypeScript. It shipped in `802ccdfbe`.
 
 ## Signed-in checks on d0bafd178
 
@@ -36,10 +44,10 @@ I checked the Ask only, Review plan and Autonomous controls with an unsent draft
 
 | Workflow | Owner action and local result | Live proof still needed |
 | --- | --- | --- |
-| Product memory | In [Work → Settled thread history](feature-outcomes.md), the owner can start, pause and resume the scan. The recovery test read beyond 50 threads and prevented an older report from replacing a correction. | Enable only with consent. Check failures and pending summaries after the scan. Follow the actual account thread to Product. Ask one fresh question and verify the citation. |
+| Product memory | In [Work → Settled thread history](feature-outcomes.md), the owner can start, pause and resume the scan. The recovery test read beyond 50 threads and prevented an older report from replacing a correction. | Passed on the owner account. See the scan and cited answer below the release notes. |
 | New T3 conversations | [Work → Context for new T3 chats](project-context.md) issues a revocable read-only key. A phone and an MCP client verified both editions and revoked access. | Register the project connection with a protected secret. Check one new conversation. A client must honor the project instructions. |
-| Product organization | Search Product. Compare **Current**, **Next**, **Ideas** and **Needs review**. Check sources and pages. Plans and suggestions cannot displace delivered behavior. | Verify a real multi-topic summary after relay upgrade. Check that the older provider appears only as history when supersession has evidence. |
-| [Library feedback](library-plan-feedback.md) | Pick a control, region or page. Attach a confirmed feature and revision to the review draft. The original draft remains separate. | Verify a region after release. Persistent saves, sharing and delivery to an existing discussion require separate authorization and infrastructure. |
+| Product organization | Search Product. Compare **Current**, **Next**, **Ideas** and **Needs review**. Check sources and pages. Plans and suggestions cannot displace delivered behavior. | Multi-topic lookup passed. Recheck the new replacement label after release. |
+| [Library feedback](library-plan-feedback.md) | Pick a control, region or page. Attach a confirmed feature and revision to the review draft. The original draft remains separate. | Region and control drafts passed. Persistent saves, sharing and delivery to an existing discussion require separate authorization and infrastructure. |
 | Delivery | In Autonomous mode, the isolated phone journey verified the optional branch push, review stop, failure recovery and later settlement. A competing publication blocked duplicate delivery. | Run a separately authorized task through release and settlement. Production approval remains separate. |
 | Learning from changes | Expand a release in **Work → Recent changes**. Check its linked Product revision and current decisions. **Recheck evidence** removes an obsolete Library sample. Access loss closes the workspace. | Provide a signed measurement for the serving release. The automated behavior comparison covers repeated Library imports. Other features require their own checks. |
 | [Independent projects](project-reader.md) | Register two repositories in the private console. Pair a read-only reader and revoke it. New and repeated reads both fail after revocation. | Verify another physical device and a second real coding client with an authorized repository. |

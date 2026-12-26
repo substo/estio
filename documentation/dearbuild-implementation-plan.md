@@ -6,7 +6,7 @@ DearBuild helps a team explain a decision once. A later agent can find the goal,
 
 ## DearBuild knowledge workflow · 26 December 2026
 
-The [five acceptance checks](2026-12-26-dearbuild/feature-outcomes.md#acceptance-record) track feature assignment, current outcomes, architecture links, agent delivery and settled thread history. Release `6efdab00f` reached production with historical analysis off. See the [seven owner workflows and remaining checks](2026-12-26-dearbuild/completion-review.md) for the next candidate.
+Release `802ccdfbe` passed production checks. The owner enabled historical analysis in Work. Product lookup, a cited Ask AI answer and Library drafts passed signed-in checks. See [the seven workflows](2026-12-26-dearbuild/completion-review.md) for limits and outstanding checks. Library saves remain off. A new T3 conversation outside DearBuild still needs a project connection.
 
 ## Release checkpoint · 24 December 2026
 

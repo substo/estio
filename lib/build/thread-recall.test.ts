@@ -87,6 +87,7 @@ test("missing and equal dates, unrelated changes and unimplemented plans cannot 
     const records=recallSources.parse([old,other]);
     const [topic]=featureOutcomes(records,"estio","CSV");
     assert.equal(topic.status,"uncertain");
+    assert.ok(topic.citations.every(row=>!row.replacement));
     assert.equal(topic.paragraphs.length,2);
     const prompt=knowledgeBrief(records,"estio","CSV","",null,24000);
     assert.match(prompt,/uncertain/);
@@ -202,4 +203,28 @@ test("a direct published match survives incidental release wording without a sel
   assert.match(knowledgeBrief(sources,"estio","release","",null,4300,undefined,[task]),/invoice exports/);
   assert.match(knowledgeBrief(sources,"estio","Does the latest release affect CSV?","",null,4300,undefined,[task]),/invoice exports/);
   assert.match(knowledgeBrief(sources,"estio",question,"",null,4300,undefined,[{...task,app:"substo"}]),/invoice exports/);
+});
+
+test("a named former choice beats unrelated topics from the same long thread",()=>{
+  const question="Do we still use CSV for invoice export?";
+  const other={...entry,feature:"File transfer",topic:"Export size",value:null,pages:[],summary:"Export backups in small batches."};
+  const source={...change,title:"Invoice export",outcomes:[other,...change.outcomes]};
+  const rows=recallSources.parse([source]);
+  const prompt=knowledgeBrief(rows,"estio",question,"",null,4300);
+  assert.match(prompt,/XLSX/);
+  assert.doesNotMatch(prompt,/backups|CSV/);
+  assert.equal(featureOutcomes(rows,"estio",question).length,2,"Product still discovers adjacent features");
+  for(const broad of ["export",source.title,"Related T3 thread ID for reference only: "+source.threadId]){
+    assert.match(knowledgeBrief(rows,"estio",broad,"",null,4300),/backups/);
+  }
+  assert.match(knowledgeBrief(recallSources.parse([{...source,outcomes:[other]}]),"estio",question,"",null,4300),/backups/);
+});
+
+test("replacement labels omit private values, unchanged names and unimplemented proposals",()=>{
+  for(const status of ["planned","idea","implemented"]){
+    const rows=recallSources.parse([{...change,outcomes:[{...change.outcomes[0],status,
+      replaces:["CSV","xlsx","user@example.invalid","https://private.invalid"]}]}]);
+    const [topic]=featureOutcomes(rows,"estio","CSV");
+    assert.deepEqual(topic.citations[0].replacement,status==="implemented"?{previous:["CSV"],current:"XLSX"}:undefined);
+  }
 });

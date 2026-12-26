@@ -32,13 +32,16 @@ test("Product, fresh Ask AI and a fresh plan use the same correction after an ol
     const message={sourceThreadId:threadId,updatedAt:at,textTruncated:false,status:"completed",visibility:"local"};
     const owner={...message,position:0,type:"user_message",createdBy:"user",creationSource:"web",text:title};
     const summary=current?"Owners can download invoices as XLSX files. The export service adds one row per invoice.":"Owners download invoices as CSV files.";
-    const reply={...message,type:"assistant_message",createdBy:"agent",creationSource:"provider",position:2,text:summary};
+    const other="Export backups in small batches.";
+    const reply={...message,type:"assistant_message",createdBy:"agent",creationSource:"provider",position:2,text:summary+" "+other};
     const knowledge=await analyzeThread(projectId,threadId,environment,updated,async()=>({thread,items:[owner,reply],hasMore:false}),
       async prompt=>{
         assert.match(prompt,/outcomes:/);
         return {intent:{position:0,text:title},decisions:[],stages:[],open:[],outcomes:[{
           featureId:null,area:"CRM",feature:"Invoices",topic:"Invoice export",pages:[],edition:"estio",
-          status:"implemented",summary,position:2,value:current?"XLSX":"CSV",replaces:current?["CSV"]:[]}]};
+          status:"implemented",summary,position:2,value:current?"XLSX":"CSV",replaces:current?["CSV"]:[]},{
+          featureId:null,area:"Platform",feature:"Backups",topic:"Export size",pages:[],edition:"estio",
+          status:"implemented",summary:other,position:2,value:null,replaces:[]}]};
       });
     assert.deepEqual(await relay({...receipt,...ticket,knowledge}),{ok:true});
     assert.equal(await worker(),null);
@@ -49,10 +52,12 @@ test("Product, fresh Ask AI and a fresh plan use the same correction after an ol
   const outcomes=page.getByRole("region",{name:"Feature outcomes"});
   await outcomes.getByText(/Owners can download invoices as XLSX/).waitFor();
   assert.doesNotMatch(await outcomes.innerText(),/as CSV/);
+  await outcomes.getByText("Sources and history").click();
+  await outcomes.getByText("Reported replacement · CSV → XLSX").waitFor();
   await page.close();
   for(const plan of [false,true]){
     const request={action:"send",threadId:randomUUID(),turnId:randomUUID(),previous:null,model:plan?plannerModel:"gpt-6.2-sol",
-      app:"estio",product:null,question:"Which invoice export format is available?",
+      app:"estio",product:null,question:plan?"Which invoice export format is available?":"Can I still export an invoice as CSV?",
       ...(plan?{task:{stage:"plan",planner:true,options:{execution:"adaptive",mode:"review",models:defaults,push:false}}}:{})};
     assert.equal((await post(request,"v2")).status,200);
     const {id,claim}=await relay(poll);
@@ -60,7 +65,9 @@ test("Product, fresh Ask AI and a fresh plan use the same correction after an ol
     const {prompt}=await relay({...ticket,action:"release"});
     assert.match(prompt,/Owners can download invoices as XLSX/);
     assert.match(prompt,/"position":2/);
-    assert.doesNotMatch(prompt,/CSV|Initial invoice export/);
+    assert.doesNotMatch(prompt,/as CSV files|Initial invoice export/);
+    if(!plan) assert.doesNotMatch(prompt,/Export backups/);
+    else assert.doesNotMatch(prompt,/CSV/);
     if(!plan) await relay({...ticket,action:"finish",run:"run-invoices",answer:"Verified the export."});
   }
 });

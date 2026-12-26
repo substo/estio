@@ -200,7 +200,10 @@ function OutcomeCard({outcome:o,initial,products,openProduct}:Pick<Props,"produc
       <details onToggle={e=>showHistory(e.currentTarget.open)}>
         <summary className="cursor-pointer py-2 text-sm font-medium">Sources and history</summary>
         {history && <>
-          <ul>{o.citations.map((row,i)=><li key={i}><Citation row={row}/></li>)}</ul>
+          <ul>{o.citations.map((row,i)=><li key={i}>
+            {row.replacement && <p className="text-sm">Reported replacement · {row.replacement.previous.join(", ")} → {row.replacement.current}</p>}
+            <Citation row={row}/>
+          </li>)}</ul>
           {!!o.history.length && <>
             <h4 className="mt-2 border-t border-form-line pt-3 font-medium">Earlier and related evidence</h4>
             <Evidence rows={o.history}/>
