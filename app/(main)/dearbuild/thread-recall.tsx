@@ -2,23 +2,35 @@
 import {useEffect, useMemo, useState} from "react";
 import {matchingTasks, memoryResponse, taskRecallHeader, type PublishedTask, identityLabel, featureOutcomes, type FeatureOutcome, forAgentOutcomes, forAgent, recall, recallSources} from "@/lib/build/thread-recall";
 import {useBuildRequests} from "./access-boundary";
+import {importCheckHeader, importResult, matchesImport} from "@/lib/build/isolated-import";
 
 import {ArchitectureView} from "./architecture-view";
 import type {LookupProduct} from "./owner-lookup-read";
 
 type Props={
   app?:"estio"|"substo";query:string;product?:string;preview?:boolean;
-  productId?:string;sourceThread?:string;products?:LookupProduct[];openProduct?:(item:LookupProduct)=>void
+  productId?:string;productRevision?:number;sourceThread?:string;products?:LookupProduct[];openProduct?:(item:LookupProduct)=>void
 };
 const scope={project:"Project",estio:"Estio",substo:"Substo"};
 const kind={decision:"Owner decision",goal:"Original goal",progress:"Reported progress"};
 
-export function ThreadRecall({app,query,product,preview,productId,sourceThread,products,openProduct}:Props) {
+export function ThreadRecall({app,query,product,preview,productId,productRevision,sourceThread,products,openProduct}:Props) {
   const {denyAccess,isDenied}=useBuildRequests();
   const [memory,setMemory]=useState<ReturnType<typeof memoryResponse.parse>>();
   const sources=memory?.sources;
   const [error,setError]=useState(false);
   const [retry,setRetry]=useState(0);
+  const includeImport=!!app && !sourceThread && matchesImport(productId,productRevision);
+  const check=includeImport && memory?.importCheck?.app===app ? memory?.importCheck : undefined;
+  useEffect(()=>{
+    if(!includeImport) return;
+    const refresh=()=>{
+      setMemory(undefined);
+      if(document.visibilityState==="visible") setRetry(n=>n+1);
+    };
+    document.addEventListener("visibilitychange",refresh);
+    return ()=>document.removeEventListener("visibilitychange",refresh);
+  },[includeImport]);
   // One private read per view and edition. Unsent drafts and search terms
   // stay local. The relay checks eligibility independently at delivery.
   useEffect(()=>{
@@ -28,7 +40,7 @@ export function ThreadRecall({app,query,product,preview,productId,sourceThread,p
     async function read() {
       const response=await fetch("/api/build/owner-chat",{
         method:"POST",mode:"same-origin",cache:"no-store",redirect:"error",
-        headers:{"Content-Type":"application/json",[taskRecallHeader]:"v2"},
+        headers:{"Content-Type":"application/json",[taskRecallHeader]:"v2",...(includeImport?{[importCheckHeader]:"v1"}:{})},
         signal:AbortSignal.any([controller.signal,AbortSignal.timeout(12000)]),
         body:JSON.stringify({action:"tracked",command:{kind:"recall",app}})
       });
@@ -40,7 +52,7 @@ export function ThreadRecall({app,query,product,preview,productId,sourceThread,p
     }
     void read().catch(()=>{if(!controller.signal.aborted && !isDenied()) setError(true);});
     return ()=>controller.abort();
-  },[app,denyAccess,isDenied,retry]);
+  },[app,denyAccess,isDenied,retry,includeImport]);
   const reports=useMemo(()=>sourceThread?[]:matchingTasks(memory?.tasks??[],app,query,productId),
     [memory,app,query,productId,sourceThread]);
   const [detail,setDetail]=useState<{key:string;search:string}>();
@@ -64,12 +76,18 @@ export function ThreadRecall({app,query,product,preview,productId,sourceThread,p
   if(error) return <p className="text-sm text-form-muted">Thread history unavailable.{" "}
     <button className="underline" onClick={()=>setRetry(r=>r+1)}>Retry history</button></p>;
 
-  if(!pending && !reports.length && !hits.length && !topics.length) return sourceThread && sources ?
+  if(!check && !pending && !reports.length && !hits.length && !topics.length) return sourceThread && sources ?
     <p role="status">No current analysis for this thread in this view. Check its status in Work.</p> : null;
   const label=preview?"Related thread history":"Thread knowledge";
   const browse=!query && !productId && !sourceThread && !active;
   const expanded=!preview && !browse;
   return <>
+    {check && <section aria-label="Isolated import check" className="min-w-0 rounded-2xl border border-form-line px-4 py-3 text-sm [overflow-wrap:anywhere]">
+      <strong>Isolated import check · {check.commit}</strong>
+      <p>{importResult}</p>
+      <p className="text-form-muted">Simulated database and metadata. Live behavior needs a separate check.</p>
+      <button type="button" className="py-2 text-form-accent underline" onClick={()=>{setMemory(undefined);setRetry(n=>n+1);}}>Recheck build</button>
+    </section>}
     {pending && <p className="text-sm text-form-muted">Earlier history needs feature analysis before Ask AI can use it.</p>}
     {active && <button autoFocus type="button" className="py-2 text-sm text-form-accent underline" onClick={()=>setDetail(undefined)}>Back to matching topics</button>}
     {!!topics.length && <section aria-label="Feature outcomes" className="min-w-0 rounded-2xl border border-form-line px-4 py-2 text-sm">

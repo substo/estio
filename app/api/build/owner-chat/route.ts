@@ -3,6 +3,7 @@ import {contextAction} from "@/lib/build/context-api";
 import {manageContext} from "@/lib/build/context-store";
 import {syncRequest} from "@/lib/build/thread-sync";
 import {taskRecallHeader} from "@/lib/build/thread-recall";
+import {importCheckHeader} from "@/lib/build/isolated-import";
 import { trackingRequest } from "@/lib/build/tracked-threads";
 import { chatRequest, releaseReadHeader } from "@/lib/build/owner-chat-api";
 import { ChatConflict, OpenTaskConflict, chatPolicy, ownerChat, ownerTracking } from "@/lib/build/owner-chat-store";
@@ -25,7 +26,8 @@ export async function POST(request: Request) {
       if (input.action==="threads") return Response.json(await ownerTracking({sync:input.command},actor,check,config),{headers});
       if (input.action==="tracked") {
         const recall=request.headers.get(taskRecallHeader);
-        return Response.json(await ownerTracking(input.command,actor,check,config,recall==="v2"?"v2":recall==="v1"),{headers});
+        const importCheck=recall==="v2" && request.headers.get(importCheckHeader)==="v1";
+        return Response.json(await ownerTracking(input.command,actor,check,config,recall==="v2"?"v2":recall==="v1",importCheck),{headers});
       }
       const version = request.headers.get(releaseReadHeader);
       const releaseRead = version === "v1" || version === "v2" || version === "v3" ? version : undefined;

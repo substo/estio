@@ -491,7 +491,7 @@ export function OwnerLookupView({ initial, atlas, libraryLinks, pilotSetup, prod
             </div>
             {view==="product" && mapReady && chatAccess?.snapshot.routes && !historyQuery &&
               <ThreadRecall key={selectionEdition} app={selectionEdition} query="" product={product.name}
-                productId={product.id} products={products}/>}
+                productId={product.id} productRevision={product.revision} products={products}/>}
             {selectionEdition ? <LookupOverview key={`${product.id}:${product.revision}:${selectionEdition}:${differenceVisit?.version ?? 0}:${ruleVersion}`}
               savedIdeas={filedControl(true)}
               askWork={view === "product" && mapReady && chatAccess?.snapshot.routes &&

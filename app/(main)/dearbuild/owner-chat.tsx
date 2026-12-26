@@ -925,7 +925,7 @@ export function OwnerChat({ libraryWork, selectLibraryProduct, findKnowledge, at
     </Composer>}
     {!planning && reportedTarget && !wrongLibraryEdition && libraryDraftAvailable && <LibraryReturn target={reportedTarget}/>}
     {visible && !planning && !wrongLibraryEdition && edition && draft.trim() && session.snapshot?.routes &&
-      <ThreadRecall key={"recall-"+edition} app={edition} query={draft} product={context?.name} productId={context?.id} preview/>}
+      <ThreadRecall key={"recall-"+edition} app={edition} query={draft} product={context?.name} productId={context?.id} productRevision={context?.revision} preview/>}
     {!planning && !reportedTarget && !target && navigate && libraryDraftAvailable && edition!=="substo" &&
       <a className="inline-block py-1 text-sm font-medium text-form-accent" target="_blank" rel="noopener noreferrer"
         href="/studio/library?dearbuild=plan">Pick a Library control to change ↗</a>}

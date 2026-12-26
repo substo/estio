@@ -123,9 +123,14 @@ test("Ask AI checks an independently signed Library observation against the appr
   const ticket=await relayChat(poll,config);
   assert.ok(ticket && "claim" in ticket && "id" in ticket);
   const claim={thread:"thread",claim:ticket.claim,id:ticket.id};
+  await fs.writeFile(web.artifact("dearbuild-import-check.json"),JSON.stringify({
+    head:release.revision,buildId:release.buildId,fingerprint:release.fingerprint,test:"repeat-video-v1",
+  }));
+  assert.equal(await (await import("./release-evidence")).isolatedImportCommit(),release.revision.slice(0,12));
   const released=await relayChat({...claim,action:"release"},config);
   assert.ok(released && "prompt" in released && released.prompt);
   assert.match(released.prompt,/"differences":\["source"\]/);
+  assert.doesNotMatch(released.prompt,/Isolated import check/);
   assert.doesNotMatch(released.prompt,/Private project feedback|textDigest|Signature|fingerprint|Fixture0001|user_local|My notes for east|d34db001/);
   const result:Report={ok:true,what:"Duplicate",why:"Intent",how:"Check",checks:"Pending",
     steps:[{title:"Check duplicates",difficulty:"easy"}],modelPlan:{steps:[{route:"sol-low",reason:"One change",delegate:false}],
@@ -156,6 +161,7 @@ test("Ask AI checks an independently signed Library observation against the appr
   const lookup=(app:"estio"|"substo")=>projectContext(credential,{app,topic:hinted.question});
   const external=await lookup("estio");
   assert.match(external,/Use a separate source/);
+  assert.doesNotMatch(external,/Isolated import check/);
   assert.match(external,/"differences":\["source"\]/);
   assert.match(external,/Other Ask AI tasks .*"plan":1/);
   assert.doesNotMatch(external,/Private project feedback|textDigest|Signature|fingerprint|Fixture0001|user_local|My notes for east|d34db001/);
@@ -210,13 +216,15 @@ test("Ask AI checks an independently signed Library observation against the appr
     (await import("./owner-chat-store")).ChatConflict);
   await relayChat({...ticket3,action:"stop"},config);
   assert.equal((await ask({action:"read",threadId:plain.threadId})).thread!.turns[0].status,"blocked");
-  await ask({...plain,threadId:randomUUID(),turnId:randomUUID()});
+  await ask({...hinted,threadId:randomUUID(),turnId:randomUUID()});
   const fresh=await relayChat(poll,config);
   assert.ok(fresh && "claim" in fresh && "id" in fresh);
   const prompt=await relayChat({action:"release",claim:fresh.claim,id:fresh.id,thread:"updated"},config);
   assert.ok(prompt && "prompt" in prompt);
   assert.doesNotMatch(prompt.prompt!,/dearbuild-read-v1|library-video-import/);
   assert.match(prompt.prompt!,/Use a separate source/);
+  assert.match(prompt.prompt!,/"match":"advisory"/);
+  assert.match(prompt.prompt!,/Isolated import check.*not a live measurement/);
   assert.equal((await ask(read)).thread!.turns[0].workflow?.guidanceChanged,true);
   assert.equal(await db.buildMemoryEvent.count(),3);
 

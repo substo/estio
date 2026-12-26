@@ -11,6 +11,8 @@ import {readRecall} from "./tracked-store";
 import {outcomePaths} from "./architecture";
 import {checkedBriefing, currentLibraryCheck} from "./library-check";
 import {readContextRules} from "./subject-briefing";
+import {matchesImport, importCheckText} from "./isolated-import";
+import {isolatedImportCommit} from "./release-evidence";
 
 const project="estio-pilot";
 const hash=(text:string)=>createHash("sha256").update(text).digest("hex");
@@ -91,6 +93,10 @@ async function buildContext(tx:Prisma.TransactionClient,who:Awaited<ReturnType<t
     const checked=checkedBriefing(rules,sample);
     const warning=checked?.oversize ? "The full release comparison did not fit. Review the evidence in DearBuild before edits.\n" : "";
     guidance=work+warning+(checked?.evidence ?? rules.promptBlock);
+    if(!sample && matchesImport(rules.subject.id,rules.subject.revision)){
+      const commit=await isolatedImportCommit();
+      if(commit) guidance+="\n"+importCheckText(commit,app);
+    }
   }
   return {text:[guidance,history||"No matching shareable thread outcomes. Keep existing constraints."].join("\n"),
     subject:"subject" in rules?rules.subject.name:null,hasHistory:!!history};

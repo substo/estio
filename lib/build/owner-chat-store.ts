@@ -2,6 +2,8 @@ import "server-only";
 import {syncOwner,syncPoll} from "./thread-sync-store";
 import type {SyncCommand} from "./thread-sync";
 import {publishedTasks} from "./published-task-memory";
+import {importId, matchesImport, importCheckText} from "./isolated-import";
+import {isolatedImportCommit} from "./release-evidence";
 import { knowledgeBrief } from "./thread-recall";
 import { readRecall, trackedPoll, trackedWork } from "./tracked-store";
 import type { TrackCommand } from "./tracked-threads";
@@ -868,15 +870,22 @@ async function ownerDefaults(tx: Tx, o: Identity, config: Policy, input: ChatReq
   return {version:defaultsVersion(o,revision),settings};
 }
 
-export async function ownerTracking(command:TrackCommand|{sync:SyncCommand}, actor:BuildAdmin, check:()=>Promise<void>, config:Policy, includeTasks:boolean|"v2"=false) {
+export async function ownerTracking(command:TrackCommand|{sync:SyncCommand}, actor:BuildAdmin, check:()=>Promise<void>, config:Policy, includeTasks:boolean|"v2"=false, includeImport=false) {
   const project=projectIdOf(adminProject(actor,"read"));
   return db.$transaction(async tx=>{
     const o=await owner(tx,project,actor.internalUserId,actor.clerkUserId);
     if(!o || !config.tasks || project!=="estio-pilot") throw new BuildForbidden();
     const list="sync" in command ? await syncOwner(tx,o,config.policy,command.sync) : await trackedWork(tx,o,command,includeTasks==="v2");
     requireCurrent(list);
-    const result=includeTasks && "kind" in command && command.kind==="recall"
-      ? {sources:list,tasks:await publishedTasks(tx,o,command.app)} : list;
+    let result:unknown=list;
+    if(includeTasks && "kind" in command && command.kind==="recall") {
+      const tasks=await publishedTasks(tx,o,command.app);
+      const app=command.app;
+      const commit=includeImport && app && await productCurrent(tx,{...o,app,productId:importId,revision:1}) &&
+        !await currentLibraryCheck(app,importId)
+        ? await isolatedImportCommit() : undefined;
+      result={sources:list,tasks,...(commit ? {importCheck:{app,commit}} : {})};
+    }
     await check();
     requireCurrent(chatPolicy()?.taskPolicy===config.taskPolicy);
     return result;
@@ -1907,13 +1916,24 @@ export async function relayChat(input: RelayRequest, config: Policy, access?: Ta
       let history: ((budget:number)=>string) | undefined;
       const task=turn.workflow;
       if(config.tasks && turn.projectId==="estio-pilot" && (!task || ["plan","implement","verify"].includes(task.stage))) {
-        const subject=turn.productId ? displayedGuidance(turn.evidence,turn.app,turn.projectId,false,false) : undefined;
+        const subject=displayedGuidance(turn.evidence,turn.app,turn.projectId,false,false);
         const sources=await readRecall(tx,turn,turn.app);
         const reports=await publishedTasks(tx,turn,turn.app);
         const query=task?.stage==="implement" ? task.steps[task.index]?.title ?? turn.question : turn.question;
-        if(query.trim() || turn.productId) history=budget=>knowledgeBrief(sources,turn.app,query,
-          subject && subject.id===turn.productId ? subject.name : "",turn.productId,budget,
-          (id,pages,screens)=>outcomePaths(turn.projectId,turn.app,id,pages,screens),reports);
+        // A single advisory match can inform a question without assigning
+        // the conversation to that feature. Recheck before releasing it.
+        const importScope=turn.productId ? matchesImport(turn.productId,turn.revision) :
+          matchesImport(subject?.id,subject?.revision) &&
+          await productCurrent(tx,{...turn,productId:importId,revision:1});
+        const commit=importScope && !subject?.check && !await currentLibraryCheck(turn.app,importId)
+          ? await isolatedImportCommit() : undefined;
+        if(query.trim() || turn.productId) history=budget=>{
+          const isolated=commit ? importCheckText(commit,turn.app) : "";
+          const prefix=isolated.length<=budget ? isolated : "";
+          return prefix+knowledgeBrief(sources,turn.app,query,
+            subject && subject.id===turn.productId ? subject.name : "",turn.productId,budget-prefix.length,
+            (id,pages,screens)=>outcomePaths(turn.projectId,turn.app,id,pages,screens),reports);
+        };
       }
       return chatPrompt.parse({prompt:promptText(turn.workflow ? workflow.parse(turn.workflow) : null,
         turn.threadId,turn.app,turn.evidence.replace(researchStamp,""),turn.question,research,checks,trail,history)});

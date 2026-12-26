@@ -429,6 +429,26 @@ function taskFeed(trail?:ReleaseTrail) {
   return api;
 }
 
+test("A skipped or missing edition cannot leave an older isolated result on the build",async t=>{
+  const {root}=await fixture(t);
+  const dir=join(root,"lib","studio"),output=join(root,".next","dearbuild-import-check.json");
+  await fs.mkdir(dir,{recursive:true});
+  await fs.mkdir(join(root,".next"));
+  await fs.symlink(join(process.cwd(),"node_modules"),join(root,"node_modules"));
+  const {importCheck}=require("../../scripts/dearbuild-release-graph.cjs");
+  const testFile=join(dir,"library-import.test.ts");
+  for(const kind of ["missing","skip","failed"]){
+    await fs.writeFile(output,"old");
+    if(kind!=="missing") await fs.writeFile(testFile,`
+      import test from "node:test";
+      test("repeat-video-v1 estio",()=>{});
+      test${kind==="skip"?".skip":""}("repeat-video-v1 substo",()=>{throw Error("failed check")});
+    `);
+    assert.equal(importCheck(root,{head:green.revision,buildId:green.buildId,fingerprint:green.fingerprint}),undefined);
+    await assert.rejects(fs.stat(output),{code:"ENOENT"});
+  }
+});
+
 test("Work derives area labels from a real merge without publishing paths or inferring behavior",async t=>{
   const f=await fixture(t);
   const repo=join(f.root,"repo");

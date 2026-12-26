@@ -1,3 +1,5 @@
+import { symlink, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -7,7 +9,19 @@ import { taskWorkspace } from "./owner-task.test.fixture";
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
 test("Saved comments opens a separate Ask only question without copying private feedback or starting work",
   { skip: !bin, timeout: 60000 }, async t => {
-  const { session, relay, poll, db } = await taskWorkspace(t, bin!);
+  const { session, relay, poll, db, web, sql } = await taskWorkspace(t, bin!);
+  for (const name of ["20261224090000_dearbuild_tracked_threads","20261224150000_dearbuild_thread_sync",
+    "20261224170000_dearbuild_project_threads","20261224180000_dearbuild_thread_knowledge","20261226090000_dearbuild_history"])
+    sql("-f","prisma/migrations/"+name+"/migration.sql");
+  await web.publish(release, { ...release, revision: "c".repeat(40), slot: "green" });
+  // Run the real release producer against the isolated slot. No web test
+  // should succeed with a handwritten positive result.
+  const root = resolve(web.artifact(".."));
+  for (const dir of ["lib", "node_modules"]) await symlink(resolve(dir),resolve(root,dir));
+  const {importCheck}=require("../../../scripts/dearbuild-release-graph.cjs");
+  assert.equal(importCheck(root,{
+    head:release.revision, buildId:release.buildId, fingerprint:release.fingerprint,
+  }),true);
   process.env.DEARBUILD_OWNER_HISTORY_ENABLED = "1";
   process.env.DEARBUILD_REVIEW_ENVIRONMENT = "production";
   const { reportedReviewNoteColumns, reviewNoteColumns } = await import("@/lib/build/review-note-storage");
@@ -57,6 +71,11 @@ test("Saved comments opens a separate Ask only question without copying private 
   assert.equal(await relay(poll), null);
   const text = heading + "\n\nWhat happens to duplicate videos?";
   await draft.fill(text);
+  const result = chat.getByRole("region", {name:"Isolated import check"});
+  await result.waitFor();
+  assert.match(await result.innerText(), /kept the original notes/);
+  assert.match(await result.innerText(), /simulated/i);
+  assert.ok(await chat.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await submit.click();
   await chat.getByText("Waiting for the Mac…").first().waitFor();
   const job = await relay(poll);
@@ -68,6 +87,8 @@ test("Saved comments opens a separate Ask only question without copying private 
   const ticket = { id: job.id, claim: job.claim, thread: randomUUID() };
   const { prompt } = await relay({ ...ticket, action: "release" });
   assert.ok(prompt.includes(text));
+  assert.match(prompt, /Isolated import check.*aaaaaaaaaaaa.*kept the original notes/);
+  assert.match(prompt, /not a live measurement/i);
   for (const secret of [note.eventId, note.comment.trim(), note.goal.trim(), "My unsent Home draft", release.buildId])
     assert.ok(!prompt.includes(secret));
   await relay({ ...ticket, action: "finish", run: randomUUID(), answer: "Check for the existing video first." });
@@ -76,6 +97,15 @@ test("Saved comments opens a separate Ask only question without copying private 
   await other.getByRole("button", { name: /Studio Library · Add source/ }).first().click();
   await other.getByText("Check for the existing video first.", { exact: true }).waitFor();
   await other.getByRole("link", { name: "Find in Library" }).waitFor();
+  await other.getByRole("button", { name: "Open in Product · Import video" }).click();
+  const productCheck = other.getByRole("region", {name:"Isolated import check"});
+  await productCheck.waitFor();
+  await writeFile(web.artifact("dearbuild-import-check.json"), "{}");
+  const refreshed = other.waitForResponse(r=>r.request().headers()["x-dearbuild-import-check"]==="v1");
+  await productCheck.getByRole("button",{name:"Recheck build"}).click();
+  const body = await (await refreshed).json();
+  assert.ok(Array.isArray(body.tasks) && !body.importCheck);
+  await productCheck.waitFor({state:"detached"});
   // A fresh tab after the first answer must offer that exact conversation.
   const second = context.waitForEvent("page");
   await link.click();

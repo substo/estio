@@ -11,6 +11,8 @@ function hex(bytes:Uint8Array){
 type Preview=ReturnType<typeof contextPreview.parse>["preview"];
 const source=z.object({title:z.string(),position:z.number(),partial:z.boolean()});
 const lineSchema=z.union([
+  z.object({check:z.literal("Isolated import check"),app:z.enum(["estio","substo"]),commit:z.string().regex(/^[a-f0-9]{12}$/),
+    source:z.string(),result:z.string(),limit:z.string()}).strict(),
   z.object({area:z.string(),feature:z.string(),featurePage:z.string().optional(),topic:z.string(),status:z.string(),paragraphs:z.array(z.string()),sources:z.array(source)}),
   source.extend({text:z.string()}),
   z.object({feature:z.string(),what:z.string(),commit:z.string()}),
@@ -27,6 +29,7 @@ function readableLine(line:string):{label:string;paragraphs:string[];sources:str
     if("scopes" in item) return item.scopes.flatMap(scope=>scope.accepted.map(rule=>({
       label:"Approved guidance · "+scope.app,paragraphs:[rule.text],sources:[] as string[],
     })));
+    if("check" in item) return [{label:item.check+" · "+item.commit,paragraphs:[item.result,item.limit],sources:[item.source]}];
     if("commit" in item) return [{label:item.feature+" · Published edit",paragraphs:[item.what],sources:[item.commit.slice(0,9)]}];
     if("text" in item) return [{label:"Earlier excerpt",paragraphs:[item.text],sources:[cite(item)]}];
     return [{label:item.area+" → "+item.feature+" · "+item.topic+" · "+item.status,page:item.featurePage,

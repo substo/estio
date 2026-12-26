@@ -88,7 +88,7 @@ function LibraryFeatureReview({item,refresh,tasks}:{
       <LookupOverview product={item} app="estio" refresh={refresh} askWork={tasks?.(item)}
         clearPreview={()=>setSource(undefined)}
         openCitation={citation=>setSource({citation,opener:document.activeElement instanceof HTMLElement ? document.activeElement : null})}/>
-      <ThreadRecall app="estio" query="" productId={item.id}/>
+      <ThreadRecall app="estio" query="" productId={item.id} productRevision={item.revision}/>
       {source && <LookupHistory key={source.citation.recordId+":"+source.citation.revision}
         product={item} visit={{scope:source.citation.app,citation:source.citation}}
         refresh={refresh} close={()=>{

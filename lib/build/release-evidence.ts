@@ -120,6 +120,22 @@ export async function readLocalReleaseEvidence(): Promise<LocalReleaseEvidence> 
   }
 }
 
+// This result covers the isolated importer fixture only. It never satisfies
+// the independent signatures required for a live behavior comparison.
+export async function isolatedImportCommit() {
+  try {
+    const release = await readLocalReleaseEvidence();
+    if (release.status !== "local-match") return;
+    const {revision:head,buildId,fingerprint,slot} = release.current;
+    const file = await sample(join(root,"estio-app-"+slot,".next","dearbuild-import-check.json"),512);
+    if (file.raw !== JSON.stringify({head,buildId,fingerprint,test:"repeat-video-v1"}) ||
+        file.info.nlink !== BigInt(1) || (file.info.mode & BigInt(0o022)) !== BigInt(0)) return;
+    const after = await readLocalReleaseEvidence();
+    if (after.status === "local-match" && JSON.stringify(after.current) === JSON.stringify(release.current) &&
+        await sameFile(file)) return head.slice(0,12);
+  } catch { return; }
+}
+
 export type ReleaseTrail = {
   releases: Publication[];
   parents: Map<string, string[]>;

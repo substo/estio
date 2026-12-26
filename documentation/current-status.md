@@ -4,7 +4,7 @@ Updated 2026-11-08. This is the task/status source of truth; [architecture and d
 
 ## DearBuild knowledge workflow · 26 December 2026
 
-Release `c84a10d69` passed production checks. The owner enabled historical analysis in Work. Product lookup, a cited Ask AI answer and Library drafts passed signed-in checks. See [the seven workflows](2026-12-26-dearbuild/completion-review.md) for limits and outstanding checks. Library saves remain off. The Estio project reader is connected. Work shows whether the latest tracked run has a recognizable lookup result.
+Release `88961f1a9` passed production checks. The Library picker opened the same Ask only conversation on desktop and phone. The owner enabled historical analysis in Work. Product lookup, a cited Ask AI answer and Library drafts passed signed-in checks. See [the seven workflows](2026-12-26-dearbuild/completion-review.md) for limits and outstanding checks. Library saves remain off. The Estio project reader is connected. Work shows whether the latest tracked run has a recognizable lookup result.
 
 ## DearBuild web release (24 December 2026)
 

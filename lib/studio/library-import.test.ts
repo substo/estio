@@ -30,13 +30,13 @@ test('idempotent replay precedes all external requests, and key reuse conflicts'
   await assert.rejects(api.run('location',{...command,input:'https://youtube.com/@different'}), (error:any)=>error.status===409);
 });
 
-function serviceFixture(options: { revoked?: boolean; oauth?: boolean; changed?: boolean; summaryFails?: boolean } = {}) {
+function serviceFixture(options: { edition?: "estio" | "substo"; revoked?: boolean; oauth?: boolean; changed?: boolean; summaryFails?: boolean } = {}) {
   let rows: any[] = [], sequence = 0, network = 0, writes = 0;
   let tail = Promise.resolve();
   const queries: any[] = [];
   const deps: Record<string,any> = {
     'server-only':{}, '@prisma/client':{Prisma}, 'node:crypto':{randomUUID:()=>`record-${++sequence}`},
-    './access':{getStudioAccess:async()=>({locationId:'location',app:'substo',userId:'person'})},
+    './access':{getStudioAccess:async()=>({locationId:'location',app:options.edition ?? 'substo',userId:'person'})},
     '@clerk/nextjs/server':{auth:async()=>({actor:null})}, './merge-gate':{assertStudioMergeReady:()=>{}},
     './studio-db':{studioDb:{}}, '../google/profile-youtube-credentials':{readProfileYoutubeConnection:async()=>({version:'one'})},
     './library-summary':{enqueueLibrarySummary:async()=>{if(options.summaryFails)throw Error('offline');return {summaryStatus:'waiting_for_device'};}},
@@ -58,6 +58,29 @@ function serviceFixture(options: { revoked?: boolean; oauth?: boolean; changed?:
   vm.runInNewContext(ts.transpileModule(fs.readFileSync('lib/studio/library-import.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,{module,exports:module.exports,require:(name:string)=>{assert.ok(name in deps,name);return deps[name];}});
   return {run:module.exports.importStudioLibrary,queries,seed:(row:any)=>rows.push(row),rows:()=>rows,counts:()=>({network,writes})};
 }
+// Release preparation checks both cases by exact name. Keep assertions in sync
+// with the limited, simulated result displayed in DearBuild.
+for (const edition of ["estio", "substo"] as const) {
+  test("repeat-video-v1 " + edition, async () => {
+    const f = serviceFixture({edition});
+    const first = await f.run("location",command);
+    assert.equal(f.rows().length,1);
+    f.rows()[0].payload.notes = "Human notes";
+    const repeat = {...command,idempotencyKey:"aef6b1ee-57a8-4183-83d9-f4dd8dfd8c86"};
+    const again = await f.run("location",repeat);
+    assert.equal(again.recordId,first.recordId);
+    assert.equal(f.rows()[0].payload.notes,"Human notes");
+    assert.equal(f.rows()[0].payload.importRequestKeys.length,2);
+    const before = f.counts();
+    const retry = await f.run("location",repeat);
+    assert.equal(retry.recordId,first.recordId);
+    assert.equal(f.rows().length,1);
+    assert.equal(f.rows()[0].payload.notes,"Human notes");
+    assert.deepEqual(f.counts(),before);
+    assert.ok(f.queries.some(q=>q.sql.includes("for share of m,u,l") && q.args.includes(edition)));
+  });
+}
+
 test('concurrent distinct keys for one source serialize to a single record',async()=>{
   const f=serviceFixture();const results=await Promise.all([f.run('location',command),f.run('location',{...command,idempotencyKey:'another-key'})]);
   assert.equal(results[0].recordId,results[1].recordId);assert.equal(f.rows().length,1);assert.equal(f.rows()[0].payload.importRequestKeys.length,2);

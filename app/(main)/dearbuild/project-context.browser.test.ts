@@ -158,16 +158,27 @@ test("owner pairs the read-only T3 context tool on a phone, checks both editions
     head:release.revision,buildId:release.buildId,fingerprint:release.fingerprint,
     parents:[release.revision+" "+previous.revision,previous.revision].join("\n")
   }));
+  const receipt={head:release.revision,buildId:release.buildId,fingerprint:release.fingerprint,test:"repeat-video-v1"};
+  const path=web.artifact("dearbuild-import-check.json");
+  for(const change of [{head:previous.revision},{fingerprint:"d".repeat(64)},{buildId:"other"},{test:"unrelated"}]){
+    await writeFile(path,JSON.stringify({...receipt,...change}));
+    assert.doesNotMatch(await query("estio","Import video"),/Isolated import check/);
+  }
+  await writeFile(path,JSON.stringify(receipt));
+  assert.doesNotMatch(await query("estio","Library search"),/Isolated import check/);
+  assert.match(await query("substo","Import video"),/Isolated import check.*substo.*kept the original notes/);
   const task=await query("estio","Import video");
+  assert.match(task,/Isolated import check.*estio.*not a live measurement/);
   assert.match(task,/retained the original notes/);
   await topic.fill("Import video");
   await check.click();
   await result.getByText(edit.result.what,{exact:true}).waitFor();
+  await result.getByText("Isolated import check · bbbbbbbbbbbb",{exact:true}).waitFor();
   assert.equal(await result.locator("pre").textContent(),JSON.parse(task)[0].text);
   assert.doesNotMatch(task,/Private owner request|Private response/);
   assert.doesNotMatch(await query("substo","Import video"),/retained the original notes|Other Ask AI tasks/);
   await web.publishAfter({...previous,at:"2026-12-25T11:00:00+00:00"},previous.revision);
-  assert.doesNotMatch(await query("estio","Import video"),/retained the original notes/);
+  assert.doesNotMatch(await query("estio","Import video"),/retained the original notes|Isolated import check/);
   await check.click();
   await result.getByText(/No matching history/).waitFor();
   assert.doesNotMatch(await result.textContent()??"",/retained the original notes/);

@@ -54,6 +54,28 @@ function sourceAreas(root,head) {
   }
   return areas;
 }
+// Optional, isolated service tests. The release graph and signed production
+// measurements are independent. Never export TAP output or environment data.
+function importCheck(root,identity) {
+  const {join}=require("node:path");
+  const output=join(root,".next","dearbuild-import-check.json");
+  const tmp=output+"."+process.pid;
+  try {
+    if(existsSync(output)) unlinkSync(output);
+    if(!existsSync(join(root,"lib/studio/library-import.test.ts"))) return;
+    const report=execFileSync(process.execPath,["--import","tsx","--test","--test-reporter=tap",
+      "--test-name-pattern=^repeat-video-v1 (estio|substo)$","lib/studio/library-import.test.ts"],{
+      cwd:root,timeout:15000,maxBuffer:65536,encoding:"utf8",stdio:["ignore","pipe","pipe"],
+      env:{PATH:process.env.PATH,TSX_DISABLE_CACHE:"1",NODE_ENV:"test"}
+    });
+    const lines=report.split(/\r?\n/);
+    if(!["ok 1 - repeat-video-v1 estio","ok 2 - repeat-video-v1 substo","# pass 2",
+      "# fail 0","# skipped 0","# cancelled 0","# todo 0"].every(line=>lines.includes(line))) throw Error();
+    writeFileSync(tmp,JSON.stringify({...identity,test:"repeat-video-v1"}),{flag:"wx",mode:0o644});
+    try { renameSync(tmp,output); } catch (error) { unlinkSync(tmp); throw error; }
+    return true;
+  } catch { console.warn("Isolated import result unavailable. Keeping the release graph."); }
+}
 function archive(root,state,token) {
   const {lstatSync,copyFileSync,constants} = require("node:fs");
   const {join} = require("node:path");
@@ -84,5 +106,6 @@ if(require.main===module && process.argv[2]==="--archive") {
   } catch { console.warn("Work area descriptions unavailable. Keeping the parent graph."); }
   writeFileSync(tmp,body,{flag:"wx",mode:0o644});
   try { renameSync(tmp,output); } catch (error) { unlinkSync(tmp); throw error; }
+  importCheck(process.cwd(),{head,buildId,fingerprint});
 }
-module.exports={graph,archive,sourceAreas};
+module.exports={graph,archive,sourceAreas,importCheck};
