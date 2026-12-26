@@ -158,6 +158,17 @@ export function OwnerChat({ libraryWork, selectLibraryProduct, findKnowledge, at
   const displayed = view === "home" ? homeThread : view === "chats" ? selection?.id : undefined;
   const session = useOwnerChatSession(displayed, !visible ? undefined : view === "work" || (view === "home" && !displayed) ? app ?? "all" : "task");
   const inquiryDraft=useInquiryDraft(session.threads);
+  // Another device may have advanced the task while this tab was in Chats.
+  // Refresh once on entering Work, independently of the slower T3 inventory.
+  const checkWorkTasks = useCommittedCallback(() => {
+    if (!session.busy && !session.recovery && !session.watching &&
+        session.snapshot?.threads.some(t => t.task && t.task.state !== "done")) {
+      void session.refresh();
+    }
+  });
+  useEffect(() => {
+    if (visible && view === "work") checkWorkTasks();
+  }, [visible, view, checkWorkTasks]);
   const staleDetail = !!displayed && session.interrupted === displayed;
   const [mode, setMode] = useState<Mode>("ask");
   const [defaultMode, setDefaultMode] = useState<Mode>("ask");

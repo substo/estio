@@ -382,6 +382,39 @@ function otherDeviceTask(): ChatSnapshot {
   };
 }
 
+test("Work checks a task changed on another device without waiting for T3 or repeating the request", async t => {
+  const { page, button, next, count } = await openChat(t, 390, true);
+  const old: ChatSnapshot = { ...otherDeviceTask(), online: true, routes: ["astra-high"] };
+  const task = old.threads[0];
+  await page.route(endpoint, route => {
+    const { action, command } = route.request().postDataJSON();
+    if (action === "tracked" && command.kind === "list") return route.fulfill({ json: [] });
+    if (action === "threads" && command.kind === "scan") return route.fulfill({ json: {
+      revision: crypto.randomUUID(), pending: true, checked: timestamp, result: null,
+      apps: [{ id: task.id, title: task.title, app: task.app, kind: "task" }],
+      items: [{ id: task.id, title: task.title, source: "app", state: "finished",
+        settled: false, updated: timestamp, version: "a".repeat(64) }],
+    } });
+    return route.fallback();
+  });
+  await (await next("list")).send({ ...old, threads: [{ ...task,
+    task: { state: "attention", label: "Review deployment request" } }] });
+  await page.getByLabel("Workspace edition").selectOption("estio");
+  await button("Work").click();
+  const check = await next("list");
+  await check.send({ ...old, threads: [{ ...task, updated: "2026-12-20T13:02:00.000Z",
+    task: { state: "running", label: "Awaiting publication", awaitingPublication: true } }] });
+  await page.getByText("Awaiting publication", { exact: true }).waitFor();
+  assert.equal(await page.getByText("Review deployment request", { exact: true }).count(), 0);
+  await page.getByText("Checking T3…", { exact: true }).waitFor();
+  await page.locator("summary").filter({hasText: task.title}).click();
+  await button("Open chat").waitFor();
+  assert.equal(await page.getByText("Run finished", { exact: true }).count(), 0);
+  await button("Board").click();
+  await page.getByText("Awaiting publication", { exact: true }).waitFor();
+  assert.equal(count(), 2);
+});
+
 test("reopening Home during a missed heartbeat finds the plan without another submission", async t => {
   const { page, button, next, count } = await openChat(t, 390, true);
   const data = otherDeviceTask();
@@ -685,7 +718,7 @@ async function sendWork(route: Route) {
     results: lane("done") } });
 }
 
-const releaseSnapshot = () => ({ ...snapshot(), routes: [], releaseHistoryPartial: true, changes: [
+const releaseSnapshot = (): ChatSnapshot => ({ ...snapshot(), routes: [], releaseHistoryPartial: true, changes: [
   { ...releaseRow, app: "platform" as const, publishedIn: "b".repeat(40) },
   { ...releaseRow, publishedIn: "c".repeat(40) },
   { ...releaseRow, app: "substo" as const },

@@ -128,7 +128,8 @@ export function ThreadCenter({edition,tracked,busy,tasks,toolbar,details,refresh
         <span className="text-xs text-form-muted">{a.app==="estio"?"Estio":"Substo"} · {a.id.slice(0,8)}</span>
         {task?.content??<button className={button} disabled={!!confirmation} onClick={()=>resume(a.id,{app:a.app,title:a.title,updated:at})}>
           {closed || a.kind==="uncertain" || item?.settled?"View chat":"Resume"}</button>}
-        {item&&controls(item,a.kind,a.app)}
+        {/* A finished T3 run can belong to a previous step of an active task. */}
+        {task && a.kind==="task" && !item.settled && item.state==="finished" ? null : controls(item,a.kind,a.app)}
       </div>});
   }
   for(const row of tracked){
