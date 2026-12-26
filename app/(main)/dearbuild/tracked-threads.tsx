@@ -101,6 +101,8 @@ function ExternalTask({findKnowledge,item,read,busy,draftBusy,prepare,app,newer}
   const [choice,choose]=useState<Edition|"">("");
   const target=app??(item.app==="project"?choice:item.app);
   const checking=waiting(item);
+  const contextHold=newer || item.requested
+    ? checking ? "Checking…" : "Update needed" : undefined;
   const k=item.knowledge;
   const usable=k && !newer && s?.status==="completed" && k.runs===s.runs;
   // Structured threads get current cross-thread outcomes at delivery. Never
@@ -137,12 +139,14 @@ function ExternalTask({findKnowledge,item,read,busy,draftBusy,prepare,app,newer}
       <span>T3 Code</span><span>{item.app==="project"?"Project":item.app==="estio"?"Estio":"Substo"} · {outcomes[item.outcome]}</span>
     </div>
     <p role="status">{item.analysis==="queued"?null:checking?"Checking with the Mac…":item.requested?"Check timed out. Check the Mac connection.":!s?"Thread unavailable. Check the ID and project.":null}</p>
-    {s && !newer && !item.requested && s.runs>0 && <details className="rounded-xl bg-form-soft p-3 text-sm">
-      <summary className="cursor-pointer font-medium">DearBuild context · Run {s.runs} · {s.context
+    {/* Keep the disclosure open through a refresh, but remove the old results
+        until the new snapshot arrives. Each new run starts collapsed. */}
+    {s && s.runs>0 && <details key={s.environment+":"+s.runs} className="rounded-xl bg-form-soft p-3 text-sm">
+      <summary className="cursor-pointer font-medium">DearBuild context · Run {s.runs} · {contextHold ?? (s.context
         ? s.context.estio==="returned" || s.context.substo==="returned" ? "Context returned"
           : s.context.estio || s.context.substo ? "No match" : "Unconfirmed"
-        : "Not checked"}</summary>
-      {s.context ? <>
+        : "Not checked")}</summary>
+      {contextHold ? <p>{checking ? "Waiting for the latest T3 status." : "Check T3 status to refresh this run."}</p> : s.context ? <>
         {(["estio","substo"] as const).map(app=>s.context?.[app] &&
           <p key={app}>{app==="estio"?"Estio":"Substo"} · {s.context[app]==="returned"?"Context returned":"No match"}</p>)}
         <p>{s.context.estio || s.context.substo

@@ -1,6 +1,16 @@
 # DearBuild owner verification · 26 December 2026
 
-## Local automatic linking at capacity
+## Signed-in Work on 0b5dc6204
+
+Work showed the release and 44 items. The phone showed 853 inventory entries checked, 21 linked, no pending analysis and no failures. The settled **Approve New Account Creation** conversation still contained the Amazon SES outcome and the Email & notifications feature.
+
+On desktop, **Work → DearBuild Product Platform → Check T3 status** refreshed run 195. Both editions showed **Context returned** after the refresh, a fresh phone visit and a later automatic check. Partial reads displayed a coverage notice. The disclosure can close while a check runs. These results establish a lookup, not use of the answer by the model.
+
+### Local follow-up
+
+A status check closed the open context details. A browser test reproduced the problem on an existing conversation. The local change keeps the same run expanded. It hides the previous answer while the Mac checks and starts a different run collapsed. The [Library reply check](library-plan-feedback.md#continue-a-recent-ask-only-chat--local-change) uses a simulated T3 response. All 41 combined checks passed with zero skips. Scoped strict TypeScript passed.
+
+## Automatic linking at capacity · local test
 
 The [phone test](../../app/%28main%29/dearbuild/thread-history.browser.test.ts) filled the 50 tracking slots with synthetic data. A new T3 conversation was missing from Work. With the correction, the next eligible scan moved a settled project thread to history. Its status, note, citation and analysis stayed intact. The new outcome appeared in a fresh phone session and the matching agent briefing. The test used the real handlers, disposable PostgreSQL and simulated relay messages. No live model or production backfill ran.
 
@@ -121,9 +131,9 @@ I checked the Ask only, Review plan and Autonomous controls with an unsent draft
 | Workflow | Owner action and local result | Live proof still needed |
 | --- | --- | --- |
 | Product memory | In [Work → Settled thread history](feature-outcomes.md), the owner can start, pause and resume the scan. The recovery test read beyond 50 threads and prevented an older report from replacing a correction. | Passed on the owner account. See the scan and cited answer below the release notes. |
-| New T3 conversations | [Work → Context for new T3 chats](project-context.md) issues a revocable read-only key. A phone and an MCP client verified both editions and revoked access. | The project reader and one new conversation passed on the Mac. The corrected Substo preview passed. Run 25 had no confirmed lookup. Run 195 showed both editions. Recheck persistence after the local fix ships. Clients must honor the project instructions. |
+| New T3 conversations | [Work → Context for new T3 chats](project-context.md) issues a revocable read-only key. A phone and an MCP client verified both editions and revoked access. | The project reader and one new conversation passed on the Mac. The corrected Substo preview passed. Run 25 had no confirmed lookup. Run 195 showed both editions. The refresh and fresh phone read passed on 0b5dc6204. Clients must honor the project instructions. |
 | Product organization | Search Product. Compare **Current**, **Next**, **Ideas** and **Needs review**. Check sources and pages. Plans and suggestions cannot displace delivered behavior. | Multi-topic lookup and the cited replacement label passed on phone and desktop. |
-| [Library feedback](library-plan-feedback.md) | Pick a control, region or page. Attach a confirmed feature and revision to the review draft. The original draft remains separate. | Region and control drafts passed. Persistent saves, sharing and delivery to an existing discussion require separate authorization and infrastructure. |
+| [Library feedback](library-plan-feedback.md) | Pick a control, region or page. Attach a confirmed feature and revision to the review draft. The original draft remains separate. | Region and control drafts passed. A local picker check continued an existing Ask only chat. Persistent saves, sharing and delivery of a filed reference to an external discussion require separate authorization and infrastructure. |
 | Delivery | In Autonomous mode, the isolated phone journey verified the optional branch push, review stop, failure recovery and later settlement. A competing publication blocked duplicate delivery. | Live release passed with manual intervention. Verify uninterrupted Autonomous delivery and settlement on an authorized task. Production approval remains separate. |
 | Learning from changes | Expand a release in **Work → Recent changes**. Check its linked Product revision and current decisions. **Recheck evidence** removes an obsolete Library sample. Access loss closes the workspace. | Provide a signed measurement for the serving release. The automated behavior comparison covers repeated Library imports. Other features require their own checks. |
 | [Independent projects](project-reader.md) | Register two repositories in the private console. Pair a read-only reader and revoke it. New and repeated reads both fail after revocation. | Verify another physical device and a second real coding client with an authorized repository. |

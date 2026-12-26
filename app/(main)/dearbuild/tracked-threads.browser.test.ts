@@ -240,9 +240,14 @@ test("track outside work, verify receipt, save a blocker and draft a separate Re
     ...receipt.snapshot,context:{run:4,partial:false}
   }}),{ok:true});
   await desktop.getByText("DearBuild context · Run 4 · Context returned").waitFor({timeout:7500});
+  // A refresh must hide stale evidence without making the owner expand the
+  // same run again every time the live status check finishes.
+  assert.ok(await desktop.getByText("Estio · Context returned",{exact:true}).isVisible(),
+    "the open run should remain expanded after a status check");
   await desktop.getByRole("button",{name:"Check T3 status"}).click();
   await desktop.getByText("Checking with the Mac…").waitFor();
   assert.equal(await desktop.getByText(/Context returned/).count(),0);
+  assert.ok(await desktop.getByText("Waiting for the latest T3 status.",{exact:true}).isVisible());
   const again=await inspect();
   assert.equal(again.inspect,threadId);
   assert.deepEqual(await relay({...receipt,...again,snapshot:{...await snapshot(),settled:true}}),{ok:true});
