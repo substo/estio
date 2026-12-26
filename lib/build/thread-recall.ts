@@ -1,19 +1,31 @@
 import { withhold } from "./briefing-safety";
 import { z } from "zod";
-import {id,primaryArea,productName} from "./contract";
+import {id,primaryArea,productName,featureId as productId} from "./contract";
 import features from "./pilot/features.json";
 import { messageDates, threadBrief, outcomeSchema, type ThreadKnowledge, type ExtractedOutcome } from "./thread-knowledge";
 
+// The stored model result cannot supply a binding. Only the owner-scoped
+// projection can attach a current record or suppress an ambiguous alias.
+export const binding=z.object({id:productId,area:primaryArea,name:productName,
+  app:z.enum(["estio","substo","both"])}).strict().nullable().optional();
+type Label=Pick<ExtractedOutcome,"featureId"|"area"|"feature"|"topic"|"edition"> & {binding?:z.infer<typeof binding>};
 const priorFinding=outcomeSchema.pick({summary:true,position:true,topic:true,featureId:true,feature:true,area:true,edition:true})
-  .extend({at:z.string().datetime({offset:true}).optional()}).strict();
+  .extend({binding,at:z.string().datetime({offset:true}).optional()}).strict();
 export function priorFindings(brief:ThreadKnowledge) {
   return (brief.outcomes??[]).map(({summary,position,topic,featureId,feature,area,edition})=>({
     summary,position,topic,featureId,feature,area,edition,at:brief.messageDates?.find(date=>date.position===position)?.at
   }));
 }
 
+// Only the server projection can add a page. Raw AI output and database
+// history are validated by the original strict outcome schema.
+const projectedOutcome=outcomeSchema.extend({binding,
+  featurePage:z.string().max(180).regex(/^\/[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/).optional(),
+});
+
 // Keep private task notes, checkout details and full messages out of Product.
 export const recallSources = z.array(threadBrief.omit({open:true}).extend({
+  outcomes:z.array(projectedOutcome).max(8).optional(),
   title:z.string().min(1).max(320).regex(/^[^\x00-\x1f\x7f]+$/),
   app:z.enum(["project","estio","substo"]),
   environment:z.string().uuid(), threadId:z.string().uuid(),
@@ -112,19 +124,24 @@ export function recallContext(hits:Match[], budget:number) {
 }
 
 export type FeatureOutcome = {
-  key:string; app:Source["app"]; featureId:string|null;
+  key:string; app:Source["app"]; featureId:string|null; featurePage?:string;
   area:string; feature:string; topic:string; pages:string[]; screens:string[];
   edition:ExtractedOutcome["edition"]; status:ExtractedOutcome["status"]; paragraphs:string[];
   history:Match[]; citations:Match[];
 };
-type Evidence = {item:ExtractedOutcome; hit:Match};
+type Evidence = {item:z.infer<typeof projectedOutcome>; hit:Match};
+function linkedFeature(rows:Evidence[]){
+  const [first]=rows;
+  const page=first?.item.featurePage;
+  return page && rows.every(e=>e.item.featurePage===page)?{featurePage:page}:{};
+}
 const normalize=(value:string)=>value.normalize("NFKC").trim().toLowerCase().replace(/\s+/g," ");
 // Normalize presentation differences without stemming product names or merging
 // features just because they share a page. Preserve meaningful punctuation.
 export const identityLabel=(s:string)=>normalize(s).replace(/\s+&\s+/gu," and ").replace(/[‐‑]/gu,"-");
 const catalog=features.map(f=>({...f,id:"pilot-20261220-"+f.id}));
-export function outcomeIdentity(item:Pick<ExtractedOutcome,"featureId"|"area"|"feature"|"topic"|"edition">,source:Pick<Source,"app">) {
-  const match=catalog.find(f=>item.featureId ? f.id===item.featureId :
+export function outcomeIdentity(item:Label,source:Pick<Source,"app">) {
+  const match=item.binding!==undefined?item.binding:catalog.find(f=>item.featureId ? f.id===item.featureId :
     identityLabel(f.area)===identityLabel(item.area) && [f.name,...f.aliases].some(n=>identityLabel(n)===identityLabel(item.feature)));
   if(item.featureId && !match) return;
   // The model may narrow a project report. It cannot grant an edition
@@ -188,9 +205,9 @@ export function featureOutcomes(sources:Source[],app:"estio"|"substo"|undefined,
     const aliases=catalog.find(f=>f.id===featureId)?.aliases??[];
     const selected=productId ? featureId===productId : !!product && normalize(feature)===normalize(product);
     const exact=entries.some(({hit:{source}})=>source.threadId===related || normalize(source.title)===title);
-    const labels=terms([feature,area,topic,...aliases].join(" "));
+    const labels=terms([feature,area,topic,...aliases,...entries.map(({item})=>item.feature)].join(" "));
     const titles=terms(entries.map(e=>e.hit.source.title).join(" "));
-    const content=terms([...entries.flatMap(({item})=>[item.summary,item.value,...item.screens??[],...item.pages,...item.replaces]),
+    const content=terms([...entries.flatMap(({item})=>[item.summary,item.value,item.featurePage,...item.screens??[],...item.pages,...item.replaces]),
       ...past.map(h=>h.text)].join(" "));
     let score=(exact?100:0)+(selected?50:0);
     let labelHits=0,textHits=0;
@@ -225,7 +242,7 @@ export function featureOutcomes(sources:Source[],app:"estio"|"substo"|undefined,
       if(!proposed.length) continue;
       const unique=new Map(proposed.map(e=>[normalize(e.item.summary),e]));
       const evidence=[...unique.values()];
-      results.push({focused,score:score-(status==="planned"?0.1:0.2),outcome:{...subject,key:subject.key+"/"+status,
+      results.push({focused,score:score-(status==="planned"?0.1:0.2),outcome:{...subject,...linkedFeature(proposed),key:subject.key+"/"+status,
         status,edition:evidence.every(e=>e.item.edition===evidence[0].item.edition)?evidence[0].item.edition:"unknown",
         screens:[...new Set(evidence.flatMap(e=>e.item.screens??[]))],pages:[...new Set(evidence.flatMap(e=>e.item.pages))],
         paragraphs:evidence.map(e=>e.item.summary),citations:evidence.map(e=>e.hit),
@@ -272,7 +289,7 @@ export function featureOutcomes(sources:Source[],app:"estio"|"substo"|undefined,
         ...s.decisions.map(d=>({...report(s,d.position,d.text),kind:"decision" as const,reason:d.reason})),
         ...s.stages.map(d=>report(s,d.position,d.text)));
     }
-    results.push({focused,score,outcome:{...subject,
+    results.push({focused,score,outcome:{...subject,...(!pending && linkedFeature(active)),
       edition:active.every(e=>e.item.edition===active[0].item.edition)?active[0].item.edition:"unknown",
       status:uncertain?"uncertain":active.every(e=>e.item.status==="deployed")?"deployed":delivered.length?"implemented":"planned",
       screens:[...new Set(active.flatMap(e=>e.item.screens??[]))],
@@ -287,7 +304,7 @@ export function featureOutcomes(sources:Source[],app:"estio"|"substo"|undefined,
 // Do not filter just one side of a conflict. Omit the entire finding if
 // any part of the current account would be unsafe to send.
 export function forAgentOutcomes(outcomes:FeatureOutcome[],query:string) {
-  return outcomes.filter(o=>![o.area,o.feature,o.topic,...o.pages,...o.screens,...o.paragraphs].some(withhold)
+  return outcomes.filter(o=>![o.area,o.feature,o.topic,o.featurePage??"",...o.pages,...o.screens,...o.paragraphs].some(withhold)
     && forAgent(o.citations,query).length===o.citations.length);
 }
 
@@ -300,7 +317,7 @@ export function outcomeContext(outcomes:FeatureOutcome[],budget:number,resolve?:
   if(context.length+warning.length>max) return "";
   for(const item of outcomes){
     const paths=resolve?.(item.featureId,item.pages,item.screens)??[];
-    const data={area:item.area,feature:item.feature,topic:item.topic,scope:item.app,edition:item.edition,status:item.status,
+    const data={area:item.area,feature:item.feature,featurePage:item.featurePage,topic:item.topic,scope:item.app,edition:item.edition,status:item.status,
       paragraphs:item.paragraphs,sources:item.citations.map(c=>({title:c.source.title,position:c.position,
         messageAt:c.messageAt??null,partial:c.source.partial}))};
     const stringify=(value:unknown)=>JSON.stringify(value).replace(/[<>&`\u007f-\u009f\u2028\u2029\p{Cf}]/gu,

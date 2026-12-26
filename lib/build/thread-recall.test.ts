@@ -243,3 +243,16 @@ test("a question can name one service in a combined current or former choice",()
   }
   assert.match(knowledgeBrief(reports,"estio","receipt","",null,4300),/Select a page size/);
 });
+
+test("only owner projections bind a feature and unsafe labels stay out of agent context",()=>{
+  const binding={id:"feature-123",area:"Platform",name:"Backup tools",app:"both"};
+  const item={...entry,binding,featurePage:"/backup"};
+  const source={...sample,outcomes:[item]};
+  const {threadId,environment,app,title,...report}=source;
+  const raw={...report,runs:1,model:"gpt-6.2-sol",messages:9,ownerMessages:1,open:[]};
+  assert.ok(threadKnowledge.safeParse({...raw,outcomes:[entry]}).success);
+  assert.equal(threadKnowledge.safeParse(raw).success,false);
+  const records=recallSources.parse([source]);
+  assert.equal(featureOutcomes(records,"estio","Backup tools")[0].featureId,binding.id);
+  assert.equal(knowledgeBrief(records,"estio","Backup tools","",null,4300),"");
+});

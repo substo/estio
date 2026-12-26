@@ -5,13 +5,19 @@ import { dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { knowledgeBrief, recallSources } from "./thread-recall";
 import { architecture, scopeArchitecture } from "./architecture-api";
-import { resolveOutcomePaths } from "./outcome-architecture";
+import { featurePage, resolveOutcomePaths } from "./outcome-architecture";
 
 const { graph } = require("../../scripts/build/source-graph.cjs");
 
 test("Project outcomes resolve actual uncatalogued pages and the selected feature against the same web scan", () => {
   const snapshot = architecture.parse({...graph(process.cwd()),app:null});
   const pages = ["/admin/platform/access","/admin/platform/access/settings","/admin/platform/notifications"];
+  const feature="Email and notifications";
+  assert.equal(featurePage(snapshot,"estio",feature,[],["Email & notifications"]),pages[2]);
+  assert.equal(featurePage(snapshot,"estio",feature,[pages[2]],[]),pages[2]);
+  assert.equal(featurePage(snapshot,"estio",feature,[],[]),undefined);
+  assert.equal(featurePage(snapshot,"estio",feature,[pages[1]],["Email & notifications"]),undefined);
+  assert.equal(featurePage(snapshot,"estio","Alerts",[pages[2]],["Email & notifications"]),undefined);
   const matches = resolveOutcomePaths(snapshot,null,pages,"estio");
   assert.deepEqual(matches.map(path=>path.page),pages);
   assert.deepEqual(resolveOutcomePaths(snapshot,null,[],"estio",
@@ -78,4 +84,21 @@ test("Only unique screens and literal declared tables produce links, with no edi
     "/_hidden","/other","//example.org","https://fake.example/one","/one?token=x","/one/../one","/%6fne"]),[]);
   assert.deepEqual(resolveOutcomePaths(snapshot,null,["/page-name","/page-name"]),
     [{page:"/page-name",partial:true,steps:[{file:"app/(team)/page-name/page.tsx"}]}]);
+});
+
+test("page identity needs one matching screen, route and allowed edition",()=>{
+  const file="app/receipt/page.tsx",heading="Receipt delivery";
+  const node={file,heading,layer:"Screen",partial:false,edges:[]};
+  const scan=architecture.parse({version:1,digest:"a".repeat(64),app:null,nodes:[node],
+    entries:[{id:"pilot-20261220-receipt",app:"estio",name:heading,files:[file],area:"CRM"}]});
+  assert.equal(featurePage(scan,"estio",heading,[],[heading]),"/receipt");
+  assert.equal(featurePage(scan,"substo",heading,[],[heading]),undefined);
+  assert.equal(featurePage(scan,undefined,heading,[],[heading]),undefined);
+  assert.equal(featurePage(scan,"estio",heading,["/receipt","/invented"],[]),undefined);
+  for(const other of ["app/second/page.tsx","app/(group)/receipt/page.tsx"]){
+    const duplicate=architecture.parse({...scan,nodes:[node,{...node,file:other}]});
+    assert.equal(featurePage(duplicate,"estio",heading,["/receipt"],[]),undefined);
+  }
+  const dynamic=architecture.parse({...scan,entries:[],nodes:[{...node,file:"app/details/[id]/page.tsx"}]});
+  assert.equal(featurePage(dynamic,"estio",heading,[],[heading]),undefined);
 });

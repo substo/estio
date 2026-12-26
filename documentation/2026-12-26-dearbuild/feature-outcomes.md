@@ -25,6 +25,16 @@ The Work release description passed 23 release history checks separately. These 
 | Inform the next agent | [Delivery journey](../../app/%28main%29/dearbuild/outcome-delivery.browser.test.ts) uses synthetic model output, real handlers and disposable PostgreSQL. The browser, fresh question and new plan receive the same correction. | Check a new authorized request after automatic analysis. |
 | Resume older work | [History journey](../../app/%28main%29/dearbuild/thread-history.browser.test.ts) covers owner consent, 56 roots, pause, replay, recovery, removal and stale evidence. | Verify inventory completion and pending and failed counts separately. |
 
+## How a report links to a feature
+
+Open **Product** and search for a topic. For a discovery, choose **All topics for** the feature to see related work across threads. Use **Back to matching topics** to restore the search. Open **Pages & backend** to inspect source paths. In **Work → Context for new T3 chats**, preview the same topic and edition.
+
+DearBuild matches each report to one eligible owner record by ID or by an exact name in the same area. It checks confirmed aliases and previously confirmed names after renames. Two matching records leave the name unresolved. The current reader, Product, Ask AI and plans use the same matching logic. This lookup runs on existing summaries without a new analysis or any writes. Older browser versions keep their previous response format until reloaded.
+
+**Page linked** means that the feature name matches a unique heading in this build. The report must also identify that screen or its exact route. Multiple pages, conflicting headings and parameterized routes do not establish this link. A page link does not confirm a product, approve a rule or grant another edition access. The automatic link can change when a later build changes the page. A product record retains its permanent ID.
+
+The phone and desktop checks used disposable PostgreSQL and synthetic reports. They covered a corrected choice, late import, ambiguous alias, access revocation and the exact brief delivered to a new question, a plan and a connected project reader. Authorized release acceptance remains separate.
+
 ## How updates work
 
 The Mac reads eligible project messages. It removes some sensitive text, then sends selected excerpts to Sol 6.2 low using the local ChatGPT subscription. Redaction is partial. Automatic history processing can use many model calls. Each thread analysis requests a maximum of eight outcomes. Long conversations can have partial coverage. Failed model calls require explicit recovery.

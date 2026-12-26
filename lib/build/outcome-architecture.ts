@@ -9,7 +9,7 @@ export type OutcomePath = {
 
 // Enumerate real App Router screens. A model cannot supply an href, concrete
 // parameter, source filename, API URL or a route through a parallel slot.
-const headingKey=(text:string)=>text.toLowerCase().replace(/\s+(and|&)\s+/g," & ").trim();
+const headingKey=(text:string)=>text.normalize("NFKC").toLowerCase().replace(/\s+(and|&)\s+/g," & ").trim().replace(/\s+/g," ");
 function indexGraph(graph: Architecture) {
   const headings=new Map<string,string|null>();
   const pages = new Map<string,SourceNode | null>();
@@ -27,6 +27,25 @@ function indexGraph(graph: Architecture) {
   return {pages,headings,links:sourceLinks(graph)};
 }
 const indexes = new WeakMap<Architecture,ReturnType<typeof indexGraph>>();
+
+// A page can host several features. Only associate the feature named by a
+// unique heading, corroborated by the source screen or literal route. Never
+// derive a product ID, permission or approved rule from a page.
+export function featurePage(graph:Architecture,app:MapEdition|undefined,feature:string,pages:string[],screens:string[]){
+  if(graph.app && graph.app!==app) return;
+  const index=indexes.get(graph)??indexGraph(graph);
+  indexes.set(graph,index);
+  const name=headingKey(feature);
+  const path=index.headings.get(name);
+  if(!path || path.length>180 || path.includes("[") || path==="/") return;
+  const node=index.pages.get(path);
+  if(!node || (!pages.includes(path) && !screens.some(label=>headingKey(label)===name))) return;
+  // Do not pick a primary identity from contradictory or multi-page evidence.
+  if(pages.some(route=>route!==path) || screens.some(label=>headingKey(label)!==name)) return;
+  const bindings=graph.entries.filter(e=>e.files.includes(node.file));
+  if(bindings.length && !bindings.some(e=>e.app==="both" || e.app===app)) return;
+  return path;
+}
 
 // When a screen and an imported service both use the same tables, show a
 // path via the service. Prefer the largest overlap over generic user lookups.

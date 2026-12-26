@@ -23,7 +23,10 @@ export async function POST(request: Request) {
       if (!input) return fail(400);
       if (input.action==="project-context") return Response.json(await manageContext(input.command,actor,check),{headers});
       if (input.action==="threads") return Response.json(await ownerTracking({sync:input.command},actor,check,config),{headers});
-      if (input.action==="tracked") return Response.json(await ownerTracking(input.command,actor,check,config,request.headers.get(taskRecallHeader)==="v1"),{headers});
+      if (input.action==="tracked") {
+        const recall=request.headers.get(taskRecallHeader);
+        return Response.json(await ownerTracking(input.command,actor,check,config,recall==="v2"?"v2":recall==="v1"),{headers});
+      }
       const version = request.headers.get(releaseReadHeader);
       const releaseRead = version === "v1" || version === "v2" || version === "v3" ? version : undefined;
       return Response.json(await ownerChat(input, actor, check, config, releaseRead, request), { headers });

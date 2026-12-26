@@ -4,6 +4,8 @@ import { randomUUID } from "node:crypto";
 import { recallSources, priorFindings, outcomeIdentity } from "./thread-recall";
 import { threadSnapshot, trackingList, type TrackCommand, type trackResult } from "./tracked-threads";
 import { withhold } from "./briefing-safety";
+import { recallProducts } from "./recall-products";
+import { linkedPage } from "./architecture";
 import { threadKnowledge } from "./thread-knowledge";
 import type { z } from "zod";
 
@@ -27,7 +29,7 @@ const legacy=Prisma.sql`${eligible} AND NOT knowledge ? 'outcomes' AND knowledge
 
 // Read the latest completed analysis at use time. Pending refreshes and
 // different source revisions stay out. A failed same-run upgrade keeps its prior summary.
-export async function readRecall(tx:Tx,o:Owner,app?:"estio"|"substo") {
+export async function readRecall(tx:Tx,o:Owner,app?:"estio"|"substo",linkFeatures=true) {
   // A rolling upgrade can still have the older chat-only schema.
   const [schema]=await tx.$queryRaw<{ready:boolean}[]>`SELECT EXISTS (
     SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('"BuildTrackedThread"')
@@ -42,15 +44,17 @@ export async function readRecall(tx:Tx,o:Owner,app?:"estio"|"substo") {
     WHERE ${scope(o)} AND knowledge IS NOT NULL
       ${app?Prisma.sql`AND app IN ('project',${app})`:Prisma.empty}
     ORDER BY knowledge->>'updated' DESC,"threadId"`;
+  const bind=linkFeatures && rows.length?await recallProducts(tx,o.projectId,app):undefined;
   const pending=new Set<string>();
   const sources=rows.flatMap(row=>{
     const s=threadSnapshot.safeParse(row.snapshot).data;
     const k=threadKnowledge.safeParse(row.knowledge).data;
     if(!k) return [];
+    const outcomes=k.outcomes?.map(item=>bind?bind(item,row.app):item);
     if(!s || row.requested || Date.parse(s.updated)<Date.parse(k.updated) || s.status!=="completed" || s.waiting || s.background || s.pending || s.runs!==k.runs) {
       // A stale correction must not make an older report current again.
       // Keep only the subject key, never the stale text.
-      for(const item of k.outcomes??[]) {
+      for(const item of outcomes??[]) {
         const subject=outcomeIdentity(item,row);
         if(subject) pending.add(subject.key);
       }
@@ -58,15 +62,23 @@ export async function readRecall(tx:Tx,o:Owner,app?:"estio"|"substo") {
     }
     const prior=(row.prior??[]).flatMap(previous=>{
       const parsed=threadKnowledge.safeParse(previous);
-      return parsed.success ? priorFindings(parsed.data) : [];
+      return parsed.success ? priorFindings(parsed.data).map(item=>bind?bind(item,row.app):item) : [];
     });
     const source=recallSources.element.safeParse({
-      ...(prior.length?{prior}:{}),outcomes:k.outcomes,
+      ...(prior.length?{prior}:{}),outcomes,
       threadId:row.threadId,app:row.app,title:s.title,environment:s.environment,
       updated:k.updated,messageDates:k.messageDates,
       intent:k.intent,decisions:k.decisions,stages:k.stages,partial:k.partial,analyzed:k.analyzed
     });
-    return source.success ? [source.data] : [];
+    if(!source.success) return [];
+    if(linkFeatures) for(const item of source.data.outcomes??[]){
+      const subject=outcomeIdentity(item,source.data);
+      if(!subject || subject.featureId || (app && subject.app!=="project" && app!==subject.app)) continue;
+      const path=linkedPage(o.projectId,subject.app==="project"?undefined:subject.app,
+        subject.feature,item.pages,item.screens??[]);
+      if(path) item.featurePage=path;
+    }
+    return [source.data];
   });
   if(pending.size) for(const source of sources) {
     const keys=(source.outcomes??[]).flatMap(item=>{
@@ -78,8 +90,8 @@ export async function readRecall(tx:Tx,o:Owner,app?:"estio"|"substo") {
   return sources;
 }
 
-export async function trackedWork(tx:Tx,o:Owner,command:TrackCommand) {
-  if(command.kind==="recall") return readRecall(tx,o,command.app);
+export async function trackedWork(tx:Tx,o:Owner,command:TrackCommand,linkFeatures=false) {
+  if(command.kind==="recall") return readRecall(tx,o,command.app,linkFeatures);
   if(command.kind==="add") {
     await tx.$executeRaw`SELECT 1 FROM "BuildThreadSync" WHERE ${scope(o)} FOR UPDATE`;
     // Limit this owner only. A second click cannot overwrite a decision or create a second task.

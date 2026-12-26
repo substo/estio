@@ -868,12 +868,12 @@ async function ownerDefaults(tx: Tx, o: Identity, config: Policy, input: ChatReq
   return {version:defaultsVersion(o,revision),settings};
 }
 
-export async function ownerTracking(command:TrackCommand|{sync:SyncCommand}, actor:BuildAdmin, check:()=>Promise<void>, config:Policy, includeTasks=false) {
+export async function ownerTracking(command:TrackCommand|{sync:SyncCommand}, actor:BuildAdmin, check:()=>Promise<void>, config:Policy, includeTasks:boolean|"v2"=false) {
   const project=projectIdOf(adminProject(actor,"read"));
   return db.$transaction(async tx=>{
     const o=await owner(tx,project,actor.internalUserId,actor.clerkUserId);
     if(!o || !config.tasks || project!=="estio-pilot") throw new BuildForbidden();
-    const list="sync" in command ? await syncOwner(tx,o,config.policy,command.sync) : await trackedWork(tx,o,command);
+    const list="sync" in command ? await syncOwner(tx,o,config.policy,command.sync) : await trackedWork(tx,o,command,includeTasks==="v2");
     requireCurrent(list);
     const result=includeTasks && "kind" in command && command.kind==="recall"
       ? {sources:list,tasks:await publishedTasks(tx,o,command.app)} : list;

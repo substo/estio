@@ -1,3 +1,4 @@
+import snapshotGraph from "@/lib/build/architecture-source.json";
 import {writeFile} from "node:fs/promises";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -11,6 +12,9 @@ import {dearBuildRoute} from "@/lib/auth/host-routing-policy";
 const bin=process.env.DEARBUILD_TEST_PG_BIN;
 test("owner pairs the read-only T3 context tool on a phone, checks both editions and revokes an open client",
   {skip:!bin,timeout:90000},async t=>{
+  Object.assign(snapshotGraph,{version:1,digest:"b".repeat(64),entries:[],nodes:[
+    {file:"app/(main)/mail/page.tsx",heading:"Mail",layer:"Screen",partial:false,edges:[]},
+  ]});
   const {post,relay,poll,session,sql,prepare,digest,decisions,secret,web,model}=await taskWorkspace(t,bin!);
   for(const name of ["20261224090000_dearbuild_tracked_threads","20261224150000_dearbuild_thread_sync",
     "20261224170000_dearbuild_project_threads","20261224180000_dearbuild_thread_knowledge",
@@ -60,7 +64,7 @@ test("owner pairs the read-only T3 context tool on a phone, checks both editions
       '${JSON.stringify(snapshot)}','${JSON.stringify(knowledge)}','private draft' FROM "BuildContextGrant"`);
   // A report mentioning both editions still belongs to the source edition.
   // A different project topic shares only the generic word "routing".
-  const privateReport={...knowledge,outcomes:[{...knowledge.outcomes[0],feature:"Mail",area:"Platform",
+  const privateReport={...knowledge,outcomes:[{...knowledge.outcomes[0],feature:"Mail",area:"Platform",screens:["Mail"],
     edition:"both",topic:"Notification routing",value:null,summary:"The dispatcher sends the access alert."}]};
   const publicReport={...knowledge,outcomes:[{...knowledge.outcomes[0],feature:"Web paths",area:"Website",
     edition:"both",topic:"Redirect rules",value:null,summary:"Public routing sends old links to the home page."}]};
@@ -91,7 +95,7 @@ test("owner pairs the read-only T3 context tool on a phone, checks both editions
   assert.deepEqual((await client.listTools()).tools.map(x=>x.name),["dearbuild_context"]);
   const query=async(app:string,topic:string)=>JSON.stringify((await client.callTool({name:"dearbuild_context",arguments:{app,topic}})).content);
   const limited=await query("substo","Notification routing");
-  assert.doesNotMatch(limited,/access alert|old links/);
+  assert.doesNotMatch(limited,/access alert|old links|featurePage/);
   assert.match(limited,/No matching shareable thread outcomes/);
   const known=await query("estio","Notification routing");
   assert.match(known,/access alert/);
@@ -104,6 +108,8 @@ test("owner pairs the read-only T3 context tool on a phone, checks both editions
   await topic.fill(input.topic);
   await topic.press("Enter");
   await result.getByText("The dispatcher sends the access alert.",{exact:true}).waitFor();
+  await result.getByText("Page in this build · /mail",{exact:true}).waitFor();
+  await result.getByText(/Linked by page/).waitFor();
   await result.getByText("Full response for T3").press("Enter");
   assert.equal(await result.locator("pre").textContent(),JSON.parse(known)[0].text);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));

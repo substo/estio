@@ -11,7 +11,7 @@ function hex(bytes:Uint8Array){
 type Preview=ReturnType<typeof contextPreview.parse>["preview"];
 const source=z.object({title:z.string(),position:z.number(),partial:z.boolean()});
 const lineSchema=z.union([
-  z.object({feature:z.string(),topic:z.string(),status:z.string(),paragraphs:z.array(z.string()),sources:z.array(source)}),
+  z.object({area:z.string(),feature:z.string(),featurePage:z.string().optional(),topic:z.string(),status:z.string(),paragraphs:z.array(z.string()),sources:z.array(source)}),
   source.extend({text:z.string()}),
   z.object({feature:z.string(),what:z.string(),commit:z.string()}),
   z.object({scopes:z.array(z.object({app:z.string(),accepted:z.array(z.object({text:z.string()}))}))}),
@@ -19,7 +19,7 @@ const lineSchema=z.union([
 
 // Show only whole entries from the actual response. Keep warnings, paths
 // and full citations in the unmodified text below the readable summary.
-function readableLine(line:string){
+function readableLine(line:string):{label:string;paragraphs:string[];sources:string[];page?:string}[]{
   if(!line.startsWith("{")) return [];
   try{
     const item=lineSchema.parse(JSON.parse(line));
@@ -29,7 +29,8 @@ function readableLine(line:string){
     })));
     if("commit" in item) return [{label:item.feature+" · Published edit",paragraphs:[item.what],sources:[item.commit.slice(0,9)]}];
     if("text" in item) return [{label:"Earlier excerpt",paragraphs:[item.text],sources:[cite(item)]}];
-    return [{label:item.feature+" · "+item.topic+" · "+item.status,paragraphs:item.paragraphs,sources:item.sources.map(cite)}];
+    return [{label:item.area+" → "+item.feature+" · "+item.topic+" · "+item.status,page:item.featurePage,
+      paragraphs:item.paragraphs,sources:item.sources.map(cite)}];
   }catch{return [];}
 }
 
@@ -37,11 +38,13 @@ function PreviewResult({preview}:{preview:Preview}){
   const entries=preview.text.split("\n").flatMap(readableLine);
   return <section aria-label="Context preview" className="space-y-2 break-words">
     <strong>{preview.app==="estio"?"Estio":"Substo"} · {preview.topic}</strong>
-    <p>{preview.subject?"Product match · "+preview.subject:"No confirmed product match."}</p>
+    <p>{preview.subject?"Product match · "+preview.subject:entries.some(item=>item.page)
+      ?"Linked by page. No owner-confirmed product match.":"No confirmed product match."}</p>
     {!preview.hasHistory && <p>No matching history for this edition. A report can mention both editions and still be private to one.</p>}
     {preview.hasHistory && <p>Reported history can be incomplete. Check the full response for warnings and guidance.</p>}
     {entries.map((item,i)=><div key={i} className="space-y-1 border-t border-form-line pt-2">
       <strong>{item.label}</strong>
+      {item.page && <p className="text-xs">Page in this build · {item.page}</p>}
       {item.paragraphs.map((paragraph,j)=><p key={j}>{paragraph}</p>)}
       {item.sources.map((citation,j)=><p key={j} className="text-xs">{citation}</p>)}
     </div>)}

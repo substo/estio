@@ -28,7 +28,7 @@ export function ThreadRecall({app,query,product,preview,productId,sourceThread,p
     async function read() {
       const response=await fetch("/api/build/owner-chat",{
         method:"POST",mode:"same-origin",cache:"no-store",redirect:"error",
-        headers:{"Content-Type":"application/json",[taskRecallHeader]:"v1"},
+        headers:{"Content-Type":"application/json",[taskRecallHeader]:"v2"},
         signal:AbortSignal.any([controller.signal,AbortSignal.timeout(12000)]),
         body:JSON.stringify({action:"tracked",command:{kind:"recall",app}})
       });
@@ -43,11 +43,16 @@ export function ThreadRecall({app,query,product,preview,productId,sourceThread,p
   },[app,denyAccess,isDenied,retry]);
   const reports=useMemo(()=>sourceThread?[]:matchingTasks(memory?.tasks??[],app,query,productId),
     [memory,app,query,productId,sourceThread]);
+  const [detail,setDetail]=useState<{key:string;search:string}>();
+  const search=JSON.stringify([app,sourceThread,productId,query]);
+  const active=detail?.search===search?detail.key:undefined;
+  useEffect(()=>setDetail(undefined),[search]);
   const {topics,hits,pending}=useMemo(()=>{
     const list=sources??[];
     // A Work link identifies a source. Consolidate across all eligible
     // threads first so a correction in a different thread remains visible.
-    const all=featureOutcomes(list,app,sourceThread?"":query,product,productId,preview?reports:undefined);
+    const all=featureOutcomes(list,app,sourceThread || active?"":query,product,productId,preview?reports:undefined);
+    if(active) return {topics:all.filter(item=>featureKey(item)===active),hits:[]};
     const topics=sourceThread ? all.filter(o=>[...o.citations,...o.history].some(h=>h.source.threadId===sourceThread)) : all;
     if (preview && topics.length) return {topics:forAgentOutcomes(topics,query),hits:[]};
     const legacy=productId?[]:list.filter(s=>!s.outcomes?.length && (!sourceThread || sourceThread===s.threadId));
@@ -55,26 +60,28 @@ export function ThreadRecall({app,query,product,preview,productId,sourceThread,p
     const eligible=preview ? forAgent(results,query) : results;
     const pending=preview && eligible.some(({source})=>source.decisions.length+source.stages.length+1>6);
     return {topics,hits:pending?[]:preview?eligible.slice(0,6):eligible,pending};
-  },[sources,app,query,product,preview,sourceThread,productId,reports]);
+  },[sources,app,query,product,preview,sourceThread,productId,reports,active]);
   if(error) return <p className="text-sm text-form-muted">Thread history unavailable.{" "}
     <button className="underline" onClick={()=>setRetry(r=>r+1)}>Retry history</button></p>;
 
   if(!pending && !reports.length && !hits.length && !topics.length) return sourceThread && sources ?
     <p role="status">No current analysis for this thread in this view. Check its status in Work.</p> : null;
   const label=preview?"Related thread history":"Thread knowledge";
-  const browse=!query && !productId && !sourceThread;
+  const browse=!query && !productId && !sourceThread && !active;
   const expanded=!preview && !browse;
   return <>
     {pending && <p className="text-sm text-form-muted">Earlier history needs feature analysis before Ask AI can use it.</p>}
+    {active && <button autoFocus type="button" className="py-2 text-sm text-form-accent underline" onClick={()=>setDetail(undefined)}>Back to matching topics</button>}
     {!!topics.length && <section aria-label="Feature outcomes" className="min-w-0 rounded-2xl border border-form-line px-4 py-2 text-sm">
       <details open={expanded} key={JSON.stringify([expanded,sourceThread,productId])}>
         <summary className="cursor-pointer py-2 font-semibold">{preview?"Related feature outcomes":"Feature outcomes"} · {topics.length}</summary>
         <p className="pb-2 text-xs text-form-muted">AI summaries from Work. Playbook rules take priority. Deployment reports need independent verification.</p>
-        <OutcomeGroups key={JSON.stringify([app,sourceThread,productId,query])} topics={topics}
+        <OutcomeGroups key={JSON.stringify([search,active])} topics={topics}
+          inspect={!active && !browse && !preview && !productId?key=>setDetail({search,key}):undefined}
           browse={browse} products={products} openProduct={openProduct} preview={preview}/>
       </details>
     </section>}
-    {!!reports.length && <TaskReports rows={reports} preview={preview} browse={browse}
+    {!active && !!reports.length && <TaskReports rows={reports} preview={preview} browse={browse}
       products={products} openProduct={openProduct}/>}
     {!!hits.length && <section aria-label={label} className="min-w-0 rounded-2xl border border-form-line px-4 py-3 text-sm">
       <details open={!preview && !topics.length}>
@@ -135,8 +142,13 @@ function Evidence({rows}:{rows:EvidenceRow[]}) {
 const edition={both:"Estio and Substo",unknown:"Edition unclear",estio:"Estio",substo:"Substo"};
 const statusLabel={idea:"Idea",implemented:"Implementation reported",deployed:"Reported live",planned:"Planned",uncertain:"Needs review"};
 const lanes={implemented:"Current",deployed:"Current",planned:"Next",idea:"Ideas",uncertain:"Needs review"} as const;
-function OutcomeGroups({topics,browse,products,openProduct,preview}:Pick<Props,"products"|"openProduct"|"preview"> & {
-  topics:FeatureOutcome[];browse:boolean;
+function featureKey(item:FeatureOutcome){
+  // The same screen can support independent features. Preserve area and
+  // evidence scope even when two topics link to the same URL.
+  return JSON.stringify([item.app,item.featureId??[identityLabel(item.area),identityLabel(item.feature)]]);
+}
+function OutcomeGroups({topics,browse,products,openProduct,preview,inspect}:Pick<Props,"products"|"openProduct"|"preview"> & {
+  topics:FeatureOutcome[];browse:boolean;inspect?:(key:string)=>void;
 }) {
   const [filter,setFilter]=useState("All");
   const groups=new Map<string,FeatureOutcome[]>();
@@ -147,7 +159,7 @@ function OutcomeGroups({topics,browse,products,openProduct,preview}:Pick<Props,"
     if(filter!=="All" && lane!==filter) continue;
     // The topic key ends with the aspect. Group by verified edition and
     // feature only. Never infer identity from a thread title or page.
-    const key=JSON.stringify([item.app,item.featureId??[identityLabel(item.area),identityLabel(item.feature)]]);
+    const key=featureKey(item);
     const rows=groups.get(key)??[];
     rows.push(item);
     groups.set(key,rows);
@@ -164,6 +176,8 @@ function OutcomeGroups({topics,browse,products,openProduct,preview}:Pick<Props,"
         const match=products?.find(p=>p.id===item.featureId && (p.app==="both" || item.app==="project" || p.app===item.app));
         return <div key={filter+"/"+key} className="py-1 [overflow-wrap:anywhere]">
           <h4 className="pt-2 font-semibold">{match?.primaryArea??item.area} → {match?.name??item.feature}</h4>
+          {inspect && !match && <button type="button" className="py-2 text-sm text-form-accent underline"
+            onClick={()=>inspect(key)}>All topics for {item.feature}</button>}
           {rows.map(o=><OutcomeCard key={o.key} outcome={o}
             initial={!browse && (filter==="All"?topics.slice(0,2).includes(o):rows[0]===o)}
             products={products} openProduct={openProduct}/>)}
@@ -183,7 +197,7 @@ function OutcomeCard({outcome:o,initial,products,openProduct}:Pick<Props,"produc
     <summary className="cursor-pointer py-1 font-medium">
       {o.topic}
       <span className="mt-1 block text-xs font-normal text-form-muted">
-        {lanes[o.status]} · {edition[o.edition]}{!o.featureId && " · Discovered"}
+        {lanes[o.status]} · {edition[o.edition]}{!o.featureId && (o.featurePage?" · Page linked":" · Discovered")}
       </span>
     </summary>
     {expanded && <div className="space-y-2 py-2">
@@ -191,8 +205,9 @@ function OutcomeCard({outcome:o,initial,products,openProduct}:Pick<Props,"produc
         {statusLabel[o.status]} · {scope[o.app]} evidence{o.citations.some(c=>c.source.partial) && " · Partial evidence"}
       </p>
       {o.paragraphs.map((text,i)=><p key={i} className="text-base leading-relaxed">{text}</p>)}
-      {!!o.screens.length && <p className="text-sm">Pages · {o.screens.join(" · ")}</p>}
-      {!!o.pages.length && <p className="text-xs text-form-muted">Reported pages · {o.pages.join(" · ")}</p>}
+      {o.featurePage && <p className="text-sm">Page in this build · {o.featurePage}</p>}
+      {!o.featurePage && !!o.screens.length && <p className="text-sm">Pages · {o.screens.join(" · ")}</p>}
+      {!o.featurePage && !!o.pages.length && <p className="text-xs text-form-muted">Reported pages · {o.pages.join(" · ")}</p>}
       {products && <div className="flex flex-wrap items-center gap-3">
         {(o.pages.length>0 || o.screens.length>0 || o.featureId) && <ArchitectureView products={products} topic={o}/>}
         {match && openProduct && <button className="py-2 text-form-accent underline" onClick={()=>openProduct(match)}>Open {match.name}</button>}
