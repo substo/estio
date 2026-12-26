@@ -809,7 +809,8 @@ export function OwnerChat({ libraryWork, selectLibraryProduct, findKnowledge, at
       {pages.controls}</>;
     return <div ref={workView} className="space-y-4 [&:has([data-thread-detail])_.work-history]:hidden">
       {staleList}
-      {navigate && choices.length>0 ? <TrackedThreads findKnowledge={findKnowledge} app={app} rows={rows} toolbar={toolbar}
+      {/* A configured workspace can read saved threads even without a live task route. */}
+      {navigate && session.snapshot?.routes ? <TrackedThreads savedOnly={!choices.length} findKnowledge={findKnowledge} app={app} rows={rows} toolbar={toolbar}
         onSync={()=>{if(!session.busy) void session.refresh();}}
         resume={(id,summary)=>{
           const chat=session.snapshot?.threads.find(t=>t.id===id)??active.rows.find(t=>t.id===id);

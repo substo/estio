@@ -4,6 +4,7 @@ import { after, test, type TestContext } from "node:test";
 import type { Route } from "playwright";
 import { chatRequest, type ChatRequest, type ChatSnapshot } from "@/lib/build/owner-chat-api";
 import { trackingRequest } from "@/lib/build/tracked-threads";
+import { syncRequest } from "@/lib/build/thread-sync";
 import { origin, prepareWorkspace } from "./offline-browser";
 
 type Send = Extract<ChatRequest, { action: "send" }>;
@@ -68,6 +69,14 @@ async function openChat(t: TestContext, width: number, navigation = false, delay
         // Match only the strict read shape. Any wording or mutation still
         // enters the action trace and must be expected by the test.
         const tracked = trackingRequest.safeParse(route.request().postDataJSON());
+        if (delayedWork && route.request().method() === "POST") {
+          if (tracked.success && tracked.data.command.kind === "list") return route.fulfill({ json: [] });
+          const sync = syncRequest.safeParse(route.request().postDataJSON());
+          if (sync.success && sync.data.command.kind === "read") {
+            return route.fulfill({ json: { revision: crypto.randomUUID(), pending: false,
+              checked: timestamp, result: null, apps: [], items: [] } });
+          }
+        }
         if (route.request().method() === "POST" && tracked.success && tracked.data.command.kind === "recall") {
           return route.fulfill({ json: [] });
         }
@@ -381,6 +390,51 @@ function otherDeviceTask(): ChatSnapshot {
       productId: null, updated: timestamp, task: { state: "running", label: "Waiting for a Mac update" } }],
   };
 }
+
+test("Work keeps saved T3 threads available during a missed heartbeat without sending work",async t=>{
+  const {page,button,next,count}=await openChat(t,390,true);
+  const threadId=crypto.randomUUID();
+  const appId=crypto.randomUUID();
+  const reads:string[]=[];
+  const data={revision:crypto.randomUUID(),pending:false,checked:timestamp,result:null,
+    apps:[{id:appId,title:"Other device",app:"estio",kind:"task"}],
+    items:[{id:appId,title:"Other device",source:"app",state:"finished",
+      settled:false,updated:timestamp,version:"a".repeat(64)}]};
+  await page.route(endpoint,route=>{
+    const {action,command}=route.request().postDataJSON();
+    if(action!=="tracked" && action!=="threads") return route.fallback();
+    reads.push(action+"."+command.kind);
+    if(action==="threads" && command.kind==="read") return route.fulfill({json:data});
+    if(action==="tracked" && command.kind==="list") return route.fulfill({json:[{
+      threadId,revision:crypto.randomUUID(),app:"project",note:"Check the heading",outcome:"open",
+      requested:null,checked:timestamp,snapshot:{
+        environment:crypto.randomUUID(),title:"Saved on the Mac",model:"gpt-6.2-sol",branch:null,
+        status:"completed",pending:0,runs:2,settled:false,snoozed:false,updated:timestamp,
+        context:{run:2,partial:false,estio:"returned"}
+      }
+    }]});
+    return route.fulfill({status:403,json:{}});
+  });
+  await (await next("list")).send({...snapshot(undefined,[],false),routes:[]});
+  await page.getByLabel("Workspace edition").selectOption("estio");
+  await button("Work").click();
+  await button(/Saved on the Mac/).waitFor();
+  await page.getByText("Other device",{exact:true}).waitFor();
+  await page.getByText(/Showing saved T3 status/).waitFor();
+  await button("Board").click();
+  await button(/Saved on the Mac/).click();
+  await page.getByText("DearBuild context · Run 2 · Context returned").waitFor();
+  assert.ok(await button("Check T3 status").isDisabled());
+  assert.equal(await page.getByLabel("Next step").inputValue(),"Check the heading");
+  await page.clock.runFor(65000);
+  assert.deepEqual(reads.sort(),["threads.read","tracked.list"]);
+  assert.equal(count(),1);
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await button("Check connection").click();
+  await (await next("list")).fail(403);
+  await page.getByRole("alert").getByText("DearBuild access denied").waitFor();
+  assert.equal(await page.getByText(/Saved on the Mac/).count(),0);
+});
 
 test("Work checks a task changed on another device without waiting for T3 or repeating the request", async t => {
   const { page, button, next, count } = await openChat(t, 390, true);

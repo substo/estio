@@ -9,13 +9,13 @@ import type {TrackedThread} from "@/lib/build/tracked-threads";
 import {useBuildRequests} from "./access-boundary";
 
 type Props={
-  edition?:"estio"|"substo"; tracked:TrackedThread[]; busy:boolean;
+  savedOnly:boolean; edition?:"estio"|"substo"; tracked:TrackedThread[]; busy:boolean;
   tasks:WorkRow[]; toolbar:ReactNode; details:(t:TrackedThread,newer:boolean)=>ReactNode;
   refresh:()=>void; resume:(id:string,summary:{title:string;app:"estio"|"substo";updated:string})=>void;
 };
 const button="rounded-full bg-form-soft px-3 py-2 text-sm font-medium disabled:opacity-50";
 type Confirm={item:InventoryItem;revision:string;replacement?:string};
-export function ThreadCenter({edition,tracked,busy,tasks,toolbar,details,refresh,resume}:Props){
+export function ThreadCenter({savedOnly,edition,tracked,busy,tasks,toolbar,details,refresh,resume}:Props){
   const {denyAccess,isDenied}=useBuildRequests();
   const [data,setData]=useState<SyncView>();
   const [confirmation,setConfirmation]=useState<Confirm>();
@@ -25,7 +25,7 @@ export function ThreadCenter({edition,tracked,busy,tasks,toolbar,details,refresh
   const onFresh=useRef(refresh);
   useEffect(()=>{onFresh.current=refresh;},[refresh]);
   const request=useCallback(async(command:SyncCommand)=>{
-    if(controller.current || isDenied()) return;
+    if(controller.current || isDenied() || (savedOnly && command.kind!=="read")) return;
     const c=new AbortController();
     controller.current=c;
     setLoading(true);
@@ -40,7 +40,7 @@ export function ThreadCenter({edition,tracked,busy,tasks,toolbar,details,refresh
       const result=syncView.parse(await response.json());
       if(c.signal.aborted || isDenied()) return;
       setData(result);
-      if(!result.pending && command.kind==="read") onFresh.current();
+      if(!savedOnly && !result.pending && command.kind==="read") onFresh.current();
     }catch{
       if(!c.signal.aborted && !isDenied()) {
         setError("Could not verify the latest status. Refresh T3 before taking action.");
@@ -49,13 +49,14 @@ export function ThreadCenter({edition,tracked,busy,tasks,toolbar,details,refresh
     }finally{
       if(controller.current===c) {controller.current=null;setLoading(false);}
     }
-  },[denyAccess,isDenied]);
+  },[denyAccess,isDenied,savedOnly]);
   useEffect(()=>{
-    void request({kind:"scan"});
+    setConfirmation(undefined);
+    void request({kind:savedOnly?"read":"scan"});
     return ()=>{controller.current?.abort();controller.current=null;};
-  },[request]);
+  },[request,savedOnly]);
   useEffect(()=>{
-    if(loading || confirmation) return;
+    if(savedOnly || loading || confirmation) return;
     if(error){
       // A transient read failure must not stop sync until a manual reload.
       // Read only. Never replay a settlement or reopen instruction.
@@ -69,14 +70,14 @@ export function ThreadCenter({edition,tracked,busy,tasks,toolbar,details,refresh
     const timer=setInterval(check,data.pending?3000:60000);
     document.addEventListener("visibilitychange",check);
     return ()=>{clearInterval(timer);document.removeEventListener("visibilitychange",check);};
-  },[request,data,loading,confirmation,error]);
+  },[request,data,loading,confirmation,error,savedOnly]);
 
   const linked=data?.apps.filter(a=>!edition || a.app===edition)??[];
   const items=data?.items??[];
 
   const locked=!!(busy || loading || data?.pending);
   function controls(item:InventoryItem,mode:"ask"|"task"|"uncertain"|"closed"|"external",app:string){
-    if(!data) return;
+    if(!data || savedOnly) return;
     const selected=confirmation?.item.id===item.id && confirmation.item.source===item.source ? confirmation:undefined;
     const replacements=linked.filter(t=>t.app===app && t.published && t.id!==item.id);
     const needsProof=mode==="uncertain";
@@ -113,6 +114,10 @@ export function ThreadCenter({edition,tracked,busy,tasks,toolbar,details,refresh
       </div>}
     </>;
   }
+  const savedNotice=<div className="flex flex-wrap items-center gap-2 text-sm">
+    <span role="status">{error?"Could not load all saved T3 status.":"Showing saved T3 status. Live updates are unavailable."}</span>
+    <button className="underline" disabled={loading || busy} onClick={refresh}>Check connection</button>
+  </div>;
   const rows=new Map(tasks.map(row=>[row.id,row]));
   for(const a of linked){
     const item=items.find(t=>t.source==="app" && t.id===a.id);
@@ -158,17 +163,18 @@ export function ThreadCenter({edition,tracked,busy,tasks,toolbar,details,refresh
         ...(k?.outcomes?.flatMap(o=>[o.area,o.feature,o.topic,o.summary,...o.pages])??[])].join(" "),
       content:<>
         {details(row,newer)}
-        <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-form-line pt-3">
+        {savedOnly ? savedNotice : <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-form-line pt-3">
           {item&&s&&controls(item,"external",row.app)}
           {error&&<span role="alert">{error}</span>}
           <button disabled={locked||!!confirmation} className="underline" onClick={()=>void request({kind:"scan"})}>Refresh T3</button>
           <span role="status">{data?.pending?"Checking T3…":data?.result==="verified"?"T3 confirmed the change.":
             data?.result==="review"?"Change unconfirmed. Check T3 before trying again.":""}</span>
-        </div>
+        </div>}
       </>});
   }
   return <OwnerPanels view="work" app={edition} pipeline={{rows:[...rows.values()],leave:()=>setConfirmation(undefined),toolbar:<>
     {toolbar}
+    {savedOnly ? savedNotice : <>
     <button className="underline" disabled={locked||!!confirmation} onClick={()=>void request({kind:"scan"})}>Refresh T3</button>
     {error && <span role="alert">{error}</span>}
     <span role="status">{data?.pending?"Checking T3…":data?.result==="verified"?"T3 confirmed the change.":
@@ -188,5 +194,6 @@ export function ThreadCenter({edition,tracked,busy,tasks,toolbar,details,refresh
         </button>
       </div>
     </details>}
+    </>}
   </>}}/>;
 }

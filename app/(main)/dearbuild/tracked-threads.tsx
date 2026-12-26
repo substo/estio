@@ -9,13 +9,13 @@ import {ThreadCenter} from "./thread-center";
 import { useBuildRequests } from "./access-boundary";
 
 type Edition="estio"|"substo";
-type Props={findKnowledge?:(text:string,threadId:string)=>void;rows:WorkRow[];toolbar:ReactNode;resume:(id:string,summary:{title:string;app:Edition;updated:string})=>void;onSync:()=>void;app?:Edition; draftBusy:boolean; prepare:(app:Edition,goal:string)=>void};
+type Props={savedOnly:boolean;findKnowledge?:(text:string,threadId:string)=>void;rows:WorkRow[];toolbar:ReactNode;resume:(id:string,summary:{title:string;app:Edition;updated:string})=>void;onSync:()=>void;app?:Edition; draftBusy:boolean; prepare:(app:Edition,goal:string)=>void};
 const button="rounded-full bg-form-soft px-3 py-2 text-sm font-medium disabled:opacity-50";
 const field="min-w-0 rounded-xl bg-form-soft px-3 py-2 text-sm";
 const outcomes={open:"Open",blocked:"Blocked",review:"Review",done:"Done"};
 const waiting=(row:TrackedThread)=>row.requested && Date.now()-Date.parse(row.requested)<(row.analysis==="queued"?180000:60000);
 
-export function TrackedThreads({findKnowledge,app,prepare,draftBusy,resume,onSync,rows:tasks,toolbar}:Props) {
+export function TrackedThreads({savedOnly,findKnowledge,app,prepare,draftBusy,resume,onSync,rows:tasks,toolbar}:Props) {
   const {denyAccess,isDenied}=useBuildRequests();
   const [rows,setRows]=useState<TrackedThread[]>([]);
   const [value,setValue]=useState("");
@@ -24,7 +24,7 @@ export function TrackedThreads({findKnowledge,app,prepare,draftBusy,resume,onSyn
   const [error,setError]=useState("");
   const active=useRef<AbortController|null>(null);
   const read=useCallback(async(command:TrackCommand)=>{
-    if(active.current || isDenied()) return;
+    if(active.current || isDenied() || (savedOnly && command.kind!=="list")) return;
     const controller=new AbortController();
     active.current=controller;
     setBusy(true);
@@ -57,16 +57,16 @@ export function TrackedThreads({findKnowledge,app,prepare,draftBusy,resume,onSyn
     } finally {
       if(active.current===controller) {active.current=null;setBusy(false);}
     }
-  },[app,denyAccess,isDenied]);
+  },[app,denyAccess,isDenied,savedOnly]);
   useEffect(()=>{
     void read({kind:"list"});
     return ()=>{active.current?.abort();active.current=null;};
   },[read]);
   useEffect(()=>{
-    if(busy || error || !rows.some(waiting)) return;
+    if(savedOnly || busy || error || !rows.some(waiting)) return;
     const timer=setTimeout(()=>void read({kind:"list"}),4500);
     return ()=>clearTimeout(timer);
-  },[rows,busy,error,read]);
+  },[rows,busy,error,read,savedOnly]);
   const manual=<details>
     <summary className="cursor-pointer underline">Find older T3 thread</summary>
     <form className="mt-2 flex flex-wrap gap-2" onSubmit={event=>{
@@ -82,12 +82,12 @@ export function TrackedThreads({findKnowledge,app,prepare,draftBusy,resume,onSyn
       <button type="button" className={button} disabled={busy} onClick={()=>void read({kind:"list"})}>Reload list</button>
     </form>
   </details>;
-  return <ThreadCenter edition={app} tracked={rows} busy={busy} resume={resume} tasks={tasks}
+  return <ThreadCenter savedOnly={savedOnly} edition={app} tracked={rows} busy={busy} resume={resume} tasks={tasks}
     details={(item,newer)=><>
       {error && <span role="alert">{error}</span>}
-      <ExternalTask findKnowledge={findKnowledge} key={item.threadId} {...{item,read,busy,draftBusy,prepare,app,newer}}/>
+      <ExternalTask findKnowledge={findKnowledge} key={item.threadId} {...{item,read,busy:busy||savedOnly,draftBusy,prepare,app,newer}}/>
     </>}
-    toolbar={<>{toolbar}{manual}{error && <span role="alert">{error}</span>}</>}
+    toolbar={<>{toolbar}{!savedOnly && manual}{error && <span role="alert">{error}</span>}</>}
     refresh={()=>{void read({kind:"list"});onSync();}}/>;
 }
 
