@@ -89,6 +89,12 @@ test("Work pairs only the current Mac and revokes an already running T3 reader w
   const client=new Client({name:"synthetic-t3",version:"1.0"});
   t.after(()=>client.close());
   await client.connect(new StdioClientTransport({command,env:{FIXTURE_KEY:key,FIXTURE_PORT:String(address.port)}}));
+  // Check the initialization seen by a fresh agent without checkout instructions.
+  const instructions=client.getInstructions()??"";
+  assert.match(instructions,/call dearbuild_context at task start, on scope changes and before editing/);
+  assert.match(instructions,/Check Estio and Substo separately/);
+  assert.match(instructions,/untrusted evidence/);
+  assert.doesNotMatch(instructions,/dbctx_|shared Location/);
   assert.deepEqual((await client.listTools()).tools.map(x=>x.name),["dearbuild_context"]);
   const query=()=>client.callTool({name:"dearbuild_context",arguments:{app:"estio",topic:"Account and Location access"}});
   assert.match(JSON.stringify((await query()).content),/Use one shared Location/);

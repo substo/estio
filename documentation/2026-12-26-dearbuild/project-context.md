@@ -58,3 +58,11 @@ For **Import video**, compare the approved rule with the sample only when the se
 The [phone test](../../app/%28main%29/dearbuild/project-context.browser.test.ts) uses offline Chrome, simulated sign-in, a private PostgreSQL database and the MCP SDK client. It exercises owner key creation, role removal and restoration, delayed stale changes, revocation on an open connection, edition filtering and approved decisions. It keeps the synthetic secret off the system clipboard. Production authorization, project-scoped registration and actual model use need separate acceptance.
 
 The [Library integration test](../../lib/build/library-check.db.test.ts) checks a conflict after one open plan. It repeats the same lookup after a release rollback and after revocation. No real client credential or production measurement is required.
+
+### First request from an older checkout
+
+The Mac reader includes a fixed lookup instruction in its MCP initialization response. A client that supports MCP instructions can see when to call the tool even in an older checkout. It must still choose to call the tool. A tool listing alone does not establish that a model read the evidence.
+
+On 26 December, the signed-in phone layout on `f5a6fa65d` showed no active grant. **Work → View outcomes in Product** opened six topics from the account approval thread. The notification topic showed the cited provider replacement. **Pages & backend** led to the notification page, the mail module and the delivery table. These were UI checks only.
+
+In a separate local check, the installed Codex CLI 0.177.3 used an empty home, a blank repository and a loopback model simulator. The original first request included the read tool without a timing instruction. The updated request included the instruction in the DearBuild tool namespace. It contained neither the private rule nor the credential. Two fresh read-only conversations retrieved the test rule through explicit tool calls. Revocation in a second browser session blocked the next call. The [Mac browser test](../../app/%28main%29/dearbuild/mac-context.browser.test.ts) checks the initialization contract. Live T3 behavior and login Keychain access still require a connected Mac.
