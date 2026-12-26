@@ -60,7 +60,11 @@ export async function libraryFixture(t:TestContext, bin:string, measureImport:bo
     const saved={...session};
     try {
       const measured=await studio.measure(t,"estio","east",snapshots,
-        typeof measureImport==="function" ? measureImport : undefined);
+        typeof measureImport==="function" ? measureImport : undefined,
+        typeof measureImport==="function" ? async (_,reply)=>{
+          assert.equal(reply.browser?.build_id,release.buildId);
+          assert.equal(reply.browser?.returned_id,reply.recordId);
+        } : undefined);
       now=Date.now();
       const bytes=prepare("measure",{...scope,release,test:measured.testRevision,snapshots},now);
       assert.doesNotMatch(bytes,/My notes|Fixture0001|user_local|d34db001|Digest/);

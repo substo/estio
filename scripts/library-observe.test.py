@@ -21,7 +21,10 @@ class Series(unittest.TestCase):
         self.route = route
         self.spec = dict(edition="estio", location="east", actor="user_local", video_id="Fixture0001",
                          revision=1, release=route.serving, test="a"*40)
-        self.steps = [dict(stage=name, request_key=f"00000000-0000-4000-8000-00000000000{key}",
+        self.steps = [dict(stage=name, method="POST", origin="https://estio.co", tenant="east",
+                           url="https://estio.co/api/studio/library/import", status=200, build_id=route.serving["buildId"],
+                           body=json.dumps(dict(input="https://youtu.be/Fixture0001", transcribe=True,
+                                               idempotencyKey=f"00000000-0000-4000-8000-00000000000{key}")),
                            returned_id="00000000-0000-4000-8000-000000000004")
                       for name, key in (("original", 1), ("repeat", 2), ("retry", 2))]
         self.contacts = []
@@ -47,6 +50,8 @@ class Series(unittest.TestCase):
 
     def test_release_checked_around_all_four_reads(self):
         self.spec["edition"] = "substo"
+        for step in self.steps:
+            step.update(origin="https://substo.com", url="https://substo.com/api/studio/library/import")
         result = self.collect()
         self.assertEqual(self.contacts, [("substo.com", 3002)] * 8)
         self.assertEqual(len(self.reads), 4)
@@ -115,10 +120,34 @@ class Series(unittest.TestCase):
             self.collect(lambda *_: self.fail("unexpected prompt"), lambda *_: "f")
 
     def test_unrelated_retry_cannot_produce_a_series(self):
-        self.steps[2]["request_key"] = self.steps[0]["request_key"]
+        self.steps[2]["body"] = self.steps[0]["body"]
         with self.assertRaises(ValueError):
             self.collect()
         self.assertEqual(len(self.reads), 3)
+
+    def test_browser_mismatch_stops_before_reading_that_stage(self):
+        for index, field, invalid in ((0, "build_id", None), (1, "build_id", "other"), (2, "build_id", "other"),
+                                      (1, "url", "https://substo.com/api/studio/library/import"),
+                                      (0, "origin", "https://substo.com"), (1, "tenant", "west"),
+                                      (0, "method", "GET"), (2, "status", 302),
+                                      (0, "body", self.steps[0]["body"].replace("Fixture0001", "Fixture0002")),
+                                      (1, "body", self.steps[1]["body"].replace("youtu.be/", "www.youtube.com/watch?v=")),
+                                      (2, "body", self.steps[1]["body"] + " ")):
+            with self.subTest(stage=index, field=field):
+                self.reads.clear()
+                saved = self.steps[index][field]
+                self.steps[index][field] = invalid
+                with self.assertRaises(ValueError):
+                    self.collect()
+                self.assertEqual(len(self.reads), index + 1)
+                self.steps[index][field] = saved
+
+    def test_key_only_series_cannot_verify_the_browser(self):
+        self.steps[0] = dict(stage="original", request_key=json.loads(self.steps[0]["body"])["idempotencyKey"],
+                             returned_id=self.steps[0]["returned_id"])
+        with self.assertRaises(ValueError):
+            self.collect()
+        self.assertEqual(len(self.reads), 1)
 
     def test_reject_psql_input_before_launch(self):
         with self.assertRaises(ValueError):

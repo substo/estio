@@ -1,3 +1,4 @@
+import { getRuntimeBuildId } from "@/lib/runtime/build-id";
 import { after } from "next/server";
 import { deliverImportNotifications } from "@/lib/studio/import-notifications";
 import { isAllowedRequestOrigin } from "@/lib/auth/request-origin-policy";
@@ -49,7 +50,14 @@ export const POST = withStudioRoute(async (request, { params }) => {
         .catch(error => ({ error: error instanceof StudioCommandError ? error.message : "The Knowledge destination could not be saved." }))
       : undefined;
     if (knowledgeDestination && !("error" in knowledgeDestination)) after(() => deliverImportNotifications({ locationId, recordId: result.recordId }));
-    return respond({ ...result, transcription, knowledgeDestination });
+    const response = respond({ ...result, transcription, knowledgeDestination });
+    // The operator must observe the build that handled this POST, even during a slot switch.
+    // Missing release evidence must never turn a committed import into a failed save.
+    if (youtube && transcribe) {
+      const build = await getRuntimeBuildId().catch(() => null);
+      if (build && /^[A-Za-z0-9_-]{1,128}$/.test(build)) response.headers.set("X-Estio-Build-Id", build);
+    }
+    return response;
   } catch (error) {
     if (error instanceof SyntaxError) return respond({error:'Invalid import request.'},400);
     if (error instanceof LibraryImportError) return respond({error:error.message},error.status);

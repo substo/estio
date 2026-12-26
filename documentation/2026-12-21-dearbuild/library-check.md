@@ -81,14 +81,25 @@ python3 -IBS scripts/library-observe.py > "$private_dir/series.json"
 ```
 
 1. Supply `edition`, `location`, `actor`, `video_id`, `revision`, `test` and `release`. Use the confirmed feature revision for `revision` and the test Git revision for `test`. Use the five public [publication fields](../../lib/build/release-publication.ts) for `release`. Never pass a lease token or the full manifest.
-2. Wait for `original`. Import once and save the synthetic notes. Send the stage name in `stage`, the UUID from the actual request in `request_key` and the returned source UUID in `returned_id`.
-3. Wait for `repeat`. Import the same video with a fresh request key. Send the three fields from this request and reply.
-4. Wait for `retry`. Retry the exact second request. Send the three fields again with the retry response.
+2. Wait for `original`. Use **Add source** with the exact synthetic video link. Leave the Knowledge destination empty. Save synthetic notes before sending the first observation.
+3. Wait for `repeat`. Submit the same URL with a fresh request key. Capture the successful reply before simulating a lost connection to the form. Send the second observation.
+4. Wait for `retry`. Retry from the same form without editing the link. Send the observation from this third exchange.
 5. Require successful exit. Pass the unchanged result to `node --import tsx scripts/build/library-proof.ts measure` on the test operator's machine. Follow the independent review and signing steps above.
 
 Discard an interrupted series. Use a fresh, empty test Location for a new run. The collector refuses readings outside its 15-minute window. It rejects a replaced publication even if the build ID stays the same. A third request, missing first request or unexpected URL mapping makes the series unusable. Collect all three readings with the same query version.
 
-The collector checks the local process. The test operator must still verify the actual browser route and identical retry bytes. This check cannot prove continuous routing between reads. Isolate other writers, including background jobs. A changed row alone cannot identify its writer.
+### Verify each browser request
+
+Use [libraryBrowserStep](../../scripts/build/library-browser.ts) for each observation. Supply the approved edition, Location, video ID and expected build. Use the Playwright request and its own response. Disable redirects and automatic retries. Never send a second POST to obtain evidence. Send one JSON line with the stage and the returned fields through the private input stream.
+
+```ts
+const step = await libraryBrowserStep({edition, location, videoId, buildId}, request, response);
+operator.stdin.write(JSON.stringify({stage, ...step}) + "\n");
+```
+
+The helper checks the destination, origin, tenant, form bytes, response URL, status and build. The collector compares the reported build with the serving publication. It extracts the key from the original form body and requires an identical retry. Earlier key-only input cannot verify this check. Use only a synthetic test URL and an isolated Location without a paired transcription worker. Keep the stream private. The evidence output excludes the request body and identifying fields.
+
+The build header identifies the handling process. It cannot authenticate the operator or prove continuous routing. A missing header invalidates the observation. It does not undo a successful save. Isolate other writers, including background jobs. A changed row alone cannot identify its writer.
 
 ### Inspect snapshots separately
 

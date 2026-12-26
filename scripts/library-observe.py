@@ -99,23 +99,34 @@ def collect(source, prompt, check, database):
     require(database(scope, EMPTY) == "t")
     unchanged()
     snapshots = []
-    first = second = None
+    first = first_url = repeat_body = None
+    origin = "https://" + HOST[edition]
     for stage in ("original", "repeat", "retry"):
         prompt(stage)
         result = read()
-        require(set(result) == {"stage", "request_key", "returned_id"} and result["stage"] == stage)
-        key = result["request_key"]
+        # A healthy local process cannot tell us which build answered the browser.
+        require(set(result) == {"stage", "method", "origin", "url", "tenant", "body", "status", "build_id", "returned_id"})
+        require(result["stage"] == stage and result["method"] == "POST" and result["status"] == 200 and
+                result["origin"] == origin and result["url"] == origin + "/api/studio/library/import" and
+                result["tenant"] == scope["location"] and result["build_id"] == release["buildId"])
+        body = result["body"]
+        command = parse(body)
+        require(set(command) == {"input", "transcribe", "idempotencyKey"} and command["transcribe"] is True and
+                command["input"] in ("https://youtu.be/" + scope["video_id"],
+                                     "https://www.youtube.com/watch?v=" + scope["video_id"]))
+        key = command["idempotencyKey"]
         require(re.fullmatch(UUID, key) and re.fullmatch(UUID, result["returned_id"]))
         if stage == "original":
             first = key
+            first_url = command["input"]
             scope["original_id"] = result["returned_id"]
         elif stage == "repeat":
-            require(key != first)
-            second = key
+            require(key != first and command["input"] == first_url)
+            repeat_body = body
         else:
-            require(key == second)
+            require(body == repeat_body)
         unchanged()
-        row = parse(database({**scope, **result}, snapshot))
+        row = parse(database({**scope, "stage": stage, "request_key": key, "returned_id": result["returned_id"]}, snapshot))
         unchanged()
         require(row["stage"] == stage and row["edition"] == edition)
         if snapshots:

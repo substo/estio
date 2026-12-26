@@ -9,7 +9,7 @@ import { libraryImportTarget, LibraryImportError } from './library-import-metada
 import { canonicalYoutubeVideo } from './video-transcription-policy';
 import { isLibraryVideo, videoDestinationConfirmation, type VideoDestinationConfirmation } from './video-destination-policy';
 import { StudioCommandError } from './command-error';
-function route(transcriptionBlocked = false) {
+function route(transcriptionBlocked = false, getRuntimeBuildId: () => Promise<string | null> = async () => "build_1") {
   let tenants = 0; const imports: string[] = []; const queued: Array<{recordId:string;origin:string;requestKey:string}> = [];
   const needsTranscription: string[] = [];
   const notified: string[] = [];
@@ -17,6 +17,7 @@ function route(transcriptionBlocked = false) {
   const extraction: Array<{recordId:string;transcriptionId?:string;confirmation:VideoDestinationConfirmation}> = [];
   const module = {exports:{} as any};
   const dependencies: Record<string,unknown> = {
+    '@/lib/runtime/build-id': { getRuntimeBuildId },
     'next/server': { after: (callback: () => Promise<void>) => { afterResponse.push(callback); } },
     '@/lib/studio/import-notifications': { deliverImportNotifications: async ({recordId}: {recordId:string}) => { notified.push(recordId); } },
     zod:{z}, '@/lib/auth/request-origin-policy':{isAllowedRequestOrigin},
@@ -48,6 +49,18 @@ test('public Substo and Estio origins pass behind internal Next origin and forwa
   for(const host of ['substo.com','estio.co']) for(const input of urls) {
     const api=route(); const response=await api.post(request(`https://${host}`,host,input),{params:Promise.resolve({})});
     assert.equal(response.status,200);assert.deepEqual(api.counts(),{tenants:1,imports:['https://www.youtube.com/watch?v=KD71g4TK6Sg']});
+  }
+});
+test('a saved video reports its build when available and still succeeds without release evidence',async()=>{
+  for (const build of ["build_1", null, "invalid header", "unavailable"]) {
+    const api=route(false,async()=>{if(build==="unavailable") throw new Error("offline");return build;});
+    const original=request("https://substo.com");
+    const body=JSON.stringify({...await original.json(),transcribe:true});
+    const response=await api.post(new Request(original.url,{method:"POST",headers:original.headers,body}),{params:Promise.resolve({})});
+    assert.equal(response.status,200);
+    assert.equal((await response.json()).recordId,"saved");
+    assert.equal(response.headers.get("x-estio-build-id"),build==="build_1" ? build : null);
+    assert.equal(api.counts().imports.length,1);
   }
 });
 test('both exact reported URLs identify the same video',()=>{

@@ -32,7 +32,8 @@ test("Substo Library retries the same save and the operator detects a change to 
   assert.equal(await line(),"original");
   const snapshots:unknown[]=[];
   const measured=await studio.measure(t,"substo","south",snapshots,submit,async(stage,reply)=>{
-    operator.stdin.write(JSON.stringify({stage,request_key:reply.idempotencyKey,returned_id:reply.recordId})+"\n");
+    assert.ok(reply.browser);
+    operator.stdin.write(JSON.stringify({stage,...reply.browser})+"\n");
     if(stage!=="retry") assert.equal(await line(),stage==="original"?"repeat":"retry");
   });
   const output=await line();

@@ -1,5 +1,13 @@
 # DearBuild owner verification · 26 December 2026
 
+## Local Library release verification on 27 December 2026
+
+The [Work phone journey](../../app/%28main%29/dearbuild/project-context-sample.browser.test.ts) now starts with the Studio form and three real handler calls. The test owner imported one video, repeated the URL and retried after a lost reply. The original source and notes survived. Work showed that reuse differed from the test rule. Substo received no Estio comparison. After a simulated rollback, the rule remained and the evidence disappeared.
+
+The [operator check](../2026-12-21-dearbuild/library-check.md#verify-each-browser-request) rejects a different handling build, a changed retry or an unrelated request. The Substo browser test supplied the observations to the collector. The Estio test used the same browser helper with direct database snapshots. Missing build information did not undo a successful save.
+
+All 48 application checks and 10 collector checks passed without skips. Scoped strict TypeScript passed. Chrome used simulated identity, test releases, temporary signers, external service fixtures and disposable PostgreSQL. This does not certify a production import. No live data changed.
+
 ## Signed-in release verification on da6d415b4
 
 The keeper published the five commits together on green, build `VjLMjBdZH1zslfWW3bH2z`. Both post-drain samples passed. The import result matched the commit, build and source fingerprint. Work initially could not verify publication during cutover. **Refresh changes** after publication showed the current release. A fresh phone visit also showed it.

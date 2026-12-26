@@ -3,12 +3,14 @@ import assert from "node:assert/strict";
 import {randomBytes,randomUUID} from "node:crypto";
 import {libraryFixture} from "@/lib/build/library-check.test.fixture";
 import {contextView} from "@/lib/build/context-api";
+import {libraryForm} from "./library-import-form.test.fixture";
 import {open} from "./offline-browser";
 import {ownerSession} from "./offline-owner.test.fixture";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
 test("Work shows the signed difference T3 receives and clears it on a rollback", {skip:!bin,timeout:60000}, async t=>{
-  const owner=await ownerSession(t,()=>libraryFixture(t,bin!));
+  const submit=await libraryForm(t,"estio","east",390);
+  const owner=await ownerSession(t,()=>libraryFixture(t,bin!,submit));
   const {web,release,previous,sample,sql}=owner.fixture;
   sql("-f","prisma/migrations/20261226100000_dearbuild_context/migration.sql");
   const chat="POST /api/build/owner-chat";

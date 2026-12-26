@@ -11,7 +11,10 @@ export const canonical = "https://www.youtube.com/watch?v=Fixture0001";
 
 const first = "d34db001-0000-4000-8000-000000000001";
 export const second = "d34db001-0000-4000-8000-000000000002";
-export type LibrarySubmission = (stage:"original"|"repeat"|"retry") => Promise<{recordId:string; idempotencyKey:string}>;
+export type LibrarySubmission = (stage:"original"|"repeat"|"retry") => Promise<{
+  recordId:string; idempotencyKey:string;
+  browser?: Awaited<ReturnType<typeof import("../../scripts/build/library-browser").libraryBrowserStep>>;
+}>;
 
 export async function observationFixture(t: TestContext, bin: string) {
   assert.equal(process.env.NODE_ENV, "test");
