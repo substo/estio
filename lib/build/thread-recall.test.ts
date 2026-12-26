@@ -187,3 +187,19 @@ test("a selected feature limits both the preview and the prompt even when releas
   assert.match(prompt,/abcdef012345/);
   assert.doesNotMatch(prompt,/Invoice release/);
 });
+
+test("a direct published match survives incidental release wording without a selected feature",()=>{
+  const question="How does the Latest release link work on Home?";
+  const task=publishedTask.parse({app:"estio",area:"Platform",feature:"Dashboard",id:"dashboard",
+    revision:1,commit:"abcdef012345",at:"2026-03-20T12:00:00Z",
+    what:"Added a Latest release link",how:"Open from Home",why:"Find recent changes"});
+  const sources=recallSources.parse(Array.from({length:16},(_,i)=>({...old,threadId:randomUUID(),
+    outcomes:[{...entry,topic:"Export "+i,summary:"This release supports invoice exports."}]})));
+  const legacy={...sample,threadId:randomUUID(),title:"Plan",intent:{text:"An old release idea.",position:1}};
+  const brief=knowledgeBrief(recallSources.parse([...sources,legacy]),"estio",question,"",null,4300,undefined,[task]);
+  assert.match(brief,/abcdef012345/);
+  assert.doesNotMatch(brief,/invoice exports|old release idea/);
+  assert.match(knowledgeBrief(sources,"estio","release","",null,4300,undefined,[task]),/invoice exports/);
+  assert.match(knowledgeBrief(sources,"estio","Does the latest release affect CSV?","",null,4300,undefined,[task]),/invoice exports/);
+  assert.match(knowledgeBrief(sources,"estio",question,"",null,4300,undefined,[{...task,app:"substo"}]),/invoice exports/);
+});

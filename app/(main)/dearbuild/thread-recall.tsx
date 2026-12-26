@@ -41,23 +41,24 @@ export function ThreadRecall({app,query,product,preview,productId,sourceThread,p
     void read().catch(()=>{if(!controller.signal.aborted && !isDenied()) setError(true);});
     return ()=>controller.abort();
   },[app,denyAccess,isDenied,retry]);
+  const reports=useMemo(()=>sourceThread?[]:matchingTasks(memory?.tasks??[],app,query,productId),
+    [memory,app,query,productId,sourceThread]);
   const {topics,hits,pending}=useMemo(()=>{
     const list=sources??[];
     // A Work link identifies a source. Consolidate across all eligible
     // threads first so a correction in a different thread remains visible.
-    const all=featureOutcomes(list,app,sourceThread?"":query,product,productId);
+    const all=featureOutcomes(list,app,sourceThread?"":query,product,productId,preview?reports:undefined);
     const topics=sourceThread ? all.filter(o=>[...o.citations,...o.history].some(h=>h.source.threadId===sourceThread)) : all;
     if (preview && topics.length) return {topics:forAgentOutcomes(topics,query),hits:[]};
     const legacy=productId?[]:list.filter(s=>!s.outcomes?.length && (!sourceThread || sourceThread===s.threadId));
-    const results=recall(legacy,app,query,product);
+    const results=recall(legacy,app,query,product,!!preview && reports.length>0);
     const eligible=preview ? forAgent(results,query) : results;
     const pending=preview && eligible.some(({source})=>source.decisions.length+source.stages.length+1>6);
     return {topics,hits:pending?[]:preview?eligible.slice(0,6):eligible,pending};
-  },[sources,app,query,product,preview,sourceThread,productId]);
+  },[sources,app,query,product,preview,sourceThread,productId,reports]);
   if(error) return <p className="text-sm text-form-muted">Thread history unavailable.{" "}
     <button className="underline" onClick={()=>setRetry(r=>r+1)}>Retry history</button></p>;
 
-  const reports=sourceThread?[]:matchingTasks(memory?.tasks??[],app,query,productId);
   if(!pending && !reports.length && !hits.length && !topics.length) return sourceThread && sources ?
     <p role="status">No current analysis for this thread in this view. Check its status in Work.</p> : null;
   const label=preview?"Related thread history":"Thread knowledge";

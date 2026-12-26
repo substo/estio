@@ -179,3 +179,31 @@ for(const width of [390,1440]) test("Product separates current behavior from pla
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   }
 });
+
+test("an unsent question shows a published task without unrelated release mentions",async t=>{
+  const task={app:"estio",area:"Platform",feature:"Dashboard",id:"dashboard",revision:1,commit:"abcdef012345",
+    at:update,what:"Added a Latest release link",how:"Open from Home",why:"Find recent changes"};
+  const source={...base,outcomes:[{...outcome,summary:"This release updates receipt delivery."}]};
+  const {page}=await open(t,{width:390,ownerDashboard:true,network:async route=>{
+    const url=new URL(route.request().url());
+    const input=route.request().postDataJSON();
+    if(url.pathname==="/api/build") return route.fulfill({json:{mode:"lookup-only",products:[]}});
+    if(url.pathname==="/api/build/owner-panels") return route.fulfill({
+      json:{mode:"lookup-only",app:null,view:"home",attention:group,blockers:group}});
+    if(input.action==="list") return route.fulfill({json:{online:true,models:["gpt-6.2-sol"],routes:["sol-medium"],threads:[],thread:null}});
+    assert.equal(input.command.kind,"recall");
+    return route.fulfill({json:{sources:[source],tasks:[task]}});
+  }});
+  await page.getByLabel("Chat edition").selectOption("estio");
+  const input=page.getByRole("textbox",{name:"Question",exact:true});
+  await input.fill("How does the Latest release link work on Home?");
+  await page.getByText("Related published tasks · 1").click();
+  await page.getByText(task.what,{exact:true}).waitFor();
+  const topics=page.getByRole("region",{name:"Feature outcomes"});
+  assert.equal(await topics.count(),0);
+  await input.fill("release");
+  await topics.getByText("Related feature outcomes · 1").waitFor();
+  await input.fill("");
+  await topics.waitFor({state:"detached"});
+  assert.equal(await page.getByRole("region",{name:"Related published tasks"}).count(),0);
+});
