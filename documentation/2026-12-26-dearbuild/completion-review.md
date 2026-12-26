@@ -1,10 +1,14 @@
 # DearBuild owner verification · 26 December 2026
 
+## Release acceptance on 554db83bb
+
+The approved web release passed both health samples. Anonymous requests remained blocked. The relay was idle at acceptance. No context key was active. Library saves stayed off.
+
 ## Signed-in checks on 554db83bb
 
 After the release record appeared, I followed **Home → Latest release** on a 390-pixel screen. **Work → Recent changes** identified the deployed release and its reviewed description. In **Show all**, I expanded the published Home shortcut. **Review DearBuild Product lookup in Product** selected revision 1. Product and **Ask AI about this** showed the same published task commit. No question was sent. The first history read failed. **Retry history** recovered. Neither the isolated tests nor this check prove that a new model answer used the report.
 
-The signed-in preview also included unrelated features that matched common words. The separate local correction restricts both preview and prompt to the selected feature ID. Removing the selection allows broad discovery, including older excerpts without a feature ID. The Library draft now uses the same feature check before preparing a plan. The local browser test also checked that clearing a question clears its preview when the release link uses the same edition. These changes require their own release.
+The signed-in preview also included unrelated features that matched common words. The separate local correction restricts both preview and prompt to the selected feature ID. Removing the selection allows broad discovery, including older excerpts without a feature ID. The Library draft now uses the same feature check before preparing a plan. The local browser test also checked that clearing a question clears its preview when the release link uses the same edition. The separate candidate `6a862fcad` passed 64 focused tests and strict scoped TypeScript. It needs its own release.
 
 ## Signed-in checks on d0bafd178
 
