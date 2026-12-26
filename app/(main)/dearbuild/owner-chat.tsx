@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import Markdown from "react-markdown";
 import { ArrowLeft, ArrowUp, ChevronRight, Cpu, MessageSquare, Radio, RefreshCw, Sparkles, X } from "lucide-react";
 import { Chip, EmptyState, FormButton, ListRowButton } from "@/components/form";
 import type { PlanningOffer } from "@/lib/build/routing-clarification-api";
@@ -1436,6 +1437,28 @@ function NativeRequest({title}:{title:string}) {
   </span>;
 }
 
+// Model text cannot create navigation, load resources or authorize actions.
+// Only the separate product and guidance controls link to trusted records.
+function AnswerText({ answer }: { answer: string }) {
+  return <div className="space-y-2 whitespace-pre-wrap text-sm leading-relaxed text-form-body [&_code]:text-[0.93em] [&_pre]:whitespace-pre-wrap [&_ol]:list-decimal [&_ul]:list-disc [&_ol]:pl-5 [&_ul]:pl-5">
+    <Markdown allowedElements={["p","br","strong","em","code","pre","ul","ol","li","blockquote","a","img"]} unwrapDisallowed
+      components={{
+        a({ href, children }) {
+          if (href?.startsWith("/Users/")) {
+            const file = href.split("/").pop();
+            if (file) {
+              const same = typeof children === "string" &&
+                (children === file || file.startsWith(children + ":") || file.startsWith(children + "#"));
+              return <>{!same && <>{children} · </>}<code>{file}</code></>;
+            }
+          }
+          return <>{children}{href && href !== children ? " (" + href + ")" : ""}</>;
+        },
+        img({ alt }) { return <>{alt}</>; },
+      }}>{answer}</Markdown>
+  </div>;
+}
+
 function Turn({ turn, conversation, progress, products, refresh, stepRef, outdated, comparison, libraryTarget }: {
   libraryTarget?: LibraryTargetKey;
   comparison?: ReactNode;
@@ -1486,7 +1509,7 @@ function Turn({ turn, conversation, progress, products, refresh, stepRef, outdat
             check <strong>{title}</strong> in T3 Code before starting more work.
           </p>}
         </div>
-          : turn.workflow ? <TaskReport comparison={comparison} w={turn.workflow} change={turn.change} outdated={outdated} retryFullRequest={turn.retryFullRequest} /> : <p className="whitespace-pre-wrap text-sm leading-relaxed text-form-body">{turn.answer}</p>}
+          : turn.workflow ? <TaskReport comparison={comparison} w={turn.workflow} change={turn.change} outdated={outdated} retryFullRequest={turn.retryFullRequest} /> : <AnswerText answer={turn.answer} />}
       </div>
     </div>
   </article>;

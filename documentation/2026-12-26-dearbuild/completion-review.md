@@ -1,12 +1,26 @@
 # DearBuild owner verification · 26 December 2026
 
+## Signed-in release verification on da6d415b4
+
+The keeper published the five commits together on green, build `VjLMjBdZH1zslfWW3bH2z`. Both post-drain samples passed. The import result matched the commit, build and source fingerprint. Work initially could not verify publication during cutover. **Refresh changes** after publication showed the current release. A fresh phone visit also showed it.
+
+1. In **Work → Context for new T3 chats**, preview **Import video**. Both editions showed one matching `repeat-video-v1` result for `da6d415b4a20` in the full response. **Library search** showed none in either edition.
+2. Open **Product → Import video**. The 390 px Substo view and 1280 px Estio view each showed one result before and after **Recheck build**.
+3. In Estio, select **Ask AI about this**. The draft showed the same result. I sent one Ask only question about the repeated video and retry. The saved response identified one source, retained notes and the matching commit. It correctly limited the observation to a simulated test. The answer established no live behavior or approved rule.
+4. Open **Chats** on a fresh phone visit. The same answer appeared once. **Open in Product** returned to the matching feature and check. I sent no reply.
+5. From Home, pick **Add source** in the Library header. Select **Import video** and prepare a question. The empty target blocked submission in Ask only, Review plan and Autonomous. Each hint matched its mode. I cleared the draft without submitting or saving a comment.
+
+Five separate offline journeys passed on this revision using disposable databases. They covered comment capture, separate sharing and approval, recovery, destination selection and both editions’ import checks. Live saves remained off. The check did not start an Autonomous task or create an independent signed measurement.
+
+The saved answer displayed Markdown punctuation and a local checkout path in the source line. A display-only correction is separate from this release. It keeps filenames and line numbers in Mac file citations. Model links and images stay inactive. The stored answer stays unchanged. All 41 browser checks and scoped strict TypeScript passed. The new phone test reproduced the original issue before the fix.
+
 ## Correction after a late import
 
 The signed-in phone view on `88961f1a9` returned three topics for **AWS SES**. Searching **Resend** narrowed this to **Platform → Email & notifications → Notification routing**. The report linked to `/admin/platform/notifications`. **Sources and history** identified the change from Clerk and Resend to Clerk and Amazon SES. It cited message 466 from **Approve New Account Creation**. This read checked the displayed record. It did not test email delivery.
 
 A separate [synthetic history](../../lib/build/thread-recall.test.ts) reproduced a stale **Needs review** label. An older unresolved choice arrived after a report that explicitly replaced it. Product displayed the new paragraph, but the old warning still reached the next agent. The correction derives both from the same active reports. Missing or equal dates across threads, a later dispute, an unnamed choice and a dispute about the replacement still require review.
 
-The [Product and Ask AI journey](../../app/%28main%29/dearbuild/outcome-delivery.browser.test.ts) checked the phone view, source history, a fresh question and a fresh plan. The [Work preview and project reader](../../app/%28main%29/dearbuild/project-context.browser.test.ts) compared a separate example, both editions and revoked access. The 27 local checks passed with simulated sign-in, a private database and no live model. The correction awaits release.
+The [Product and Ask AI journey](../../app/%28main%29/dearbuild/outcome-delivery.browser.test.ts) checked the phone view, source history, a fresh question and a fresh plan. The [Work preview and project reader](../../app/%28main%29/dearbuild/project-context.browser.test.ts) compared a separate example, both editions and revoked access. The 27 local checks passed with simulated sign-in, a private database and no live model. The correction shipped in `da6d415b4`. Its disputed history was synthetic.
 
 ## Local check for ambiguous Autonomous requests
 
@@ -17,9 +31,9 @@ The [Product and Ask AI journey](../../app/%28main%29/dearbuild/outcome-delivery
 
 The [phone test](../../app/%28main%29/dearbuild/owner-start-scope.browser.test.ts) reproduced the missing choice. The corrected flow created no turn or relay job until submission with the selected product. The simulated Mac received the complete request and the Companies record. Changing the edition or editing the draft hid the previous choice. The [second browser](../../app/%28main%29/dearbuild/owner-scope-duplicate.browser.test.ts) offered the existing task before requesting another choice.
 
-This check runs on a new Autonomous request when product lookup reports a tie. A selected product, an older client, a reply or a previously filed request keeps its existing checks. A task may still stop for missing guidance or another approval. The tests used disposable PostgreSQL and simulated sign-in. Live acceptance is pending.
+This check runs on a new Autonomous request when product lookup reports a tie. A selected product, an older client, a reply or a previously filed request keeps its existing checks. A task may still stop for missing guidance or another approval. The tests used disposable PostgreSQL and simulated sign-in. The change shipped in `da6d415b4`. Live Autonomous acceptance remains pending.
 
-## Isolated import checks for the next release
+## Isolated import checks for da6d415b4
 
 1. Open **Product → Import video**. Choose Estio or Substo.
 2. Check **Isolated import check** against the revision in **Work → Recent changes**. Use **Recheck build** after a release change.
@@ -30,7 +44,7 @@ The [release graph tool](../../scripts/dearbuild-release-graph.cjs) runs the two
 
 Only two successful cases produce the optional file under `.next`. A skipped, failed or missing case withholds it. A missing file does not prevent deployment. The reader checks the serving revision, build ID and source fingerprint. This result applies only to revision 1 of the shared Import video feature. A signed observation takes precedence. An advisory question can use a unique match without linking the chat. The result cannot create or approve a rule, establish live behavior or authorize work.
 
-The phone and desktop journeys used simulated sign-in, disposable PostgreSQL and a simulated relay. The browser test ran the real result producer and inspected the outgoing prompt. The context test compared both editions, an unrelated feature, mismatched identities and a rollback. A separate signed-check test verified that the isolated result did not override the measured difference. The combined run passed 61 checks with zero skips. Strict scoped TypeScript passed. Live verification is pending.
+The phone and desktop journeys used simulated sign-in, disposable PostgreSQL and a simulated relay. The browser test ran the real result producer and inspected the outgoing prompt. The context test compared both editions, an unrelated feature, mismatched identities and a rollback. A separate signed-check test verified that the isolated result did not override the measured difference. The combined run passed 61 checks with zero skips. Strict scoped TypeScript passed. See the signed-in checks above.
 
 ## Signed-in Library question on 88961f1a9
 

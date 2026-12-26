@@ -719,6 +719,40 @@ test("the release timer expires without a write and revocation also closes an au
   assert.equal(await region.count(),0);
 });
 
+test("Ask only formats a local file citation without activating model links on Home and in Chats", async t => {
+  const { page, button, next, count } = await openChat(t, 390);
+  await (await next("list")).send(snapshot());
+  await page.getByRole("combobox",{name:"Chat edition"}).selectOption("estio");
+  await page.getByRole("combobox",{name:"Ask AI model"}).selectOption(models[0]);
+  await page.getByRole("textbox",{name:"Question",exact:true}).fill(firstQuestion);
+  await button("Send question").click();
+  const {input,send}=await next("send");
+  const answer = [
+    "The check kept **one source** at `abcd1234`.",
+    "Source: [library-import.test.ts](/Users/test/Projects/example/lib/studio/library-import.test.ts:91)",
+    "![external](https://example.invalid/pixel) [other](https://example.invalid/path)",
+    "<button>Run code</button> [action](javascript:alert(1))",
+  ].join("\n\n");
+  const reply=snapshot(input,[turn(input,answer)]);
+  await send(reply);
+  async function check() {
+    const article=page.getByRole("article").filter({hasText:"one source"});
+    await article.waitFor();
+    assert.doesNotMatch(await article.innerText(),/\/Users\/|\*\*one source/);
+    assert.equal(await article.locator("strong").getByText("one source",{exact:true}).count(),1);
+    assert.match(await article.innerText(),/library-import\.test\.ts:91/);
+    assert.equal(await article.locator("a,img,script,iframe").count(),0);
+    assert.equal(await article.getByRole("button",{name:"Run code"}).count(),0);
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  }
+  await check();
+  await button("Chats").click();
+  await button(/^Video import plan/).click();
+  await (await next("read")).send(reply);
+  await check();
+  assert.equal(count(),3);
+});
+
 test("Only the cited decision shows its dated import check in a phone chat", async t => {
   const { page, button, next, count } = await openChat(t, 390);
   await (await next("list")).send(snapshot());
