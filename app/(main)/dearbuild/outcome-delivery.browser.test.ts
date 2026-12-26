@@ -24,10 +24,11 @@ test("Product, fresh Ask AI and a fresh plan use the same correction after an ol
       "x-dearbuild-track":"v1","x-dearbuild-analysis":"v1"},body:JSON.stringify(poll)
   }))).json();
   const projectId=randomUUID(),environment=randomUUID();
-  for(const current of [true,false]){
+  for(const state of ["current","old","disputed"]){
+    const current=state==="current";
     const threadId=randomUUID(),updated="2026-12-24T11:00:00Z";
-    const title=current?"Replace the export method":"Initial invoice export";
-    const at=current?"2026-12-20T11:00:00Z":"2026-11-10T11:00:00Z";
+    const title=current?"Replace the export method":state==="disputed"?"Unresolved invoice export":"Initial invoice export";
+    const at=current?"2026-12-20T11:00:00Z":state==="disputed"?"2026-12-01T11:00:00Z":"2026-11-10T11:00:00Z";
     const thread={threadId,projectId,runCount:1,status:"completed",parentThreadId:null,createdBy:"user",archived:false,
       link:"t3-thread://v2/"+environment+"/"+threadId,updatedAt:updated};
     assert.equal((await post({action:"tracked",command:{kind:"add",threadId,app:"estio"}})).status,200);
@@ -38,7 +39,7 @@ test("Product, fresh Ask AI and a fresh plan use the same correction after an ol
     assert.equal(ticket.analyze,updated);
     const message={sourceThreadId:threadId,updatedAt:at,textTruncated:false,status:"completed",visibility:"local"};
     const owner={...message,position:0,type:"user_message",createdBy:"user",creationSource:"web",text:title};
-    const summary=current?"Owners can download invoices as XLSX files. The export service adds one row per invoice.":"Owners download invoices as CSV files.";
+    const summary=state==="disputed"?"The earlier CSV export is disputed.":current?"Owners can download invoices as XLSX files. The export service adds one row per invoice.":"Owners download invoices as CSV files.";
     const other="Export backups in small batches.";
     const reply={...message,type:"assistant_message",createdBy:"agent",creationSource:"provider",position:2,text:"Invoices. "+summary+" "+other};
     const knowledge=await analyzeThread(projectId,threadId,environment,updated,async()=>({thread,items:[owner,reply],hasMore:false}),
@@ -46,7 +47,7 @@ test("Product, fresh Ask AI and a fresh plan use the same correction after an ol
         assert.match(prompt,/outcomes:/);
         return {intent:{position:0,text:title},decisions:[],stages:[],open:[],outcomes:[{
           featureId:null,area:"CRM",feature:"Invoices",topic:"Invoice export",pages:[],screens:["Invoices"],edition:"estio",
-          status:"implemented",summary,position:2,value:current?"PDF and XLSX":"PDF and CSV",replaces:current?["PDF and CSV"]:[]},{
+          status:state==="disputed"?"uncertain":"implemented",summary,position:2,value:current?"PDF and XLSX":"PDF and CSV",replaces:current?["PDF and CSV"]:[]},{
           featureId:null,area:"CRM",feature:"Invoices",topic:"Print layout",screens:["Invoices"],pages:[],edition:"estio",
           status:"implemented",summary:"Owners print one sheet per customer.",position:2,value:null,replaces:[]},{
           featureId:null,area:"Platform",feature:"Backups",topic:"Export size",pages:[],edition:"estio",
@@ -68,7 +69,8 @@ test("Product, fresh Ask AI and a fresh plan use the same correction after an ol
   await page.getByRole("searchbox",{name:"Name, alias or subject link"}).fill("CSV");
   const outcomes=page.getByRole("region",{name:"Feature outcomes"});
   await outcomes.getByText(/Owners can download invoices as XLSX/).waitFor();
-  assert.doesNotMatch(await outcomes.innerText(),/as CSV/);
+  assert.doesNotMatch(await outcomes.innerText(),/as CSV|disputed|Needs review/);
+  assert.match(await outcomes.innerText(),/Implementation reported/);
   await outcomes.getByText("Page in this build · /finance/invoices").waitFor();
   await outcomes.getByRole("button",{name:"All topics for Invoices"}).press("Enter");
   await outcomes.getByText("Owners print one sheet per customer.",{exact:true}).waitFor();
@@ -102,7 +104,7 @@ test("Product, fresh Ask AI and a fresh plan use the same correction after an ol
     assert.ok(prompt.includes('"featurePage":"/finance/invoices"'));
     assert.match(prompt,/Prisma\/Invoice/);
     assert.match(prompt,/"position":2/);
-    assert.doesNotMatch(prompt,/as CSV files|Initial invoice export/);
+    assert.doesNotMatch(prompt,/as CSV files|Initial invoice export|disputed|"status":"uncertain"/);
     if(!plan) assert.doesNotMatch(prompt,/Export backups/);
     else assert.doesNotMatch(prompt,/CSV/);
     if(!plan) await relay({...ticket,action:"finish",run:"run-invoices",answer:"Verified the export."});

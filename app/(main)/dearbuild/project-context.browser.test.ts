@@ -64,11 +64,13 @@ test("owner pairs the read-only T3 context tool on a phone, checks both editions
       '${JSON.stringify(snapshot)}','${JSON.stringify(knowledge)}','private draft' FROM "BuildContextGrant"`);
   // A report mentioning both editions still belongs to the source edition.
   // A different project topic shares only the generic word "routing".
-  const privateReport={...knowledge,outcomes:[{...knowledge.outcomes[0],feature:"Mail",area:"Platform",screens:["Mail"],
-    edition:"both",topic:"Notification routing",value:null,summary:"The dispatcher sends the access alert."}]};
+  const privateReport={...knowledge,messageDates:[{position:1,at:updated}],outcomes:[{...knowledge.outcomes[0],feature:"Mail",area:"Platform",screens:["Mail"],
+    edition:"both",topic:"Notification routing",value:"Dispatcher",replaces:["Mailbox"],summary:"The dispatcher sends the access alert."}]};
+  const earlierReport={...privateReport,messageDates:[{position:1,at:"2026-11-01T10:00:00Z"}],
+    outcomes:[{...privateReport.outcomes[0],value:"Mailbox",status:"uncertain",replaces:[],summary:"Mailbox delivery is unclear."}]};
   const publicReport={...knowledge,outcomes:[{...knowledge.outcomes[0],feature:"Web paths",area:"Website",
     edition:"both",topic:"Redirect rules",value:null,summary:"Public routing sends old links to the home page."}]};
-  for(const [app,report] of [["estio",privateReport],["project",publicReport]] as const){
+  for(const [app,report] of [["estio",privateReport],["project",publicReport],["estio",earlierReport]] as const){
     sql("-c",`INSERT INTO "BuildTrackedThread" ("projectId","userId","ownerVersion","accountVersion","threadId",app,requested,checked,snapshot,knowledge,note)
       SELECT "projectId","userId","ownerVersion","accountVersion",gen_random_uuid(),'${app}',NULL,now(),
         '${JSON.stringify({...snapshot,title:"Maintenance"})}','${JSON.stringify(report)}','' FROM "BuildContextGrant"`);
@@ -99,7 +101,8 @@ test("owner pairs the read-only T3 context tool on a phone, checks both editions
   assert.match(limited,/No matching shareable thread outcomes/);
   const known=await query("estio","Notification routing");
   assert.match(known,/access alert/);
-  assert.doesNotMatch(known,/old links/);
+  assert.doesNotMatch(known,/old links|Mailbox delivery/);
+  assert.match(JSON.parse(known)[0].text,/"status":"implemented"/);
   assert.match(await query("substo","routing"),/old links/);
   const check=page.getByRole("button",{name:"Preview context"});
   const result=page.getByRole("region",{name:"Context preview"});

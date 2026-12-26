@@ -1,5 +1,13 @@
 # DearBuild owner verification · 26 December 2026
 
+## Correction after a late import
+
+The signed-in phone view on `88961f1a9` returned three topics for **AWS SES**. Searching **Resend** narrowed this to **Platform → Email & notifications → Notification routing**. The report linked to `/admin/platform/notifications`. **Sources and history** identified the change from Clerk and Resend to Clerk and Amazon SES. It cited message 466 from **Approve New Account Creation**. This read checked the displayed record. It did not test email delivery.
+
+A separate [synthetic history](../../lib/build/thread-recall.test.ts) reproduced a stale **Needs review** label. An older unresolved choice arrived after a report that explicitly replaced it. Product displayed the new paragraph, but the old warning still reached the next agent. The correction derives both from the same active reports. Missing or equal dates across threads, a later dispute, an unnamed choice and a dispute about the replacement still require review.
+
+The [Product and Ask AI journey](../../app/%28main%29/dearbuild/outcome-delivery.browser.test.ts) checked the phone view, source history, a fresh question and a fresh plan. The [Work preview and project reader](../../app/%28main%29/dearbuild/project-context.browser.test.ts) compared a separate example, both editions and revoked access. The 27 local checks passed with simulated sign-in, a private database and no live model. The correction awaits release.
+
 ## Local check for ambiguous Autonomous requests
 
 1. Open **Home**. Select Estio and **Autonomous**. Enter a request that matches Companies and Deals equally.

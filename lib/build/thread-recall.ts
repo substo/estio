@@ -259,7 +259,9 @@ export function featureOutcomes(sources:Source[],app:"estio"|"substo"|undefined,
       || a.hit.source.threadId.localeCompare(b.hit.source.threadId) || b.hit.position-a.hit.position);
     if(!active.length) active.push(...relevant);
     const values=new Set(active.flatMap(({item})=>item.value?[normalize(item.value)]:[]));
-    const uncertain=pending || values.size>1 || entries.some(({item})=>item.status==="uncertain")
+    // A retired choice stays in history. Derive warnings from the same
+    // evidence as the current paragraphs and their citations.
+    const uncertain=pending || values.size>1 || active.some(({item})=>item.status==="uncertain")
       || active.some(({item})=>subject.app==="project" && item.edition==="unknown");
     const distinct=new Map<string,Evidence>();
     for(const e of active) {

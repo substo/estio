@@ -81,6 +81,30 @@ test("a late backfill or query for a retired choice cannot displace the correcte
   }
 });
 
+test("only an explicit later delivery retires an unresolved choice, including after backfill",()=>{
+  const question={...old,outcomes:[{...entry,status:"uncertain",summary:"CSV support was in doubt."}]};
+  for(const rows of [[question,change],[change,question]]){
+    const records=recallSources.parse(rows);
+    const [topic]=featureOutcomes(records,"estio","CSV");
+    assert.equal(topic.status,"implemented");
+    assert.deepEqual(topic.paragraphs,[change.outcomes[0].summary]);
+    assert.deepEqual(topic.citations[0].replacement,{previous:["CSV"],current:"XLSX"});
+    assert.ok(topic.history.some(row=>row.text===question.outcomes[0].summary));
+    for(const mode of ["question","topic"] as const){
+      const prompt=knowledgeBrief(records,"estio","Invoice export","",null,4300,undefined,[],mode);
+      assert.match(prompt,/"status":"implemented"/);
+      assert.doesNotMatch(prompt,/CSV support|uncertain/);
+    }
+  }
+  for(const other of [{...question,messageDates:[]},{...question,messageDates:change.messageDates},
+    {...question,messageDates:[{position:8,at:"2026-04-01T10:00:00Z"}]},
+    ...[null,"PDF","XLSX"].map(value=>({...question,outcomes:[{...question.outcomes[0],value}]}))]){
+    const [topic]=featureOutcomes(recallSources.parse([change,other]),"estio","CSV");
+    assert.equal(topic.status,"uncertain");
+    assert.ok(topic.citations.every(row=>!row.replacement));
+  }
+});
+
 test("missing and equal dates, unrelated changes and unimplemented plans cannot silently supersede",()=>{
   for(const other of [{...change,messageDates:[]},{...change,messageDates:old.messageDates},
     {...change,outcomes:[{...change.outcomes[0],replaces:[]}]}]){
