@@ -6,7 +6,7 @@ DearBuild helps a team explain a decision once. A later agent can find the goal,
 
 ## DearBuild knowledge workflow · 26 December 2026
 
-Release `009fe20c8` passed production checks. The owner enabled historical analysis in Work. Product lookup, a cited Ask AI answer and Library drafts passed signed-in checks. See [the seven workflows](2026-12-26-dearbuild/completion-review.md) for limits and outstanding checks. Library saves remain off. The Estio project reader is connected on the owner’s Mac. A new T3 conversation must request context to receive it.
+Release `da6d415b4` passed production checks. Work, Product and one saved Ask only answer showed the same isolated import result. The owner enabled historical analysis in Work. Product lookup, a cited Ask AI answer and Library drafts passed signed-in checks. See [the seven workflows](2026-12-26-dearbuild/completion-review.md) for limits and outstanding checks. Library saves remain off. The Estio project reader is connected on the owner’s Mac. A new T3 conversation must request context to receive it.
 
 ## Release checkpoint · 24 December 2026
 
@@ -245,7 +245,7 @@ The [single-comment rehearsal](2026-12-20-dearbuild/one-library-story.md) connec
 
 The [simulated coding harness](2026-12-20-dearbuild/pin-first-prompt.md) used the same saved history. A new run received the rule only after the owner selected the feature and granted separate access. It cited decision 2 and feedback 1. The private comment, goal and draft stayed out. The test ended before any model response.
 
-Chrome covered capture and lookup. The intermediate steps used the real handlers in process. Before acceptance, the same question gave no approved answer. The owner approved the [Reviewer-reported design](2026-12-20-dearbuild/capture-boundary.md) on 20 December 2026. Keep live saves and delivery disabled. Check real harness delivery separately from preview.
+The local Chrome rehearsal now covers capture, rename, filing, sharing, approval and lookup through the UI. A separate visit before approval found no accepted rule. A fresh visit after approval showed both Estio citations and no Estio guidance in Substo. The owner approved the [Reviewer-reported design](2026-12-20-dearbuild/capture-boundary.md) on 20 December 2026. Keep live saves and delivery disabled. Check real harness delivery separately from preview.
 
 ## Pilot readiness
 

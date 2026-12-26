@@ -14,6 +14,12 @@ Five separate offline journeys passed on this revision using disposable database
 
 The saved answer displayed Markdown punctuation and a local checkout path in the source line. A display-only correction is separate from this release. It keeps filenames and line numbers in Mac file citations. Model links and images stay inactive. The stored answer stays unchanged. All 41 browser checks and scoped strict TypeScript passed. The new phone test reproduced the original issue before the fix.
 
+## Local Library acceptance after da6d415b4
+
+The [single-comment journey](../2026-12-20-dearbuild/one-library-story.md#browser-verification-on-26-december) now uses Chrome for each owner action. The test checks the same question in a separate visit before approval and in a new visit after approval. The approved Estio rule and both citations reached the simulated first prompt. Substo received no Estio guidance. No work started.
+
+Five isolated Chrome journeys passed with zero skips. They covered that journey, receipt recovery, routing choice and the two editions’ import checks. Scoped strict TypeScript passed. This change only updates tests and documentation. Live Library saves remain off.
+
 ## Correction after a late import
 
 The signed-in phone view on `88961f1a9` returned three topics for **AWS SES**. Searching **Resend** narrowed this to **Platform → Email & notifications → Notification routing**. The report linked to `/admin/platform/notifications`. **Sources and history** identified the change from Clerk and Resend to Clerk and Amazon SES. It cited message 466 from **Approve New Account Creation**. This read checked the displayed record. It did not test email delivery.

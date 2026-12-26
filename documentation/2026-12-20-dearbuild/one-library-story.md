@@ -22,7 +22,15 @@ git diff --cached --check
 
 The [runner](../../tests/dearbuild-review-runtime/run.py) archives the index and checks private Prisma paths before validation and generation. It runs focused strict TypeScript and the story with the [capture](capture-reopen.md), [guidance](guidance-owner-journey.md) and [lookup](owner-lookup-journey.md) regressions. Require zero failures and zero skips.
 
-## Current question-first verification
+## Browser verification on 26 December
+
+One owner used the desktop controls to rename the feature and retain its alias. At 390 px, the owner opened **Saved comments → Review filing**, selected **Import video** and confirmed the request. A fresh visit showed the same original in **Product → Filed comments**.
+
+The owner reopened the original and selected **Project guidance → Write project submission**. The project fields started empty. After **Preview submission → Share with project**, a separate visit found no accepted guidance for the question, even with the feature selected.
+
+The owner chose **Review proposal → Accept proposal**, entered the review reason and previewed the review. The agent briefing still had no accepted guidance. Only **Confirm acceptance** changed it. A fresh phone view opened both Estio citations. Substo showed neither record. The separate first prompt contained the rule and both references. It excluded private text and draft identifiers.
+
+## Earlier question-first verification
 
 Code tree `7780050943daff685adf629b73298a1b69341369` passed strict targeted TypeScript and all 11 tests in `--library-story` with zero skips. Before approval, the unselected question returned `review / weak`. After approval, the Estio preview cited both records from this story. Search ignored the private comment, goal, filing outcome, project feedback and review reason. The ten Workspace reads changed no rows. The queue stayed paused.
 
@@ -38,7 +46,7 @@ The run used Node 26.6.0, Chrome 159.0.8154.108, PostgreSQL 17.10 and TypeScript
 
 Keep live Review disabled. The [browser visibility decision](capture-boundary.md) remains open. The capture fixture fixes the keyboard placement, editor UUID and prose before launch. Its independent synthetic reader uses the expected digest and successful Exchange. This cannot prove what a live reviewer saw.
 
-Chrome uses a loopback proxy for capture and intercepted Workspace requests for lookup. The intermediate steps use middleware and authorized handlers in process. Clerk, host, Location, launch and release evidence are synthetic. Sharing, approval, proof and operator access use separate database logins. This excludes live sign-in, Caddy, agents, providers, delivery, a full build and deployment.
+Chrome uses a loopback proxy for capture. The fixture sends intercepted Workspace requests to the real middleware and handlers in process. Direct probes check permissions, excluded search terms, database state and the agent briefing. They do not perform the owner’s filing, sharing or approval. Clerk, host, Location, launch and release evidence are synthetic. Sharing, approval, proof and operator access use separate database logins. This excludes live sign-in, Caddy, agents, providers, delivery, a full build and deployment.
 
 ## Earlier combined verification
 

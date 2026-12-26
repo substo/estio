@@ -64,12 +64,51 @@ function storyOwner(t: TestContext) {
   return ownerSession(t, () => prepare(t));
 }
 
-async function fileOriginal({ fixture: { saved: { eventId }, feature }, post, db }: Owner) {
-  const target = ownerIdentityReceipt.parse(await post("POST /api/build/product-identity", {
+async function renameFeature(t: TestContext, owner: Owner) {
+  const { feature } = owner.fixture;
+  const { page, next, noMoreCalls } = await openOwnerVisit(t, 1280, owner);
+  await next("GET /api/build");
+  const row = page.locator('[id="item-' + feature.id + '"]');
+  await row.getByRole("button", { name: /Add source/ }).press("Enter");
+  const press = (name: string) => page.getByRole("button", { name, exact: true }).press("Enter");
+  await press("Edit name and aliases");
+  await page.getByRole("textbox", { name: "Name", exact: true }).fill("Import video");
+  await page.getByRole("checkbox", { name: /Keep “Add source”/ }).check();
+  await press("Review details");
+  await press("Confirm name");
+  const rename = await next("POST /api/build/product-identity");
+  assert.deepEqual(rename.input, {
     action: "confirm-feature", ...feature, name: "Import video", aliases: ["Add source"], priorKeys: [],
     primaryArea: "Studio", app: "both",
-  }));
+  });
+  const target = ownerIdentityReceipt.parse(rename.output);
   assert.deepEqual(target, { id: feature.id, revision: feature.revision + 1 });
+  await next("GET /api/build");
+  await row.getByText(/Confirmed .*You can record feedback/).waitFor();
+  await noMoreCalls();
+  await page.close();
+  return target;
+}
+
+async function savedComment(t: TestContext, owner: Owner) {
+  const { saved } = owner.fixture;
+  const visit = await openOwnerVisit(t, 390, owner);
+  const { page, next } = visit;
+  const dialog = page.getByRole("dialog", { name: "Saved comments" });
+  const press = (name: string) => page.getByRole("button", { name, exact: true }).press("Enter");
+  const initial = await next("GET /api/build");
+  assert.partialDeepStrictEqual(initial.output, { mode: "lookup-only", savedComments: true, commentFiling: true });
+  await press("Saved comments");
+  assert.deepEqual((await next(memory)).input, { action: "recent-review-notes" });
+  await dialog.locator("li button").first().press("Enter");
+  assert.deepEqual((await next(memory)).input, { action: "read-review-note", eventId: saved.eventId });
+  await dialog.getByText(saved.comment, { exact: true }).waitFor();
+  return { ...visit, dialog, press };
+}
+
+async function fileOriginal(t: TestContext, owner: Owner) {
+  const { fixture: { saved: { eventId } }, post, db } = owner;
+  const target = await renameFeature(t, owner);
   // Shut down ordinary writes. Neither history nor filing permits sharing.
   delete process.env.DEARBUILD_OWNER_IDENTITY_ENABLED;
   delete process.env.DEARBUILD_OWNER_MEMORY_ENABLED;
@@ -79,7 +118,12 @@ async function fileOriginal({ fixture: { saved: { eventId }, feature }, post, db
   delete process.env.DEARBUILD_OWNER_GUIDANCE_ENABLED;
   await post(filing, { action: "review", eventId }, 403);
   process.env.DEARBUILD_OWNER_FILING_ENABLED = "1";
-  const snapshot = associationReviewFor(eventId).parse(await post(filing, { action: "review", eventId }));
+  const { page, next, noMoreCalls, dialog, press } = await savedComment(t, owner);
+  await press("Review filing");
+  const request = { action: "review", compare: true, eventId };
+  const load = await next(filing);
+  assert.deepEqual(load.input, request);
+  const snapshot = associationReviewFor(eventId).parse(load.output);
   assert.ok(snapshot);
   assert.equal(snapshot.current, null);
   assert.equal(snapshot.choices.candidates.length, 1);
@@ -88,8 +132,22 @@ async function fileOriginal({ fixture: { saved: { eventId }, feature }, post, db
   assert.ok(option);
   const command = associationCommandFor(snapshot).parse({ ...option, eventId, disposition: "request", reason, outcome });
   assert.deepEqual(command.target, target);
-  const receipt = associationReceiptFor(command).parse(await post(filing, command));
+  const panel = dialog.getByRole("region", { name: "Comment filing" });
+  await panel.getByRole("radio", { name: /^Import video/ }).press("Space");
+  await panel.getByRole("radio", { name: /^Request/ }).press("Space");
+  await panel.getByRole("textbox", { name: "Why (optional)" }).fill(reason);
+  await panel.getByRole("textbox", { name: "Intended result (optional)" }).fill(outcome);
+  await press("Confirm filing");
+  const filed = await next(filing);
+  assert.deepEqual(filed.input, command);
+  const receipt = associationReceiptFor(command).parse(filed.output);
   assert.equal(receipt?.revision, 1);
+  const refreshed = await next(filing);
+  assert.deepEqual(refreshed.input, request);
+  assert.equal(associationReviewFor(eventId, 1).parse(refreshed.output)?.current?.revision, 1);
+  await panel.getByText("Current filing", { exact: true }).waitFor();
+  await noMoreCalls();
+  await page.close();
   assert.equal(await db.buildReviewNoteAssociation.count(), 1);
   assert.equal(await db.buildMemoryEvent.count(), 0);
   assert.equal(await db.buildReviewGuidanceConsent.count(), 0);
@@ -100,10 +158,47 @@ async function fileOriginal({ fixture: { saved: { eventId }, feature }, post, db
   return target;
 }
 
-async function publish(owner: Owner, target: Awaited<ReturnType<typeof fileOriginal>>) {
+// A second visit while the proposal is pending must still give no approved answer.
+async function checkPending(t: TestContext, owner: Owner, target: Awaited<ReturnType<typeof fileOriginal>>) {
+  const visit = await openOwnerVisit(t, 390, owner);
+  const { page, next, noMoreCalls } = visit;
+  await next("GET /api/build");
+  await page.getByRole("button", { name: "Product", exact: true }).press("Enter");
+  await page.getByRole("combobox", { name: "Edition", exact: true }).selectOption("estio");
+  await page.getByRole("textbox", { name: "Question", exact: true }).fill(question);
+  const panel = page.getByRole("region", { name: "Ask a question" });
+  const preview = panel.getByRole("button", { name: "Preview guidance" });
+  const request = { action: "preview", app: "estio", question };
+  await preview.press("Enter");
+  const suggestion = await next(memory);
+  assert.deepEqual(suggestion.input, request);
+  assert.partialDeepStrictEqual(ownerBriefingPreview.parse(suggestion.output),
+    { status: "review", reason: "weak", match: "none" });
+  await panel.getByText(/The match was weak/).waitFor();
+  await selectLibraryAlias(visit, target);
+  const selection = { ...target, app: "estio" };
+  assert.deepEqual((await next(memory)).input, { action: "overview", target: selection });
+  await preview.press("Enter");
+  const selected = await next(memory);
+  assert.deepEqual(selected.input, { ...request, selection });
+  const pendingAnswer = ownerBriefingPreview.parse(selected.output);
+  assert.partialDeepStrictEqual(pendingAnswer, { status: "unknown", reason: "no-accepted-memory", subject: selection });
+  assert.ok("scopes" in pendingAnswer);
+  assert.deepEqual(pendingAnswer.scopes, [{ app: "estio", accepted: [], omitted: 0 }, { app: "both", accepted: [], omitted: 0 }]);
+  await panel.getByText(/No accepted guidance was found/).waitFor();
+  assert.equal(await panel.getByText(decision.text).count(), 0);
+  await noMoreCalls();
+  await page.close();
+}
+
+async function publish(t: TestContext, owner: Owner, target: Awaited<ReturnType<typeof fileOriginal>>) {
   const { db, post, fixture: { saved: { eventId, projectId } } } = owner;
+  const { page: browser, next, noMoreCalls, dialog, press } = await savedComment(t, owner);
+  await press("Project guidance");
   const pending = async () => {
-    const page = pendingFor(eventId, 1).parse(await post(review, { action: "pending", eventId }));
+    const call = await next(review);
+    assert.deepEqual(call.input, { action: "pending", eventId });
+    const page = pendingFor(eventId, 1).parse(call.output);
     assert.ok(page);
     assert.partialDeepStrictEqual(page.current, { revision: 1, disposition: "request", target });
     return page;
@@ -111,7 +206,17 @@ async function publish(owner: Owner, target: Awaited<ReturnType<typeof fileOrigi
   const page = await pending();
   assert.deepEqual(page.proposals, []);
   const input = sharePreviewFor(page, feedback, decision);
-  const preview = shareResultFor(input, page).parse(await post(share, input));
+  const field = (name: string) => dialog.getByRole("textbox", { name, exact: true });
+  await press("Write project submission");
+  for (const [label, value] of [["Project feedback", feedback.text], ["Feedback reason", feedback.reason],
+    ["Proposed decision", decision.text], ["Decision reason", decision.reason]]) {
+    assert.equal(await field(label).inputValue(), "");
+    await field(label).fill(value);
+  }
+  await press("Preview submission");
+  const draft = await next(share);
+  assert.deepEqual(draft.input, input);
+  const preview = shareResultFor(input, page).parse(draft.output);
   assert.ok(preview);
   const { reviewed, reviewRef } = preview;
   assert.partialDeepStrictEqual(reviewed, { eventId, audience: "project", edition: "estio",
@@ -119,7 +224,12 @@ async function publish(owner: Owner, target: Awaited<ReturnType<typeof fileOrigi
   assert.equal(await db.buildMemoryEvent.count(), 0);
   assert.equal(await db.buildReviewGuidanceConsent.count(), 0);
   const submit = shareConfirmation.parse({ action: "confirm", consent: "share-with-project", reviewed, reviewRef });
-  assert.ok(shareReceiptFor(submit).parse(await post(share, submit)));
+  await dialog.getByText("Project audience · Estio guidance · Filing revision 1").waitFor();
+  await dialog.getByText(decision.text, { exact: true }).waitFor();
+  await press("Share with project");
+  const shared = await next(share);
+  assert.deepEqual(shared.input, submit);
+  assert.ok(shareReceiptFor(submit).parse(shared.output));
   const { proposals } = await pending();
   assert.equal(proposals.length, 1);
   const proposal = proposals[0];
@@ -129,18 +239,21 @@ async function publish(owner: Owner, target: Awaited<ReturnType<typeof fileOrigi
     feedback: { ...original, ...feedback, eventId: reviewed.feedback.eventId },
     decision: { ...reviewed.decision, status: "pending", revision: 1, citation: original } });
 
-  // Sharing alone must leave the same question unanswered.
-  const selection = { ...target, app: "estio" };
   const previewQuestion = { action: "preview", app: "estio", question };
-  assert.partialDeepStrictEqual(ownerBriefingPreview.parse(await post(memory, previewQuestion)),
-    { status: "review", reason: "weak", match: "none" });
-  const pendingAnswer = ownerBriefingPreview.parse(await post(memory, { action: "preview", app: "estio", question, selection }));
-  assert.partialDeepStrictEqual(pendingAnswer, { status: "unknown", reason: "no-accepted-memory", subject: selection });
-  assert.ok("scopes" in pendingAnswer);
-  assert.deepEqual(pendingAnswer.scopes, [{ app: "estio", accepted: [], omitted: 0 }, { app: "both", accepted: [], omitted: 0 }]);
+  await checkPending(t, owner, target);
 
   const intent = reviewPreviewFor(proposal, "accept", approval);
-  const check = reviewResultFor(intent, proposal).parse(await post(review, intent));
+  const row = dialog.locator("details").filter({ hasText: proposal.decision.text });
+  await row.locator("summary").press("Enter");
+  await row.getByRole("button", { name: "Review proposal" }).press("Enter");
+  assert.equal(await dialog.getByRole("radio", { checked: true }).count(), 0);
+  await dialog.getByRole("radio", { name: "Accept proposal" }).press("Space");
+  await field("Project review reason").fill(approval);
+  await press("Preview review");
+  const acceptance = await next(review);
+  assert.deepEqual(acceptance.input, intent);
+  const check = reviewResultFor(intent, proposal).parse(acceptance.output);
+  await dialog.getByText(approval, { exact: true }).waitFor();
   assert.ok(check);
   const confirm = reviewConfirmation.parse({ action: "confirm", consent: "publish-review-reason", reviewed: check.reviewed });
   const { reviewEventId } = confirm.reviewed;
@@ -179,8 +292,14 @@ async function publish(owner: Owner, target: Awaited<ReturnType<typeof fileOrigi
   assert.equal(await db.buildMemoryEvent.count(), 2);
   assert.equal(await db.buildReviewGuidanceReview.count(), 0);
   await checkBriefing(false);
-  assert.ok(reviewReceiptFor(confirm).parse(await post(review, confirm)));
+  await press("Confirm acceptance");
+  const approved = await next(review);
+  assert.deepEqual(approved.input, confirm);
+  assert.ok(reviewReceiptFor(confirm).parse(approved.output));
   assert.deepEqual((await pending()).proposals, []);
+  await dialog.getByText("Acceptance saved.").waitFor();
+  await noMoreCalls();
+  await browser.close();
   await checkBriefing(true);
   for (const text of ["Private observation", "Café together", "filing outcome", "split annotations", "annotations intact"]) {
     assert.partialDeepStrictEqual(ownerBriefingPreview.parse(await post(memory, { ...previewQuestion, question: text })),
@@ -309,17 +428,10 @@ test("one Add source pin reaches lookup-only Workspace and a separately authoriz
       db.buildRoutingAttempt.count(), db.buildRoutingReceipt.count(), db.buildGuidancePermit.count()]), [0, 0, 0, 0, 0, 0]);
   }
   await noWork();
-  const target = await fileOriginal(owner);
+  const target = await fileOriginal(t, owner);
   await noWork();
-  const { page, next, noMoreCalls } = await openOwnerVisit(t, 390, owner);
-  const initial = await next("GET /api/build");
-  assert.partialDeepStrictEqual(initial.output, { mode: "lookup-only", savedComments: true, commentFiling: true });
+  const { page, next, noMoreCalls, dialog } = await savedComment(t, owner);
   const button = (name: string) => page.getByRole("button", { name, exact: true });
-  await button("Saved comments").press("Enter");
-  await next(memory);
-  const dialog = page.getByRole("dialog", { name: "Saved comments" });
-  await dialog.locator("li button").first().press("Enter");
-  assert.deepEqual((await next(memory)).input, { action: "read-review-note", eventId: saved.eventId });
   await button("Review filing").press("Enter");
   assert.deepEqual((await next(filing)).input, { action: "review", compare: true, eventId: saved.eventId });
   await button("Back to features").press("Enter");
@@ -352,7 +464,7 @@ test("one Add source pin reaches lookup-only Workspace and a separately authoriz
   assert.equal(await noMoreCalls(), 11);
   await page.close();
   assert.equal(await db.buildMemoryEvent.count(), 0);
-  const published = await publish(owner, target);
+  const published = await publish(t, owner, target);
   await noWork();
   delete process.env.DEARBUILD_OWNER_GUIDANCE_ENABLED;
   await owner.post(review, { action: "pending", eventId: saved.eventId }, 403);
