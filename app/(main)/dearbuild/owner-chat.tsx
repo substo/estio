@@ -161,7 +161,8 @@ export function OwnerChat({ libraryWork, selectLibraryProduct, findKnowledge, at
   // Another device may have advanced the task while this tab was in Chats.
   // Refresh once on entering Work, independently of the slower T3 inventory.
   const checkWorkTasks = useCommittedCallback(() => {
-    if (!session.busy && !session.recovery && !session.watching &&
+    // An existing publication watch already refreshes the same list.
+    if (!session.busy && !session.recovery && !session.watching && !session.releaseNotice &&
         session.snapshot?.threads.some(t => t.task && t.task.state !== "done")) {
       void session.refresh();
     }
