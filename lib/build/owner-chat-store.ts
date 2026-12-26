@@ -22,7 +22,7 @@ import { currentAgentWork, readAgentBriefing } from "./agent-briefing";
 import { currentLibraryCheck, checkedBriefing } from "./library-check";
 import { confirmedProductSubject } from "./product-identity-store";
 import { reviewScopes } from "./owner-scope-review";
-import { type TaskAccess, handoffReviewHeader, fullRequestHeader, taskAccessHeader, needsProduct, revisionMessage, updateProductMessage, selectionMessage, scopeMessage, scopeReviewHeader, linkedCommits, linkedCommitsHeader, releaseGapsHeader, pushPublicationHeader, inclusionHeader, reviewedEditHeader, analysisStatusHeader, activityHeader, relatedCounts, relatedWorkHeader, existingTask, taskWording, researchExcerpt, taskDefaults, chatGuidance, chatModel, chatSnapshot, type ChatRequest, type ExistingTask, type ContextChange } from "./owner-chat-api";
+import { type TaskAccess, handoffReviewHeader, fullRequestHeader, taskAccessHeader, needsProduct, revisionMessage, updateProductMessage, selectionMessage, scopeMessage, scopeReviewHeader, linkedCommits, linkedCommitsHeader, releaseGapsHeader, pushPublicationHeader, inclusionHeader, reviewedEditHeader, analysisStatusHeader, activityHeader, relatedCounts, relatedWorkHeader, chooseProductHeader, chooseProductConflict, scopeBeforePlanning, existingTask, taskWording, researchExcerpt, taskDefaults, chatGuidance, chatModel, chatSnapshot, type ChatRequest, type ExistingTask, type ContextChange } from "./owner-chat-api";
 import { reopenHeader, settlementDetailHeader, settlementHeader, settlementHold, type SettlementHold } from "./owner-chat-api";
 import { chatPrompt, reopenJob, settlementJob, chatAssignment, type PreflightRequest, type RelayRequest } from "./owner-chat-protocol";
 import { heldEditReport, handoffRequest, executionChecks, failedExecutionChecks, mayInterrupt, separatePublicationHead, delayedTaskLabel, failedReleaseHead, unconfirmedPushHead, unconfirmedReleaseHead, pushCheck, releaseCheck, completedPush, missingChildEvidence, needsChild, requiresSubagents, advance, conversationLimit, revisionRequest, turnsNeeded, canAutomate, requiredRoutes, validatePlan, nextCommand, reportText, routes, taskText, workflow, type Workflow, type Route } from "./chat-task";
@@ -31,7 +31,7 @@ import { taskPrompt, changes, publishedLookup, readPublicationStatus } from "./c
 type Tx = Prisma.TransactionClient;
 export class ChatConflict extends Error { }
 export class OpenTaskConflict extends ChatConflict {
-  constructor(readonly task: ExistingTask) { super(); }
+  constructor(readonly task: ExistingTask | z.infer<typeof chooseProductConflict>) { super(); }
 }
 function requireCurrent(value: unknown): asserts value {
   if (!value) throw new ChatConflict();
@@ -671,7 +671,7 @@ async function findOpenTask(tx: Tx, o: Identity, input: Send, match: Awaited<Ret
     threadId:row.threadId, firstTurn:row.firstTurn, mode:row.mode, app:input.app, product:match.product });
 }
 
-async function enqueue(tx: Tx, o: Identity, config: Policy, input: Send, evidence: string, choices: Route[], automatic = false, guidance?: Workflow["guidance"], subagents = false) {
+async function enqueue(tx: Tx, o: Identity, config: Policy, input: Send, evidence: string, choices: Route[], automatic = false, guidance?: Workflow["guidance"], subagents = false, chooseBeforePlanning = false) {
   const confirmation = input.task?.stage === "plan" && input.task.scopeReview;
   const match = (input.previous === null || input.chooseProduct) && input.task?.stage === "plan" ? await lockNewTask(tx, o, input) : undefined;
   // Two devices can choose different products, or one can reply by text.
@@ -823,6 +823,10 @@ async function enqueue(tx: Tx, o: Identity, config: Policy, input: Send, evidenc
       return duplicate;
     }
   }
+  // Check receipts and existing tasks first. A product choice must never hide an earlier send.
+  if (chooseBeforePlanning) return chooseProductConflict.parse({
+    error: "choose-product", attempt: input.turnId, threadId: input.threadId, app: input.app,
+  });
   await tx.$executeRaw`
     INSERT INTO "BuildChatTurn" (id, "projectId","userId","ownerVersion","accountVersion","threadId",ordinal,
       app,model,policy,"productId",revision,question,evidence,workflow)
@@ -916,6 +920,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
   const project = projectIdOf(adminProject(actor, "read"));
   let evidence = "";
   let guidance: Workflow["guidance"];
+  let chooseBeforePlanning = false;
   if (input.action === "send") {
     // Resolve continuations from this membership only. Never infer a different product for a reply.
     const [prior] = !input.previous ? [] : await db.$queryRaw<Pick<Turn, "productId" | "revision" | "evidence" | "workflow">[]>`
@@ -958,6 +963,8 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
         ...(selected ? { selection: { id:selected.id, revision:selected.revision, app: input.app } } : {})
       }, actor, "owner-chat");
       if (read.status === "denied") throw new BuildForbidden();
+      chooseBeforePlanning = follow && request?.headers.get(chooseProductHeader) === "v1" &&
+        scopeBeforePlanning(input) && read.reason === "ambiguous";
       if (selected) requireCurrent("subject" in read && read.subject.id === selected.id &&
         read.subject.revision === selected.revision && read.match === "explicit");
       // Advisory matches provide evidence only. They never assign a product.
@@ -1040,12 +1047,12 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
     }
     if (input.action === "send") {
       requireCurrent(input.task ? choices.some(r => routes[r][0] === input.model) : models.includes(input.model));
-      const duplicate = await enqueue(tx, o, config, input, evidence, choices, false, guidance, subagents);
-      if (duplicate) {
+      const conflict = await enqueue(tx, o, config, input, evidence, choices, false, guidance, subagents, chooseBeforePlanning);
+      if (conflict) {
         await check();
         const current = chatPolicy();
         requireCurrent(current?.tasks && current.policy === config.policy && releaseRead === "v2");
-        throw new OpenTaskConflict(duplicate);
+        throw new OpenTaskConflict(conflict);
       }
       await linkPlan?.();
     }

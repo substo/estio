@@ -1,5 +1,16 @@
 # DearBuild owner verification · 26 December 2026
 
+## Local check for ambiguous Autonomous requests
+
+1. Open **Home**. Select Estio and **Autonomous**. Enter a request that matches Companies and Deals equally.
+2. Select **Start autonomous task**. When DearBuild reports several matches, check that the draft stays visible.
+3. Select **CRM · Companies** under **Product for this task**. Check the product chip and the push setting. Select **Start autonomous task** again to submit.
+4. For a change across products, switch to **Review plan** instead. This clears automatic push.
+
+The [phone test](../../app/%28main%29/dearbuild/owner-start-scope.browser.test.ts) reproduced the missing choice. The corrected flow created no turn or relay job until submission with the selected product. The simulated Mac received the complete request and the Companies record. Changing the edition or editing the draft hid the previous choice. The [second browser](../../app/%28main%29/dearbuild/owner-scope-duplicate.browser.test.ts) offered the existing task before requesting another choice.
+
+This check runs on a new Autonomous request when product lookup reports a tie. A selected product, an older client, a reply or a previously filed request keeps its existing checks. A task may still stop for missing guidance or another approval. The tests used disposable PostgreSQL and simulated sign-in. Live acceptance is pending.
+
 ## Isolated import checks for the next release
 
 1. Open **Product → Import video**. Choose Estio or Substo.

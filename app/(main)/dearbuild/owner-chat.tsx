@@ -32,7 +32,7 @@ type Edition = ChatSummary["app"];
 const accessLabel = { "full-access":"Full access", "approval-required":"Supervised" } as const;
 type OwnerChatProps = {
   libraryWork?: (item: LookupProduct) => ReactNode;
-  selectLibraryProduct?: (item: LookupProduct) => void;
+  selectDraftProduct?: (item: LookupProduct, app: Edition) => void;
   findKnowledge?: (text:string,threadId:string)=>void;
   attentionHost?: HTMLDivElement | null;
   ruleRecorded?: () => void;
@@ -118,7 +118,7 @@ function LibraryReturn({target}:{target:LibraryTargetKey}) {
     rel="noopener noreferrer" href={"/studio/library?dearbuild=plan#locate-"+target}>Find in Library</a>;
 }
 
-export function OwnerChat({ libraryWork, selectLibraryProduct, findKnowledge, attentionHost, ruleRecorded, planning, cancelPlanning, recheckPlanning, visible = true, onAttention, onAvailable, linked, returnProduct, openProduct, allChats, products, refreshProducts, refreshingProduct, contextRequest = 0, navigate, view, app, product, draft, setDraft }: OwnerChatProps) {
+export function OwnerChat({ libraryWork, selectDraftProduct, findKnowledge, attentionHost, ruleRecorded, planning, cancelPlanning, recheckPlanning, visible = true, onAttention, onAvailable, linked, returnProduct, openProduct, allChats, products, refreshProducts, refreshingProduct, contextRequest = 0, navigate, view, app, product, draft, setDraft }: OwnerChatProps) {
   const [checkingPlan, setCheckingPlan] = useState<"checking"|"held">();
   const [planningDraft, setPlanningDraft] = useState("");
   const [homeThread, setHomeThread] = useState<string>();
@@ -344,8 +344,10 @@ export function OwnerChat({ libraryWork, selectLibraryProduct, findKnowledge, at
   const reportedTarget=libraryQuestionTarget(draft);
   const wrongLibraryEdition=!!reportedTarget && edition!=="estio";
   const needsDescription=!!reportedTarget && !draft.trim().includes("\n");
+  const needsChoice = mode === "auto" && !context && !!edition &&
+    session.needsChoice?.app === edition && session.needsChoice.question === draft;
   function start() {
-    if (wrongLibraryEdition || needsDescription || !canSend || staleStart || (task && reviewerIssue) || !edition || !currentModel || !canSubmit(draft) || (context && !isInEdition(context, edition))) return;
+    if (wrongLibraryEdition || needsDescription || needsChoice || !canSend || staleStart || (task && reviewerIssue) || !edition || !currentModel || !canSubmit(draft) || (context && !isInEdition(context, edition))) return;
     const input = chatRequest.safeParse({
       ...(mode==="auto" && loadedVersion ? {defaultsVersion:loadedVersion} : {}),
       ...(mode === "ask" ? {} : { task: { stage: "plan", planner: true, options: { execution: "adaptive", models: savedModels, mode, ...(maxSteps < 6 ? {maxSteps} : {}), ...(independent ? {independent:true} : {}), push: mode === "auto" && push } } }),
@@ -867,7 +869,7 @@ export function OwnerChat({ libraryWork, selectLibraryProduct, findKnowledge, at
     {target && !planning && libraryDraftAvailable && <LibraryTargetDraft key={target} target={target}
       chats={session.snapshot?.threads} openChat={navigate && !linked ? openSummary : undefined}
       selection={librarySelection} select={selectLibraryFeature} refresh={refreshProducts} relatedWork={libraryWork}
-      products={selectLibraryProduct && products ? products : []} occupied={!!draft} dismiss={dismissTarget}
+      products={selectDraftProduct && products ? products : []} occupied={!!draft} dismiss={dismissTarget}
       busy={!!session.busy || (!!profile && !loadedVersion) || refreshingProduct==="loading" || refreshingProduct==="failed"}
       askAvailable={!!chatModel}
       prepare={(nextMode,item)=>{
@@ -875,14 +877,14 @@ export function OwnerChat({ libraryWork, selectLibraryProduct, findKnowledge, at
         setMode(nextMode);
         setPush(false);
         setLocalEdition("estio");
-        if (item) selectLibraryProduct?.(item);
+        if (item) selectDraftProduct?.(item, "estio");
         setRemovedProduct(item ? "" : productKey);
         setHomeThread(undefined);
         setDraft(libraryHeading(target)+"\n\n");
         dismissTarget();
       }}/>}
     {planning ? filingPlan(planning) : <Composer fieldRef={draftField} label="Question" actionName={mode === "auto" ? "Start autonomous task" : task ? "Create plan" : undefined} placeholder={task ? "What would you like to change?" : "What would you like to understand or plan?"} value={draft} setValue={setDraft}
-      ready={!wrongLibraryEdition && !needsDescription && canSend && !staleStart && (task ? plannerAvailable && !reviewerIssue : models.length > 0) && (!context || !edition || isInEdition(context, edition))}
+      ready={!wrongLibraryEdition && !needsDescription && !needsChoice && canSend && !staleStart && (task ? plannerAvailable && !reviewerIssue : models.length > 0) && (!context || !edition || isInEdition(context, edition))}
       busy={session.busy?.action === "send" && !session.busy.threadId} submit={start} hint={guidance}>
       {app ? <span className="shrink-0 rounded-md bg-form-soft px-2.5 py-1.5 text-sm font-medium">{editionName[app]}</span>
         : <label className="fm-label">
@@ -903,6 +905,20 @@ export function OwnerChat({ libraryWork, selectLibraryProduct, findKnowledge, at
         }}>
         <ModeOptions />
       </select>}
+      {needsChoice && <div className="w-full min-w-0 space-y-2 text-sm">
+        <p role="status">Several products match. No task started. Choose one product or switch to Review plan for changes across products.</p>
+        {selectDraftProduct && products && <label className="fm-label block">Product for this task
+          <select aria-label="Product for this task" className="fm-field mt-1 w-full min-w-0 max-w-full"
+            value="" disabled={!!session.busy} onChange={event => {
+              const item = products.find(p => p.id === event.target.value && isInEdition(p, edition));
+              if (item && edition) selectDraftProduct(item, edition);
+            }}>
+            <option value="">Choose product</option>
+            {products.filter(p => isInEdition(p, edition)).map(p =>
+              <option key={p.id} value={p.id}>{p.primaryArea} · {p.name}</option>)}
+          </select>
+        </label>}
+      </div>}
       {task && (independent || maxSteps < 6) && <p className="text-sm text-form-muted">
         Up to {maxSteps} implementation {maxSteps === 1 ? "step" : "steps"}{independent && " · Fresh reviewer requested"}
       </p>}

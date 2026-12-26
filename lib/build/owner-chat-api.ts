@@ -29,6 +29,15 @@ export const existingTask = z.object({
   app: edition, product: chatProduct.nullable(), mode: z.enum(["review", "auto"]),
 }).strict();
 export type ExistingTask = z.infer<typeof existingTask>;
+export const chooseProductHeader = "x-dearbuild-choose-product";
+export const chooseProductConflict = z.object({
+  error: z.literal("choose-product"), attempt: uuid, threadId: uuid, app: edition,
+}).strict();
+
+export function scopeBeforePlanning(input: Extract<ChatRequest, { action: "send" }>) {
+  return input.task?.stage === "plan" && input.task.options.mode === "auto" &&
+    !input.previous && !input.product && !input.fromChat && !input.fromFiling;
+}
 // Keep case, indentation inside the request, and punctuation significant.
 export function taskWording(text: string) {
   return text.replace(/\r\n/g, "\n").replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, "");

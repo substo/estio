@@ -318,8 +318,8 @@ export function OwnerLookupView({ initial, atlas, libraryLinks, pilotSetup, prod
           <ProductTasks access={chatAccess} product={item} app="estio" open={initial=>{
             setLinked({product:item,app:"estio",initial});
             navigate("chats");
-          }}/> : undefined} selectLibraryProduct={mapReady ? item => {
-          filter("estio");
+          }}/> : undefined} selectDraftProduct={mapReady ? (item, edition) => {
+          filter(edition);
           setProduct(item);
           requestContext(value => value + 1);
         } : undefined} findKnowledge={(text,threadId)=>{

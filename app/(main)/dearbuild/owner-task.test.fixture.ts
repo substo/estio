@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { webFixture } from "@/lib/build/serving-review-evidence.test.fixture";
 import { reviewFixture, origin } from "@/lib/build/review-authority.test.fixture";
-import { reopenHeader, settlementDetailHeader, fullRequestHeader, taskAccessHeader, type TaskAccess, scopeReviewHeader, linkedCommitsHeader, releaseGapsHeader, pushPublicationHeader, handoffReviewHeader, inclusionHeader, reviewedEditHeader, analysisStatusHeader, activityHeader, relatedWorkHeader, releaseReadHeader } from "@/lib/build/owner-chat-api";
+import { chooseProductHeader, reopenHeader, settlementDetailHeader, fullRequestHeader, taskAccessHeader, type TaskAccess, scopeReviewHeader, linkedCommitsHeader, releaseGapsHeader, pushPublicationHeader, handoffReviewHeader, inclusionHeader, reviewedEditHeader, analysisStatusHeader, activityHeader, relatedWorkHeader, releaseReadHeader } from "@/lib/build/owner-chat-api";
 import { playbookSourcesHeader } from "@/lib/build/owner-panels-api";
 import { defaults, routeIds, routes as taskRoutes } from "@/lib/build/chat-task";
 import {taskRecallHeader} from "@/lib/build/thread-recall";
@@ -82,6 +82,7 @@ export async function taskHarness(t: TestContext, {request, sql}:Pick<Awaited<Re
           "x-dearbuild-thread-settlement":incoming.headers()["x-dearbuild-thread-settlement"] ?? null,
           [reopenHeader]:incoming.headers()[reopenHeader] ?? null,
           "x-dearbuild-settlement-detail":incoming.headers()["x-dearbuild-settlement-detail"] ?? null,
+          [chooseProductHeader]:incoming.headers()[chooseProductHeader] ?? null,
           [taskAccessHeader]:incoming.headers()[taskAccessHeader] ?? null,
           [scopeReviewHeader]:incoming.headers()[scopeReviewHeader] ?? null,
           [linkedCommitsHeader]:incoming.headers()[linkedCommitsHeader] ?? null,
