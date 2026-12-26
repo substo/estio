@@ -1,3 +1,4 @@
+import {writeFile} from "node:fs/promises";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {randomUUID,createHash} from "node:crypto";
@@ -10,7 +11,7 @@ import {dearBuildRoute} from "@/lib/auth/host-routing-policy";
 const bin=process.env.DEARBUILD_TEST_PG_BIN;
 test("owner pairs the read-only T3 context tool on a phone, checks both editions and revokes an open client",
   {skip:!bin,timeout:90000},async t=>{
-  const {post,relay,poll,session,sql,prepare,digest,decisions,secret}=await taskWorkspace(t,bin!);
+  const {post,relay,poll,session,sql,prepare,digest,decisions,secret,web,model}=await taskWorkspace(t,bin!);
   for(const name of ["20261224090000_dearbuild_tracked_threads","20261224150000_dearbuild_thread_sync",
     "20261224170000_dearbuild_project_threads","20261224180000_dearbuild_thread_knowledge",
     "20261226090000_dearbuild_history","20261226100000_dearbuild_context"])
@@ -81,6 +82,30 @@ test("owner pairs the read-only T3 context tool on a phone, checks both editions
   assert.doesNotMatch(context,/private draft|dbctx_/);
   assert.doesNotMatch(await query("substo","Invoice exports"),/documented CSV layout/);
   assert.match(await query("estio","Account and Location access"),/Use one shared Location/);
+  // A second client reads only dated, published task evidence, even if it
+  // arrived after the client connected. A rollback must remove the report.
+  const product={id:"pilot-20261220-studio-source-import",revision:1};
+  const source=randomUUID();
+  assert.equal((await post({action:"send",threadId:source,turnId:randomUUID(),previous:null,model,
+    app:"estio",product,question:"Private owner request."})).status,200);
+  const edit={stage:"implement",head:"b".repeat(40),
+    result:{ok:true,what:"Import video retained the original notes.",how:"Reuse the record.",why:"Keep human edits."}};
+  sql("-c",`UPDATE "BuildChatTurn" SET status='answered', answer='Private response.', "t3Thread"='test-thread', "t3Run"='test-run',
+    workflow='${JSON.stringify(edit)}'::jsonb WHERE "threadId"='${source}'`);
+  const release={revision:edit.head,buildId:"task-report",fingerprint:"a".repeat(64),
+    slot:"blue" as const,at:"2026-12-25T10:00:00+00:00"};
+  const previous={...release,revision:"c".repeat(40),buildId:"previous",slot:"green" as const,at:"2026-12-25T09:00:00+00:00"};
+  await web.publish(release,previous);
+  await writeFile(web.artifact("dearbuild-parents.json"),JSON.stringify({
+    head:release.revision,buildId:release.buildId,fingerprint:release.fingerprint,
+    parents:[release.revision+" "+previous.revision,previous.revision].join("\n")
+  }));
+  const task=await query("estio","Import video");
+  assert.match(task,/retained the original notes/);
+  assert.doesNotMatch(task,/Private owner request|Private response/);
+  assert.doesNotMatch(await query("substo","Import video"),/retained the original notes/);
+  await web.publishAfter({...previous,at:"2026-12-25T11:00:00+00:00"},previous.revision);
+  assert.doesNotMatch(await query("estio","Import video"),/retained the original notes/);
   await page.getByRole("button",{name:"Revoke key"}).click();
   await page.getByText(/Key revoked/).waitFor();
   assert.equal((await state()).expires,null);

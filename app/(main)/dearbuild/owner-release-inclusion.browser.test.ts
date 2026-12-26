@@ -124,5 +124,44 @@ test("Work and Product date a change by its verified exclusion and return, witho
     {inclusion:{...valid,at:"2025-01-01T10:00:00.000Z"}},{inclusion:{...valid,buildId:"fixture"}}]) assert.ok(!parse(invalid));
   assert.deepEqual(await records(),before);
   assert.equal(await relay(poll),null);
+  phase="published reports in Product and fresh questions";
+  for(const included of [true,false]){
+    if(!included){
+      const reverted=release(7);
+      await web.publishAfter(reverted,[reverted.revision+" "+second,second].join("\n"));
+    }
+    await relay(poll);
+    const {page}=await session(390);
+    page.setDefaultTimeout(7500);
+    const click=(name:string)=>page.getByRole("button",{name,exact:true}).click();
+    await click("Product");
+    await page.getByRole("searchbox",{name:"Name, alias or subject link"}).fill("Import video");
+    const reports=page.getByRole("region",{name:"Published task reports"});
+    await reports.getByText("Fit on phone",{exact:true}).waitFor();
+    assert.equal(await reports.getByText("Retain notes",{exact:true}).count(),included?1:0);
+    assert.doesNotMatch(await reports.innerText(),/Keep the notes when importing again|Layout question|fixture-run/);
+    await page.getByRole("combobox",{name:"Edition",exact:true}).selectOption("substo");
+    await reports.waitFor({state:"detached"});
+    await click("Home");
+    await page.getByRole("combobox",{name:"Edition",exact:true}).selectOption("estio");
+    await page.getByLabel("Task mode").selectOption("ask");
+    await page.getByRole("textbox",{name:"Question",exact:true}).fill("How does Import video work?");
+    const preview=page.getByRole("region",{name:"Related published tasks"});
+    await preview.locator("summary").click();
+    await preview.getByText("Fit on phone",{exact:true}).waitFor();
+    assert.equal(await preview.getByText("Retain notes",{exact:true}).count(),included?1:0);
+    const sent=page.waitForResponse(r=>r.request().postDataJSON()?.action==="send");
+    await click("Send question");
+    assert.equal((await sent).status(),200);
+    const {id,claim}=await relay(poll);
+    const ticket={id,claim,thread:"report-reader-"+included};
+    const {prompt}=await relay({...ticket,action:"release"});
+    assert.match(prompt,/Fit on phone/);
+    assert.equal(prompt.includes("Retain notes"),included);
+    assert.equal(prompt.includes(first.slice(0,12)),included);
+    assert.doesNotMatch(prompt,/Keep the notes when importing again|Layout question|fixture-run/);
+    await relay({...ticket,action:"finish",run:"report-check-"+included,answer:"Test only."});
+    await page.close();
+  }
   phase="";
 });

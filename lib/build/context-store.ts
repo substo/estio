@@ -6,6 +6,7 @@ import {adminProject, BuildForbidden, projectIdOf, type BuildAdmin} from "./proj
 import {type ContextCommand,contextView} from "./context-api";
 import {chatPolicy, ChatConflict, contextOwner} from "./owner-chat-store";
 import {knowledgeBrief} from "./thread-recall";
+import {publishedTasks} from "./published-task-memory";
 import {readRecall} from "./tracked-store";
 import {outcomePaths} from "./architecture";
 import {readContextRules} from "./subject-briefing";
@@ -68,7 +69,7 @@ export async function projectContext(key:string, input?:{app:"estio"|"substo";to
       const {app,topic}=input;
       const rules=await readContextRules(tx,app,topic);
       const sources=await readRecall(tx,who,app);
-      const history=knowledgeBrief(sources,app,topic,"",null,4300,(id,pages,screens)=>outcomePaths(project,app,id,pages,screens));
+      const history=knowledgeBrief(sources,app,topic,"",null,4300,(id,pages,screens)=>outcomePaths(project,app,id,pages,screens),await publishedTasks(tx,who,app));
       result=[rules,history||"No matching shareable thread outcomes. Keep existing constraints."].join("\n");
     }
     // A revocation racing the search aborts the repeatable-read transaction.

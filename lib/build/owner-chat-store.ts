@@ -1,6 +1,7 @@
 import "server-only";
 import {syncOwner,syncPoll} from "./thread-sync-store";
 import type {SyncCommand} from "./thread-sync";
+import {publishedTasks} from "./published-task-memory";
 import { knowledgeBrief } from "./thread-recall";
 import { readRecall, trackedPoll, trackedWork } from "./tracked-store";
 import type { TrackCommand } from "./tracked-threads";
@@ -860,16 +861,18 @@ async function ownerDefaults(tx: Tx, o: Identity, config: Policy, input: ChatReq
   return {version:defaultsVersion(o,revision),settings};
 }
 
-export async function ownerTracking(command:TrackCommand|{sync:SyncCommand}, actor:BuildAdmin, check:()=>Promise<void>, config:Policy) {
+export async function ownerTracking(command:TrackCommand|{sync:SyncCommand}, actor:BuildAdmin, check:()=>Promise<void>, config:Policy, includeTasks=false) {
   const project=projectIdOf(adminProject(actor,"read"));
   return db.$transaction(async tx=>{
     const o=await owner(tx,project,actor.internalUserId,actor.clerkUserId);
     if(!o || !config.tasks || project!=="estio-pilot") throw new BuildForbidden();
     const list="sync" in command ? await syncOwner(tx,o,config.policy,command.sync) : await trackedWork(tx,o,command);
     requireCurrent(list);
+    const result=includeTasks && "kind" in command && command.kind==="recall"
+      ? {sources:list,tasks:await publishedTasks(tx,o,command.app)} : list;
     await check();
     requireCurrent(chatPolicy()?.taskPolicy===config.taskPolicy);
-    return list;
+    return result;
   });
 }
 
@@ -1888,10 +1891,11 @@ export async function relayChat(input: RelayRequest, config: Policy, access?: Ta
       if(config.tasks && turn.projectId==="estio-pilot" && (!task || ["plan","implement","verify"].includes(task.stage))) {
         const subject=turn.productId ? displayedGuidance(turn.evidence,turn.app,turn.projectId,false,false) : undefined;
         const sources=await readRecall(tx,turn,turn.app);
+        const reports=await publishedTasks(tx,turn,turn.app);
         const query=task?.stage==="implement" ? task.steps[task.index]?.title ?? turn.question : turn.question;
         if(query.trim() || turn.productId) history=budget=>knowledgeBrief(sources,turn.app,query,
           subject && subject.id===turn.productId ? subject.name : "",turn.productId,budget,
-          (id,pages,screens)=>outcomePaths(turn.projectId,turn.app,id,pages,screens));
+          (id,pages,screens)=>outcomePaths(turn.projectId,turn.app,id,pages,screens),reports);
       }
       return chatPrompt.parse({prompt:promptText(turn.workflow ? workflow.parse(turn.workflow) : null,
         turn.threadId,turn.app,turn.evidence.replace(researchStamp,""),turn.question,research,checks,trail,history)});

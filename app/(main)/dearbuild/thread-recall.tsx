@@ -1,6 +1,6 @@
 "use client";
 import {useEffect, useMemo, useState} from "react";
-import {identityLabel, featureOutcomes, type FeatureOutcome, forAgentOutcomes, forAgent, recall, recallSources} from "@/lib/build/thread-recall";
+import {matchingTasks, memoryResponse, taskRecallHeader, type PublishedTask, identityLabel, featureOutcomes, type FeatureOutcome, forAgentOutcomes, forAgent, recall, recallSources} from "@/lib/build/thread-recall";
 import {useBuildRequests} from "./access-boundary";
 
 import {ArchitectureView} from "./architecture-view";
@@ -15,7 +15,8 @@ const kind={decision:"Owner decision",goal:"Original goal",progress:"Reported pr
 
 export function ThreadRecall({app,query,product,preview,productId,sourceThread,products,openProduct}:Props) {
   const {denyAccess,isDenied}=useBuildRequests();
-  const [sources,setSources]=useState<ReturnType<typeof recallSources.parse>>();
+  const [memory,setMemory]=useState<ReturnType<typeof memoryResponse.parse>>();
+  const sources=memory?.sources;
   const [error,setError]=useState(false);
   const [retry,setRetry]=useState(0);
   // One private read per view and edition. Unsent drafts and search terms
@@ -23,18 +24,19 @@ export function ThreadRecall({app,query,product,preview,productId,sourceThread,p
   useEffect(()=>{
     const controller=new AbortController();
     setError(false);
-    setSources(undefined);
+    setMemory(undefined);
     async function read() {
       const response=await fetch("/api/build/owner-chat",{
         method:"POST",mode:"same-origin",cache:"no-store",redirect:"error",
-        headers:{"Content-Type":"application/json"},
+        headers:{"Content-Type":"application/json",[taskRecallHeader]:"v1"},
         signal:AbortSignal.any([controller.signal,AbortSignal.timeout(12000)]),
         body:JSON.stringify({action:"tracked",command:{kind:"recall",app}})
       });
       if(response.status===401 || response.status===403) return denyAccess();
       if(!response.ok) throw Error();
-      const list=recallSources.parse(await response.json());
-      if(!controller.signal.aborted && !isDenied()) setSources(list);
+      const body=await response.json();
+      const list=Array.isArray(body)?{sources:recallSources.parse(body),tasks:[]}:memoryResponse.parse(body);
+      if(!controller.signal.aborted && !isDenied()) setMemory(list);
     }
     void read().catch(()=>{if(!controller.signal.aborted && !isDenied()) setError(true);});
     return ()=>controller.abort();
@@ -54,13 +56,15 @@ export function ThreadRecall({app,query,product,preview,productId,sourceThread,p
   },[sources,app,query,product,preview,sourceThread,productId]);
   if(error) return <p className="text-sm text-form-muted">Thread history unavailable.{" "}
     <button className="underline" onClick={()=>setRetry(r=>r+1)}>Retry history</button></p>;
-  if(pending) return <p className="text-sm text-form-muted">Earlier history needs feature analysis before Ask AI can use it.</p>;
-  if(!hits.length && !topics.length) return sourceThread && sources ?
+
+  const reports=sourceThread?[]:matchingTasks(memory?.tasks??[],app,query,productId);
+  if(!pending && !reports.length && !hits.length && !topics.length) return sourceThread && sources ?
     <p role="status">No current analysis for this thread in this view. Check its status in Work.</p> : null;
   const label=preview?"Related thread history":"Thread knowledge";
   const browse=!query && !productId && !sourceThread;
   const expanded=!preview && !browse;
   return <>
+    {pending && <p className="text-sm text-form-muted">Earlier history needs feature analysis before Ask AI can use it.</p>}
     {!!topics.length && <section aria-label="Feature outcomes" className="min-w-0 rounded-2xl border border-form-line px-4 py-2 text-sm">
       <details open={expanded} key={JSON.stringify([expanded,sourceThread,productId])}>
         <summary className="cursor-pointer py-2 font-semibold">{preview?"Related feature outcomes":"Feature outcomes"} · {topics.length}</summary>
@@ -69,6 +73,8 @@ export function ThreadRecall({app,query,product,preview,productId,sourceThread,p
           browse={browse} products={products} openProduct={openProduct} preview={preview}/>
       </details>
     </section>}
+    {!!reports.length && <TaskReports rows={reports} preview={preview} browse={browse}
+      products={products} openProduct={openProduct}/>}
     {!!hits.length && <section aria-label={label} className="min-w-0 rounded-2xl border border-form-line px-4 py-3 text-sm">
       <details open={!preview && !topics.length}>
         <summary className="cursor-pointer font-semibold">{label} · {hits.length}</summary>
@@ -79,6 +85,30 @@ export function ThreadRecall({app,query,product,preview,productId,sourceThread,p
       </details>
     </section>}
   </>;
+}
+
+function TaskReports({rows,preview,browse,products,openProduct}:Pick<Props,"products"|"openProduct"|"preview"> & {
+  rows:PublishedTask[];browse:boolean;
+}){
+  const [all,showAll]=useState(false);
+  const title=preview?"Related published tasks":"Published task reports";
+  return <section aria-label={title} className="min-w-0 rounded-2xl border border-form-line px-4 py-2 text-sm">
+    <details open={!preview && !browse}>
+      <summary className="cursor-pointer py-2 font-semibold">{title} · {rows.length}</summary>
+      <p className="text-xs text-form-muted">These edits are in the release at the last check. Later work can change their behavior.</p>
+      <ul className="divide-y divide-form-line">{rows.slice(0,all?rows.length:3).map(row=>{
+        const item=products?.find(p=>p.id===row.id && p.revision===row.revision && (p.app==="both"||p.app===row.app));
+        return <li key={[row.app,row.id,row.commit].join("/")} className="space-y-1 py-3 [overflow-wrap:anywhere]">
+          <p className="text-xs text-form-muted">{scope[row.app]} · {row.area} → {row.feature}</p>
+          <p className="font-semibold">{row.what}</p>
+          <p>{row.how} {row.why}</p>
+          <p className="text-xs text-form-muted">Started {new Date(row.at).toLocaleDateString()} · Commit {row.commit}</p>
+          {item && openProduct && <button type="button" className="min-h-10 text-form-accent underline" onClick={()=>openProduct(item)}>Open {item.name}</button>}
+        </li>;
+      })}</ul>
+      {rows.length>3 && <button type="button" className="min-h-10 underline" onClick={()=>showAll(v=>!v)}>{all?"Show first three":"Show all reports"}</button>}
+    </details>
+  </section>;
 }
 
 type EvidenceRow=ReturnType<typeof recall>[number];

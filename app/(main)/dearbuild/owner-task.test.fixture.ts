@@ -6,6 +6,7 @@ import { reviewFixture, origin } from "@/lib/build/review-authority.test.fixture
 import { reopenHeader, settlementDetailHeader, fullRequestHeader, taskAccessHeader, type TaskAccess, scopeReviewHeader, linkedCommitsHeader, releaseGapsHeader, pushPublicationHeader, handoffReviewHeader, inclusionHeader, reviewedEditHeader, activityHeader, relatedWorkHeader, releaseReadHeader } from "@/lib/build/owner-chat-api";
 import { playbookSourcesHeader } from "@/lib/build/owner-panels-api";
 import { defaults, routeIds, routes as taskRoutes } from "@/lib/build/chat-task";
+import {taskRecallHeader} from "@/lib/build/thread-recall";
 import { open } from "./offline-browser";
 
 export async function taskWorkspace(t: TestContext, bin: string) {
@@ -73,7 +74,7 @@ export async function taskHarness(t: TestContext, {request, sql}:Pick<Awaited<Re
       const handler = routes.get(incoming.method() + " " + url.pathname);
       assert.ok(handler, url.pathname);
       const response = await handler(request({ url: origin + url.pathname + url.search, method: incoming.method(),
-        headers:{...headers, [playbookSourcesHeader]:incoming.headers()[playbookSourcesHeader] ?? null,
+        headers:{...headers,[taskRecallHeader]:incoming.headers()[taskRecallHeader] ?? null, [playbookSourcesHeader]:incoming.headers()[playbookSourcesHeader] ?? null,
           "x-dearbuild-routing":incoming.headers()["x-dearbuild-routing"] ?? null,
           [fullRequestHeader]:incoming.headers()[fullRequestHeader] ?? null,
           "x-dearbuild-thread-settlement":incoming.headers()["x-dearbuild-thread-settlement"] ?? null,

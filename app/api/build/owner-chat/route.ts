@@ -2,6 +2,7 @@ import { z } from "zod";
 import {contextAction} from "@/lib/build/context-api";
 import {manageContext} from "@/lib/build/context-store";
 import {syncRequest} from "@/lib/build/thread-sync";
+import {taskRecallHeader} from "@/lib/build/thread-recall";
 import { trackingRequest } from "@/lib/build/tracked-threads";
 import { chatRequest, releaseReadHeader } from "@/lib/build/owner-chat-api";
 import { ChatConflict, OpenTaskConflict, chatPolicy, ownerChat, ownerTracking } from "@/lib/build/owner-chat-store";
@@ -22,7 +23,7 @@ export async function POST(request: Request) {
       if (!input) return fail(400);
       if (input.action==="project-context") return Response.json(await manageContext(input.command,actor,check),{headers});
       if (input.action==="threads") return Response.json(await ownerTracking({sync:input.command},actor,check,config),{headers});
-      if (input.action==="tracked") return Response.json(await ownerTracking(input.command,actor,check,config),{headers});
+      if (input.action==="tracked") return Response.json(await ownerTracking(input.command,actor,check,config,request.headers.get(taskRecallHeader)==="v1"),{headers});
       const version = request.headers.get(releaseReadHeader);
       const releaseRead = version === "v1" || version === "v2" || version === "v3" ? version : undefined;
       return Response.json(await ownerChat(input, actor, check, config, releaseRead, request), { headers });

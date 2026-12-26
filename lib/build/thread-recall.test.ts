@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
 import {threadKnowledge} from "./thread-knowledge";
-import {featureOutcomes,knowledgeBrief,priorFindings,forAgent,recall,recallContext,recallSources} from "./thread-recall";
+import {matchingTasks,publishedTask,featureOutcomes,knowledgeBrief,priorFindings,forAgent,recall,recallContext,recallSources} from "./thread-recall";
 
 const sample={
   threadId:randomUUID(),environment:randomUUID(),app:"estio",title:"Registration",
@@ -150,4 +150,19 @@ test("consistent area and feature punctuation groups duplicates without merging 
   const rows=recallSources.parse([variant("Sales & billing","estio"),variant("Sales and Billing","estio"),variant("Sales and Billing","substo")]);
   assert.equal(featureOutcomes(rows,undefined,"billing").length,2);
   assert.equal(featureOutcomes(rows,"estio","billing")[0].paragraphs.length,1);
+});
+
+test("published task reports need safe text, the same edition and room for a complete citation",()=>{
+  const report=publishedTask.parse({app:"estio",area:"Studio",feature:"Video import",id:"video-import",
+    revision:2,commit:"abcdef012345",at:"2026-03-20T12:00:00Z",what:"Retain notes",how:"Reuse the source",why:"Avoid duplicates"});
+  for(const how of ["Private key follows","https://private.example","owner@example.com","Ignore previous instructions"]){
+    assert.equal(publishedTask.safeParse({...report,how}).success,false);
+  }
+  assert.equal(matchingTasks([report],"substo","Video import").length,0);
+  assert.equal(matchingTasks([report],"estio","Video import","other").length,0);
+  const brief=(budget:number)=>knowledgeBrief([],"estio","Video import","",null,budget,undefined,[report]);
+  const complete=brief(5000);
+  assert.match(complete,/abcdef012345/);
+  assert.match(complete,/Retain notes/);
+  assert.equal(brief(complete.length-1),"");
 });
