@@ -2,6 +2,7 @@ import "server-only";
 import type {Prisma} from "@prisma/client";
 import {projectAgentBriefing} from "../agent-briefing";
 import {openWork} from "../briefing-work";
+import {canAppendRule} from "../briefing-search";
 import type {ProductMemoryScope} from "../product-memory";
 import type {verifyOwnerJournal} from "../product-memory-store";
 import {briefingSection,maxEvents} from "../subject-briefing";
@@ -17,7 +18,8 @@ export async function ruleImpact(tx:Prisma.TransactionClient,draft:RuleDraft,
   const {app,subjectId:id,nodeRevision:revision}=target;
   if (app==="both") throw Error("A direct rule needs an edition");
   const shared=!!common?.current.length;
-  if (local.events.length+3>maxEvents || (common?.events.length ?? 0)>maxEvents)
+  if (local.events.length+3>maxEvents || (common?.events.length ?? 0)>maxEvents ||
+      !await canAppendRule(tx,local.where.projectId,app))
     return {entry:"history-limit",otherOmissions:0,shared};
   const subject={id,revision,app,kind:target.kind,name:draft.name,scope:common ? "both" as const : app};
   const citation={...local.where,recordId:recordFor(draft),revision:(draft.replaces?.revision ?? 0)+2};

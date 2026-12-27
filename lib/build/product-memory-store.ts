@@ -438,7 +438,7 @@ export async function runProductRule(value: import("./pilot/rule-api").RuleReque
           if (!productRulesEnabled()) throw new BuildForbidden();
           return ruleResult.parse({status:"review",version,draft,impact});
         }
-        requireCondition(input.version === version, conflict);
+        requireCondition(input.version === version && impact.entry !== "history-limit", conflict);
       }
       requireCondition(input.action !== "review-rule", conflict);
       // A receipt check never inserts. Validate all three original events,

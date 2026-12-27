@@ -264,7 +264,42 @@ test("a pilot owner reviews and corrects one edition's guidance without giving c
   await fillFeedback(db,"estio-pilot",target.subjectId,"estio",510);
   const over = await status({...review,draft:{...draft,requestId:randomUUID(),text:"Keep the source link."}},200);
   assert.equal(over.impact.entry,"history-limit");
+  await status({action:"approve-rule",draft:over.draft,version:over.version},409);
+  assert.equal(await count(),510+24);
+  const {page:full}=await session(390);
+  full.setDefaultTimeout(7500);
+  await full.getByRole("combobox",{name:"Edition",exact:true}).selectOption("estio");
+  await full.getByRole("button",{name:"Product",exact:true}).click();
+  await full.getByRole("button",{name:/^Import video/}).first().click();
+  await full.getByRole("button",{name:"Add decision or goal"}).click();
+  const dialog=full.getByRole("dialog");
+  await dialog.getByLabel("Your decision").fill(over.draft.text);
+  await dialog.getByLabel("Your reason").fill(over.draft.reason);
+  await dialog.getByRole("button",{name:"Review decision"}).click();
+  await dialog.getByRole("alert").filter({hasText:/history limit/}).waitFor();
+  assert.ok(await dialog.getByRole("button",{name:"Approve decision"}).isDisabled());
+  await dialog.getByRole("button",{name:"Edit"}).click();
+  assert.equal(await dialog.getByLabel("Your decision").inputValue(),over.draft.text);
+  await full.close();
+  // The edition can run out of room even when a new feature has no events.
+  // The 24 Substo events must not count against Estio's 4,096.
+  const others=await db.$queryRaw<{id:string;name:string}[]>`
+    SELECT id,spec->>'name' AS name FROM "BuildNode" WHERE "projectId"='estio-pilot'
+    AND id<>${target.subjectId} AND spec->>'app' IN ('estio','both') AND spec ? 'productIdentity'
+    AND spec->>'kind'='feature' ORDER BY id LIMIT 9`;
+  assert.equal(others.length,9);
+  for(const item of others.slice(0,7))
+    await fillFeedback(db,"estio-pilot",item.id,"estio",item===others[6]?511:512);
+  const another=(i:number)=>({...draft,requestId:randomUUID(),name:others[i].name,
+    target:{...target,subjectId:others[i].id}});
+  const fits=await status({...review,draft:another(7)},200);
+  const race=await status({...review,draft:another(8)},200);
+  assert.equal(fits.impact.entry,"included");
+  await status({action:"approve-rule",draft:fits.draft,version:fits.version},200);
+  await status({action:"approve-rule",draft:race.draft,version:race.version},409);
+  assert.equal((await status({...review,draft:race.draft},200)).impact.entry,"history-limit");
+  assert.equal((await status({action:"check-rule",draft:fits.draft,version:fits.version},200)).current,true);
   await db.buildProjectMember.updateMany({data:{role:"REVIEWER"}});
   await status(check,403);
-  assert.equal(await count(),510+24);
+  assert.equal(await count(),4096+24);
 });

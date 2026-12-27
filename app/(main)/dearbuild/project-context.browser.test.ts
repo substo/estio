@@ -203,6 +203,45 @@ test("owner pairs the read-only T3 context tool on a phone, checks both editions
   await result.getByText(missing,{exact:true}).waitFor();
   assert.ok((await query("estio","Import video")).includes(missing));
   assert.ok(!(await query("estio","Library search")).includes(missing));
+  // Use the real owner editor in separate sessions. A connected reader must
+  // pick up corrections without a new grant, including for a natural query.
+  const ask="Improve how we add videos";
+  const original="Retain a duplicate video as a separate source.";
+  const corrected="Reuse the existing video and preserve the original notes.";
+  process.env.DEARBUILD_OWNER_PRODUCT_RULES_ENABLED="1";
+  for(const entry of [original,corrected]){
+    const {page:owner}=await session(390);
+    owner.setDefaultTimeout(7000);
+    const button=(name:string)=>owner.getByRole("button",{name,exact:true});
+    await owner.getByRole("combobox",{name:"Edition",exact:true}).selectOption("estio");
+    await button("Product").click();
+    await owner.getByRole("button",{name:/^Import video/}).first().click();
+    if(entry===corrected) await button("Decisions and feedback").click();
+    await button(entry===original?"Add decision or goal":"Correct decision").click();
+    const dialog=owner.getByRole("dialog");
+    await dialog.getByLabel("Your decision").fill(entry);
+    await dialog.getByLabel("Your reason").fill("Keep research accessible.");
+    await button("Review decision").click();
+    const approve=button(entry===original?"Approve decision":"Approve correction");
+    await approve.waitFor();
+    const before=await query("estio",ask);
+    assert.ok(!before.includes(entry));
+    if(entry===corrected) assert.ok(before.includes(original));
+    await approve.click();
+    await button("Done").click();
+    await owner.close();
+    const current=JSON.parse(await query("estio",ask))[0].text;
+    assert.ok(current.includes(entry));
+    if(entry===corrected) assert.ok(!current.includes(original));
+    assert.ok(!(await query("substo",ask)).includes(entry));
+    assert.ok(!(await query("estio","Library search")).includes(entry));
+    await topic.fill(ask);
+    await check.click();
+    await result.getByText(entry,{exact:true}).waitFor();
+    assert.equal(await result.locator("pre").textContent(),current);
+  }
+  delete process.env.DEARBUILD_OWNER_PRODUCT_RULES_ENABLED;
+  assert.ok((await query("estio",ask)).includes(corrected));
   await page.getByRole("button",{name:"Revoke key"}).click();
   await page.getByText(/Key revoked/).waitFor();
   assert.equal((await state()).expires,null);
@@ -210,6 +249,7 @@ test("owner pairs the read-only T3 context tool on a phone, checks both editions
   assert.equal(await check.count(),0);
   assert.equal((await grant({kind:"preview",revision:live.revision,input})).status,409);
   await assert.rejects(query("estio","Invoice exports"));
+  await assert.rejects(query("estio",ask));
   const newKey="dbctx_"+randomUUID().replaceAll("-","").repeat(2);
   const fresh=await state();
   assert.equal((await grant({kind:"enable",revision:fresh.revision,digest:createHash("sha256").update(newKey).digest("hex")})).status,200);

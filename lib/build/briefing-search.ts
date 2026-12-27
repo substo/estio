@@ -20,11 +20,9 @@ const linkBudget = 256;
 const review = { status: "review", reason: "identity" } as const;
 const unknown = { status: "unknown", reason: "no-match" } as const;
 
-// Count indexed positions before fetching private text. Pack complete journals
-// into bounded reads in the same snapshot. Never rank an incomplete set.
-async function guidance(tx: Tx, projectId: string, app: Edition, candidates: Map<string, Candidate>, docs: Document[]) {
-  const ids = [...candidates.keys()];
-  const shared = ids.filter(id => candidates.get(id)!.subject.app === "both");
+// Count indexed positions before fetching private text. Preview and approval
+// reserve space for all three events before the first write.
+async function historySizes(tx: Tx, projectId: string, app: Edition, ids: string[], shared: string[], additional = 0) {
   type Size = Pick<BuildMemoryEvent, "subjectId" | "app"> & { size: number };
   const sizes = await tx.$queryRaw<Size[]>`
     WITH targets AS (
@@ -39,7 +37,26 @@ async function guidance(tx: Tx, projectId: string, app: Edition, candidates: Map
     )
     SELECT id AS "subjectId", app, count(*)::int AS size FROM batch
     GROUP BY id, app ORDER BY id, app`;
-  if (sizes.some(s => s.size > maxEvents) || sizes.reduce((n, s) => n + s.size, 0) > eventBudget) return false;
+  if (sizes.some(s => s.size > maxEvents) || sizes.reduce((n, s) => n + s.size, additional) > eventBudget) return;
+  return sizes;
+}
+
+export async function canAppendRule(tx: Tx, projectId: string, app: Edition) {
+  const rows = await tx.$queryRaw<{id:string; scope:string}[]>`
+    SELECT id, spec->>'app' AS scope FROM "BuildNode"
+    WHERE "projectId" = ${projectId} AND spec->>'app' IN (${app}, 'both') AND spec ? 'productIdentity'
+    LIMIT ${maxCandidates + 1}`;
+  if (rows.length > maxCandidates) return false;
+  return !!await historySizes(tx, projectId, app, rows.map(row=>row.id),
+    rows.filter(row=>row.scope==="both").map(row=>row.id), 3);
+}
+
+// Pack complete journals into bounded reads in the same snapshot. Never rank an incomplete set.
+async function guidance(tx: Tx, projectId: string, app: Edition, candidates: Map<string, Candidate>, docs: Document[]) {
+  const ids = [...candidates.keys()];
+  const shared = ids.filter(id => candidates.get(id)!.subject.app === "both");
+  const sizes = await historySizes(tx, projectId, app, ids, shared);
+  if (!sizes) return false;
   for (let start = 0; start < sizes.length;) {
     let end = start, count = 0;
     while (end < sizes.length && count + sizes[end].size <= batchSize) {

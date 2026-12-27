@@ -90,7 +90,7 @@ export function ProductRuleEditor({product,app,previous,onRecorded,fromPlan}:{
     actions={receipt ? <FormButton onClick={()=>toggle(false)}>Done</FormButton> :
       review ? <>
         {!checking && <FormButton disabled={busy} onClick={()=>setReview(undefined)}>Edit</FormButton>}
-        <FormButton variant="primary" disabled={busy} onClick={()=>void send({
+        <FormButton variant="primary" disabled={busy || (!checking && review.impact.entry==="history-limit")} onClick={()=>void send({
           action:checking?"check-rule":"approve-rule",draft:review.draft,version:review.version
         })}>{checking ? "Check receipt" : previous ? "Approve correction" : "Approve "+noun}</FormButton>
       </> : <FormButton variant="primary" disabled={busy || !text.trim() || !reason.trim() || !changed}
@@ -114,7 +114,7 @@ export function ProductRuleEditor({product,app,previous,onRecorded,fromPlan}:{
           {review.impact.entry==="included"
             ? <p>This {noun} fits the current briefing for {scopeName[app]}. Ask AI checks again on each new request.</p>
             : review.impact.entry==="history-limit"
-              ? <p role="alert">This approval would exceed the history limit. Ask AI could no longer read guidance for this product and edition.</p>
+              ? <p role="alert">Approval is paused at the history limit. This protects existing guidance for {scopeName[app]}. Your draft is still here.</p>
               : <p role="alert">Ask AI would leave this {noun} out. Check for private details, instructions or long text before approval.</p>}
           {review.impact.otherOmissions>0 && <p role="alert">Other rules missing from this preview · {review.impact.otherOmissions}</p>}
           {(review.impact.entry==="withheld" || review.impact.otherOmissions>0) &&
