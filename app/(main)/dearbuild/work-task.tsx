@@ -41,22 +41,25 @@ export function WorkTask({id, app}: {id:string; app:"estio"|"substo"}) {
     return ()=>controller.abort();
   },[read,id,app,attempt]);
   if (!read) return null;
-  if (detail === undefined) return <p role="status">Loading task history…</p>;
-  const refresh = <button className="text-form-accent underline" type="button"
-    onClick={()=>{setDetail(undefined);retry(n=>n+1);}}>Refresh task history</button>;
-  if (!detail) return <div role="alert">Couldn’t load task history. {refresh}</div>;
+  const steps = detail?.turns.flatMap(t=>t.workflow ? [{turn:t,w:t.workflow}] : []) ?? [];
+  // Keep the same button mounted while hiding all stale detail during a read.
+  const header = <div className="flex flex-wrap justify-between gap-2 text-form-muted">
+    {detail ? <span>{app==="estio"?"Estio":"Substo"} · {steps[0].w.options.mode==="auto"?"Autonomous":"Review plan"}</span>
+      : detail===undefined ? <p role="status">Loading task history…</p> : <p role="alert">Couldn’t load task history.</p>}
+    {(detail!==undefined || attempt>0) && <button className="text-form-accent underline" type="button"
+      aria-disabled={detail===undefined} onClick={()=>{
+        if(detail!==undefined){setDetail(undefined);retry(n=>n+1);}
+      }}>Refresh task history</button>}
+  </div>;
+  if (!detail) return <section>{header}</section>;
 
   const {turns,publication} = detail;
-  const steps = turns.flatMap(t=>t.workflow ? [{turn:t,w:t.workflow}] : []);
   const last = steps[steps.length-1].w;
   const implementation = steps.findLast(s=>s.w.stage==="implement" && s.turn.status==="answered" && s.w.result?.ok);
   const pushed = completedPush(turns);
   const checks = steps.filter(s=>s.w.stage==="verify");
   return <section aria-label="Task history" className="space-y-3">
-    <div className="flex flex-wrap justify-between gap-2 text-form-muted">
-      <span>{app==="estio"?"Estio":"Substo"} · {steps[0].w.options.mode==="auto"?"Autonomous":"Review plan"}</span>
-      {refresh}
-    </div>
+    {header}
     <div className="space-y-2 rounded-xl bg-form-soft p-3">
       <h3 className="font-semibold">{implementation ? "Last reported change" : "Original request"}</h3>
       <p className="whitespace-pre-wrap">{implementation?.w.result?.what ?? turns[0].question}</p>
