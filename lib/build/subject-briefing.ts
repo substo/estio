@@ -234,10 +234,12 @@ export async function readContextRules(tx:Tx,app:"estio"|"substo",question:strin
   // An identified feature can have no signed decisions yet. Keep its area for project guidance.
   const memory=await searchContextRules(tx,{app,question},target=>briefing(tx,"estio-pilot",target,true));
   if(!("subject" in memory) || !memory.subject)
-    return {promptBlock:"No confirmed subject match. Check approved rules before changing behavior. Match status: "+memory.status+"."};
+    return {studio:false,rules:{promptBlock:"No confirmed subject match. Check approved rules before changing behavior. Match status: "+memory.status+"."}};
   const {projectAgentBriefing}=await import("./agent-briefing");
   const {openWork}=await import("./briefing-work");
   const result=projectAgentBriefing({...memory,openWork:await openWork(tx,"estio-pilot",memory.subject),
     release:{status:"unknown"}},false);
-  return {...result,studio:memory.subject.primaryArea==="Studio"};
+  // checkedBriefing compares the complete evidence object to the prompt.
+  // Presentation metadata must stay outside that object.
+  return {rules:result,studio:memory.subject.primaryArea==="Studio"};
 }

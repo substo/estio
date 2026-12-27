@@ -1,5 +1,23 @@
 # DearBuild owner verification · 26 December 2026
 
+## Owner decisions through the project reader · 27 December 2026
+
+On the signed-in phone layout of `e91edc449`, **Settings → Pilot permissions** showed **Write product decisions and goals** off. **Product → Estio → Import video** showed no accepted guidance and no editor. The owner rule switch was absent from the canonical deployment configuration. Library saves remained off.
+
+The [local owner journey](../../app/%28main%29/dearbuild/project-context.browser.test.ts) used two phone sessions and one connected test reader. The owner approved a synthetic decision in Estio and corrected it in a fresh session. The question “Improve how we add videos” returned the correction after approval. During review, it still returned the earlier decision. The Work preview matched the reader. Substo and Library search excluded the Estio decision. Switching off new writes preserved existing guidance. Revoking the test reader stopped its next lookup.
+
+The [history test](../../app/%28main%29/dearbuild/owner-product-rules.browser.test.ts) initially accepted an approval at 510 events. That produced 513 events in a journal limited to 512. The updated editor and handler prevented that approval. At 4,093 applicable events, two separate reviews fit. The first approval filled the edition. The second failed without writing. The first receipt remained readable. The 24 Substo events stayed outside the Estio count.
+
+## Signed Library comparison in T3 · 27 December 2026
+
+The browser and database checks both lost a valid signed difference after Studio navigation was added. The project reader included an extra field in the evidence object. The comparison correctly rejected a mismatch with the original prompt. The reader now carries navigation separately. The comparison still checks the entire evidence object.
+
+The [phone test](../../app/%28main%29/dearbuild/project-context-sample.browser.test.ts) displayed one Studio preference and a conflicting result for the approved decision. The [T3 reader check](../../lib/build/library-check.db.test.ts) returned the same difference with the open plan. Switching editions removed the result. A simulated rollback kept the decision and removed the sampled result. Both checks used temporary issuers and a private database. Production still requires independent measurement.
+
+## Signed-in Library draft fix on e91edc449 · 27 December 2026
+
+The keeper accepted blue build `3AuU49a3xdI0_jipMLaue`. At 390 px, I chose Library search revision 1 and prepared a review plan. I browsed Companies and returned Home. The text and Library search context stayed intact. At 1280 px, **Return to Library draft** restored focus to the same question. After I removed the feature and browsed Deals, the draft still had no feature. Both layouts fit. I cleared the draft without submitting a plan or saving a comment.
+
 ## Signed-in Work and T3 guidance on 248e432e7 · 27 December 2026
 
 The keeper accepted green build `QAkaT2Aift7lrbRdX-EZF`. On the phone layout, **Home → Needs you → Plan unconfirmed → Review delivery in Work** opened the original Home shortcut task. **Link published replacement** became available after the status check. The confirmation showed `a2b2652f4` and required a selection. I used **Cancel**. Returning to Work restored keyboard focus. No live task was linked or settled.

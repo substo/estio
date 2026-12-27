@@ -84,9 +84,9 @@ export async function manageContext(command:ContextCommand, actor:BuildAdmin, re
 async function buildContext(tx:Prisma.TransactionClient,who:Awaited<ReturnType<typeof contextOwner>>,
   input:Extract<ContextCommand,{kind:"preview"}>["input"]){
   const {app,topic}=input;
-  const rules=await readContextRules(tx,app,topic);
+  const {rules,studio}=await readContextRules(tx,app,topic);
   const sources=await readRecall(tx,who,app);
-  const navigation=(("studio" in rules && rules.studio) || /\bstudio\b/i.test(topic)) ? studioNavigationGuidance+"\n" : "";
+  const navigation=(studio || /\bstudio\b/i.test(topic)) ? studioNavigationGuidance+"\n" : "";
   const history=knowledgeBrief(sources,app,topic,"",null,4300-navigation.length,(id,pages,screens)=>outcomePaths(project,app,id,pages,screens),await publishedTasks(tx,who,app),"topic");
   let guidance=rules.promptBlock;
   if("subject" in rules) {
