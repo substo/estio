@@ -1,5 +1,18 @@
 # DearBuild owner verification · 26 December 2026
 
+## Current map and older worker inventory · 28 December 2026
+
+On live build `REq3u0bicj0dLTlvOib3z`, Settings showed an inventory from 21 November. Library tools stayed off.
+In **Product → App architecture → Import video**, the 390 px and 1280 px views showed the source path.
+I checked each link against release `77d22007d`. The form sends the request on line 45.
+The API imports the service on line 7. The service reads `studio.studio_records` on line 20.
+This confirms the static path only. No import or live save ran.
+
+The local candidate exposes that same chart under **Settings → Project**. The saved worker inventory has its own disclosure.
+At 390 px and 1440 px, keyboard checks opened and closed the chart, changed edition and read the map again.
+The confirmed record count followed the edition. The old worker revision stayed out of the chart.
+These checks used synthetic data. The Settings shortcut still needs a signed-in production check.
+
 ## Autonomous task recovery · 28 December 2026
 
 On the signed-in phone layout of `77d22007d`, **Work → product chooser → Task history** showed five steps.

@@ -385,6 +385,10 @@ export function OwnerLookupView({ initial, pageFeatures, atlas, libraryLinks, pi
             {view === "home" && <div ref={setAttentionHost} className="empty:hidden" />}
             {workView && <OwnerPanels key={workView==="playbook" || workView==="home" ? ruleVersion : 0}
               view={workView} app={app} reviewDifference={checkDifference} tools={{
+              inventory: view==="settings" && mapReady && <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-sm">
+                <span>{listed.length} confirmed {listed.length===1?"record":"records"}</span>
+                <ArchitectureView key={app ?? "all"} app={app} products={products}/>
+              </div>,
               source: rule => <PlaybookSource rule={rule} products={products} refresh={refresh} />,
               history: !!catalog.savedComments, filing: !!catalog.savedComments && !!catalog.commentFiling,
               delivery: !!catalog.savedComments && !!catalog.commentRouting, review: !!catalog.savedComments && !!review,

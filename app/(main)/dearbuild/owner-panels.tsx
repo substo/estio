@@ -20,6 +20,7 @@ const editions = { estio: "Estio", substo: "Substo", both: "Both editions" };
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
 type PilotTools = {
+  inventory?: ReactNode;
   source?: (rule: PlaybookRule) => ReactNode;
   history: boolean; filing: boolean; delivery: boolean; review: boolean; guidance: boolean; comparison: boolean; productRules?: boolean; pageFeatures?: boolean;
 };
@@ -368,7 +369,7 @@ function reading(value: string | null | undefined, maxAge: number, labels: [stri
 }
 
 function Settings({ data, tools }: { data: Extract<OwnerPanel, { view: "settings" }>; tools?: PilotTools }) {
-  const { project, permissions, inventory, worker } = data;
+  const { project, permissions } = data;
   return <div className="grid items-start gap-3 md:grid-cols-2">
     <Tile title="Project" icon={GitBranch}>
       <dl className="divide-y divide-form-line text-sm">
@@ -377,6 +378,7 @@ function Settings({ data, tools }: { data: Extract<OwnerPanel, { view: "settings
         <Field name="Project editions">{project.editions.map(app => editions[app]).join(", ")}</Field>
         <Field name="Repository">{project.repositories.length ? project.repositories.join(", ") : "No repository recorded"}</Field>
       </dl>
+      {tools?.inventory}
       <details className="mt-2 text-sm">
         <summary className="cursor-pointer py-2 font-medium">Independent projects</summary>
         <p>Use the private DearBuild Projects window on the enrolled Mac. Each project has its own access and data.</p>
@@ -386,27 +388,6 @@ function Settings({ data, tools }: { data: Extract<OwnerPanel, { view: "settings
           <li>Activate connections. Choose Save profile and check access.</li>
         </ol>
       </details>
-    </Tile>
-    <Tile title="Worker and inventory" icon={Database}>
-      <dl className="divide-y divide-form-line text-sm">
-        <Field name="Mac worker contact">{reading(worker.lastSeenAt, heartbeatMaxAge, ["Recent", "Old"])}</Field>
-        {worker.lastSeenAt && <Field name="Last contact"><Timestamp value={worker.lastSeenAt} /></Field>}
-        <Field name="Saved inventory">{reading(inventory?.scannedAt, inventoryMaxAge, ["Recent", "Old"])}</Field>
-        {inventory && <>
-          <Field name="Last saved update"><Timestamp value={inventory.scannedAt} /></Field>
-          <Field name="Inventory revision"><code title={inventory.head}>{inventory.head.slice(0, 12)}</code></Field>
-        </>}
-      </dl>
-      <p className="mt-3 text-xs text-form-muted">A recent contact only confirms a saved heartbeat.</p>
-    </Tile>
-    <Tile title="Execution queue" icon={ListChecks}>
-      <dl className="divide-y divide-form-line text-sm">
-        <Field name="Saved queue switch">{queueStatus[data.queue]}</Field>
-        <Field name="Worker claims in lookup mode">{savedSwitch[permissions.execution]}</Field>
-        <Field name="Saved daily review">{savedSwitch[data.dailyReview]}</Field>
-        <Field name="Saved Autopilot">{savedSwitch[data.autopilot]}</Field>
-      </dl>
-      <p className="mt-3 text-xs text-form-muted">Daily review and Autopilot cannot run in lookup mode.</p>
     </Tile>
     <Tile title="Pilot permissions" icon={LockKeyhole} theme="bg-form-tile-blue text-form-accent">
       <dl className="divide-y divide-form-line text-sm">
@@ -429,6 +410,40 @@ function Settings({ data, tools }: { data: Extract<OwnerPanel, { view: "settings
         <Field name="Propose and review guidance">{tools?.guidance ? "Available" : "Off"}</Field>
       </dl>
       <p className="mt-3 text-xs text-form-muted">These tools depend on your current workspace. Each action checks access again.</p>
+    </Tile>
+    <details className={disclosure+" md:col-span-2"}>
+      <summary className={summary}>
+        <span className="font-medium">Build worker and queue</span>
+        <DisclosureArrow />
+      </summary>
+      <WorkerDetails data={data} />
+    </details>
+  </div>;
+}
+
+function WorkerDetails({ data }: { data: Extract<OwnerPanel, { view: "settings" }> }) {
+  const { inventory, worker, permissions } = data;
+  return <div className="grid items-start gap-3 p-3 pt-0 md:grid-cols-2">
+    <Tile title="Worker and inventory" icon={Database}>
+      <dl className="divide-y divide-form-line text-sm">
+        <Field name="Mac worker contact">{reading(worker.lastSeenAt, heartbeatMaxAge, ["Recent", "Old"])}</Field>
+        {worker.lastSeenAt && <Field name="Last contact"><Timestamp value={worker.lastSeenAt} /></Field>}
+        <Field name="Saved inventory">{reading(inventory?.scannedAt, inventoryMaxAge, ["Recent", "Old"])}</Field>
+        {inventory && <>
+          <Field name="Last saved update"><Timestamp value={inventory.scannedAt} /></Field>
+          <Field name="Inventory revision"><code title={inventory.head}>{inventory.head.slice(0, 12)}</code></Field>
+        </>}
+      </dl>
+      <p className="mt-3 text-xs text-form-muted">This worker does not run Ask AI or supply the App architecture map.</p>
+    </Tile>
+    <Tile title="Execution queue" icon={ListChecks}>
+      <dl className="divide-y divide-form-line text-sm">
+        <Field name="Saved queue switch">{queueStatus[data.queue]}</Field>
+        <Field name="Worker claims in lookup mode">{savedSwitch[permissions.execution]}</Field>
+        <Field name="Saved daily review">{savedSwitch[data.dailyReview]}</Field>
+        <Field name="Saved Autopilot">{savedSwitch[data.autopilot]}</Field>
+      </dl>
+      <p className="mt-3 text-xs text-form-muted">Daily review and Autopilot cannot run in lookup mode.</p>
     </Tile>
   </div>;
 }

@@ -140,11 +140,19 @@ test("owner panels fit phone and desktop, disclose details by keyboard, and clos
     await page.getByText("Read approved guidance.", { exact: true }).filter({ visible: true }).waitFor();
 
     await page.getByRole("button", { name: "Settings", exact: true }).press("Enter");
+    const worker = page.locator("summary").filter({hasText:"Build worker and queue"});
+    await worker.waitFor();
+    assert.equal(await page.getByText("Saved inventory",{exact:true}).isVisible(),false);
+    await worker.press("Enter");
+    await page.getByText(/This worker does not run Ask AI/).waitFor();
     await page.getByRole("heading", { name: "Execution queue", exact: true }).waitFor();
     const execution = page.getByRole("region", { name: "Execution queue" });
     assert.match(await execution.innerText(), /Saved queue switch\s+Enabled/);
     assert.match(await execution.innerText(), /Worker claims in lookup mode\s+Off/);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+    await worker.press("Enter");
+    assert.equal(await execution.isVisible(),false);
+    assert.ok(await worker.evaluate(node=>document.activeElement===node));
 
     await page.getByRole("combobox", { name: "Edition", exact: true }).selectOption("substo");
     await page.getByText("Current selection", { exact: true }).waitFor();

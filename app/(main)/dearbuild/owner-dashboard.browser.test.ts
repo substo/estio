@@ -77,7 +77,7 @@ async function dashboard(t: TestContext, width: number, items = products, histor
               assert.equal(view, "settings");
               if (!routing) return route.fulfill({ status: 404 });
               return route.fulfill({ json: { ...base, view:"settings", queue:"paused", dailyReview:"off", autopilot:"off",
-                worker:{lastSeenAt:null}, inventory:null,
+                worker:{lastSeenAt:null}, inventory:source?{scannedAt:"2020-01-01T00:00:00.000Z",head:"b".repeat(40)}:null,
                 project:{ name:"Estio", editions:["estio","substo"], repositories:[] },
                 permissions:{role:"owner", execution:"off", externalReports:"off", reviewCapture:"off",
                   workflowActions:"off", pilotSetup:"available"} } satisfies OwnerPanel });
@@ -254,6 +254,41 @@ test("an empty dashboard keeps setup available without an empty search form", as
   assert.equal(await page.getByRole("searchbox").count(), 0);
   await page.getByRole("region", { name: "Product guidance" }).getByRole("button", { name: "Set up pilot" }).waitFor();
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+});
+
+for(const width of [390,1440]) test("Settings opens the current source map independently of the saved worker inventory at "+width,async t=>{
+  let reads=0;
+  const graph=architecture.parse({version:1,app:null,digest:"c".repeat(64),
+    entries:[{id:"pilot-20261220-example",app:"both",area:"Studio",name:"Example",files:["app/source/page.tsx"]}],
+    nodes:[{file:"app/source/page.tsx",layer:"Screen",partial:false,edges:[]}]});
+  const {page}=await dashboard(t,width,products,true,false,true,async()=>({json:++reads===1?graph:scopeArchitecture(graph,"estio")}));
+  await button(page,"Settings").press("Enter");
+  const project=page.getByRole("region",{name:"Project",exact:true});
+  await project.waitFor();
+  assert.match(await project.innerText(),/5 confirmed records/);
+  const saved=page.locator("summary").filter({hasText:"Build worker and queue"});
+  await saved.press("Enter");
+  const previous=page.getByRole("region",{name:"Worker and inventory"});
+  assert.match(await previous.innerText(),/Saved inventory\s+Old/);
+  assert.match(await previous.innerText(),/bbbbbbbbbbbb/);
+  await saved.press("Enter");
+  assert.equal(reads,0);
+  const trigger=project.getByRole("button",{name:"App architecture"});
+  const dialog=page.getByRole("dialog",{name:"App architecture"});
+  for(const count of [1,2]){
+    await trigger.press("Enter");
+    await dialog.getByText(/Build scan cccccccc/).waitFor();
+    assert.doesNotMatch(await dialog.innerText(),/bbbbbbbbbbbb/);
+    assert.equal(reads,count);
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({state:"hidden"});
+    await page.waitForFunction(()=>document.activeElement?.textContent?.trim()==="App architecture");
+    if(count===1){
+      await edition(page).selectOption("estio");
+      await project.getByText(/3 confirmed records/).waitFor();
+    }
+  }
 });
 
 test("Lookup routing checks historical delivery without starting work", async t=>{
