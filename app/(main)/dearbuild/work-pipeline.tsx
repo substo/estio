@@ -4,7 +4,7 @@ import {Columns3,List,Search} from "lucide-react";
 import {WorkTask} from "./work-task";
 
 const lanes={attention:"Needs you",progress:"In progress",blockers:"Blocked",results:"Done"};
-const knowledgeLabels={outcomes:"With outcomes",summary:"Summary only",waiting:"Waiting for updates",failed:"Analysis failed"};
+const knowledgeLabels={outcomes:"With outcomes",outside:"Outside edition",summary:"Summary only",waiting:"Waiting for updates",failed:"Analysis failed"};
 export type WorkRow={
   id:string; title:string; at:string; lane:keyof typeof lanes; status:string;
   settledKnowledge?:keyof typeof knowledgeLabels;

@@ -47,6 +47,9 @@ const coverage=[
 
 for(const width of [390,1440]) test("Product links Work to the latest cross-thread outcome and verified source paths at "+width,async t=>{
   let graphs=0,deny=false,revision=randomUUID();
+  const projectEdition=width===390?"substo":"estio";
+  const project={...settled("Project receipts"),app:"project",knowledge:{...thread.knowledge,
+    outcomes:[{...outcome,topic:"Regional receipts",summary:"Show the edition receipt in this account.",edition:projectEdition}]}};
   const toggles:boolean[]=[];
   const {page}=await open(t,{width,ownerDashboard:true,network:async route=>{
     const url=new URL(route.request().url());
@@ -59,7 +62,7 @@ for(const width of [390,1440]) test("Product links Work to the latest cross-thre
         graphs++;
         return route.fulfill(deny ? {status:403} : {json:graph});
       }
-      const panel={mode:"lookup-only",app:null,view,attention:group,blockers:group};
+      const panel={mode:"lookup-only",app:url.searchParams.get("app"),view,attention:group,blockers:group};
       return route.fulfill({json:view==="work" ? {...panel,progress:group,results:group} : panel});
     }
     assert.equal(url.pathname,"/api/build/owner-chat");
@@ -78,8 +81,11 @@ for(const width of [390,1440]) test("Product links Work to the latest cross-thre
         return route.fulfill({json:{revision,pending:false,checked:update,result:"verified",items:[],apps:[],backfill}});
       }
       case "tracked":
-        if(input.command.kind==="list") return route.fulfill({json:coverage});
+        if(input.command.kind==="list") return route.fulfill({json:[...coverage,project]});
         assert.equal(input.command.kind,"recall");
+        if(input.command.app===projectEdition) return route.fulfill({json:[
+          {...base,threadId:project.threadId,title:project.snapshot.title,app:"project",outcomes:project.knowledge.outcomes},
+        ]});
         return route.fulfill({json:[
           base, earlier,
           {...base,threadId:randomUUID(),outcomes:[{...outcome,topic:"Unrelated same title"}]},
@@ -93,17 +99,34 @@ for(const width of [390,1440]) test("Product links Work to the latest cross-thre
   await press("Work");
   await page.getByText("Settled thread history",{exact:true}).press("Enter");
   await page.getByText(/This uses model allowance/).waitFor();
-  await page.getByText("Feature outcomes in 2 of 7 settled T3 threads").waitFor();
+  await page.getByText("Feature outcomes in 2 of 8 settled T3 threads").waitFor({timeout:3000});
   const source=page.getByRole("combobox",{name:"Work source"});
   const tasks=page.getByRole("region",{name:"Active tasks"});
   const titles=()=>tasks.locator("li > button").allInnerTexts();
   await source.selectOption({label:"With outcomes (2)"});
   assert.equal((await titles()).length,2);
+  assert.doesNotMatch((await titles()).join(" "),/Sampled conversation/);
+  await source.selectOption({label:"Outside edition (1)"});
   assert.match((await titles()).join(" "),/Partial evidence/);
   await press(/Sampled conversation/);
   await page.getByText(/Work only · This thread is limited to Substo/).waitFor({timeout:3000});
-  assert.equal(await page.getByRole("button",{name:"View outcomes in Product"}).count(),0);
+  assert.equal(await page.getByRole("button",{name:/^View .*Product$/}).count(),0);
   await press(/Back to Work/);
+  const edition=page.getByRole("combobox",{name:"Edition",exact:true});
+  await edition.selectOption(projectEdition==="estio"?"substo":"estio");
+  await press(/Project receipts/);
+  await page.getByText("Outside the selected edition.").waitFor({timeout:3000});
+  assert.equal(await page.getByRole("button",{name:"View outcomes in Product"}).count(),0);
+  await fits();
+  await press(projectEdition==="estio"?"View in Estio Product":"View in Substo Product");
+  await section.getByText("Show the edition receipt in this account.").waitFor({timeout:4000});
+  assert.equal(await edition.inputValue(),projectEdition);
+  await press("Work");
+  await source.selectOption("outcomes");
+  await press(/Project receipts/);
+  await page.getByRole("button",{name:"View outcomes in Product"}).waitFor({timeout:3000});
+  await press(/Back to Work/);
+  await edition.selectOption({label:"All editions"});
   await press("Board");
   await source.selectOption({label:"Summary only (1)"});
   assert.match((await titles()).join(" "),/Short conversation/);
@@ -115,7 +138,7 @@ for(const width of [390,1440]) test("Product links Work to the latest cross-thre
   const workQuery=page.getByRole("searchbox",{name:"Find a thread"});
   await workQuery.fill("Sampled conversation");
   await page.getByText("No matching work.").waitFor();
-  await source.selectOption({label:"All settled (7)"});
+  await source.selectOption({label:"All settled (8)"});
   assert.equal((await titles()).length,1);
   await workQuery.fill("");
   await source.selectOption({label:"Waiting for updates (3)"});
@@ -131,6 +154,7 @@ for(const width of [390,1440]) test("Product links Work to the latest cross-thre
   await source.selectOption({label:"All sources"});
   await fits();
   assert.deepEqual(toggles,[]);
+  await page.getByText("Settled thread history",{exact:true}).press("Enter");
   await press("Analyze settled threads");
   await page.getByText("First scan · 20 project entries checked",{exact:true}).waitFor();
   await page.getByText("History · 2 linked threads",{exact:true}).waitFor();

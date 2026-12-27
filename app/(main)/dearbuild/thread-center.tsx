@@ -1,5 +1,6 @@
 "use client";
 import {ProjectContext} from "./project-context";
+import {outcomeView} from "./thread-knowledge";
 import type {ReactNode} from "react";
 import type {WorkRow} from "./work-pipeline";
 import {OwnerPanels} from "./owner-panels";
@@ -172,11 +173,12 @@ export function ThreadCenter({savedOnly,edition,tracked,busy,tasks,toolbar,detai
     const newer=!!(item&&s&&Date.parse(item.updated)>Date.parse(s.updated));
     const k=row.knowledge;
     const ready=!newer && !row.requested && !row.analysis && matchesCompletedRun(s,k);
+    const available=k?.outcomes?.filter(o=>outcomeView(row,o,edition)==="here").length??0;
     const settledKnowledge=!settled?undefined:row.analysis==="failed"?"failed":!ready?"waiting":
-      k?.outcomes?.length?"outcomes":"summary";
+      available?"outcomes":k?.outcomes?.length?"outside":"summary";
     if(settledKnowledge) settledCount++;
     if(settledKnowledge==="outcomes") withOutcomes++;
-    const findings=k?.outcomes?.length ? k.outcomes.length+(k.outcomes.length===1?" outcome":" outcomes") :
+    const findings=available ? available+(available===1?" outcome":" outcomes") : k?.outcomes?.length?"Outside edition":
       k?.decisions.length ? k.decisions.length+(k.decisions.length===1?" decision":" decisions") : "Summary only";
     const summary=row.analysis==="queued"?"Analyzing":row.analysis==="failed"?"Check analysis":
       ready?findings+(k?.partial?" · Partial evidence":""):finished?"Analysis pending":undefined;
@@ -217,7 +219,7 @@ export function ThreadCenter({savedOnly,edition,tracked,busy,tasks,toolbar,detai
         </div>
         {settledCount>0 && <div className="space-y-1 border-t border-form-line pt-2">
           <p className="font-medium">Feature outcomes in {withOutcomes} of {settledCount} settled T3 {settledCount===1?"thread":"threads"}</p>
-          <p>These totals include all settled T3 threads in this edition view, even those linked before the scan. Use the source filter to see each group.</p>
+          <p>Counts include threads linked before the scan. Only outcomes that match the thread and edition count. Use the source filter to see each group.</p>
         </div>}
         <p>DearBuild links eligible settled conversations you started in T3. It skips pinned threads, subagents and tasks already in DearBuild.</p>
         {data.backfill.complete && data.backfill.enabled && <p>The Mac keeps checking for changes. The first scan count stays fixed.</p>}

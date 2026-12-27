@@ -1,5 +1,18 @@
 # DearBuild owner verification · 26 December 2026
 
+## Settled outcomes by edition · local check on 28 December
+
+Open **Work → All sources → Outside edition**. Open a shared project thread that reports an outcome for the other edition.
+Select **View in Estio Product** or **View in Substo Product**. The dashboard switches to that edition and opens the source's outcomes.
+If a private thread reports an outcome for the opposite edition, the item stays in Work. No link can change its scope.
+
+**With outcomes** counts each settled thread once if any current outcome matches the thread and selected edition.
+The row counts only matching outcomes. The total includes settled threads linked before the first scan.
+These counts measure edition matches. They cannot establish that the agent used the evidence or that a reported change shipped.
+
+The [owner browser test](../../app/%28main%29/dearbuild/feature-outcomes.browser.test.ts) uses synthetic sources at 390 and 1440 pixels.
+It checks both switch directions, mixed outcomes, conflicting private scopes, source history and the current replacement.
+
 ## Current map and older worker inventory · 28 December 2026
 
 On live build `REq3u0bicj0dLTlvOib3z`, Settings showed an inventory from 21 November. Library tools stayed off.

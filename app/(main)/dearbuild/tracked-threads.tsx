@@ -10,7 +10,7 @@ import {ThreadCenter} from "./thread-center";
 import { useBuildRequests } from "./access-boundary";
 
 type Edition="estio"|"substo";
-type Props={savedOnly:boolean;findKnowledge?:(text:string,threadId:string)=>void;rows:WorkRow[];toolbar:ReactNode;resume:(id:string,summary:{title:string;app:Edition;updated:string})=>void;onSync:()=>void;app?:Edition; draftBusy:boolean; prepare:(app:Edition,goal:string)=>void};
+type Props={savedOnly:boolean;findKnowledge?: (text:string,threadId:string,edition?:Edition)=>void;rows:WorkRow[];toolbar:ReactNode;resume:(id:string,summary:{title:string;app:Edition;updated:string})=>void;onSync:()=>void;app?:Edition; draftBusy:boolean; prepare:(app:Edition,goal:string)=>void};
 const button="rounded-full bg-form-soft px-3 py-2 text-sm font-medium disabled:opacity-50";
 const field="min-w-0 rounded-xl bg-form-soft px-3 py-2 text-sm";
 const outcomes={open:"Open",blocked:"Blocked",review:"Review",done:"Done"};
@@ -158,7 +158,7 @@ function ExternalTask({findKnowledge,item,read,busy,draftBusy,prepare,app,newer}
           {(s.context.estio || s.context.substo) && " Earlier results from this run may be included."}</p>}
       </> : <p>Use Check T3 status to look for a context read.</p>}
     </details>}
-    <ThreadKnowledge findKnowledge={findKnowledge} item={item} newer={newer} busy={busy||!!checking||!!editing}
+    <ThreadKnowledge edition={app} findKnowledge={findKnowledge} item={item} newer={newer} busy={busy||!!checking||!!editing}
       retry={()=>void read({kind:"analyze",threadId,revision})}/>
     {s && <>
       <h3 className="pt-4 font-semibold">Task status</h3>

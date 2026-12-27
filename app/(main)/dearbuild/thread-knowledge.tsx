@@ -1,15 +1,26 @@
 "use client";
 import type {TrackedThread} from "@/lib/build/tracked-threads";
+import type {ExtractedOutcome} from "@/lib/build/thread-knowledge";
 
-export function ThreadKnowledge({item,busy,retry,newer,findKnowledge}:{findKnowledge?:(text:string,threadId:string)=>void;item:TrackedThread;busy:boolean;retry:()=>void;newer:boolean}){
+type Edition="estio"|"substo";
+// Changing the view can reveal a project outcome in its own edition.
+// It cannot widen the original scope of a private thread.
+export function outcomeView(item:TrackedThread, outcome:ExtractedOutcome, edition?:Edition) {
+  const app=outcome.edition;
+  if(app==="both" || app==="unknown") return "here";
+  if(item.app!=="project" && item.app!==app) return "conflict";
+  return edition && edition!==app ? app : "here";
+}
+
+export function ThreadKnowledge({item,busy,retry,newer,findKnowledge,edition}:{edition?:Edition;findKnowledge?:(text:string,threadId:string,edition?:Edition)=>void;item:TrackedThread;busy:boolean;retry:()=>void;newer:boolean}){
   const {knowledge:k,snapshot:s}=item;
   const live=s && (s.pending || s.waiting || s.background || s.status!=="completed");
   const stale=!!k && (!s || k.runs!==s.runs || newer || Date.parse(s.updated)<Date.parse(k.updated));
   const processing=item.analysis==="queued" && item.requested && Date.now()-Date.parse(item.requested)<180000;
   const failed=item.analysis==="failed" || (item.analysis==="queued" && !processing);
   const outcomes=k?.outcomes ?? [];
-  const outsideEdition=(o:typeof outcomes[number])=>item.app!=="project" &&
-    (o.edition==="estio" || o.edition==="substo") && o.edition!==item.app;
+  const views=outcomes.map(o=>outcomeView(item,o,edition));
+  const destination=views.includes("here")?"here":views.find(view=>view!=="conflict");
   const card="min-w-0 space-y-3 rounded-2xl border border-form-line p-4";
   return <section aria-label="Thread knowledge" className="space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-form-muted" role="status">
@@ -35,14 +46,19 @@ export function ThreadKnowledge({item,busy,retry,newer,findKnowledge}:{findKnowl
             <h4 className="font-semibold">{o.topic}</h4>
             <p className="leading-relaxed">{o.summary}</p>
             <p className="text-xs text-form-muted">Reported · {o.status} · Message #{o.position}</p>
-            {outsideEdition(o) && <p className="text-xs font-medium text-form-notice">
+            {views[i]==="conflict" && <p className="text-xs font-medium text-form-notice">
               Work only · This thread is limited to {item.app==="estio"?"Estio":"Substo"}.
+            </p>}
+            {(views[i]==="estio" || views[i]==="substo") && <p className="text-xs text-form-muted">
+              Outside the selected edition.
             </p>}
           </li>)}
         </ul>
-        {findKnowledge && s && !live && !stale && !item.requested && !item.analysis && !outcomes.every(outsideEdition) &&
+        {findKnowledge && s && !live && !stale && !item.requested && !item.analysis && destination &&
           <button type="button" className="py-2 text-sm font-medium text-form-accent underline"
-            onClick={()=>findKnowledge(s.title,item.threadId)}>View outcomes in Product</button>}
+            onClick={()=>findKnowledge(s.title,item.threadId,destination==="here"?undefined:destination)}>
+            {destination==="here"?"View outcomes in Product":"View in "+(destination==="estio"?"Estio":"Substo")+" Product"}
+          </button>}
       </div>}
       <div className="space-y-2 rounded-2xl bg-form-soft p-4">
         <h3 className="text-sm font-semibold">Original goal</h3>

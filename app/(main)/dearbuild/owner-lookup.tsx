@@ -338,7 +338,8 @@ export function OwnerLookupView({ initial, pageFeatures, atlas, libraryLinks, pi
           filter(edition);
           setProduct(item);
           requestContext(value => value + 1);
-        } : undefined} findKnowledge={(text,threadId)=>{
+        } : undefined} findKnowledge={(text,threadId,edition)=>{
+          if(edition && edition!==app) filter(edition);
           setSourceThread(threadId);
           setHistory(undefined);
           clear();

@@ -35,7 +35,7 @@ const accessLabel = { "full-access":"Full access", "approval-required":"Supervis
 type OwnerChatProps = {
   libraryWork?: (item: LookupProduct) => ReactNode;
   selectDraftProduct?: (item: LookupProduct, app: Edition) => void;
-  findKnowledge?: (text:string,threadId:string)=>void;
+  findKnowledge?: (text:string,threadId:string,edition?:Edition)=>void;
   attentionHost?: HTMLDivElement | null;
   ruleRecorded?: () => void;
   planning?: PlanningOffer;
