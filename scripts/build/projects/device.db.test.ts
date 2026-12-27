@@ -56,7 +56,7 @@ test("scoped device processes negotiate, retry and stop without database or admi
     assert.throws(init);
     const info={harness,capabilities:[...all],publicKey};
     const device=(await administer(db,project,harness,{action:"pair",device:info})).device!;
-    const policy={action:"policy",dailyLimit:20,paused:false,retentionDays:3} as const;
+    const policy={action:"policy" as const,dailyLimit:20,paused:false,retentionDays:3,reviewedDevices:[device]};
     const {generation}=await administer(db,project,harness,policy);
     const profile={version:1,project,repository,generation,device,...info};
     const config=path+"/profile.json";

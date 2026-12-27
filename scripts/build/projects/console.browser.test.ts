@@ -192,7 +192,7 @@ test("owner registers a paused project, pairs, limits and revokes without exposi
   const capabilities=["read-guidance","register-work","receive-event","report-evidence"] as const;
   const {device}=await administer(db,project,"alice",{action:"pair",device:{harness:"external",
     capabilities:[...capabilities],publicKey:publicKey.export({format:"der",type:"spki"}).toString("base64")}});
-  const policy={action:"policy",dailyLimit:50,retentionDays:30,paused:false} as const;
+  const policy={action:"policy" as const,dailyLimit:50,retentionDays:30,paused:false,reviewedDevices:[device!]};
   const {generation}=await administer(db,project,"alice",policy);
   let negotiation:string|null=null;
   const report=async(body:object)=>{

@@ -77,10 +77,12 @@ export const command = z.discriminatedUnion("action",[
   z.object({action:z.literal("rotate"),id:uuid,device:pair}).strict(),
   z.object({action:z.literal("revoke"),id:uuid}).strict(),
   z.object({action:z.literal("policy"),paused:z.boolean(),dailyLimit:z.number().int().min(1).max(500),
-    retentionDays:z.number().int().min(1).max(365)}).strict(),
+    retentionDays:z.number().int().min(1).max(365),reviewedDevices:z.array(uuid).optional()}).strict(),
   z.object({action:z.literal("disconnect")}).strict(),
   z.object({action:z.literal("export")}).strict(),
 ]);
+
+export class DeviceListChanged extends Error {}
 
 // actor is from a trusted operator session, never from a connector message.
 export async function administer(db:PrismaClient, project:string, actor:string, args:z.infer<typeof command>, expectedGeneration?:string, check?:CheckSession) {
@@ -92,6 +94,15 @@ export async function administer(db:PrismaClient, project:string, actor:string, 
     const [owner] = await tx.$queryRaw<{version:string}[]>`SELECT "reviewVersion" as version FROM "BuildProjectMember"
       WHERE "projectId"=${project} AND "userId"=${actor} AND role='OWNER' AND "revokedAt" IS NULL FOR SHARE`;
     requireAccess(owner);
+    if(c.action==="policy" && !c.paused) {
+      // Pairing and rotation take this same profile lock. A replacement gets a
+      // new ID even when the number of devices and their permissions are equal.
+      const current=await tx.$queryRaw<{id:string}[]>`
+        SELECT id FROM build_connection.device WHERE project=${project} AND revoked IS NULL ORDER BY id`;
+      const reviewed=c.reviewedDevices;
+      if(!reviewed || reviewed.length!==current.length || current.some((d,i)=>d.id!==reviewed[i]))
+        throw new DeviceListChanged();
+    }
     // A longer policy cannot restore content past the old deadline.
     await redactExpired(tx,project);
     let featureId:string|null=null;

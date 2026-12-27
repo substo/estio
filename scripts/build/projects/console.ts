@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import { randomUUID } from "node:crypto";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { z } from "zod";
-import { administer, command, listProjects, readProject } from "./connector";
+import { administer, command, DeviceListChanged, listProjects, readProject } from "./connector";
 import { ownerWork, workReceipt } from "./work";
 import { offerQuestion, type QuestionChannel, type QuestionHistory } from "./console-question";
 import type { QuestionReceipt } from "./question-receipts";
@@ -217,8 +217,17 @@ export async function projectConsole(db:PrismaClient,authorize:(tx?:Prisma.Trans
           isDeepStrictEqual(change.device,reader.grant));
       }
       if(change.action==="reviewer" && change.enabled) requireValid(session.reviewers.some(r=>r.id===change.subject));
-      const result=await administer(db,value.project,user,change,value.generation,confirmSession);
+      const result=await administer(db,value.project,user,change,value.generation,confirmSession).catch(error=>{
+        if(error instanceof DeviceListChanged) return null;
+        throw error;
+      });
       await current();
+      if(!result) {
+        const detail=await open(session,value.project);
+        await confirmSession();
+        requireValid(detail.controls && !visit.aborted);
+        return {kind:"detail",detail,devicesChanged:true} as const;
+      }
       if(change.action==="export") return {kind:"export",data:JSON.stringify(result,null,2)} as const;
       target=result.featureId ?? undefined;
     }

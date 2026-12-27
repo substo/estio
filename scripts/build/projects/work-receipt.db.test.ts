@@ -40,7 +40,7 @@ test("a restored owner can identify which connection registered work without sen
   const decision={action:"decision",feature,version:1,previous:0,rule:"Show one match",
     reason:"Avoid duplicates",source:"Interview 1"} as const;
   await administer(db,project,"alice",decision);
-  const {generation}=await administer(db,project,"alice",{action:"policy",dailyLimit:50,retentionDays:3,paused:false});
+  const {generation}=await administer(db,project,"alice",{action:"policy",dailyLimit:50,retentionDays:3,paused:false,reviewedDevices:[]});
   const address=root+"/connector.sock";
   const listener=await listenProjects(device,address);
   t.after(()=>listener.close());

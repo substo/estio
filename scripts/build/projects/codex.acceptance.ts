@@ -52,7 +52,7 @@ test("an isolated Codex app server reads the current project rule and loses acce
   }).trim();
   const pair = { harness: "external" as const, publicKey, capabilities: ["read-context", "read-guidance"] as ("read-context" | "read-guidance")[] };
   const device = (await administer(db, project, "alice", { action: "pair", device: pair })).device!;
-  const { generation } = await administer(db, project, "alice", { action: "policy", paused: false, dailyLimit: 40, retentionDays: 3 });
+  const { generation } = await administer(db, project, "alice", { action: "policy", paused: false, dailyLimit: 40, retentionDays: 3, reviewedDevices: [device] });
   writeFileSync(keys + "/profile.json", JSON.stringify({ ...pair, version: 1, device, generation, project, repository }), { mode: 0o600 });
 
   const requests: string[] = [];

@@ -9,7 +9,7 @@ import { authenticatedConsole, connectProjects } from "./host";
 import { listenProjects } from "./listener";
 import { independentDatabase } from "./isolated.test.fixture";
 import { previewProject, registerProject } from "./onboard";
-import { administer, expireProjectData, exchange, signingBytes, listProjects, readProject } from "./connector";
+import { administer, DeviceListChanged, expireProjectData, exchange, signingBytes, listProjects, readProject } from "./connector";
 import { projectPost } from "./transport";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
@@ -102,7 +102,7 @@ test("isolated onboarding, independent devices, signed receipts and revocation",
       return result.structuredContent;
     };
     await assert.rejects(exchange(connector,request({operation:"read-context"})));
-    generation=(await administer(db,project,owner,{action:"policy",dailyLimit:6,paused:false,retentionDays:30})).generation;
+    generation=(await administer(db,project,owner,{action:"policy",dailyLimit:6,paused:false,retentionDays:30,reviewedDevices:[device]})).generation;
     negotiation=(await call(request({operation:"negotiate",capabilities:["read-context"]}))).event;
     const work={operation:"register-work",thread:"same-thread",outcome:"Check Library"};
     await assert.rejects(exchange(connector,request(work,sharedWork)));
@@ -160,8 +160,15 @@ test("isolated onboarding, independent devices, signed receipts and revocation",
     const fresh=generateKeyPairSync("ed25519").publicKey.export({format:"der",type:"spki"}).toString("base64");
     const replacement=await administer(db,project,owner,{action:"rotate",id:device,device:{...pair,publicKey:fresh}});
     assert.notEqual(replacement.device,device);
+    const changed={action:"policy" as const,dailyLimit:100,retentionDays:3,paused:false};
+    await assert.rejects(administer(db,project,owner,changed),DeviceListChanged);
+    await assert.rejects(administer(db,project,owner,{...changed,reviewedDevices:[device]}),DeviceListChanged);
+    const state=await administer(db,project,owner,{action:"export"});
+    assert.equal(state.generation,generation);
+    assert.equal(state.profile?.daily_limit,6);
     await assert.rejects(exchange(connector,record));
     await administer(db,project,owner,{action:"revoke",id:replacement.device!});
+    await assert.rejects(administer(db,project,owner,{...changed,reviewedDevices:[replacement.device!]}),DeviceListChanged);
     await administer(db,project,owner,{action:"disconnect"});
     await assert.rejects(exchange(connector,record));
     await assert.rejects(exchange(connector,request({operation:"read-context"})));
@@ -191,7 +198,7 @@ test("isolated onboarding, independent devices, signed receipts and revocation",
   const previousKey=generateKeyPairSync("ed25519");
   const previousDevice=await administer(db,first,"alice",{action:"pair",device:{harness:"t3",
     publicKey:previousKey.publicKey.export({format:"der",type:"spki"}).toString("base64"),capabilities:["read-context"]}});
-  const enabled=await administer(db,first,"alice",{action:"policy",dailyLimit:3,retentionDays:3,paused:false});
+  const enabled=await administer(db,first,"alice",{action:"policy",dailyLimit:3,retentionDays:3,paused:false,reviewedDevices:[previousDevice.device!]});
   assert.throws(()=>sql("-f","scripts/build/projects/recover.sql"),/disconnected clients/);
   pg("pg_dump",...socket,"-d","dearbuild_projects","--exclude-table-data=build_directory.login","-Fc","-f",dir+"/data.dump");
   await listener.close();
@@ -257,7 +264,7 @@ test("isolated onboarding, independent devices, signed receipts and revocation",
   const capabilities=["read-guidance","register-work","receive-event"] as const;
   const replacement=await administer(reopened,first,"alice",{action:"pair",device:{harness:"t3",capabilities:[...capabilities],
     publicKey:key.publicKey.export({format:"der",type:"spki"}).toString("base64")}});
-  const resumed=await administer(reopened,first,"alice",{action:"policy",dailyLimit:3,retentionDays:3,paused:false});
+  const resumed=await administer(reopened,first,"alice",{action:"policy",dailyLimit:3,retentionDays:3,paused:false,reviewedDevices:[replacement.device!]});
   assert.notEqual(resumed.generation,enabled.generation);
   const submit=(body:object, negotiation:string|null, event:string=randomUUID(), old=false)=>{
     const message={version:1,project:first,repository:a.draft.repository,harness:"t3",

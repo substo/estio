@@ -26,6 +26,12 @@ node --import tsx scripts/build/projects/service.ts sweep
 
 Use the [owner checklist](project-rehearsal.md#owner-checklist) for preview, confirmation, device pairing, policy, evidence and disconnect. The first registration is paused. Real device enrollment, directory custody and operator approval remain external.
 
+## Review devices before activation
+
+The console shows the devices and permissions covered by **Review limits**. Every policy that enables connections must supply `reviewedDevices` in the same ID order as the console. Use an empty array when there are no devices. A pause can always omit the list. The service checks the IDs under the same project lock as pairing, rotation and revocation. A replacement has a new ID. A mismatch cancels the transaction. The console shows the latest list for a new review.
+
+The [two-window test](../../scripts/build/projects/desktop.browser.test.ts) reproduced a stale activation on 27 December. The owner started the review at 390 px and added a device at 1280 px. After the fix, the original approval left the project paused. The next review showed the new permission. Activation and disconnect then succeeded. Database checks rejected an omitted list, a replaced ID and a revoked ID. All 34 independent project checks and focused strict TypeScript passed. Chrome and the offline Codex client used temporary projects, isolated accounts and simulated model responses. No real device was enrolled.
+
 ## Idle window checks
 
 The local console checks the signed-in account and session before and after each request. It also checks the last displayed result every 15 seconds. A failed check closes that window and cancels its pending question. A response that has already reached the model may still finish. Reopen the console with current access. Check the original receipt before asking again.

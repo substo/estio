@@ -471,7 +471,8 @@ function OwnerSettings({controls:c,detail,change,editorId}:{
     <form className={group} onSubmit={event=>{
       event.preventDefault();
       const f=new FormData(event.currentTarget);
-      setPending({action:"policy",dailyLimit:Number(f.get("limit")),retentionDays:Number(f.get("days")),paused:f.has("paused")});
+      setPending({action:"policy",dailyLimit:Number(f.get("limit")),retentionDays:Number(f.get("days")),
+        paused:f.has("paused"),reviewedDevices:c.devices.map(d=>d.id)});
     }}>
       <label><input name="paused" type="checkbox" defaultChecked={c.paused}/> Pause all devices</label>
       <label>Requests per 24 hours<input className={field} type="number" name="limit" min={1} max={500} required defaultValue={c.daily}/></label>
@@ -520,6 +521,13 @@ function OwnerSettings({controls:c,detail,change,editorId}:{
     {pending && <section className={group} role="region" aria-label="Confirm change" ref={element=>element?.focus()} tabIndex={-1}>
       {pending.action==="feature" && <p>{pending.previous?"Update":"Add"} {pending.name} · {pending.purpose} · {pending.route??"No page"}. Members and authorized readers will see this.{pending.previous && " A current rule will need another review."}</p>}
       {pending.action==="policy" && <p>{pending.paused?"Pause":"Activate"} connections with {pending.dailyLimit} requests per day. Keep event text for {pending.retentionDays} days. Decisions and feature history stay on record.</p>}
+      {pending.action==="policy" && !pending.paused && (c.devices.length ? <>
+        <p>These devices will have access after you update their profiles.</p>
+        <ul className="space-y-2">{c.devices.map(d=><li key={d.id}>
+          <strong>{d.harness==="t3"?"T3 Code":"External"}</strong> · {d.id}
+          <p>{d.capabilities.join(", ")}</p>
+        </li>)}</ul>
+      </> : <p>No devices are paired.</p>)}
       {pending.action==="reviewer" && <p>{pending.enabled?"Grant":"Remove"} review access for {c.reviewers.find(r=>r.id===pending.subject)?.name}?</p>}
       {pending.action==="revoke" && <p>Revoke {pending.id}?</p>}
       {pending.action==="disconnect" && <p>Revoke all device keys and pause connections? Saved receipts remain.</p>}
@@ -579,7 +587,7 @@ export function ProjectConsole({request}:{request:ProjectClient}) {
       // selection with fresh authority so a reader check includes its rule.
       if(input.action==="manage" && (input.command.action==="pair" || input.command.action==="policy") &&
         view?.kind==="detail" && view.detail.project===input.project && view.detail.target &&
-        result.kind==="detail" && result.detail.project===input.project && result.detail.controls?.local?.paired) {
+        result.kind==="detail" && !("devicesChanged" in result) && result.detail.project===input.project && result.detail.controls?.local?.paired) {
         result=await request({action:"open",project:input.project,feature:view.detail.target.id});
       }
       if(id===active.current) {
@@ -677,6 +685,7 @@ export function ProjectConsole({request}:{request:ProjectClient}) {
       </>}
     </section>}
     {view?.kind==="detail" && <>
+      {"devicesChanged" in view && <p role="alert">The device list changed. No limits changed. Review the devices and limits again.</p>}
       <ReaderSetup detail={view.detail} send={send} checked={view.readerChecked}/>
       <FeatureDecision view={view} send={send} back={()=>send({action:"open",project:view.detail.project})} change={command=>send({
         action:"manage",project:view.detail.project,generation:view.detail.controls!.generation,command

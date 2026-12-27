@@ -39,7 +39,7 @@ test("a populated console upgrade keeps the old map and requires a fresh device 
   const {publicKey,privateKey}=generateKeyPairSync("ed25519");
   const {device}=await administer(db,project,"owner",{action:"pair",device:{harness:"t3",capabilities:["read-context"],
     publicKey:publicKey.export({format:"der",type:"spki"}).toString("base64")}});
-  const {generation}=await administer(db,project,"owner",{action:"policy",dailyLimit:20,retentionDays:30,paused:false});
+  const {generation}=await administer(db,project,"owner",{action:"policy",dailyLimit:20,retentionDays:30,paused:false,reviewedDevices:[device!]});
   const read=(id:string,negotiation:string|null)=>{
     const body=negotiation?{operation:"read-context"}:{operation:"negotiate",capabilities:["read-context"]};
     const message={version:1,project,repository,device,generation:id,harness:"t3",event:randomUUID(),negotiation,issued:Date.now(),body};

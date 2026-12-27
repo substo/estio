@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { generateKeyPairSync } from "node:crypto";
 import { mkdirSync,writeFileSync } from "node:fs";
 import { independentDatabase } from "./isolated.test.fixture";
 import { authenticatedConsole } from "./host";
@@ -31,6 +32,45 @@ test("idle project windows track the records on screen", {skip:!bin},async t=>{
   assert.ok(saved.kind==="registered");
   const reviewer=(enabled:boolean)=>administer(db,saved.project,"alice",{action:"reviewer",subject:"bob",enabled});
   await reviewer(true);
+  await t.test("activation only includes devices reviewed in this window",async sub=>{
+    const phone=await desktopConsole(db,login,{headless:true,width:390});
+    sub.after(()=>phone.close());
+    const desktop=await desktopConsole(db,login,{headless:true,width:1280});
+    sub.after(()=>desktop.close());
+    const press=(win:typeof phone,name:string)=>win.page.getByRole("button",{name,exact:true}).press("Enter");
+    for(const win of [desktop,phone]) {
+      win.page.setDefaultTimeout(5000);
+      await press(win,"Shop · OWNER");
+      await win.page.getByText("Connections · Paused").waitFor();
+    }
+    const activate=async()=>{
+      await phone.page.getByLabel("Pause all devices").uncheck();
+      await press(phone,"Review limits");
+    };
+    await activate();
+    const key=generateKeyPairSync("ed25519").publicKey.export({format:"der",type:"spki"}).toString("base64");
+    await desktop.page.getByLabel(/Ed25519 public key/).fill(key);
+    await desktop.page.getByLabel("read-context",{exact:true}).check();
+    await press(desktop,"Review device");
+    await press(desktop,"Confirm change");
+    await desktop.page.getByRole("button",{name:"Revoke device"}).waitFor();
+    await press(phone,"Confirm change");
+    await phone.page.locator('[aria-busy="false"]').first().waitFor();
+    const state=()=>sql("-Atc","SELECT paused FROM build_connection.profile").toString().trim();
+    assert.equal(state(),"t","A device paired in another window must stay paused until reviewed");
+    await phone.page.getByText(/device list changed/i).waitFor();
+    await activate();
+    const review=phone.page.getByRole("region",{name:"Confirm change"});
+    await review.getByText(/read-context/).waitFor();
+    assert.ok(await phone.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    await press(phone,"Confirm change");
+    await phone.page.getByText("Connections · Active").waitFor();
+    assert.equal(state(),"f");
+    await press(phone,"Disconnect all devices");
+    await press(phone,"Confirm change");
+    await phone.page.getByText("Connections · Paused").waitFor();
+    assert.equal(state(),"t");
+  });
   await t.test("a renewed membership cannot keep an earlier list visible",async sub=>{
     const window=await desktopConsole(db,token("bob"),{headless:true,width:390});
     sub.after(()=>window.close());
