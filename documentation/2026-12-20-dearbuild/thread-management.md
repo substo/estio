@@ -29,7 +29,15 @@ An unchanged completed run count reuses the saved result. A new completed run re
 3. Select **Confirm settlement**.
 4. Check for **T3 confirmed the change** and **Settled in T3**.
 
-For an uncertain plan that another published task completed, select **Link published replacement**. Select the matching commit. Confirm settlement. The original delivery stays unconfirmed. DearBuild never resends it.
+### If another task delivered the same change
+
+1. Open the unconfirmed plan in **Home → Needs you** or **Chats**.
+2. Select **Review delivery in Work**. Wait for the status check.
+3. Select **Link published replacement** if the option appears. Check the task title and commit in the same edition.
+4. Select the change that completed the original request. If none matches, select **Cancel**.
+5. Select **Confirm settlement** only when the replacement covers the original request. Check for **Replaced by** and the commit.
+
+Opening the review does not send the plan again. The original delivery stays unconfirmed. If the Mac cannot confirm the thread or the release, keep the plan open.
 
 Use **Reopen in T3** and **Confirm reopen** to return the conversation to T3's open list. A closed implementation stays closed.
 

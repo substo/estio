@@ -90,11 +90,14 @@ export function ThreadCenter({savedOnly,edition,tracked,busy,tasks,toolbar,detai
     const selected=confirmation?.item.id===item.id && confirmation.item.source===item.source ? confirmation:undefined;
     const replacements=linked.filter(t=>t.app===app && t.published && t.id!==item.id);
     const needsProof=mode==="uncertain";
+    if(needsProof && data.result==="unavailable") return;
     const allow=item.state==="finished" && (item.settled || mode!=="task") && (!needsProof || !item.settled && !!replacements.length);
     return <>
       <span className="text-sm text-form-muted">{item.settled?"Settled in T3":({
         finished:"Run finished",busy:"In progress",waiting:"Input needed",protected:"Protected in T3",failed:"Run failed"
       })[item.state]}</span>
+      {needsProof && item.state==="finished" && !item.settled && !replacements.length &&
+        <p>No published replacement is available in this edition. Do not resend the plan.</p>}
       {allow && !selected && <button className={button} disabled={locked || !!confirmation}
         onClick={()=>setConfirmation({item,revision:data.revision})}>
         {item.settled?"Reopen in T3":needsProof?"Link published replacement":mode==="closed"?"Settle in T3":"Close and settle"}
@@ -128,6 +131,14 @@ export function ThreadCenter({savedOnly,edition,tracked,busy,tasks,toolbar,detai
     <button className="underline" disabled={loading || busy} onClick={refresh}>Check connection</button>
   </div>;
   const rows=new Map(tasks.map(row=>[row.id,row]));
+  const review=tasks.find(t=>t.exitDeliveryReview);
+  const reviewStatus=review && (savedOnly ? savedNotice : error ? <span role="alert">{error}</span> :
+    !data ? <span role="status">Loading delivery status…</span> :
+    data.pending ? <span role="status">Checking T3…</span> :
+    data.result==="review" ? <span role="alert">T3 did not confirm the change. Check the thread before trying again.</span> :
+    !items.some(i=>i.source==="app" && i.id===review.id) || data.result==="unavailable" ?
+      <span role="status">No confirmed T3 status. Keep this plan open and check again later.</span> : null);
+  if(review) rows.set(review.id,{...review,content:<>{review.content}{reviewStatus}</>});
   for(const a of linked){
     const item=items.find(t=>t.source==="app" && t.id===a.id);
     const task=rows.get(a.id);
@@ -136,7 +147,7 @@ export function ThreadCenter({savedOnly,edition,tracked,busy,tasks,toolbar,detai
     const closed=a.kind==="closed" || !!a.published || (a.kind==="ask"&&item?.settled);
     const status=a.replacement?"Replaced by "+a.replacement.slice(0,9):task?.status??(a.published?"Published":
       closed?"Closed":a.kind==="uncertain"?"Delivery uncertain · Do not resend":a.kind==="ask"?"Ask only":"Coding task");
-    rows.set(a.id,{id:a.id,title:a.title,at,source:"DearBuild",status,
+    rows.set(a.id,{id:a.id,title:a.title,at,source:"DearBuild",status,exitDeliveryReview:task?.exitDeliveryReview,
       lane:task?.lane??(closed?"results":a.kind==="uncertain"||item?.state==="waiting"?"attention":"progress"),
       content:<div className="flex flex-wrap items-center gap-2">
         <span className="text-xs text-form-muted">{a.app==="estio"?"Estio":"Substo"} · {a.id.slice(0,8)}</span>

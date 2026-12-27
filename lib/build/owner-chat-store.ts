@@ -124,6 +124,7 @@ function taskStatus(value: Turn["workflow"], status: string, wasPublished?: (com
     return attention(w.head && wasPublished?.(w.head) ? "Commit published · Request unconfirmed" : "Release request unconfirmed");
   if (status === "uncertain" && w.stage === "push") return attention("Push unconfirmed · Check release history");
   if (status==="uncertain" && w.stage==="plan" && w.declined) return {state:"done",label:"Closed · Replacement published"};
+  if (status==="uncertain" && w.stage==="plan") return attention("Plan unconfirmed · Review in Work");
   if (status === "uncertain") return attention("Delivery uncertain · Check before retrying");
   if (status === "delayed") return {state:"running", label:delayedTaskLabel};
   if (status === "queued") return {state:"running", label:"Waiting for the Mac"};

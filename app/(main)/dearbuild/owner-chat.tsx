@@ -123,6 +123,8 @@ export function OwnerChat({ libraryWork, selectDraftProduct, findKnowledge, atte
   const [checkingPlan, setCheckingPlan] = useState<"checking"|"held">();
   const [planningDraft, setPlanningDraft] = useState("");
   const [homeThread, setHomeThread] = useState<string>();
+  const [deliveryReview,setDeliveryReview]=useState<string>();
+  useEffect(()=>{if(view!=="work") setDeliveryReview(undefined);},[view]);
   const changeOpener = useRef<HTMLElement | null>(null);
   const changeHeading = useRef<HTMLHeadingElement>(null);
   const workView = useRef<HTMLDivElement>(null);
@@ -820,8 +822,13 @@ export function OwnerChat({ libraryWork, selectDraftProduct, findKnowledge, atte
       }
     }} />;
   if (view==="work") {
-    const rows:WorkRow[]=[...tasks,...waitingChats].map(t=>({
+    const listed=[...tasks,...waitingChats];
+    // The selected conversation can be older than the first page of active tasks.
+    if(deliveryReview && summary?.id===deliveryReview && summary.task?.state==="attention" &&
+        (!app || app===summary.app) && !listed.some(t=>t.id===summary.id)) listed.push(summary);
+    const rows:WorkRow[]=listed.map(t=>({
       id:t.id,title:t.title,source:"DearBuild",at:t.updated,status:chatStatus(t),pending:!t.task,
+      exitDeliveryReview:t.id===deliveryReview?()=>setDeliveryReview(undefined):undefined,
       open:session.busy?undefined:()=>openSummary(t),
       lane:t.task?.state==="attention"||t.askWaiting?"attention":"progress",
       content:<FormButton size="sm" disabled={!!session.busy} onClick={()=>openSummary(t)}>Open chat</FormButton>
@@ -1170,6 +1177,10 @@ export function OwnerChat({ libraryWork, selectDraftProduct, findKnowledge, atte
           {earlier && reviewUpdatedProduct(summary,record)}
           {endTaskControl(selection.id,latest,outdated)}
           {!outdated && planRuleEditor(summary,latest)}
+          {navigate && session.snapshot?.routes && latest.status==="uncertain" && latest.workflow.stage==="plan" &&
+            !latest.workflow.declined && latest.workflow.interrupt!=="stopped" && (!app || app===summary.app) &&
+            <FormButton size="sm" disabled={staleDetail || !!session.busy}
+              onClick={()=>{setDeliveryReview(summary.id);navigate("work");}}>Review delivery in Work</FormButton>}
           {latest.workflow.interrupt!=="stopped" && <FormButton size="sm" disabled={!!session.busy} onClick={() => void session.read(selection.id)}>Refresh task</FormButton>}
         </> : !outdated && !latest?.askInput && <>
           {canAttach && <div className="space-y-2 rounded-lg bg-form-soft p-3 text-sm [overflow-wrap:anywhere]">
@@ -1505,8 +1516,9 @@ function Turn({ turn, conversation, progress, products, refresh, stepRef, outdat
           </p>}
           {turn.workflow?.paused && (!turn.workflow.interrupt || turn.workflow.interrupt==="available") && <p role="status">This step can finish. Further steps are paused.</p>}
           {!turn.workflow?.declined && turn.workflow?.interrupt!=="stopped" && turn.workflow?.stage !== "ship" && turn.workflow?.stage !== "push" && turn.status === "uncertain" && <p>
-            {turn.workflow ? "Refresh the task" : "Check for an answer"} here first. If the result is still missing,
-            check <strong>{title}</strong> in T3 Code before starting more work.
+            {turn.workflow?.stage==="plan" ? "Do not resend this plan. Check its status in Work. If another task delivered the change, you can link the published replacement there." :
+              <>{turn.workflow ? "Refresh the task" : "Check for an answer"} here first. If the result is still missing,
+              check <strong>{title}</strong> in T3 Code before starting more work.</>}
           </p>}
         </div>
           : turn.workflow ? <TaskReport comparison={comparison} w={turn.workflow} change={turn.change} outdated={outdated} retryFullRequest={turn.retryFullRequest} /> : <AnswerText answer={turn.answer} />}

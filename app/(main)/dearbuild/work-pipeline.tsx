@@ -7,6 +7,7 @@ const knowledgeLabels={outcomes:"With outcomes",summary:"Summary only",waiting:"
 export type WorkRow={
   id:string; title:string; at:string; lane:keyof typeof lanes; status:string;
   settledKnowledge?:keyof typeof knowledgeLabels;
+  exitDeliveryReview?:()=>void;
   detail?:boolean; summary?:string; search?:string; open?:()=>void; pending?:boolean; source:"T3 Code"|"DearBuild"|"Build"; content:ReactNode;
 };
 
@@ -15,9 +16,9 @@ const tone={attention:"bg-form-tile-blue text-form-accent",progress:"bg-form-sof
 const time=new Intl.DateTimeFormat(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
 
 export function WorkPipeline({rows,toolbar,leave}:{rows:WorkRow[];toolbar:ReactNode;leave?:()=>void}){
-  const [selected,select]=useState<string>();
-  const current=selected?rows.find(r=>r.id===selected&&r.detail):undefined;
-  const opener=useRef<HTMLButtonElement|null>(null);
+  const [selected,select]=useState(()=>rows.find(r=>r.exitDeliveryReview)?.id);
+  const current=selected?rows.find(r=>r.id===selected&&(r.detail||r.exitDeliveryReview)):undefined;
+  const opener=useRef<HTMLElement|null>(null);
   const title=useRef<HTMLHeadingElement>(null);
   const search=useRef<HTMLInputElement>(null);
   useEffect(()=>{
@@ -52,7 +53,10 @@ export function WorkPipeline({rows,toolbar,leave}:{rows:WorkRow[];toolbar:ReactN
   }
   return <section aria-label="Active tasks" className="min-w-0 space-y-3">
     {current&&<section data-thread-detail="" aria-label="Thread overview" key={current.id} className="mx-auto max-w-5xl scroll-mt-32 space-y-4 text-sm [overflow-wrap:anywhere]">
-      <button className="font-medium text-form-accent" onClick={()=>{leave?.();select(undefined);}}>← Back to Work</button>
+      <button className="font-medium text-form-accent" onClick={()=>{
+        if(current.exitDeliveryReview){opener.current=search.current;current.exitDeliveryReview();}
+        leave?.();select(undefined);
+      }}>← Back to Work</button>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <h2 tabIndex={-1} ref={title} className="min-w-0 flex-1 basis-64 text-xl font-semibold">{current.title}</h2>
         <span className={"rounded-md px-2 py-1 "+tone[current.lane]}>{current.status}</span>
@@ -97,7 +101,7 @@ export function WorkPipeline({rows,toolbar,leave}:{rows:WorkRow[];toolbar:ReactN
           {group&&<h3 className="flex items-center justify-between p-2 text-sm font-semibold">{lanes[group]} <span>{entries.length}</span></h3>}
           <ul className={board?"space-y-2":"divide-y divide-form-line"}>
             {entries.map(t=><li key={t.id} className={board?"rounded-xl bg-form-surface p-3":"py-2"}>
-              {t.detail?<button type="button" className="w-full py-1 text-left text-sm [overflow-wrap:anywhere]"
+              {t.detail||t.exitDeliveryReview?<button type="button" className="w-full py-1 text-left text-sm [overflow-wrap:anywhere]"
                 onClick={e=>{opener.current=e.currentTarget;select(t.id);}}>{label(t)}</button>:t.open?<div role={t.pending?"region":undefined} aria-label={t.pending?"Pending chats":undefined}>
                 <button type="button" className="w-full py-1 text-left text-sm [overflow-wrap:anywhere]"
                   aria-label={t.pending?t.status+" · "+t.title:undefined} onClick={t.open}>{label(t)}</button>

@@ -47,10 +47,15 @@ test("Work reconciles a superseded plan only against confirmed publication", {sk
   const {page}=await session(390);
   page.setDefaultTimeout(12000);
   const button=(name:string)=>page.getByRole("button",{name,exact:true});
-  await button("Work").click();
+  await page.getByRole("region",{name:"Ask AI requests"}).getByRole("button",{name:/Original shortcut/}).click();
+  await button("Review delivery in Work").press("Enter",{timeout:3500});
+  const detail=page.getByRole("region",{name:"Thread overview"});
+  await detail.getByRole("heading",{name:"Original shortcut"}).waitFor();
+  assert.ok(await detail.getByRole("heading").evaluate(h=>h===document.activeElement));
 
-  await page.getByText("Checking T3…",{exact:true}).waitFor();
+  await detail.getByText("Checking T3…",{exact:true}).waitFor();
   const job=syncJob.parse(await worker());
+  assert.equal(job.instruction,null);
   assert.equal(await worker(),null);
   const items=await scanThreads({directory:"",projectId,checkout:""},job,mac);
   assert.equal(items.length,2);
@@ -58,7 +63,13 @@ test("Work reconciles a superseded plan only against confirmed publication", {sk
   const v=await read();
   const cmd={kind:"settle",id,revision:v.revision,version:items[0].version,replacement:other} as const;
   assert.equal((await send(cmd)).status,409);
+  await detail.getByRole("button",{name:"Link published replacement"}).click();
+  assert.ok(await button("Confirm settlement").isDisabled());
+  await button("Cancel").click();
+  await detail.getByRole("button",{name:/Back to Work/}).click();
+  await page.waitForFunction(()=>document.activeElement?.getAttribute("aria-label")==="Find a thread");
   await page.getByText("Separate request",{exact:true}).waitFor();
+  assert.equal(await worker(),null,"Opening and cancelling the review must never send a command");
   const tracked=async()=>await (await post({action:"tracked",command:{kind:"list"}})).json();
   assert.equal((await tracked())[0].app,"project");
   assert.equal((await tracked())[0].threadId,external);
@@ -72,12 +83,21 @@ test("Work reconciles a superseded plan only against confirmed publication", {sk
   await button("List").click();
   await page.getByLabel("Find a thread").fill("Original shortcut");
   await title.click();
-  await button("Link published replacement").click();
+  await button("Link published replacement").waitFor();
+  // Review again from the chat. The new page must check T3 again before enabling a change.
+  await button("Open chat").click();
+  await button("Review delivery in Work").click();
+  await detail.getByText("Checking T3…",{exact:true}).waitFor();
+  const recheck=syncJob.parse(await worker());
+  assert.equal(recheck.instruction,null);
+  assert.ok(await detail.getByRole("button",{name:"Link published replacement"}).isDisabled());
+  assert.deepEqual(await relay({action:"sync-result",sync:recheck.sync,items,verified:false}),{ok:true});
+  await detail.getByRole("button",{name:"Link published replacement"}).click();
   assert.ok(await button("Confirm settlement").isDisabled());
   await page.getByLabel("Which published change",{exact:false}).selectOption(head);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await button("Confirm settlement").click();
-  await page.getByText("Checking T3…",{exact:true}).waitFor();
+  await detail.getByText("Checking T3…",{exact:true}).waitFor();
   const task=syncJob.parse(await worker());
   assert.equal(task.instruction?.target?.thread,thread);
   const check={action:"sync-check",sync:task.sync};
@@ -87,7 +107,7 @@ test("Work reconciles a superseded plan only against confirmed publication", {sk
   assert.deepEqual(await relay(receipt),{ok:true});
   assert.equal(await relay(receipt),null);
   assert.equal((await send({...cmd,replacement:head})).status,409);
-  await page.getByText(/Replaced by 777777777/).waitFor();
+  await page.getByText(/Replaced by 777777777/).filter({visible:true}).waitFor();
   assert.equal((await read()).result,"verified");
   assert.deepEqual(await db.$queryRaw`SELECT status, workflow->>'declined' AS closed FROM "BuildChatTurn" WHERE ordinal=2`,[{status:"uncertain",closed:"true"}]);
   assert.equal(await worker(),null);

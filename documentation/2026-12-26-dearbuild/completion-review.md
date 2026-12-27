@@ -1,5 +1,11 @@
 # DearBuild owner verification · 26 December 2026
 
+## Unconfirmed planning requests · 27 December 2026
+
+On the signed-in phone layout of `5b467f83c`, **Home → Needs you** opened a chat that directed the owner to T3. The same plan in Work offered **Link published replacement**. The live check stopped before linking or settling anything.
+
+The [local phone journey](../../app/%28main%29/dearbuild/thread-sync.browser.test.ts) opens the exact plan from its chat. Keyboard focus moves to the heading. Cancel and return restore focus to the Work search field. Reopening checks T3 again. A published commit from the same edition is required. The simulated relay accepted one confirmed settlement. A repeated receipt and a stale request failed. The original delivery stayed unconfirmed. The [owner steps](../2026-12-20-dearbuild/thread-management.md#if-another-task-delivered-the-same-change) need signed-in verification on the new build.
+
 ## Signed-in Work and Product on 5b467f83c · 27 December 2026
 
 The public version returned `XPqoNMU84N1xX9J4Zw445`. **Home → Latest release** opened **Work → Recent changes**. The first entry showed `5b467f83c` in the current release.
