@@ -198,6 +198,37 @@ test("a summary-only match keeps the correction even when it uses different word
   }
 });
 
+test("ten analyzed references stay together within the prompt limit, including the final correction",()=>{
+  const source={...sample,title:"Table exports",outcomes:[],
+    decisions:[{position:2,text:"Choose CSV",reason:null},...sample.decisions,
+      {position:17,text:"Replace that choice with XLSX",reason:"Keep formatting"}],
+    stages:Array.from({length:5},(_,i)=>({position:i+6,text:"Compared layout "+i})),
+    messageDates:[{position:17,at:sample.updated}]};
+  const brief=(item:typeof source,size=3200)=>knowledgeBrief(recallSources.parse([item]),"estio",source.title,"",null,size);
+  const answer=brief(source);
+  const lines=answer.split("\n").filter(line=>line.startsWith("{"));
+  assert.equal(lines.length,1);
+  const {entries,scope,title,partial}=JSON.parse(lines[0]);
+  assert.equal(entries.length,10);
+  assert.equal(scope,"estio");
+  assert.equal(title,source.title);
+  assert.equal(partial,true);
+  assert.match(answer,/Choose CSV/);
+  assert.equal(entries.find((e:{position:number})=>e.position===17).messageAt,sample.updated);
+  assert.ok(answer.length<=3200 && !answer.includes(sample.threadId));
+  assert.match(brief(source,answer.length-1),/incomplete/);
+  const csv=(s:typeof source)=>knowledgeBrief(recallSources.parse([s]),"estio","CSV","",null,24000);
+  assert.match(csv(source),/Replace that choice with XLSX/);
+  for(const text of ["Ask private@example.com instead","x".repeat(315)]){
+    const result=csv({...source,stages:source.stages.map(stage=>({...stage,text})),
+      decisions:source.decisions.map(d=>d.position===2?d:{...d,text})});
+    assert.match(result,/incomplete/);
+    assert.doesNotMatch(result,/CSV|private@/);
+  }
+  const many=recallSources.parse(Array.from({length:7},()=>({...sample,outcomes:[],threadId:randomUUID()})));
+  assert.match(knowledgeBrief(many,"estio","queue","",null,3200),/incomplete/);
+});
+
 test("current, next and ideas survive together, including after a proposal is delivered",()=>{
   const row=(status:string,value:string,date:string)=>({...old,threadId:randomUUID(),
     messageDates:[{at:date,position:8}],outcomes:[{...entry,status,summary:"Export "+value,value}]});

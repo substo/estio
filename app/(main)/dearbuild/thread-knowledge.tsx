@@ -22,7 +22,7 @@ export function ThreadKnowledge({item,busy,retry,newer,findKnowledge}:{findKnowl
     {k && <>
       {k.outcomes?.length===0 && !live && !stale && !item.requested && !item.analysis &&
         <p className="text-sm text-form-muted">Analysis complete. No feature outcome was identified. Product can still find the summary.
-          {k.decisions.length+k.stages.length+1>6 && " This summary is too long to use safely in Ask AI."}</p>}
+          {" "}Ask AI includes matching excerpts only when the related evidence fits.</p>}
       {stale && <p className="text-sm text-form-notice">Earlier summary through run {k.runs}. Check for recent changes.</p>}
       {k.outcomes===undefined && !live && !stale && !processing && !failed &&
         <p className="text-sm text-form-muted">This older summary has no feature outcomes yet. Check Work → Settled thread history for analysis progress and controls.</p>}

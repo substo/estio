@@ -15,11 +15,13 @@ function hex(bytes:Uint8Array){
 
 type Preview=ReturnType<typeof contextPreview.parse>["preview"];
 const source=z.object({title:z.string(),position:z.number(),partial:z.boolean()});
+const excerpt=z.object({position:z.number(),text:z.string(),reason:z.string().nullable().optional(),related:z.boolean().optional()});
 const lineSchema=z.union([
   z.object({check:z.literal("Isolated import check"),app:z.enum(["estio","substo"]),commit:z.string().regex(/^[a-f0-9]{12}$/),
     source:z.string(),result:z.string(),limit:z.string()}).strict(),
   z.object({area:z.string(),feature:z.string(),featurePage:z.string().optional(),topic:z.string(),status:z.string(),paragraphs:z.array(z.string()),sources:z.array(source)}),
-  source.extend({text:z.string(),reason:z.string().nullable().optional(),related:z.boolean().optional()}),
+  source.extend(excerpt.shape),
+  source.omit({position:true}).extend({entries:z.array(excerpt)}),
   z.object({feature:z.string(),what:z.string(),commit:z.string()}),
   z.object({scopes:z.array(z.object({app:z.string(),accepted:z.array(z.object({text:z.string()}))}))}),
 ]);
@@ -37,8 +39,9 @@ function readableLine(line:string):{label:string;paragraphs:string[];sources:str
     })));
     if("check" in item) return [{label:item.check+" · "+item.commit,paragraphs:[item.result,item.limit],sources:[item.source]}];
     if("commit" in item) return [{label:item.feature+" · Published edit",paragraphs:[item.what],sources:[item.commit.slice(0,9)]}];
-    if("text" in item) return [{label:item.related?"Same thread":"Earlier excerpt",
-      paragraphs:item.reason?[item.text,item.reason]:[item.text],sources:[cite(item)]}];
+    if("entries" in item || "text" in item) return ("entries" in item?item.entries:[item]).map(entry=>({
+      label:entry.related?"Same thread":"Earlier excerpt",
+      paragraphs:entry.reason?[entry.text,entry.reason]:[entry.text],sources:[cite({...item,position:entry.position})]}));
     return [{label:item.area+" → "+item.feature+" · "+item.topic+" · "+item.status,page:item.featurePage,
       paragraphs:item.paragraphs,sources:item.sources.map(cite)}];
   }catch{return [];}

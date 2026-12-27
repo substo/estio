@@ -61,7 +61,8 @@ Search **Product** for a topic, provider or decision. You can also select **Find
 
 Start a question or plan in DearBuild. Expand **Related thread history** to inspect possible sources. Search and preview run locally on the owner's eligible summaries. The draft stays in the browser until you send it. At delivery, the server checks the owner, account, project and edition again. It selects relevant evidence from the latest completed analysis. No additional model runs for retrieval.
 
-- Each new Ask AI question or plan in a fresh conversation can receive up to six excerpts within 3,200 characters. Approved guidance and the owner request take priority. Delivery can omit preview items if the evidence changes or space runs out.
+- For summaries without a feature outcome, DearBuild keeps later decisions and progress with each matching excerpt. It groups citations from up to six threads within 3,200 characters. If related evidence is unsafe or too large, the reader gets a warning instead of a partial decision. Older long summaries still need feature analysis.
+- Approved guidance and the owner request take priority. Delivery can omit preview items if the evidence changes or space runs out.
 - Matches use words, common variants and selected feature names. Details omitted during analysis cannot be found through this search. Progress describes a report. It does not confirm deployment.
 - Project summaries can appear in either edition. Edition-specific records stay in that edition. Pending checks, incomplete runs and failed analyses cannot supply context. Removing a tracked thread removes it from future reads. Earlier delivered prompts remain in T3.
 - This covers analyzed T3 imports and new requests through DearBuild. Starting directly in T3 bypasses DearBuild's first prompt. Follow-ups keep their existing conversation. Reopen Product for a fresh read after a new analysis.

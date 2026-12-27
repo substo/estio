@@ -130,8 +130,10 @@ test("owner pairs the read-only T3 context tool on a phone, checks both editions
   // and a fresh reader must return it together with the original decision.
   const summary={...knowledge,outcomes:[],intent:{text:"Choose a format",position:0},decisions:[
     {position:1,text:"Use tabular markup",reason:null},
-    {position:2,text:"Replace that choice with plain text",reason:"Support older clients"},
-  ],messages:3,ownerMessages:3};
+    {position:2,text:"Keep headings",reason:null},
+    {position:3,text:"Keep the footer",reason:null},
+    {position:9,text:"Replace that choice with plain text",reason:"Support older clients"},
+  ],stages:Array.from({length:5},(_,i)=>({position:i+4,text:"Reviewed sample "+i})),messages:10,ownerMessages:5};
   sql("-c",`INSERT INTO "BuildTrackedThread" ("projectId","userId","ownerVersion","accountVersion","threadId",app,requested,checked,snapshot,knowledge,note)
     SELECT "projectId","userId","ownerVersion","accountVersion",gen_random_uuid(),'estio',NULL,now(),
       '${JSON.stringify({...snapshot,title:"Message format"})}','${JSON.stringify(summary)}','' FROM "BuildContextGrant"`);
@@ -141,7 +143,25 @@ test("owner pairs the read-only T3 context tool on a phone, checks both editions
   await topic.fill("tabular markup");
   await check.click();
   await result.getByText("Support older clients",{exact:true}).waitFor();
+  await result.getByText("Message format · Message #9",{exact:true}).waitFor();
   assert.equal(await result.locator("pre").textContent(),related);
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await page.setViewportSize({width:1280,height:800});
+  await check.click();
+  await result.getByText("Replace that choice with plain text",{exact:true}).waitFor();
+  assert.equal(await result.locator("pre").textContent(),related);
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await page.setViewportSize({width:390,height:844});
+  // Capture an isolated Ask AI delivery. No provider receives this request.
+  assert.equal((await post({action:"send",threadId:randomUUID(),turnId:randomUUID(),previous:null,
+    model,app:"estio",product:null,question:"Why use tabular markup?"})).status,200);
+  const {id,claim}=await relay(poll);
+  const ticket={id,claim,thread:"format-check"};
+  const {prompt}=await relay({...ticket,action:"release"});
+  assert.match(prompt,/Use tabular markup/);
+  assert.match(prompt,/Replace that choice with plain text/);
+  assert.match(prompt,/Support older clients/);
+  await relay({...ticket,action:"finish",run:"format-test",answer:"Test only."});
   await topic.fill(input.topic);
   await topic.press("Enter");
   await result.getByText("The dispatcher sends the access alert.",{exact:true}).waitFor();

@@ -1,6 +1,6 @@
 # DearBuild owner verification · 26 December 2026
 
-## Corrections in short summaries · 27 December 2026
+## Corrections in completed summaries · 27 December 2026
 
 On `77d22007d`, **Work → Settled thread history** showed 853 project entries checked and 21 links from history.
 The edition view included 24 settled threads. Sixteen had feature outcomes. Eight had summaries only.
@@ -10,13 +10,18 @@ An isolated test found a gap in searches without a selected feature.
 The first decision named CSV. A later owner message replaced that choice with XLSX without repeating CSV.
 The original request contained only the earlier choice.
 
-Product now shows later decisions and reported progress from the same short summary alongside a matching excerpt.
+One completed summary had ten references. A synthetic case with four decisions and five progress reports reproduced a second problem.
+The reader requested feature analysis even though analysis had finished. DearBuild now groups longer sets by source within the same 3,200 characters.
+Older summaries that still need feature analysis retain their warning.
+
+Product now shows later decisions and reported progress from the same summary alongside a matching excerpt.
 The agent receives those excerpts together with their message positions. When the evidence does not fit or a later statement is withheld, the reader warns about missing evidence.
 Search rank and message order alone never establish a replacement. A selected feature still excludes unassigned summaries.
 Work omits long or sensitive summary text from follow-up drafts instead of cutting it mid-decision.
 
 The local checks used simulated sign-in, isolated records and captured Ask AI and planning requests.
-The phone preview matched the test MCP response. The other edition did not receive the correction.
+Phone and desktop Work previews matched the test MCP response. The other edition did not receive the correction.
+The captured Ask AI prompt included the later replacement and its reason. Oversized or sensitive sets produced a warning without the obsolete choice.
 No live model or historical scan ran. This change cannot recover facts omitted from the original analysis.
 
 ## Product pages in the chart and agent context · 27 December 2026
