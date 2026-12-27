@@ -54,7 +54,9 @@ for(const width of [390,1440]) test("Product links Work to the latest cross-thre
           revision=randomUUID();
         } else assert.ok(["scan","read"].includes(input.command.kind));
         const enabled=toggles.at(-1)??false;
-        const backfill={enabled,complete:false,scanned:toggles.length?20:0,imported:toggles.length?2:0,pending:enabled?2:0,failed:0};
+        const complete=width===1440 && toggles.length>0;
+        const backfill={enabled,complete,scanned:toggles.length?20:0,imported:toggles.length?2:0,
+          pending:enabled && !complete?2:0,failed:complete?1:0};
         return route.fulfill({json:{revision,pending:false,checked:update,result:"verified",items:[],apps:[],backfill}});
       }
       case "tracked":
@@ -76,9 +78,15 @@ for(const width of [390,1440]) test("Product links Work to the latest cross-thre
   await fits();
   assert.deepEqual(toggles,[]);
   await press("Analyze settled threads");
-  await page.getByText(/20 checked · 2 linked · 2 pending/).waitFor();
+  await page.getByText("First scan · 20 project entries checked",{exact:true}).waitFor();
+  await page.getByText("History · 2 linked threads",{exact:true}).waitFor();
+  await page.getByText(width===390 ? "Settled thread history · 2 pending" : "Settled thread history · 1 failed",{exact:true}).waitFor();
+  if (width===1440) await page.getByText(/The first scan count stays fixed/).waitFor();
+  await fits();
   await press("Pause history analysis");
   await page.getByRole("button",{name:"Resume history analysis"}).waitFor();
+  await page.getByText(/Settled thread history · Paused/).waitFor();
+  assert.equal(await page.getByText(/The first scan count stays fixed/).count(),0);
   assert.deepEqual(toggles,[true,false]);
   await press(/Billing provider review/);
   await page.getByText("Outcomes from this thread").waitFor();

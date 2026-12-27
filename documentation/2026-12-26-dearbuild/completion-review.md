@@ -1,5 +1,25 @@
 # DearBuild owner verification · 26 December 2026
 
+## Signed-in acceptance and remaining work · 27 December 2026
+
+The web release `63e492267` passed both production samples. The Mac now runs the relay from `0554ab0f4`. Settings confirmed Full access. The owner did not change the grant or start another scan.
+
+| Phase | Observed result | Remaining live check |
+| --- | --- | --- |
+| 1. Owner access | The signed-in browser opened Product, Work, Chats and Settings. Anonymous access checks passed. | Recheck after the next release. |
+| 2. Memory | Product search for AWS SES showed the current provider, the replaced provider and the notification page, mail service and delivery table. Work showed 853 entries checked on the first scan, 21 historical links and zero pending or failed updates. | The count of entries includes ineligible threads. It cannot prove that every thread received a summary. |
+| 3. Library feedback | The saved answer kept its original test revision and notes. The file citation no longer exposed a Mac path. The local browser test saved, filed, shared and approved a synthetic comment. | Keep live saves off until the [private session](../2026-12-23-dearbuild/review-session.md) is authorized and verified. |
+| 4. Delivery and release evidence | Both editions showed the build-matched isolated import check in Product and the Work context preview. The phone task reached the verified branch push after a retry. | The owner stopped the task before deployment and settlement. A [serving measurement](../2026-12-21-dearbuild/library-check.md) requires independent signers. |
+| 5. Independent projects | Local console, reader, connector and receipt checks used isolated projects and disposable data. | Verify an authorized second project and physical device, including revocation and recovery. |
+
+### Verification report recovery
+
+The first live report had 507 characters in its checks field. The relay rejected it at 500. **Verify again** checked the same commit, then **Push task branch** published the reviewed commit. Production remained unchanged.
+
+The local correction allows up to 1,200 characters for verification evidence. Other stages keep the 500-character limit. The phone test kept all 507 characters through automatic push, separate release approval, simulated publication, settlement and a fresh Work visit after rollback. An incomplete report still blocks push.
+
+Release the web reader before switching the idle relay. An older reader can reject the expanded evidence. Preserve the compatible reader if reverting other changes after a long report is saved.
+
 ## Local Library release verification on 27 December 2026
 
 The [Work phone journey](../../app/%28main%29/dearbuild/project-context-sample.browser.test.ts) now starts with the Studio form and three real handler calls. The test owner imported one video, repeated the URL and retried after a lost reply. The original source and notes survived. Work showed that reuse differed from the test rule. Substo received no Estio comparison. After a simulated rollback, the rule remained and the evidence disappeared.

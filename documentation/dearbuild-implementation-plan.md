@@ -4,6 +4,10 @@
 
 DearBuild helps a team explain a decision once. A later agent can find the goal, the applicable decisions, the last verified behavior and the open work. A person can give feedback on the real product and see where it went. The first proof is Studio Library → Add source. The first host is Estio at `/dearbuild`. No new domain is required.
 
+## Owner verification · 27 December 2026
+
+The [five-phase acceptance record](2026-12-26-dearbuild/completion-review.md#signed-in-acceptance-and-remaining-work--27-december-2026) separates live results on `63e492267` from local checks. The searchable chooser stopped at a verified branch push. Live Library saves remain off.
+
 ## DearBuild knowledge workflow · 26 December 2026
 
 Release `da6d415b4` passed production checks. Work, Product and one saved Ask only answer showed the same isolated import result. The owner enabled historical analysis in Work. Product lookup, a cited Ask AI answer and Library drafts passed signed-in checks. See [the seven workflows](2026-12-26-dearbuild/completion-review.md) for limits and outstanding checks. Library saves remain off. The Estio project reader is connected on the owner’s Mac. A new T3 conversation must request context to receive it.

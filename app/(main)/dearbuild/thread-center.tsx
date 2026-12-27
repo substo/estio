@@ -15,6 +15,15 @@ type Props={
 };
 const button="rounded-full bg-form-soft px-3 py-2 text-sm font-medium disabled:opacity-50";
 type Confirm={item:InventoryItem;revision:string;replacement?:string};
+function historyStatus(history:NonNullable<SyncView["backfill"]>) {
+  if (!history.enabled && !history.scanned && !history.failed && !history.imported && !history.pending) return "";
+  const states = [
+    !history.enabled && "Paused",
+    history.failed && `${history.failed} failed`,
+    history.pending && `${history.pending} pending`,
+  ].filter(Boolean);
+  return " · " + (states.length ? states.join(" · ") : history.complete ? "First scan complete" : "Scanning");
+}
 export function ThreadCenter({savedOnly,edition,tracked,busy,tasks,toolbar,details,refresh,resume}:Props){
   const {denyAccess,isDenied}=useBuildRequests();
   const [data,setData]=useState<SyncView>();
@@ -182,12 +191,17 @@ export function ThreadCenter({savedOnly,edition,tracked,busy,tasks,toolbar,detai
       data?.result==="unavailable"?"The Mac did not confirm the status. Refresh T3.":data?.checked?"Synced "+new Date(data.checked).toLocaleTimeString():""}</span>
     <ProjectContext/>
     {data?.backfill && <details className="min-w-0 text-sm">
-      <summary className="cursor-pointer underline">Settled thread history{data.backfill.enabled &&
-        (data.backfill.pending ? " · "+data.backfill.pending+" pending" : data.backfill.complete ? " · Scanned" : " · Scanning")}</summary>
+      <summary className="cursor-pointer underline">Settled thread history{historyStatus(data.backfill)}</summary>
       <div className="my-2 max-w-lg space-y-2 rounded-xl border border-form-line p-3">
-        <p>Include settled project threads and update older summaries. The Mac sends selected messages to Sol through your ChatGPT subscription. Redaction is partial. This uses model allowance.</p>
+        <div role="status" className="space-y-1">
+          <p>First scan · {data.backfill.scanned} project {data.backfill.scanned===1 ? "entry" : "entries"} checked</p>
+          <p>History · {data.backfill.imported} linked {data.backfill.imported===1 ? "thread" : "threads"}</p>
+          <p>Updates · {data.backfill.pending} pending · {data.backfill.failed} failed</p>
+        </div>
+        <p>DearBuild links eligible settled conversations you started in T3. It skips pinned threads, subagents and tasks already in DearBuild.</p>
+        {data.backfill.complete && data.backfill.enabled && <p>The Mac keeps checking for changes. The first scan count stays fixed.</p>}
+        <p>The Mac sends selected messages to Sol through your ChatGPT subscription. Redaction is partial. This uses model allowance.</p>
         <p>Threads stay settled. Pausing stops new historical jobs after current work finishes.</p>
-        <p role="status">{data.backfill.scanned} checked · {data.backfill.imported} linked · {data.backfill.pending} pending · {data.backfill.failed} failed</p>
         <button type="button" className={button} disabled={loading||!!confirmation||(!data.backfill.enabled&&locked)}
           onClick={()=>void request({kind:"backfill",enabled:!data.backfill!.enabled,revision:data.revision})}>
           {data.backfill.enabled?"Pause history analysis":data.backfill.scanned?"Resume history analysis":"Analyze settled threads"}
