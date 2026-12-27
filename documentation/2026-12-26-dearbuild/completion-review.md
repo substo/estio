@@ -1,5 +1,17 @@
 # DearBuild owner verification · 26 December 2026
 
+## Live owner rules and Library readiness · 27 December 2026
+
+Release `678fabc03` passed both production checks. In **Product → Import video**, the editor showed Estio only at 390 px and Substo only at 1280 px. The owner could select Goal with the keyboard. An empty form kept Review disabled. Escape closed the form. No rule was saved. The Work preview for “Improve how we add videos” matched the connected T3 reader in both editions. The import evidence was an isolated check.
+
+In **Settings → Pilot permissions**, the owner could write decisions and goals. All five Library permissions remained off. A guarded file and account check confirmed the private operator, listener bundle, signing configuration, TLS files and dedicated listener and tunnel accounts were absent. The release log confirmed no runtime admission grants. The Mac had no dedicated Library browser profile. These checks did not change production access.
+
+### Private operator rehearsal
+
+The [operator](../2026-12-23-dearbuild/review-session.md#operator-with-a-separate-release-lease) now acquires and renews its own release lease. The signed browser test used this code on local copies of both slots. A valid signature followed by an immediate disconnect left the gate and journal unchanged. Chrome saved and reopened the original Add source comment. A second session saved one more comment. Closing the control pipe withdrew access. A fresh process rejected the earlier signature.
+
+All 57 Python checks and 35 browser and runtime checks passed. The first local build exceeded 90 seconds during type checking. The signed browser build now allows 240 seconds. The tests used temporary keys, simulated sign-in, a synthetic process identity and disposable PostgreSQL. They did not exercise the installed Linux entry point, a real signer or a live Save.
+
 ## Owner decisions through the project reader · 27 December 2026
 
 On the signed-in phone layout of `e91edc449`, **Settings → Pilot permissions** showed **Write product decisions and goals** off. **Product → Estio → Import video** showed no accepted guidance and no editor. The owner rule switch was absent from the canonical deployment configuration. Library saves remained off.

@@ -150,7 +150,7 @@ export async function verifySession(t: TestContext, runtime: Runtime, slot: Slot
     assert.ok(port > 1024 && port <= 65535);
     assert.equal(port === privateReviewPort, scenario !== "port");
     let status = await lines.next();
-    if (["denied","wrong-target","managed","replay"].includes(scenario)) {
+    if (["denied","disconnected","wrong-target","managed","replay"].includes(scenario)) {
       const message = String(status.value);
       const offer = JSON.parse(message);
       assert.equal(offer.host, hostname());
@@ -164,7 +164,8 @@ export async function verifySession(t: TestContext, runtime: Runtime, slot: Slot
       const answer = scenario === "denied" ? "decline" : scenario === "replay" ? originalApproval :
         keygen(["-Y","sign","-q","-f",authority,"-n",offer.namespace], message + "\n").toString("base64");
       if (scenario === "managed") originalApproval = answer;
-      operator.stdin.end(answer + "\n");
+      if (scenario === "disconnected") operator.stdin.end(answer + "\n");
+      else operator.stdin.write(answer + "\n");
       status = await lines.next();
     }
     if (scenario === "check-closed") {
@@ -186,7 +187,8 @@ export async function verifySession(t: TestContext, runtime: Runtime, slot: Slot
     }
     assert.equal(status.value, "ready");
     return { port, async withdraw() {
-      if (scenario === "valid" || scenario === "managed") operator.kill("SIGUSR1");
+      if (scenario === "valid") operator.kill("SIGUSR1");
+      if (scenario === "managed") operator.stdin.end();
       assert.deepEqual(await exit, [0, null]);
       if (scenario === "managed") assert.equal((await lines.next()).value, "closed");
       assert.equal((await lines.next()).done, true);
@@ -259,6 +261,7 @@ export async function verifySession(t: TestContext, runtime: Runtime, slot: Slot
     const closed = snapshot();
     assert.match(closed, /^\d+\|t\|t$/);
     await launch("denied");
+    await launch("disconnected");
     assert.equal(receipts().length, 0);
     assert.equal(snapshot(), closed);
     await launch("check-wrong-signer");

@@ -7,6 +7,7 @@ import runpy
 import socket
 import subprocess
 import sys
+import time
 import unittest
 import unittest.mock
 
@@ -15,9 +16,42 @@ load = lambda name: runpy.run_path(str(here / name))
 session = load("review-session.py")
 operator = load("deploy-review-admission.py")
 route_fixture = load("deploy-review-route.test.py")
+private_lease = load("review-operator.py")["independent_lease"]
 
 
 class Supervision(unittest.TestCase):
+    def test_operator_retains_exclusive_lease_through_drain(self):
+        guard = self.fixture.guard
+        guard.ttl = 0.9
+        with private_lease(guard, self.revision) as token:
+            owner = guard.lease(token)
+            self.assertNotEqual(token, guard.manifest()["token"])
+            with guard.drain_lock():
+                time.sleep(1.2)
+                self.assertGreater(guard.lease(token)["heartbeatAt"], owner["heartbeatAt"])
+                with self.assertRaises(RuntimeError), guard.lock():
+                    self.fail("A deployment acquired the operator lock")
+        self.assertFalse((guard.state / "lease.json").exists())
+        with guard.lock(), guard.drain_lock():
+            self.assertEqual(guard.verify_release(self.revision)["revision"], self.revision)
+
+    def test_operator_refuses_stale_release_or_existing_deployment(self):
+        guard = self.fixture.guard
+        with self.assertRaises(RuntimeError), private_lease(guard, route_fixture["OLD"]):
+            self.fail("Stale revision admitted")
+        with self.fixture.hold("other-deployment", self.revision):
+            with self.assertRaises(RuntimeError), private_lease(guard, self.revision):
+                self.fail("Deployment displaced")
+            guard.check("other-deployment", self.revision)
+
+    def test_operator_releases_after_failure_and_checks_revision_at_exit(self):
+        guard = self.fixture.guard
+        with self.assertRaises(ValueError), private_lease(guard, self.revision):
+            raise ValueError("Simulated interruption")
+        with self.assertRaises(RuntimeError), private_lease(guard, self.revision):
+            (self.fixture.build / "BUILD_ID").write_text("replacement")
+        self.assertFalse((guard.state / "lease.json").exists())
+
     def setUp(self):
         fixture = route_fixture["Route"]()
         fixture.setUp()

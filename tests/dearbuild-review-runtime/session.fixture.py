@@ -7,7 +7,6 @@ import runpy
 import signal
 import subprocess
 import sys
-import threading
 
 node, root, revision, directory, psql, slot, scenario = sys.argv[1:]
 operator = runpy.run_path("scripts/deploy-review-admission.py")
@@ -69,7 +68,7 @@ try:
     digest = hashlib.sha256(wrapper.read_bytes()).hexdigest()
     inputs = (query, listener, files, Path(node), wrapper, digest, os.getuid(), os.getgid())
     args = (operator, location, revision, slot, lambda: None, *inputs)
-    if scenario in ("managed", "denied", "already-open", "wrong-target", "replay"):
+    if scenario in ("managed", "denied", "disconnected", "already-open", "wrong-target", "replay"):
         opening = runpy.run_path("scripts/review-opening.py")
         connection = f"host={directory} port=55439 dbname=postgres user=estio_review_operator"
         approvals = runpy.run_path("scripts/review-approval.py")
@@ -86,22 +85,11 @@ try:
         caddy.write_text(f"reverse_proxy localhost:{slot}\n")
         guard = runpy.run_path("scripts/deploy-server-guard.py")["Guard"](
             location / ".deploy-state", location / "estio-app", caddy, process_identity=str)
-        token = "local-review-lease"
-        ready = threading.Event()
-        reader, writer = os.pipe()
-        holder = threading.Thread(target=guard.hold, args=(token, revision, reader, ready.set))
-        holder.start()
-        try:
-            assert ready.wait(3)
-            with listener:
-                host["run"](supervisor, operator, opening, approvals, journal, location,
-                            revision, slot, guard, token, *inputs, connect, on_start)
-                print("closed", flush=True)
-        finally:
-            os.close(writer)
-            holder.join(3)
-            os.close(reader)
-            assert not holder.is_alive()
+        with host["independent_lease"](guard, revision) as token, listener, host["monitor_control"](0) as monitor:
+            host["run"](supervisor, operator, opening, approvals, journal, location,
+                        revision, slot, guard, token, *inputs, connect, monitor, control=0)
+        assert not (guard.state / "lease.json").exists()
+        print("closed", flush=True)
     elif scenario.startswith("check-"):
         with listener:
             supervisor["check_closed"](*args)

@@ -108,12 +108,13 @@ def prompt(message):
 
 
 class Approval:
-    def __init__(self, directory, guard, token, revision, answer=prompt):
+    def __init__(self, directory, guard, token, revision, answer=prompt, *, connected=None):
         self.directory = directory
         self.trusted = signer(directory)
         self.guard, self.token, self.revision = guard, token, revision
         self.owner = self.identity()
         self.answer = answer
+        self.connected = connected
         self.started = None
         self.consumed = False
 
@@ -145,6 +146,8 @@ class Approval:
         self.current()
         verify(self.directory, self.trusted, message, signature)
         self.current()
+        if self.connected:
+            require(self.connected())
         record(self.directory, nonce, message, signature, self.trusted)
         self.current()
         self.consumed = True
@@ -153,3 +156,5 @@ class Approval:
     def before_write(self):
         require(self.consumed)
         self.current()
+        if self.connected:
+            require(self.connected())

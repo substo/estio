@@ -74,7 +74,30 @@ Keep this operation separate from deployment. No production installation or key 
 - Keep the dedicated operator signing key outside the web server, listener and deployment credentials. The key must differ from the ingress key. Verify its owner and the accepted release before enrollment. Key replacement invalidates pending checks. Stop entry and withdraw any active session separately.
 - Keep the journal across restarts. Each private receipt records the exact request, signer, signature and consumption time. The verifier creates each file exclusively and flushes the file and directory before a gate write. Keep incomplete receipts. Do not recover a session by restoring an earlier journal or deleting a receipt.
 
-### Host protocol
+### Operator with a separate release lease
+
+The [operator](../../scripts/review-operator.py) can acquire its own lease after release acceptance. This option uses the installed deployment guard. It never uses the publication token. It holds the deployment lock through signature review, browser use, withdrawal and the final admission check. A competing deployment or a changed release stops startup.
+
+Use the [operator checklist](../2026-12-20-dearbuild/publication-rehearsal.md#operator-checklist-for-a-future-authorized-integration) first. Require explicit permission for each operation. Keep the external entry stop in place. Supply separate anonymous pipes for standard input and output. Run each command from the trusted private host with a clean environment. Never log the pipes.
+
+1. Check the current web process with entry closed. Require the exact line `checked` and exit status zero. This check cannot approve a session.
+
+   ```sh
+   /usr/bin/python3 -IBS /usr/local/lib/estio/review-operator.py "$REVISION" "$WEB_PORT" "$BUNDLE_SHA256" --check-closed
+   ```
+
+2. Obtain separate authorization to start one session. Match the accepted release and reviewed bundle again.
+
+   ```sh
+   /usr/bin/python3 -IBS /usr/local/lib/estio/review-operator.py "$REVISION" "$WEB_PORT" "$BUNDLE_SHA256" --private-session
+   ```
+
+3. Expect the challenge first. The server generates the lease token internally. Verify and sign the challenge as described below. Keep the input pipe open after sending the signature. Wait for `ready` before allowing private access.
+4. Stop external entry. Close the input pipe to withdraw the session. Any additional input also requests withdrawal. Wait for `closed` and exit status zero. If either is missing, keep access stopped and reconcile the gate independently. A disconnect can leave a submitted Save in progress. Check **Saved comments** before submitting again.
+
+The server checks the input pipe after signature verification and before each startup write. It monitors the pipe during the session. The session can close safely only while the same operator still owns the same release and admission generation.
+
+### Host protocol with an existing independent lease
 
 Use the trusted host only after the [release checks](#one-authorized-session-after-release-acceptance) and explicit authorization. This command requires separate anonymous input and output pipes. Never invoke it from the web application.
 

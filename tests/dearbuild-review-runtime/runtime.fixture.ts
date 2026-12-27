@@ -140,7 +140,10 @@ export function build(t: TestContext, mode: "browser" | "review" | "guidance" | 
     NPM_CONFIG_OFFLINE: "true", NEXT_TELEMETRY_DISABLED: "1",
     NODE_OPTIONS: "--dns-result-order=ipv4first --require " + join(cwd, "offline.cjs"),
   });
-  execFileSync(process.execPath, [cli, "build", "--no-lint"], { cwd, env: environment(), timeout: 90000, stdio: "inherit" });
+  // The signed browser fixture compiles and type-checks both DearBuild and Studio Library.
+  execFileSync(process.execPath, [cli, "build", "--no-lint"], {
+    cwd, env: environment(), timeout: signedBrowser ? 240000 : 90000, stdio: "inherit",
+  });
   write("launch.key", randomBytes(32));
   write("assets.json", "{}");
   function selectSlot(port: Slot) {

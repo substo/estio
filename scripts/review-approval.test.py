@@ -62,6 +62,17 @@ class Decision(unittest.TestCase):
     def receipts(self):
         return list(self.directory.glob("*.json"))
 
+    def test_control_lost_after_consent_prevents_next_write(self):
+        connected = True
+        decision = Approval(self.directory, self, "hidden-lease", RELEASE["revision"],
+                            self.sign, connected=lambda: connected)
+        self.assertTrue(decision.consume(SCOPE))
+        decision.before_write()
+        connected = False
+        with self.assertRaises(RuntimeError):
+            decision.before_write()
+        self.assertEqual(len(self.receipts()), 1)
+
     def test_receipt_is_private_and_contains_no_lease_or_private_key(self):
         received = []
         def answer(data):
