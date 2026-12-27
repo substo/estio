@@ -14,7 +14,8 @@ const outcome={featureId:null,area:"Platform",feature:"Receipt delivery",topic:"
   pages:["/admin/billing","/admin/unknown"]};
 const base={environment,app:"estio",intent:{text:"Deliver receipts.",position:0},decisions:[],stages:[],partial:false,
   analyzed:update,updated:update,title,threadId:randomUUID(),outcomes:[outcome],messageDates:[{position:23,at:update}]};
-const earlier={...base,threadId:randomUUID(),outcomes:[{...outcome,value:"Copper",replaces:[],summary:old}],messageDates:[{position:23,at:first}]};
+const otherEdition={...outcome,edition:"substo",topic:"Secondary receipts",summary:"Send a separate Substo copy."};
+const earlier={...base,threadId:randomUUID(),outcomes:[{...outcome,value:"Copper",replaces:[],summary:old},otherEdition],messageDates:[{position:23,at:first}]};
 const graph={version:1,digest:"a".repeat(64),app:null,entries:[],nodes:[
   {file:"app/(main)/admin/billing/page.tsx",partial:false,layer:"Screen",edges:[["lib/billing.ts","import",4]]},
   {file:"lib/billing.ts",partial:false,layer:"Server",edges:[["Prisma/Receipt","model",15]]},
@@ -32,7 +33,8 @@ const delayed=settled("Late correction");
 const coverage=[
   thread,
   {...settled("Short conversation"),knowledge:{...thread.knowledge,outcomes:[]}},
-  {...settled("Sampled conversation"),knowledge:{...thread.knowledge,partial:true}},
+  {...settled("Sampled conversation"),app:"substo",knowledge:{...thread.knowledge,partial:true,
+    outcomes:[{...outcome,edition:"estio"}]}},
   {...delayed,snapshot:{...delayed.snapshot,runs:2}},
   {...settled("Failed analysis"),analysis:"failed",knowledge:null},
   {...settled("Refreshing conversation"),requested:update},
@@ -95,6 +97,10 @@ for(const width of [390,1440]) test("Product links Work to the latest cross-thre
   await source.selectOption({label:"With outcomes (2)"});
   assert.equal((await titles()).length,2);
   assert.match((await titles()).join(" "),/Partial evidence/);
+  await press(/Sampled conversation/);
+  await page.getByText(/Work only · This thread is limited to Substo/).waitFor({timeout:3000});
+  assert.equal(await page.getByRole("button",{name:"View outcomes in Product"}).count(),0);
+  await press(/Back to Work/);
   await press("Board");
   await source.selectOption({label:"Summary only (1)"});
   assert.match((await titles()).join(" "),/Short conversation/);
@@ -134,8 +140,14 @@ for(const width of [390,1440]) test("Product links Work to the latest cross-thre
   assert.deepEqual(toggles,[true,false]);
   await press(/Billing provider review/);
   await page.getByText("Outcomes from this thread").waitFor();
+  const excluded=page.getByRole("listitem").filter({hasText:otherEdition.summary});
+  assert.match(await excluded.innerText(),/Work only · This thread is limited to Estio/);
+  assert.doesNotMatch(await page.getByRole("listitem").filter({hasText:old}).innerText(),/Work only/);
+  await fits();
   await press("View outcomes in Product");
   await section.getByText(current).waitFor();
+  assert.equal(await section.getByText(otherEdition.summary).count(),0);
+  assert.equal(await section.getByText(otherEdition.topic).count(),0);
   assert.equal(await section.getByText("Unrelated same title").count(),0);
   assert.ok(!(await section.innerText()).includes(old));
   await fits();

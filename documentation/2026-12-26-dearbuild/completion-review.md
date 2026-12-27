@@ -1,5 +1,19 @@
 # DearBuild owner verification · 26 December 2026
 
+## Signed-in Work and Library on 76dc1256e · 27 December 2026
+
+The public version returned `AIG75iG_VTINGTFZqJmdi`. **Work → All sources → All settled** showed 24 rows on the 390 px list and 1280 px board. **With outcomes** showed 16 in both views. The phone list had eight summaries only, zero waiting and zero failed. Each filter matched the visible row count. The first history scan linked 21 threads. The Work total also includes separately linked threads.
+
+Opening a settled item and returning to Work retained the filter and restored focus. The account approval example had seven reports in Work and six topics in Product. The Estio thread included a Substo-only report. Product excluded it. The shared access guidance distinguished Amazon SES delivery from Clerk invitations.
+
+On the phone, **Library → Pick Add source → Import video → Check decisions and work** identified the isolated check for `76dc1256e25a`. **Linked chats and changes → View linked changes** opened the Estio feature and correctly showed no completed edits in the available history. Home retained the Add source target and revision 1. Neither layout overflowed. No question, comment or task was submitted.
+
+### Local follow-up
+
+The [Work check](../../app/%28main%29/dearbuild/feature-outcomes.browser.test.ts) verified the **Work only** explanation at 390 and 1440 pixels. An Estio thread showed a Substo-only report in Work. Product excluded the report. A Substo thread with only Estio-specific reports offered no empty Product link. All 36 combined checks passed without skips. Strict TypeScript passed for the ten changed files.
+
+The [owner journey](../../app/%28main%29/dearbuild/outcome-delivery.browser.test.ts) reproduced a retired choice appearing in an Ask AI prompt when a later analysis omitted the replacement topic. Product now asks for review in that case. The archived change can withhold an old choice. It cannot establish current behavior. A fresh report restored the correction in Product, Ask AI and the plan prompt. The journey used a temporary database and simulated models.
+
 ## Signed-in verification after DNS recovery · 27 December 2026
 
 The registry, public resolvers and server recovered. The release keeper accepted `0bc42350f` on blue after green retired and two scheduled checks passed. The relay was idle. No migration remained unfinished.

@@ -8,6 +8,8 @@ export function ThreadKnowledge({item,busy,retry,newer,findKnowledge}:{findKnowl
   const processing=item.analysis==="queued" && item.requested && Date.now()-Date.parse(item.requested)<180000;
   const failed=item.analysis==="failed" || (item.analysis==="queued" && !processing);
   const outcomes=k?.outcomes ?? [];
+  const outsideEdition=(o:typeof outcomes[number])=>item.app!=="project" &&
+    (o.edition==="estio" || o.edition==="substo") && o.edition!==item.app;
   const card="min-w-0 space-y-3 rounded-2xl border border-form-line p-4";
   return <section aria-label="Thread knowledge" className="space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-form-muted" role="status">
@@ -25,16 +27,19 @@ export function ThreadKnowledge({item,busy,retry,newer,findKnowledge}:{findKnowl
         <p className="text-sm text-form-muted">This older summary has no feature outcomes yet. Check Work → Settled thread history for analysis progress and controls.</p>}
       {outcomes.length>0 && <div className={card}>
         <h3 className="font-semibold">Outcomes from this thread</h3>
-        <p className="text-sm text-form-muted">Product combines these reports with later changes from related threads.</p>
+        <p className="text-sm text-form-muted">Product groups reports by topic and edition and includes later changes from related threads.</p>
         <ul className="divide-y divide-form-line [overflow-wrap:anywhere]">
           {outcomes.map((o,i)=><li className="space-y-1 py-3" key={i}>
             <p className="text-xs text-form-muted">{o.area} → {o.feature} · {{estio:"Estio",substo:"Substo",both:"Estio and Substo",unknown:"Edition unclear"}[o.edition]}</p>
             <h4 className="font-semibold">{o.topic}</h4>
             <p className="leading-relaxed">{o.summary}</p>
             <p className="text-xs text-form-muted">Reported · {o.status} · Message #{o.position}</p>
+            {outsideEdition(o) && <p className="text-xs font-medium text-form-notice">
+              Work only · This thread is limited to {item.app==="estio"?"Estio":"Substo"}.
+            </p>}
           </li>)}
         </ul>
-        {findKnowledge && s && !live && !stale && !item.requested && !item.analysis &&
+        {findKnowledge && s && !live && !stale && !item.requested && !item.analysis && !outcomes.every(outsideEdition) &&
           <button type="button" className="py-2 text-sm font-medium text-form-accent underline"
             onClick={()=>findKnowledge(s.title,item.threadId)}>View outcomes in Product</button>}
       </div>}
