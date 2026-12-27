@@ -908,17 +908,9 @@ export function OwnerChat({ libraryWork, selectDraftProduct, findKnowledge, atte
       </select>}
       {needsChoice && <div className="w-full min-w-0 space-y-2 text-sm">
         <p role="status">Several products match. No task started. Choose one product or switch to Review plan for changes across products.</p>
-        {selectDraftProduct && products && <label className="fm-label block">Product for this task
-          <select aria-label="Product for this task" className="fm-field mt-1 w-full min-w-0 max-w-full"
-            value="" disabled={!!session.busy} onChange={event => {
-              const item = products.find(p => p.id === event.target.value && isInEdition(p, edition));
-              if (item && edition) selectDraftProduct(item, edition);
-            }}>
-            <option value="">Choose product</option>
-            {products.filter(p => isInEdition(p, edition)).map(p =>
-              <option key={p.id} value={p.id}>{p.primaryArea} · {p.name}</option>)}
-          </select>
-        </label>}
+        {selectDraftProduct && products && edition && <TaskProductChooser key={edition}
+          products={products.filter(item => isInEdition(item, edition))}
+          disabled={!!session.busy} choose={item => selectDraftProduct(item, edition)} />}
       </div>}
       {task && (independent || maxSteps < 6) && <p className="text-sm text-form-muted">
         Up to {maxSteps} implementation {maxSteps === 1 ? "step" : "steps"}{independent && " · Fresh reviewer requested"}
@@ -1272,6 +1264,42 @@ function ResearchPlan({ edition, planner, product, turn, excerpt, disabled, unav
         disabled={disabled || !!unavailable || !canSubmit(goal)}>Create review plan</FormButton>
     </form>}
   </details>;
+}
+
+function TaskProductChooser({ products, disabled, choose }: {
+  products: LookupProduct[]; disabled: boolean; choose: (item: LookupProduct) => void;
+}) {
+  const [filter, setFilter] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
+  const id = useId();
+  const query = filter.trim().toLowerCase();
+  const matches = products.filter(item =>
+    item.name.toLowerCase().includes(query) || item.primaryArea.toLowerCase().includes(query));
+  return <div className="space-y-2">
+    <label htmlFor={id} className="fm-label">Search by product name or area</label>
+    <div className="flex items-center gap-2">
+      <input id={id} ref={searchRef} type="search" className="fm-field min-w-0 flex-1"
+        value={filter} disabled={disabled} onChange={event => setFilter(event.target.value)}
+        onKeyDown={event => { if (event.key === "Enter") event.preventDefault(); }} />
+      <FormButton type="button" size="sm" disabled={disabled || !filter} onClick={() => {
+        setFilter("");
+        searchRef.current?.focus();
+      }}>Clear filter</FormButton>
+    </div>
+    <label className="fm-label block">Product for this task
+      <select aria-label="Product for this task" className="fm-field mt-1 w-full min-w-0 max-w-full"
+        value="" disabled={disabled || matches.length === 0} onChange={event => {
+          const item = matches.find(product => product.id === event.target.value);
+          if (item) choose(item);
+        }}>
+        <option value="">Choose product</option>
+        {matches.map(item => <option key={item.id} value={item.id}>{item.primaryArea} · {item.name}</option>)}
+      </select>
+    </label>
+    <p role="status">{matches.length === 0 && (query
+      ? "No matching products. Clear the filter to see all products for this edition."
+      : "No products are available for this edition.")}</p>
+  </div>;
 }
 
 function Composer({ fieldRef, actionName, label, placeholder, value, setValue, ready, busy, submit, hint, children }: {
