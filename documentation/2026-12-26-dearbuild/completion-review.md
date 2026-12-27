@@ -1,5 +1,15 @@
 # DearBuild owner verification · 26 December 2026
 
+## Work task history · 27 December 2026
+
+On the signed-in phone layout of `678fabc03`, Work showed the product chooser task ID and **Open chat**. Chats held the failed verification, the successful retry and the push of `1456aa4fb`. The branch push did not establish publication. This check made no change to the task.
+
+The local change opens **Work → List or Board → task** at a full page. Expand a step to see the report and checks. Use **Open chat** for approvals. **Back to Work** returns to the selected row. The page reads the saved task on demand. A new task timestamp or **Refresh task history** requests another read.
+
+All 31 local browser checks passed. At 390 px, a new session showed the verified branch and its unpublished status. The retry test preserved both verification results. The rollback test marked the commit outside the current release. A mismatched thread response cleared the old history. A 403 closed the private workspace. Local checks used simulated T3 runs and temporary data.
+
+The signed-in production check remains open. Check the existing chooser task and return to Work without requesting deployment or settlement. An uninterrupted Autonomous run also remains unverified in production.
+
 ## Live owner rules and Library readiness · 27 December 2026
 
 Release `678fabc03` passed both production checks. In **Product → Import video**, the editor showed Estio only at 390 px and Substo only at 1280 px. The owner could select Goal with the keyboard. An empty form kept Review disabled. Escape closed the form. No rule was saved. The Work preview for “Improve how we add videos” matched the connected T3 reader in both editions. The import evidence was an isolated check.
@@ -11,6 +21,8 @@ In **Settings → Pilot permissions**, the owner could write decisions and goals
 The [operator](../2026-12-23-dearbuild/review-session.md#operator-with-a-separate-release-lease) now acquires and renews its own release lease. The signed browser test used this code on local copies of both slots. A valid signature followed by an immediate disconnect left the gate and journal unchanged. Chrome saved and reopened the original Add source comment. A second session saved one more comment. Closing the control pipe withdrew access. A fresh process rejected the earlier signature.
 
 All 57 Python checks and 35 browser and runtime checks passed. The first local build exceeded 90 seconds during type checking. The signed browser build now allows 240 seconds. The tests used temporary keys, simulated sign-in, a synthetic process identity and disposable PostgreSQL. They did not exercise the installed Linux entry point, a real signer or a live Save.
+
+The inactive installer in `baa6310fe` passed seven installation checks. The Node 20 rehearsal passed 12 runtime and 35 browser and database checks. The production preview reported six missing service files. This preview did not install the files, start a service or grant access.
 
 ## Owner decisions through the project reader · 27 December 2026
 

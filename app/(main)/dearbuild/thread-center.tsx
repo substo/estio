@@ -148,6 +148,7 @@ export function ThreadCenter({savedOnly,edition,tracked,busy,tasks,toolbar,detai
     const status=a.replacement?"Replaced by "+a.replacement.slice(0,9):task?.status??(a.published?"Published":
       closed?"Closed":a.kind==="uncertain"?"Delivery uncertain · Do not resend":a.kind==="ask"?"Ask only":"Coding task");
     rows.set(a.id,{id:a.id,title:a.title,at,source:"DearBuild",status,exitDeliveryReview:task?.exitDeliveryReview,
+      taskApp:task?.taskApp ?? (a.kind==="ask" ? undefined : a.app),
       lane:task?.lane??(closed?"results":a.kind==="uncertain"||item?.state==="waiting"?"attention":"progress"),
       content:<div className="flex flex-wrap items-center gap-2">
         <span className="text-xs text-form-muted">{a.app==="estio"?"Estio":"Substo"} · {a.id.slice(0,8)}</span>

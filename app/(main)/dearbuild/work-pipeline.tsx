@@ -1,12 +1,14 @@
 "use client";
 import {useEffect,useRef,useState,type ReactNode} from "react";
 import {Columns3,List,Search} from "lucide-react";
+import {WorkTask} from "./work-task";
 
 const lanes={attention:"Needs you",progress:"In progress",blockers:"Blocked",results:"Done"};
 const knowledgeLabels={outcomes:"With outcomes",summary:"Summary only",waiting:"Waiting for updates",failed:"Analysis failed"};
 export type WorkRow={
   id:string; title:string; at:string; lane:keyof typeof lanes; status:string;
   settledKnowledge?:keyof typeof knowledgeLabels;
+  taskApp?:"estio"|"substo";
   exitDeliveryReview?:()=>void;
   detail?:boolean; summary?:string; search?:string; open?:()=>void; pending?:boolean; source:"T3 Code"|"DearBuild"|"Build"; content:ReactNode;
 };
@@ -17,7 +19,7 @@ const time=new Intl.DateTimeFormat(undefined,{month:"short",day:"numeric",hour:"
 
 export function WorkPipeline({rows,toolbar,leave}:{rows:WorkRow[];toolbar:ReactNode;leave?:()=>void}){
   const [selected,select]=useState(()=>rows.find(r=>r.exitDeliveryReview)?.id);
-  const current=selected?rows.find(r=>r.id===selected&&(r.detail||r.exitDeliveryReview)):undefined;
+  const current=selected?rows.find(r=>r.id===selected&&(r.detail||r.taskApp||r.exitDeliveryReview)):undefined;
   const opener=useRef<HTMLElement|null>(null);
   const title=useRef<HTMLHeadingElement>(null);
   const search=useRef<HTMLInputElement>(null);
@@ -62,6 +64,7 @@ export function WorkPipeline({rows,toolbar,leave}:{rows:WorkRow[];toolbar:ReactN
         <span className={"rounded-md px-2 py-1 "+tone[current.lane]}>{current.status}</span>
       </div>
       {current.content}
+      {current.taskApp && <WorkTask key={current.taskApp+current.at} id={current.id} app={current.taskApp}/>}
     </section>}
     <div hidden={!!current} className="space-y-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -101,7 +104,7 @@ export function WorkPipeline({rows,toolbar,leave}:{rows:WorkRow[];toolbar:ReactN
           {group&&<h3 className="flex items-center justify-between p-2 text-sm font-semibold">{lanes[group]} <span>{entries.length}</span></h3>}
           <ul className={board?"space-y-2":"divide-y divide-form-line"}>
             {entries.map(t=><li key={t.id} className={board?"rounded-xl bg-form-surface p-3":"py-2"}>
-              {t.detail||t.exitDeliveryReview?<button type="button" className="w-full py-1 text-left text-sm [overflow-wrap:anywhere]"
+              {t.detail||t.taskApp||t.exitDeliveryReview?<button type="button" className="w-full py-1 text-left text-sm [overflow-wrap:anywhere]"
                 onClick={e=>{opener.current=e.currentTarget;select(t.id);}}>{label(t)}</button>:t.open?<div role={t.pending?"region":undefined} aria-label={t.pending?"Pending chats":undefined}>
                 <button type="button" className="w-full py-1 text-left text-sm [overflow-wrap:anywhere]"
                   aria-label={t.pending?t.status+" · "+t.title:undefined} onClick={t.open}>{label(t)}</button>

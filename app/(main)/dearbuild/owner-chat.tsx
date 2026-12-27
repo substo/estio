@@ -18,6 +18,7 @@ import { OwnerInquiry, useInquiryDraft } from "./owner-chat-inquiry";
 import { libraryDraftLabel, libraryHeading, libraryQuestionTarget, type LibraryTargetKey } from "@/lib/build/library-draft";
 import { OwnerPanels } from "./owner-panels";
 import type {WorkRow} from "./work-pipeline";
+import {WorkTaskReader} from "./work-task";
 import { ThreadRecall } from "./thread-recall";
 import { TrackedThreads } from "./tracked-threads";
 import { LatestRelease, RecentChanges } from "./owner-change-history";
@@ -836,6 +837,7 @@ export function OwnerChat({ libraryWork, libraryProduct, selectDraftProduct, fin
         (!app || app===summary.app) && !listed.some(t=>t.id===summary.id)) listed.push(summary);
     const rows:WorkRow[]=listed.map(t=>({
       id:t.id,title:t.title,source:"DearBuild",at:t.updated,status:chatStatus(t),pending:!t.task,
+      taskApp:t.task?t.app:undefined,
       exitDeliveryReview:t.id===deliveryReview?()=>setDeliveryReview(undefined):undefined,
       open:session.busy?undefined:()=>openSummary(t),
       lane:t.task?.state==="attention"||t.askWaiting?"attention":"progress",
@@ -847,6 +849,7 @@ export function OwnerChat({ libraryWork, libraryProduct, selectDraftProduct, fin
     return <div ref={workView} className="space-y-4 [&:has([data-thread-detail])_.work-history]:hidden">
       {staleList}
       {/* A configured workspace can read saved threads even without a live task route. */}
+      <WorkTaskReader.Provider value={session.request}>
       {navigate && session.snapshot?.routes ? <TrackedThreads savedOnly={!choices.length} findKnowledge={findKnowledge} app={app} rows={rows} toolbar={toolbar}
         onSync={()=>{if(!session.busy) void session.refresh();}}
         resume={(id,summary)=>{
@@ -863,6 +866,7 @@ export function OwnerChat({ libraryWork, libraryProduct, selectDraftProduct, fin
           setDraft(goal);
           navigate("home");
         }}/> : <OwnerPanels view="work" app={app} pipeline={{rows,toolbar}}/>}
+      </WorkTaskReader.Provider>
       {session.snapshot?.changes && <div className="work-history">{changes}</div>}
     </div>;
   }

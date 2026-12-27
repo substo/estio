@@ -105,6 +105,7 @@ test(
       .getByRole("region", { name: "Active tasks" })
       .getByRole("button", { name: /Review plan and models/ })
       .click();
+    await button("Open chat").click();
     await button("Approve plan and models").waitFor();
     await button("Back to chats").click();
     await button("Older chats").click();

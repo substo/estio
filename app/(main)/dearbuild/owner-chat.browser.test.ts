@@ -5,6 +5,7 @@ import type { Route } from "playwright";
 import { chatRequest, type ChatRequest, type ChatSnapshot } from "@/lib/build/owner-chat-api";
 import { trackingRequest } from "@/lib/build/tracked-threads";
 import { syncRequest } from "@/lib/build/thread-sync";
+import { defaults } from "@/lib/build/chat-task";
 import { origin, prepareWorkspace } from "./offline-browser";
 
 type Send = Extract<ChatRequest, { action: "send" }>;
@@ -461,12 +462,44 @@ test("Work checks a task changed on another device without waiting for T3 or rep
   await page.getByText("Awaiting publication", { exact: true }).waitFor();
   assert.equal(await page.getByText("Review deployment request", { exact: true }).count(), 0);
   await page.getByText("Checking T3…", { exact: true }).waitFor();
-  await page.locator("summary").filter({hasText: task.title}).click();
+  const row=button(/Platform overview.*Awaiting publication/);
+  await row.press("Enter");
   await button("Open chat").waitFor();
+  const read=await next("read");
+  assert.equal(read.input.threadId,task.id);
+  const turns:Turn[] = (["implement","verify","verify"] as const).map((stage,i)=>({
+    id:crypto.randomUUID(),question:task.title,answer:"Report",status:"answered",created:timestamp,
+    workflow:{stage,options:{execution:"adaptive",mode:"auto",push:true,models:defaults},
+      route:"sol-low",automatic:i!==2,index:0,steps:[{title:"Layout",difficulty:"easy"}],head:"a".repeat(40),
+      result:{ok:i!==1,what:"Mobile layout",why:"Fit phones",how:"Stack cards",checks:"Check "+i,steps:[]}}
+  }));
+  await read.send({...old,thread:{id:task.id,turns}});
+  const history=page.getByRole("region",{name:"Task history"});
+  await history.getByText("2 verification attempts").waitFor();
+  await history.getByText("Verify · Failed").click();
+  await history.getByText(/Check 1/).waitFor();
+  await history.getByText("Verify · Passed").waitFor();
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await button("Refresh task history").click();
+  await (await next("read")).send({...old,thread:{id:crypto.randomUUID(),turns}});
+  await page.getByText(/Couldn’t load task history/).waitFor();
+  assert.equal(await history.count(),0);
   assert.equal(await page.getByText("Run finished", { exact: true }).count(), 0);
+  await button(/Back to Work/).click();
+  assert.ok(await row.evaluate(el=>el===document.activeElement));
   await button("Board").click();
   await page.getByText("Awaiting publication", { exact: true }).waitFor();
-  assert.equal(count(), 2);
+  assert.equal(count(), 4);
+  await row.click();
+  const head="a".repeat(40);
+  const shipped:Turn={...turns[2],id:crypto.randomUUID(),workflow:{...turns[2].workflow!,stage:"ship"}};
+  await (await next("read")).send({...old,thread:{id:task.id,turns:[...turns,shipped],
+    publication:{head,revision:"b".repeat(40),included:"no",at:timestamp}}});
+  await history.getByText(/Outside the current release/).waitFor();
+  await button("Refresh task history").click();
+  await (await next("read")).fail(403);
+  await page.getByRole("alert").getByText("DearBuild access denied").waitFor();
+  assert.equal(await page.getByText(/Mobile layout|Platform overview/).count(),0);
 });
 
 test("reopening Home during a missed heartbeat finds the plan without another submission", async t => {

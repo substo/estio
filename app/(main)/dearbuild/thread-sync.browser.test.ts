@@ -51,7 +51,8 @@ test("Work reconciles a superseded plan only against confirmed publication", {sk
   await button("Review delivery in Work").press("Enter",{timeout:3500});
   const detail=page.getByRole("region",{name:"Thread overview"});
   await detail.getByRole("heading",{name:"Original shortcut"}).waitFor();
-  assert.ok(await detail.getByRole("heading").evaluate(h=>h===document.activeElement));
+  assert.ok(await detail.getByRole("heading",{level:2}).evaluate(h=>h===document.activeElement));
+  await detail.getByRole("region",{name:"Task history"}).waitFor();
 
   await detail.getByText("Checking T3…",{exact:true}).waitFor();
   const job=syncJob.parse(await worker());
@@ -73,7 +74,7 @@ test("Work reconciles a superseded plan only against confirmed publication", {sk
   const tracked=async()=>await (await post({action:"tracked",command:{kind:"list"}})).json();
   assert.equal((await tracked())[0].app,"project");
   assert.equal((await tracked())[0].threadId,external);
-  const title=page.locator("summary").filter({hasText:"Original shortcut"});
+  const title=page.getByRole("button",{name:/Original shortcut/});
   assert.equal(await title.count(),1);
   await button("Board").click();
   await page.getByLabel("Work source").selectOption("T3 Code");
