@@ -11,6 +11,7 @@ import {readRecall} from "./tracked-store";
 import {outcomePaths} from "./architecture";
 import {checkedBriefing, currentLibraryCheck} from "./library-check";
 import {readContextRules} from "./subject-briefing";
+import {studioNavigationGuidance} from "./studio-preferences";
 import {matchesImport, importCheckText} from "./isolated-import";
 import {isolatedImportCommit} from "./release-evidence";
 
@@ -85,7 +86,8 @@ async function buildContext(tx:Prisma.TransactionClient,who:Awaited<ReturnType<t
   const {app,topic}=input;
   const rules=await readContextRules(tx,app,topic);
   const sources=await readRecall(tx,who,app);
-  const history=knowledgeBrief(sources,app,topic,"",null,4300,(id,pages,screens)=>outcomePaths(project,app,id,pages,screens),await publishedTasks(tx,who,app),"topic");
+  const navigation=(("studio" in rules && rules.studio) || /\bstudio\b/i.test(topic)) ? studioNavigationGuidance+"\n" : "";
+  const history=knowledgeBrief(sources,app,topic,"",null,4300-navigation.length,(id,pages,screens)=>outcomePaths(project,app,id,pages,screens),await publishedTasks(tx,who,app),"topic");
   let guidance=rules.promptBlock;
   if("subject" in rules) {
     const work=await contextWorkNote(tx,who,rules.subject);
@@ -99,7 +101,7 @@ async function buildContext(tx:Prisma.TransactionClient,who:Awaited<ReturnType<t
       guidance+="\n"+importCheckText(commit,app);
     }
   }
-  return {text:[guidance,history||"No matching shareable thread outcomes. Keep existing constraints."].join("\n"),
+  return {text:navigation+[guidance,history||"No matching shareable thread outcomes. Keep existing constraints."].join("\n"),
     subject:"subject" in rules?rules.subject.name:null,hasHistory:!!history};
 }
 

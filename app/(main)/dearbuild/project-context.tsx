@@ -5,6 +5,7 @@ import {contextAction,contextKeyPrefix,contextUrl,contextView,contextTopic,conte
 import {projectedGuidance} from "@/lib/build/owner-chat-api";
 import {importCheckText,importUnavailable} from "@/lib/build/isolated-import";
 import {LibrarySample} from "./library-sample";
+import {studioNavigationGuidance,studioNavigationPreference} from "@/lib/build/studio-preferences";
 import {useBuildRequests} from "./access-boundary";
 
 function hex(bytes:Uint8Array){
@@ -25,6 +26,7 @@ const lineSchema=z.union([
 // Show only whole entries from the actual response. Keep warnings, paths
 // and full citations in the unmodified text below the readable summary.
 function readableLine(line:string):{label:string;paragraphs:string[];sources:string[];page?:string}[]{
+  if(line===studioNavigationGuidance) return [{label:"Project guidance · Studio navigation",paragraphs:[studioNavigationPreference],sources:[]}];
   if(!line.startsWith("{")) return [];
   try{
     const item=lineSchema.parse(JSON.parse(line));
@@ -68,7 +70,7 @@ function PreviewResult({preview}:{preview:Preview}){
   </section>;
 }
 
-export function ProjectContext(){
+export function ProjectContext({savedOnly=false}:{savedOnly?:boolean}){
   const {denyAccess,isDenied}=useBuildRequests();
   const [view,setView]=useState<ReturnType<typeof contextView.parse>>();
   const [message,setMessage]=useState("");
@@ -87,7 +89,7 @@ export function ProjectContext(){
   },[preview,view?.expires]);
 
   async function send(kind:"preview"|"status"|"enable"|"revoke"|"pair-mac"){
-    if(current.current || isDenied()) return;
+    if(current.current || isDenied() || (savedOnly && (kind==="enable" || kind==="pair-mac"))) return;
     setPreview(undefined);
     const input={app,topic:topic.trim()};
     if(kind==="preview" && !contextTopic.safeParse(input).success){
@@ -156,7 +158,8 @@ export function ProjectContext(){
     <summary className="cursor-pointer underline">Context for new T3 chats</summary>
     <div className="my-2 max-w-lg space-y-2 rounded-xl border border-form-line p-3">
       <p>Let agents in the Estio T3 project look up private outcomes, approved guidance and related work for both editions. This cannot start jobs or change records.</p>
-      {view?.mac==="available" && <>
+      {savedOnly && view && !view.expires && <p>No active access. Reconnect the Mac to set up access.</p>}
+      {!savedOnly && view?.mac==="available" && <>
         <p>Give the Mac linked to this project read access for 30 days. You can revoke it here. Full access stays unchanged.</p>
         <button className="rounded-full bg-form-soft px-3 py-2 font-medium" disabled={busy}
           onClick={()=>void send("pair-mac")}>Connect this Mac</button>
@@ -175,7 +178,7 @@ export function ProjectContext(){
         </div>
         {preview && <PreviewResult preview={preview}/>}
       </form>}
-      {view && !view.expires && <details open={!view.mac}>
+      {!savedOnly && view && !view.expires && <details open={!view.mac}>
         <summary className="cursor-pointer py-2">Manual setup</summary>
         <p>Connect once in T3. Use a project-only MCP server named <strong>dearbuild</strong> with the following address.</p>
         <code className="block break-all">{contextUrl}</code>

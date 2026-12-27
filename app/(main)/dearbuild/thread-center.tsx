@@ -188,7 +188,7 @@ export function ThreadCenter({savedOnly,edition,tracked,busy,tasks,toolbar,detai
   }
   return <OwnerPanels view="work" app={edition} pipeline={{rows:[...rows.values()],leave:()=>setConfirmation(undefined),toolbar:<>
     {toolbar}
-    {savedOnly ? savedNotice : <>
+    {savedOnly ? <>{savedNotice}<ProjectContext savedOnly/></> : <>
     <button className="underline" disabled={locked||!!confirmation} onClick={()=>void request({kind:"scan"})}>Refresh T3</button>
     {error && <span role="alert">{error}</span>}
     <span role="status">{data?.pending?"Checking T3…":data?.result==="verified"?"T3 confirmed the change.":

@@ -124,7 +124,7 @@ export function briefingSection(where:Omit<ProductMemoryScope,"subjects">,
   return { app:where.app, accepted, omitted: units.length - accepted.length };
 }
 
-async function briefing(tx: Tx, projectId: string, input: SubjectBriefingQuery) {
+async function briefing(tx: Tx, projectId: string, input: SubjectBriefingQuery, includeArea = false) {
   const match = await identify(tx, projectId, input);
   if (match.status !== "matched") return match;
   const { selection, subject } = match;
@@ -136,7 +136,8 @@ async function briefing(tx: Tx, projectId: string, input: SubjectBriefingQuery) 
     scopes.push(scope);
   }
   const context = {
-    subject: { ...selection, kind: subject.kind, name: subject.name, scope: subject.app }, scopes,
+    subject: { ...selection, kind: subject.kind, name: subject.name, scope: subject.app,
+      ...(includeArea ? {primaryArea:subject.primaryArea} : {}) }, scopes,
   };
   // Count before disclosure limits. No cross-scope exception relation exists.
   const active = scopes.filter(s => s.accepted.length + s.omitted > 0);
@@ -230,11 +231,13 @@ export async function readNewConversationBriefing(
 // exactly the same filtering and paired citations as an advisory Ask AI match.
 export async function readContextRules(tx:Tx,app:"estio"|"substo",question:string){
   const {searchContextRules}=await import("./briefing-search");
-  const memory=await searchContextRules(tx,{app,question},target=>briefing(tx,"estio-pilot",target));
+  // An identified feature can have no signed decisions yet. Keep its area for project guidance.
+  const memory=await searchContextRules(tx,{app,question},target=>briefing(tx,"estio-pilot",target,true));
   if(!("subject" in memory) || !memory.subject)
     return {promptBlock:"No confirmed subject match. Check approved rules before changing behavior. Match status: "+memory.status+"."};
   const {projectAgentBriefing}=await import("./agent-briefing");
   const {openWork}=await import("./briefing-work");
-  return projectAgentBriefing({...memory,openWork:await openWork(tx,"estio-pilot",memory.subject),
+  const result=projectAgentBriefing({...memory,openWork:await openWork(tx,"estio-pilot",memory.subject),
     release:{status:"unknown"}},false);
+  return {...result,studio:memory.subject.primaryArea==="Studio"};
 }

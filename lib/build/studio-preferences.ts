@@ -4,3 +4,5 @@ export const studioNavigationPreference =
   "Use one consistent breadcrumb on every Studio page in Estio and Substo. Start with a link back to Studio. " +
   "Keep the same left alignment and spacing at each screen size, including Settings opened from Studio. " +
   "Keep useful parent links and show the current page without a link.";
+
+export const studioNavigationGuidance = "Studio navigation preference: " + studioNavigationPreference;

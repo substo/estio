@@ -117,4 +117,20 @@ test("Work pairs only the current Mac and revokes an already running T3 reader w
   await second.page.getByText(/Mac access expires/).waitFor();
   assert.notEqual((await state()).revision,live.revision);
   assert.match(JSON.stringify((await query()).content),/Use one shared Location/);
+  // The reader can still use its grant when the relay stops advertising.
+  sql("-c",`UPDATE "BuildChatRelay" SET "seenAt"=now()-interval '46 seconds'`);
+  const offline=(await session(390)).page;
+  offline.setDefaultTimeout(5000);
+  await offline.getByRole("button",{name:"Work",exact:true}).click();
+  await offline.getByText(/Showing saved T3 status/).waitFor();
+  await offline.getByText("Context for new T3 chats",{exact:true}).press("Enter");
+  await offline.getByRole("textbox",{name:"Preview topic"}).fill("Account and Location access");
+  await offline.getByRole("button",{name:"Preview context"}).click();
+  await offline.getByRole("region",{name:"Context preview"}).getByText(/Use one shared Location/).first().waitFor();
+  assert.match(JSON.stringify((await query()).content),/Use one shared Location/);
+  await offline.getByRole("button",{name:"Revoke key"}).click();
+  await offline.getByText(/Key revoked/).waitFor();
+  assert.equal((await state()).expires,null);
+  await assert.rejects(query(),/unavailable/);
+  assert.equal(await offline.getByRole("button",{name:/Connect this Mac|Enable and copy key/}).count(),0);
 });

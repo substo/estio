@@ -7,6 +7,7 @@ import {Client} from "@modelcontextprotocol/sdk/client/index.js";
 import {StreamableHTTPClientTransport} from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import {taskWorkspace} from "./owner-task.test.fixture";
 import {contextView,contextUrl} from "@/lib/build/context-api";
+import {studioNavigationPreference} from "@/lib/build/studio-preferences";
 import {dearBuildRoute} from "@/lib/auth/host-routing-policy";
 
 const bin=process.env.DEARBUILD_TEST_PG_BIN;
@@ -122,6 +123,18 @@ test("owner pairs the read-only T3 context tool on a phone, checks both editions
   await result.getByText(/No matching history/).waitFor();
   assert.equal(await result.locator("pre").textContent(),JSON.parse(limited)[0].text);
   assert.doesNotMatch(await result.textContent()??"",/access alert|old links|private draft|dbctx_/);
+  assert.ok(!known.includes(studioNavigationPreference));
+  for(const app of ["estio","substo"] as const){
+    const navigation="Studio breadcrumb page navigation header spacing";
+    await edition.selectOption(app);
+    await topic.fill(navigation);
+    await check.click();
+    await result.getByText("Project guidance · Studio navigation",{exact:true}).waitFor({timeout:4000});
+    await result.getByText(studioNavigationPreference,{exact:true}).waitFor();
+    const answer=JSON.parse(await query(app,navigation))[0].text;
+    assert.equal(answer.split(studioNavigationPreference).length,2);
+    assert.equal(await result.locator("pre").textContent(),answer);
+  }
   await topic.fill("https://example.test");
   assert.equal(await result.count(),0);
   await check.click();
@@ -149,6 +162,7 @@ test("owner pairs the read-only T3 context tool on a phone, checks both editions
   sql("-c",`UPDATE "BuildChatTurn" SET status='answered', answer='Private response.', "t3Thread"='test-thread', "t3Run"='test-run',
     workflow='${JSON.stringify(edit)}'::jsonb WHERE "threadId"='${source}'`);
   const pending=await query("estio","Import video");
+  assert.ok(pending.includes(studioNavigationPreference));
   assert.match(pending,/Other Ask AI tasks .*implement.*:1/);
   assert.doesNotMatch(pending,/Private owner request|Private response|retained the original notes|test-thread|test-run/);
   assert.ok(!pending.includes(source));

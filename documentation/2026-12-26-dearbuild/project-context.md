@@ -11,7 +11,11 @@ Full access lets DearBuild start T3 tasks. The reverse connection lets Estio pro
 
 If the Mac changes during setup, refresh the status before connecting. The status shows permission. Only a fresh lookup proves the client works. An existing grant must be revoked or expire before reconnecting.
 
+The reader can still use an active grant when the relay stops sending updates. In that case, Work shows saved status. Open **Context for new T3 chats** to preview or revoke access. Reconnect before you set up new access.
+
 ### Check a topic without a model request
+
+For a Studio topic, check **Project guidance · Studio navigation** in both editions. A Studio feature match also includes this [shared preference](../ui-design-principles.md). It appears before reported history. It does not count as a signed Product decision or a matching historical outcome.
 
 1. Open **Work → Context for new T3 chats** with an active grant.
 2. Select an edition. Enter a short subject such as **Notification routing**. Omit links and personal information.

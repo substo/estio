@@ -1,5 +1,17 @@
 # DearBuild owner verification · 26 December 2026
 
+## Signed-in Work and Product on 5b467f83c · 27 December 2026
+
+The public version returned `XPqoNMU84N1xX9J4Zw445`. **Home → Latest release** opened **Work → Recent changes**. The first entry showed `5b467f83c` in the current release.
+
+At 390 px, **With outcomes** showed 16 items. At 1280 px, the board showed 24 settled items and 16 with outcomes. Both layouts explained the one Substo-only report in the Estio account approval thread. **View outcomes in Product** showed six topics from seven reports. Neither layout overflowed.
+
+Searching Product for **Resend** showed the current email services. **Sources and history** identified the former provider. **AWS SES** returned three topics. **Pages & backend** linked the notification page to the mail module and the delivery table. These are static links. The Estio context preview included Amazon SES and Clerk. The Substo preview showed no matching history. No model request, reanalysis or grant change ran in these UI checks.
+
+### Local follow-up for T3 context
+
+The live Work preview and project reader omitted the Studio navigation preference in both editions. Work also hid access controls during a relay outage. Local tests reproduced both gaps. The updated preview and reader returned the same preference for both editions, including a Studio feature without signed decisions. An unrelated notification lookup omitted the preference. A simulated outage left the owner able to preview and revoke access. The running test reader lost access on its next request. The 32 focused checks passed with zero skips, including isolated prompt checks. Scoped strict TypeScript passed. Live verification of these two follow-ups remains open.
+
 ## Signed-in Work and Library on 76dc1256e · 27 December 2026
 
 The public version returned `AIG75iG_VTINGTFZqJmdi`. **Work → All sources → All settled** showed 24 rows on the 390 px list and 1280 px board. **With outcomes** showed 16 in both views. The phone list had eight summaries only, zero waiting and zero failed. Each filter matched the visible row count. The first history scan linked 21 threads. The Work total also includes separately linked threads.
