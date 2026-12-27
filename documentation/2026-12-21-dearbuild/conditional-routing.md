@@ -18,11 +18,12 @@ The browser receives no discussion ID, worker ID, proof, receipt identifier or m
 
 1. Open **Saved comments**. Select the **Library page** original and choose **Check delivery**.
 2. Check the current filing. A matching Estio or shared feature must have the same ID and revision. If DearBuild cannot confirm the name, it shows **Previously recorded feature**. Use **Review filing** when available.
-3. If the connection failed after confirmation, reopen the original and select **Check delivery**. Choose **Find receipt**, then **Show delivery history**. Check the filing change number before you act.
+3. After you confirm, keep the page visible. With receipt recovery available, DearBuild checks the signed archive once, even if the reply was lost. It does not repeat the confirmation. It checks the saved delivery result against the first attempt and the original filing change before showing success.
+4. If the result stays uncertain, reopen the original and select **Check delivery**. Choose **Find receipt**, then **Show delivery history**. Check the filing change number before you act.
 
-On 27 December 2026, the [phone and desktop test](../../app/%28main%29/dearbuild/routing-receipt.browser.test.ts) dropped the response after the receiver queued one reference for **Import video**. On a second phone visit, the owner corrected the filing to **Search sources**. Desktop recovered the receipt for change 1. Change 2 remained current. No second reference or job appeared. An outdated revision and a Substo record could not supply a name.
+On 27 December 2026, the [phone and desktop test](../../app/%28main%29/dearbuild/routing-receipt.browser.test.ts) dropped the response after the receiver queued one reference for **Import video**. On a second phone visit, the owner corrected the filing to **Search sources**. When the archive was online, the first phone recovered the receipt automatically. When the archive was offline, the desktop recovered the receipt for change 1 on a later visit. Change 2 remained current. No second reference or job appeared. An outdated revision and a Substo record could not supply a name.
 
-All 69 focused checks passed with zero skips. Scoped strict TypeScript passed. Chrome used simulated sign-in, two test discussions, the application handlers and an isolated PostgreSQL receiver. No live discussion received a reference. A production receiver still needs to check the prior run and record the reference atomically. Ordinary T3 chat sends lack that guarantee.
+The automatic recovery run passed 35 focused checks with zero skips. Scoped strict TypeScript passed. Chrome used simulated sign-in, two test discussions, the application handlers and an isolated PostgreSQL receiver. No live discussion received a reference. A production receiver still needs to check the prior run and record the reference atomically. Ordinary T3 chat sends lack that guarantee.
 
 ## Server conditions
 

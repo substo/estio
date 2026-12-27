@@ -272,6 +272,7 @@ for (const [width,pilot,scenario] of [
   [390,true,"lost"], [1440,false,"lost"], [1440,true,"lost"],
   [390,true,"cancel wait"], [1440,true,"lost wait"], [390,true,"denied wait"],
   [390,true,"queued"], [390,true,"refresh first"], [1440,false,"revoked"],
+  [390,true,"disagree"], [1440,true,"unavailable"], [390,true,"close"],
 ] as const) test(`owner checks one reference without sending again · ${scenario} at ${width}px pilot=${pilot}`,async t=>{
   const {page}=await open(t,{width});
   const press=(name:string)=>page.getByRole("button",{name,exact:true}).press("Enter");
@@ -346,22 +347,29 @@ for (const [width,pilot,scenario] of [
   await reply(page,5,200,{advice:"suggest",purpose,confirmation});
   await press("Confirm and queue reference");
   await send(6,{operation:"confirm",input,answer:{action:"confirm-reference",confirmation}});
-  if (scenario==="queued") {
-    await reply(page,6,200,"queued");
-    await delivery.getByText(/Reference queued/).waitFor();
-  } else {
-    await page.evaluate(()=>window.dearBuildFixture.disconnect(6));
-    await delivery.getByText(/Confirmation reply unavailable/).waitFor();
-  }
+  if(scenario==="queued") await reply(page,6,200,"queued");
+  else await page.evaluate(()=>window.dearBuildFixture.disconnect(6));
   const old={classificationRevision:1,relation:"superseded",sequence:1};
   let index=7;
-  if (scenario==="refresh first") {
+  await send(index,{operation:"recover",eventId});
+  await delivery.getByText(/Checking the delivery receipt/).waitFor();
+  if(scenario==="close"){
+    await press("Hide delivery check");
+    await reply(page,index,200,"confirmed");
+    assert.equal(await delivery.count(),0);
+    assert.equal(await page.evaluate(()=>window.dearBuildFixture.calls.length),index+1);
+    return;
+  }
+  if(scenario==="refresh first" || scenario==="unavailable"){
+    if(scenario==="unavailable") await page.evaluate(i=>window.dearBuildFixture.disconnect(i),index++);
+    else await reply(page,index++,200,"held");
+    await delivery.getByText(/Confirmation reply unavailable/).waitFor();
     await press("Refresh delivery");
     await call(page,index,memory,request);
     await reply(page,index++,200,{...status(2),delivery:{state:"possible-send",...old}});
+    await press("Find receipt");
+    await send(index,{operation:"recover",eventId});
   }
-  await press("Find receipt");
-  await send(index,{operation:"recover",eventId});
   assert.equal(await page.getByRole("button",{name:"Hide delivery check"}).evaluate(el=>el===document.activeElement),true);
   if (scenario==="revoked") {
     await reply(page,index,403,null);
@@ -370,6 +378,13 @@ for (const [width,pilot,scenario] of [
   await reply(page,index++,200,"confirmed");
   await call(page,index,memory,request);
   assert.equal(await delivery.getByText(/Delivery was confirmed/).count(),0);
+  if(scenario==="disagree"){
+    await reply(page,index,200,{...status(2),delivery:{state:"verified-rejection",...old}});
+    await delivery.getByRole("button",{name:"Find receipt"}).waitFor();
+    assert.equal(await delivery.getByText(/Delivery was confirmed/).count(),0);
+    assert.equal(await page.evaluate(()=>window.dearBuildFixture.calls.length),index+1);
+    return;
+  }
   await reply(page,index,200,{...status(2),delivery:{state:"confirmed",...old}});
   await delivery.getByText(/earlier classification 1.*Delivery was confirmed/).waitFor();
   assert.equal(await delivery.getByRole("button",{name:"Find receipt"}).count(),0);

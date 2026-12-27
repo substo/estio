@@ -13,7 +13,7 @@ import type { ProductMemorySession } from "./product-memory";
 import type { FilingSession } from "./use-comment-filing";
 
 type Check = { state: "loading" | "changed" | "conflict" | "clarification-conflict" | "invalid" | "unavailable" |
-  "preview-invalid" | "preview-unavailable" | "staging" | "wait-uncertain" | "wait-cancelled" | "queued" | "held" | "uncertain" }
+  "preview-invalid" | "preview-unavailable" | "reconciling" | "staging" | "wait-uncertain" | "wait-cancelled" | "queued" | "held" | "uncertain" }
   | { state: "ready" | "previewing"; data: RoutingStatus; version: number;
       advice?: OwnerRoutingPreview["advice"]; clarification?: RoutingClarification };
 
@@ -146,21 +146,51 @@ export function useCommentDelivery({ eventId, session, filing, visible, comparis
     discard();
     const token = pending.current = Symbol();
     setCheck({state:"staging"});
+    let fallback:"queued"|"uncertain"="uncertain";
+    const current=()=>pending.current===token && session.canRequest();
+    const changed=()=>filedComments.pending() || check.version!==filedComments.version() ||
+      held.input.classificationRevision<readMinimum();
     try {
-      const result = await held.reader.confirm(held.input,{action:"confirm-reference", confirmation:held.confirmation});
-      if (pending.current === token && session.canRequest()) {
-        setCheck({state: result === "queued" || result === "held" ? result : "uncertain"});
+      try {
+        const result=await held.reader.confirm(held.input,{action:"confirm-reference",confirmation:held.confirmation});
+        if(!current()) return;
+        if(result==="held") return setCheck({state:"held"});
+        if(result==="queued") fallback="queued";
+      } catch(error) {
+        if(error instanceof BuildRequestError && (error.status===401 || error.status===403)) throw error;
       }
-    } catch (error) {
-      if (error instanceof BuildRequestError && (error.status === 401 || error.status === 403)) denyAccess();
-      else if (pending.current === token) setCheck({state:"uncertain"});
+      if(!current()) return;
+      if(changed()) return setCheck({state:"changed"});
+      if(!clarification?.recover || document.hidden) return setCheck({state:fallback});
+
+      // One receipt lookup after the owner's confirmation, even when its
+      // reply was lost. Never repeat the confirmation or infer success from
+      // the queue. Display only the independently re-read filing and result.
+      setCheck({state:"reconciling"});
+      const result=await clarification.recover(eventId);
+      if(!current()) return;
+      if(changed()) return setCheck({state:"changed"});
+      if(result!=="confirmed" && result!=="rejected") return setCheck({state:fallback});
+      const value=await session.request({action:"read-review-note-routing",eventId});
+      if(!current()) return;
+      if(changed()) return setCheck({state:"changed"});
+      const data=routingStatusFor(eventId,readMinimum()).parse(value);
+      if(!data) return missing();
+      if(data.delivery.state==="unknown" || data.delivery.state!==(result==="confirmed"?"confirmed":"verified-rejection") ||
+        data.delivery.sequence!==1 || data.delivery.classificationRevision!==held.input.classificationRevision)
+        return setCheck({state:"uncertain"});
+      if(data.current) filedComments.remember(eventId,data.current.revision,true);
+      setCheck({state:"ready",data,version:filedComments.version()});
+    } catch(error) {
+      if(error instanceof BuildRequestError && (error.status===401 || error.status===403)) denyAccess();
+      else if(current()) setCheck({state:fallback});
     } finally {
-      if (pending.current === token) pending.current = null;
+      if(pending.current===token) pending.current=null;
     }
   }
 
   async function run(kind: "delivery" | "preview" | "recover" | "attempts", choice?: string, watching=false) {
-    if (check?.state === "staging" || blocked || filedComments.pending() || !session.canRequest() || check?.state === "invalid") return;
+    if (check?.state === "staging" || check?.state === "reconciling" || blocked || filedComments.pending() || !session.canRequest() || check?.state === "invalid") return;
     if (kind === "recover" && (pending.current || !clarification?.recover)) return;
     const prior=kind==="attempts" && check?.state==="ready" ? check.data.delivery : undefined;
     if (kind==="attempts" && (!prior || prior.state==="unknown" || pending.current || stale)) return;
@@ -340,6 +370,7 @@ export function CommentDelivery({ delivery, comparison, draftPlan, catalog }: {
     {check && <section id={content} aria-label="Delivery check"
       className="space-y-2 rounded-lg bg-form-soft p-3 text-sm [overflow-wrap:anywhere]">
       <div role="status">
+        {check.state === "reconciling" && <p>Checking the delivery receipt…</p>}
         {check.state === "staging" && <p>Checking this request and discussion…</p>}
         {check.state === "wait-uncertain" && <p>Queue status unknown. Refresh delivery, then preview routing to check before trying again.</p>}
         {check.state === "wait-cancelled" && <p>Queue cancelled. This instruction will not send a reference.</p>}
@@ -386,7 +417,7 @@ export function CommentDelivery({ delivery, comparison, draftPlan, catalog }: {
       {clarification?.advice === "suggest" && delivery.confirm && <div className="space-y-2">
         <p>Queue a reference for this discussion. Your comment and goal stay private. This starts no work.</p>
         <FormButton size="sm" onClick={() => {
-          previewButton.current?.focus();
+          toggleButton.current?.focus();
           void delivery.confirm?.();
         }}>Confirm and queue reference</FormButton>
       </div>}
@@ -420,7 +451,7 @@ export function CommentDelivery({ delivery, comparison, draftPlan, catalog }: {
         <FormButton size="sm" aria-disabled={blocked} onClick={()=>{
           if (!blocked) { toggleButton.current?.focus(); delivery.attempts(); }
         }}>Show delivery history</FormButton>}
-      {check.state !== "invalid" && check.state !== "staging" && <FormButton size="sm" aria-disabled={blocked} onClick={refresh}>Refresh delivery</FormButton>}
+      {check.state !== "invalid" && check.state !== "staging" && check.state !== "reconciling" && <FormButton size="sm" aria-disabled={blocked} onClick={refresh}>Refresh delivery</FormButton>}
     </section>}
   </div>;
 }

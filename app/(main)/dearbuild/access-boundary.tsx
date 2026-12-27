@@ -138,6 +138,7 @@ export function DearBuildAccess({ current, children, showNavigation = true }: {
       headers: { "content-type": "application/json" }, body: JSON.stringify(input) }), [request]);
   const memoryRequest = useCallback((input: OwnerMemoryRequest, includeCheck: boolean) =>
     request<unknown>("/product-memory", { method: "POST", cache: "no-store", mode: "same-origin", redirect: "error",
+      ...(input.action==="read-review-note-routing" && {signal:AbortSignal.timeout(12000)}),
       headers: { "content-type": "application/json", ...(includeCheck ? { [libraryReadHeader]: "v1" } : {}) },
       body: JSON.stringify(input) }), [request]);
   const productMemory = useCallback((input:OwnerMemoryRequest) => memoryRequest(input,false), [memoryRequest]);
@@ -161,6 +162,7 @@ export function DearBuildAccess({ current, children, showNavigation = true }: {
   const routing = useCallback(async (input: RoutingCommand) => {
     const value = await request<unknown>("/review-note-association", {
       method:"POST", cache:"no-store", mode:"same-origin", redirect:"error",
+      ...((input.operation==="recover" || input.operation==="confirm") && {signal:AbortSignal.timeout(12000)}),
       headers:{"content-type":"application/json", [routingHeader]:"v1"},
       body:JSON.stringify(routingCommand.parse(input)),
     }, true);
