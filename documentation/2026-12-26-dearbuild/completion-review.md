@@ -22,6 +22,12 @@ After renewal, verify the registry delegation and public DNS against the Cloudfl
 
 The restored phone console originally showed the connection, timestamp and outcome without the linked decision. After the change, **Find a work receipt** identified decision 1 as earlier guidance. **Open Search** loaded the corrected rule. The project remained paused with both devices revoked. Four focused checks passed with no skips, including local Chrome and PostgreSQL. Focused strict TypeScript passed. The checks covered a renamed feature with a duplicate name, a withdrawal, an expired registration and a registration without a decision. See the [receipt instructions](../2026-12-21-dearbuild/project-service.md#check-a-work-receipt-after-a-restore).
 
+### Combined local checks on 27 December 2026
+
+The first combined run exposed an outdated route list and a missing account lookup in the [Product middleware fixture](../../lib/auth/dearbuild-product-routing.test.ts). Commit `371b869b3` updates the test and checks that pending, suspended and revoked accounts stop before Product reads. The context endpoint rejected a simulated signed-in browser request before reading the body. The production access policy did not change.
+
+All 83 checks passed without skips on that commit. The run covered the independent project suite, host and account checks, context pairing and revocation for both editions, and Library filing and Saved comments. The tests used local Chrome, disposable PostgreSQL, simulated identities and an isolated Next build. The focused strict TypeScript check passed. At 10:25 UTC, public DNS still returned parking servers. No signed-in production requests or new releases were made for this run.
+
 ## Signed-in acceptance and remaining work · 27 December 2026
 
 The earlier web release `63e492267` passed both production samples. At that point the Mac ran the relay from `0554ab0f4`. Settings confirmed Full access. The owner did not change the grant or start another scan.
