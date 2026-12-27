@@ -77,15 +77,32 @@ export async function workReceipt(
   return db.$transaction(async tx=>{
     const [row]=await tx.$queryRaw<{
       registered:Date|null; harness:"t3"|"external"|null; outcome:string|null;
+      feature:string|null; name:string|null; version:number|null; number:number|null; current:boolean|null;
     }[]>`
       SELECT e.observed AS registered,d.harness,
-        CASE WHEN e.observed>=statement_timestamp()-make_interval(days=>p.retention_days)
-          THEN e.payload->>'outcome' END AS outcome
+        retained.payload->>'outcome' AS outcome, f.id AS feature, f.name,
+        (retained.payload->'basis'->>'version')::integer AS version,
+        (retained.payload->'basis'->>'number')::integer AS number,
+        f.version=(retained.payload->'basis'->>'version')::integer AND
+          g.number=(retained.payload->'basis'->>'number')::integer AND
+          g.feature_version=f.version AND g.rule IS NOT NULL AS current
       FROM build_connection.profile p
       JOIN "BuildProjectMember" m ON m."projectId"=p.project
       LEFT JOIN build_connection.entry e ON e.project=p.project AND e.event=${event}::uuid
         AND e.operation='register-work'
       LEFT JOIN build_connection.device d ON d.project=p.project AND d.id=e.device
+      LEFT JOIN LATERAL (
+        SELECT e.payload WHERE e.observed>=statement_timestamp()-make_interval(days=>p.retention_days)
+      ) retained ON true
+      LEFT JOIN LATERAL (
+        SELECT id,name,version FROM build_connection.feature
+        WHERE project=p.project AND id=(retained.payload->'basis'->>'feature')::uuid
+        ORDER BY version DESC LIMIT 1
+      ) f ON true
+      LEFT JOIN LATERAL (
+        SELECT number,feature_version,rule FROM build_connection.decision
+        WHERE project=p.project AND feature=f.id ORDER BY number DESC LIMIT 1
+      ) g ON true
       WHERE p.project=${project} AND p.generation=${generation}::uuid AND m."userId"=${user}
         AND m.role='OWNER' AND m."revokedAt" IS NULL
       FOR SHARE OF p,m`;
@@ -93,6 +110,8 @@ export async function workReceipt(
     await check(tx);
     if(!row.registered) return null;
     if(!row.harness) throw Error("Invalid work history");
-    return {registered:row.registered.toISOString(),harness:row.harness,outcome:row.outcome};
+    const basis=row.feature && row.name && row.version && row.number ?
+      {feature:row.feature,name:row.name,version:row.version,number:row.number,current:row.current===true}:null;
+    return {registered:row.registered.toISOString(),harness:row.harness,outcome:row.outcome,basis};
   });
 }

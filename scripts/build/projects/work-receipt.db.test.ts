@@ -147,15 +147,33 @@ test("a restored owner can identify which connection registered work without sen
       await result.getByText("Work registered · "+harness,{exact:true}).waitFor();
       assert.equal(await result.locator("time").getAttribute("datetime"),before[index].registered);
       await result.getByText("Check results",{exact:true}).waitFor();
+      assert.match(await result.innerText(),/Decision 1/);
+      assert.match(await result.innerText(),/Earlier guidance/);
+      const link=result.getByRole("link",{name:"Open Search"});
+      assert.ok((await link.getAttribute("href"))?.endsWith("/"+feature));
     }
     await input.fill(randomUUID());
     await input.press("Enter");
     await result.getByText(/No matching registration/).waitFor();
     assert.doesNotMatch(await result.innerText(),/Work registered|Check results/);
+    assert.equal(await result.getByRole("link").count(),0);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    await input.fill(shared);
+    await input.press("Enter");
+    await result.getByRole("link",{name:"Open Search"}).press("Enter");
+    const current=page.getByRole("region",{name:"Feature decision"});
+    await current.getByText("Keep all matching products",{exact:true}).waitFor();
+    assert.equal(await input.count(),0);
     await page.getByText("Connections · Paused").waitFor();
     assert.equal(sql("-Atc","SELECT count(*) FROM build_connection.device WHERE revoked IS NULL").toString().trim(),"0");
   });
+  // An expired registration keeps its receipt, even before the next cleanup.
+  sql("-c",`UPDATE build_connection.entry SET observed=now()-interval '31 days'
+    WHERE project='${project}' AND event='${shared}'`);
+  const expired=await owner(lookup(shared,controls.generation));
+  assert.ok(expired.kind==="work-receipt" && expired.receipt);
+  assert.equal(expired.receipt.outcome,null);
+  assert.equal(expired.receipt.basis,null);
   assert.equal(sql("-Atc","SELECT count(*) FROM build_connection.entry WHERE operation='register-work'").toString().trim(),"2");
   assert.equal(await pilot.db.buildJob.count(),0);
   assert.equal(await pilot.db.buildTalk.count(),0);

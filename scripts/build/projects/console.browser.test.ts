@@ -203,7 +203,7 @@ test("owner registers a paused project, pairs, limits and revokes without exposi
   const receipt=await report({operation:"read-guidance",feature,version:1});
   const task={operation:"register-work",thread:"private-thread",outcome:"Show one match"};
   const work=await report({...task,basis:{feature,version:1,number:1,receipt}});
-  await report({...task,outcome:"Unlinked request"});
+  const unlinkedWork=await report({...task,outcome:"Unlinked request"});
   await report({operation:"receive-event",work,feedback:"Previous comment"});
   await report({operation:"receive-event",work,feedback:"Keep the first match"});
   const check={operation:"report-evidence",work,commit:source.revision,check:"Two results"};
@@ -232,7 +232,10 @@ test("owner registers a paused project, pairs, limits and revokes without exposi
   assert.ok(result.kind==="work-receipt" && result.receipt);
   assert.equal(result.receipt.harness,"external");
   assert.equal(result.receipt.outcome,task.outcome);
-  assert.deepEqual(Object.keys(result.receipt).sort(),["harness","outcome","registered"]);
+  assert.deepEqual(Object.keys(result.receipt).sort(),["basis","harness","outcome","registered"]);
+  assert.deepEqual(result.receipt.basis,{feature,name:"Search",version:1,number:1,current:true});
+  const withoutDecision=await owner({...lookup,event:unlinkedWork});
+  assert.ok(withoutDecision.kind==="work-receipt" && withoutDecision.receipt?.basis===null);
   for(const secret of ["private-thread","Keep the first match","Other request",receipt,device!])
     assert.ok(!JSON.stringify(result).includes(secret));
   await press("Back to project");
@@ -244,6 +247,8 @@ test("owner registers a paused project, pairs, limits and revokes without exposi
   await press("Check receipt");
   const registration=page.getByText("Work registered · External");
   await registration.waitFor();
+  await page.getByText(/Matches the latest decision/).waitFor();
+  assert.equal(await page.getByRole("link",{name:"Open Search"}).getAttribute("href"),href);
   await page.getByText(task.outcome,{exact:true}).waitFor();
   assert.equal(await draft.inputValue(),"Unsaved suggestion");
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
@@ -312,6 +317,10 @@ test("owner registers a paused project, pairs, limits and revokes without exposi
   await press("Review decision");
   await press("Confirm withdrawal");
   await page.getByText("Product search · Withdrawn").waitFor();
+  // Another feature now has the same name. The receipt must keep the original ID.
+  const withdrawn=await owner(lookup);
+  assert.ok(withdrawn.kind==="work-receipt" && withdrawn.receipt);
+  assert.deepEqual(withdrawn.receipt.basis,{feature,name:"Product search",version:1,number:1,current:false});
   await recent.getByText("Show one match").press("Enter");
   await recent.getByText(/Earlier guidance/).waitFor();
   await recent.getByText("Current name · Product search").waitFor();

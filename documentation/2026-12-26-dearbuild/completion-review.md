@@ -18,9 +18,13 @@ After blue retired, the server recorded two network errors for the Estio health 
 
 After renewal, verify the registry delegation and public DNS against the Cloudflare zone. Confirm HTTPS and the serving build before using a signed-in session. Check two scheduled samples and the relay heartbeat. Reopen Work and refresh changes. Do not retry the deployment to correct DNS.
 
-## Earlier signed-in acceptance and remaining work · 27 December 2026
+### Independent project receipt links · local verification
 
-The web release `63e492267` passed both production samples. At that point the Mac ran the relay from `0554ab0f4`. Settings confirmed Full access. The owner did not change the grant or start another scan.
+The restored phone console originally showed the connection, timestamp and outcome without the linked decision. After the change, **Find a work receipt** identified decision 1 as earlier guidance. **Open Search** loaded the corrected rule. The project remained paused with both devices revoked. Four focused checks passed with no skips, including local Chrome and PostgreSQL. Focused strict TypeScript passed. The checks covered a renamed feature with a duplicate name, a withdrawal, an expired registration and a registration without a decision. See the [receipt instructions](../2026-12-21-dearbuild/project-service.md#check-a-work-receipt-after-a-restore).
+
+## Signed-in acceptance and remaining work · 27 December 2026
+
+The earlier web release `63e492267` passed both production samples. At that point the Mac ran the relay from `0554ab0f4`. Settings confirmed Full access. The owner did not change the grant or start another scan.
 
 | Phase | Observed result | Remaining live check |
 | --- | --- | --- |

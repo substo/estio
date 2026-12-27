@@ -256,6 +256,11 @@ function FindWorkReceipt({detail,busy,reply,send,clear}:{
         <strong>Work registered · {receipt.harness==="t3"?"T3 Code":"External"}</strong>
         <time dateTime={receipt.registered}>{new Date(receipt.registered).toLocaleString()}</time>
         <p>{receipt.outcome??"The registration text has expired."}</p>
+        {receipt.basis && <>
+          <a className="underline" href={featureLink(project,receipt.basis.feature)}>Open {receipt.basis.name}</a>
+          <p>Feature revision {receipt.basis.version} · Decision {receipt.basis.number}</p>
+          <p>{receipt.basis.current?"Matches the latest decision at last check.":"Earlier guidance. Check the current decision before continuing."}</p>
+        </>}
         <p>This confirms registration only. Check progress before continuing.</p>
       </> : <p>No matching registration in this project. A backup can miss later work. Check the original connection before retrying.</p>}
     </div>}

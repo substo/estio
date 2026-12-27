@@ -169,6 +169,8 @@ In the private project console, open the project as its owner. Expand **Recent p
 
 The console checks one project and one registration. It works while the project is paused and after a device is revoked. It keeps unsaved feature edits. It sends no prompt, registers no work and issues no device access.
 
+For retained work linked to a decision, the receipt shows the original feature revision and decision number. **Earlier guidance** means that the registration no longer matches the current feature or decision. Finish any unsaved edits before following the feature link. Select **Open** beside the feature name to check the latest rule, its reason and source. The link follows the same feature through a rename. Expired and unlinked records have no decision link.
+
 | Result | Next step |
 | --- | --- |
 | Work registered | Compare the connection type, time and outcome with the original request. Check the current decision before continuing. Registration alone cannot confirm implementation or release. |
