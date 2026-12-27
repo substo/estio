@@ -8,6 +8,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { z } from "zod";
 import { administer } from "./connector";
 import { guidance } from "./device-contract";
+import { desktopConsole } from "./desktop";
 import { authenticatedConsole, connectProjects } from "./host";
 import { independentDatabase } from "./isolated.test.fixture";
 import { listenProjects } from "./listener";
@@ -93,7 +94,7 @@ test("a restored owner can identify which connection registered work without sen
   const original=await authenticatedConsole(db,oldLogin);
   const lookup=(event:string,version=generation)=>({action:"work-receipt" as const,project,generation:version,event});
   const ids=[shared,separate];
-  const before=[];
+  const before:{harness:"t3"|"external";registered:string;outcome:string|null}[]=[];
   for(const event of ids) {
     const reply=await original(lookup(event));
     assert.ok(reply.kind==="work-receipt" && reply.receipt);
@@ -127,6 +128,34 @@ test("a restored owner can identify which connection registered work without sen
     assert.ok(reply.kind==="work-receipt");
     assert.deepEqual(reply.receipt,before[index]);
   }
+  await t.test("the restored phone console distinguishes matching work without reactivating a device",async sub=>{
+    const window=await desktopConsole(restored,token("alice"),{headless:true,width:390});
+    sub.after(()=>window.close());
+    const {page}=window;
+    page.setDefaultTimeout(7500);
+    await page.getByRole("button",{name:"Shop · OWNER"}).press("Enter");
+    await page.getByText("Connections · Paused").waitFor();
+    const work=page.getByRole("region",{name:"Recent work"});
+    await work.getByText("Find a work receipt").press("Enter");
+    const input=work.getByLabel("Registration event ID");
+    const result=work.getByRole("status");
+    for (const [index,event] of ids.entries()) {
+      await input.fill(event);
+      assert.equal(await result.count(),0);
+      await input.press("Enter");
+      const harness=before[index].harness==="t3"?"T3 Code":"External";
+      await result.getByText("Work registered · "+harness,{exact:true}).waitFor();
+      assert.equal(await result.locator("time").getAttribute("datetime"),before[index].registered);
+      await result.getByText("Check results",{exact:true}).waitFor();
+    }
+    await input.fill(randomUUID());
+    await input.press("Enter");
+    await result.getByText(/No matching registration/).waitFor();
+    assert.doesNotMatch(await result.innerText(),/Work registered|Check results/);
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    await page.getByText("Connections · Paused").waitFor();
+    assert.equal(sql("-Atc","SELECT count(*) FROM build_connection.device WHERE revoked IS NULL").toString().trim(),"0");
+  });
   assert.equal(sql("-Atc","SELECT count(*) FROM build_connection.entry WHERE operation='register-work'").toString().trim(),"2");
   assert.equal(await pilot.db.buildJob.count(),0);
   assert.equal(await pilot.db.buildTalk.count(),0);

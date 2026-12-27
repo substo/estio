@@ -1,8 +1,26 @@
 # DearBuild owner verification · 26 December 2026
 
-## Signed-in acceptance and remaining work · 27 December 2026
+## Work and relay verification on 27 December 2026
 
-The web release `63e492267` passed both production samples. The Mac now runs the relay from `0554ab0f4`. Settings confirmed Full access. The owner did not change the grant or start another scan.
+Green served `f88ea3a1a` with build `PZUHQmhRnHVz8iW1Rrk00`. The public version, release manifest and authenticated relay agreed. All 82 project inputs to the Mac bundle matched the canonical checkout. Both required chat migrations were present. The queue, tracked reads, analysis, sync and history claims were clear before the switch. The new relay reported HTTP 200, both chat models and six task routes.
+
+1. In **Settings**, select **Check connection**. The signed-in owner saw **Mac online** and **New tasks · Full access**.
+2. Open **Work → Settled thread history**. The 390 px and 1280 px views showed 853 project entries checked, 21 linked threads and zero pending or failed updates. Both fit the screen. The previous release showed the same counts.
+3. Use **Jump to recent changes**. The phone view focused **Recent changes**. It listed the current commit under T3 thread tracking and Ask AI tasks.
+
+This check used existing records. No new question, delivery task, history scan, Library save or thread settlement was requested. The 507-character verification report still has only isolated replay evidence on the new version.
+
+The [independent project recovery check](../../scripts/build/projects/work-receipt.db.test.ts) restored a private backup. A 390 px Chrome window opened **Recent project work → Find a work receipt**. Two entries had the same outcome. Each registration ID retrieved the original connection and timestamp. An unknown ID showed no match and cleared the previous result. Both devices stayed revoked. The project remained paused with exactly two registrations. The test used a temporary Git repository and local MCP clients. Physical device acceptance remains open.
+
+After blue retired, the server recorded two network errors for the Estio health check at 09:57 UTC. The Mac received HTTP 200. A read-only check from the server returned `ECONNRESET` for Estio and HTTP 200 for Substo. **Refresh changes** in the signed-in desktop browser still showed `f88ea3a1a` in the current release. Neither that result nor the Mac response counts toward the two scheduled [acceptance samples](../release-workflow.md#worker-handoff-and-release-acceptance).
+
+**Final acceptance is blocked by domain expiry.** Namecheap WHOIS listed 27 December at 09:42:47 UTC as the registration expiry. At 10:13 UTC all four .co registry servers delegated Estio to `dns101.registrar-servers.com` and `dns102.registrar-servers.com`. Both returned parking nameservers. Google and Cloudflare public resolvers agreed on the parking addresses. The Mac still resolved the previous Cloudflare addresses. The 10:12 UTC sample recorded zero consecutive passes with Substo healthy, one active green CRM worker and zero unfinished migrations. The Mac relay was idle at that check.
+
+After renewal, verify the registry delegation and public DNS against the Cloudflare zone. Confirm HTTPS and the serving build before using a signed-in session. Check two scheduled samples and the relay heartbeat. Reopen Work and refresh changes. Do not retry the deployment to correct DNS.
+
+## Earlier signed-in acceptance and remaining work · 27 December 2026
+
+The web release `63e492267` passed both production samples. At that point the Mac ran the relay from `0554ab0f4`. Settings confirmed Full access. The owner did not change the grant or start another scan.
 
 | Phase | Observed result | Remaining live check |
 | --- | --- | --- |
@@ -24,7 +42,7 @@ The rehearsal used local TLS, temporary signing keys and disposable PostgreSQL. 
 
 ### Verification report recovery
 
-The isolated production build of `f88ea3a1a` passed. The local Work preview covered T3 thread tracking and Ask AI tasks. The server architecture snapshot matched the agent lookup. Both compiled checks passed with simulated services. They covered owner privacy, relay readiness and phone task verification. The build skipped repository-wide TypeScript validation and reported the existing protobuf warning. This candidate still needs a production release.
+The isolated production build of `f88ea3a1a` passed. The local Work preview covered T3 thread tracking and Ask AI tasks. The server architecture snapshot matched the agent lookup. Both compiled checks passed with simulated services. They covered owner privacy, relay readiness and phone task verification. The build skipped repository-wide TypeScript validation and reported the existing protobuf warning.
 
 The first live report had 507 characters in its checks field. The relay rejected it at 500. **Verify again** checked the same commit, then **Push task branch** published the reviewed commit. Production remained unchanged.
 
