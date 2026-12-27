@@ -280,13 +280,24 @@ export async function readProject(db: PrismaClient, actor: string, project: stri
   requireAccess(selection === undefined || selected);
   // Keep the displayed feature and its rule in the same snapshot. Recheck
   // membership outside that snapshot before releasing either to the console.
-  const {confirmed,target,history}=await db.$transaction(async tx=>{
+  const {confirmed,target,history,searchRules}=await db.$transaction(async tx=>{
     const confirmed=await features(tx,project);
     const target=feature===undefined?undefined:confirmed.find(item=>item.id===feature);
     requireAccess(feature===undefined || target);
     const history=target?await decisionHistory(tx,project,target.id):[];
-    return {confirmed,target,history};
+    // Search belongs to the member console only. Keep the device map unchanged.
+    // Pick the newest decision before excluding withdrawals or stale versions.
+    const searchRules=selected || !confirmed.length ? [] : await tx.$queryRaw<{
+      feature:string;rule:string;reason:string
+    }[]>`WITH latest AS (
+        SELECT DISTINCT ON (feature) feature,feature_version,rule,reason
+        FROM build_connection.decision WHERE project=${project} ORDER BY feature,number DESC
+      )
+      SELECT feature,rule,reason FROM latest d WHERE rule IS NOT NULL AND feature_version=(
+        SELECT max(version) FROM build_connection.feature f WHERE f.project=${project} AND f.id=d.feature
+      ) ORDER BY feature`;
+    return {confirmed,target,history,searchRules};
   },{isolationLevel:"RepeatableRead"});
   requireAccess((await listProjects(db,actor)).some(item=>item.project===project));
-  return {project, revision:record.revision, pages, selected, features:confirmed, target,history};
+  return {project, revision:record.revision, pages, selected, features:confirmed, target,history,searchRules};
 }

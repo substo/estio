@@ -341,7 +341,9 @@ Use the next approved commit to update an existing project. Installing the scann
 
 ### Find features by page
 
-Use **Find a feature or page** to search names, purposes and routes. The search uses the project already open in the console. It ignores case. A matching feature also shows its page. Each count includes all confirmed features on that route, even when the search hides some features.
+Use **Find a feature or page** to search names, purposes, routes, current decisions and reasons. A match on a decision shows the rule or reason under the feature. Open the feature to check its current revision and source. A correction replaces the earlier search result. Withdrawn rules and decisions that need review remain available in the feature history.
+
+The search uses the project already open in the console. It ignores case. A matching feature also shows its page. Each count includes all confirmed features on that route, even when the search hides some features. The device map stays separate. Devices still need guidance access to read a rule.
 
 Select **Unlinked pages only** to find pages without confirmed features. Open a page to see every confirmed feature on its exact route. Check the purpose when names repeat. Open a feature to see its current revision and decision. The console checks access again when you open the page or feature.
 

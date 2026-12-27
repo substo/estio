@@ -70,6 +70,10 @@ test("members can tell identical project and feature names apart before opening 
       await page.getByText(owner?hint:"Project "+hint,{exact:true}).waitFor();
       assert.equal(new Set(await links.allInnerTexts()).size,3,"Two indistinguishable feature links");
       const search=page.getByLabel("Find a feature or page");
+      await search.fill("GENERAL results");
+      assert.equal(await links.count(),1,"Find a feature by the rule without knowing its name");
+      assert.equal(await links.getAttribute("href"),entry.links.get("No page"));
+      await page.getByText("Decision · Show general results",{exact:true}).waitFor();
       await search.fill("/offers");
       assert.equal(await links.count(),1);
       assert.equal(await links.getAttribute("href"),entry.links.get("/offers"));
@@ -100,4 +104,38 @@ test("members can tell identical project and feature names apart before opening 
     }
   });
   assert.equal(before(),original);
+  await t.test("only the latest current decision is searchable within its project",async sub=>{
+    const change=async(route:string,rule:string|null)=>{
+      const feature=first.links.get(route)!.split("/").at(-1)!;
+      await administer(db,first.project,"alice",{action:"decision",feature,version:1,previous:1,
+        rule,reason:"Prevent duplicate suggestions",source:"Owner"});
+    };
+    await change("/offers","Rank exact matches first");
+    await change("/catalog",null);
+    await administer(db,first.project,"alice",{action:"feature",name:"New search",purpose:"Find an item",route:null,
+      previous:{id:first.links.get("No page")!.split("/").at(-1)!,version:1}});
+    const login=token("bob");
+    const reader=await authenticatedConsole(db,login);
+    const result=await reader({action:"open",project:first.project});
+    assert.ok(result.kind==="detail");
+    assert.deepEqual(result.detail.searchRules,[{feature:first.links.get("/offers")!.split("/").at(-1),
+      rule:"Rank exact matches first",reason:"Prevent duplicate suggestions"}]);
+    await assert.rejects(reader({action:"open",project:other.project}));
+    const window=await desktopConsole(db,login,{headless:true,width:390});
+    sub.after(()=>window.close());
+    const {page}=window;
+    page.setDefaultTimeout(5000);
+    await page.getByRole("button",{name:/^Shop · REVIEWER/}).press("Enter");
+    const search=page.getByLabel("Find a feature or page");
+    await search.fill("Show");
+    await page.getByText("No matching features.",{exact:true}).waitFor();
+    await search.fill("duplicate suggestions");
+    const hit=page.getByRole("link",{name:/^Search · Find an item/});
+    assert.equal(await hit.count(),1);
+    assert.equal(await hit.getAttribute("href"),first.links.get("/offers"));
+    await page.getByText("Reason · Prevent duplicate suggestions",{exact:true}).waitFor();
+    await hit.press("Enter");
+    await page.getByRole("region",{name:"Feature decision"}).getByText("Rank exact matches first",{exact:true}).waitFor();
+    assert.equal(await page.getByText("Change or withdraw decision").count(),0);
+  });
 });

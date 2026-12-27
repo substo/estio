@@ -356,7 +356,12 @@ function ProjectMap({detail,send,focusEditor}:{
   const matches=(value:string)=>value.toLowerCase().includes(term);
   const counts=new Map<string,number>();
   const matchedRoutes=new Set<string>();
-  const results=features.filter(({name,purpose,route})=>matches(name)||matches(purpose)||matches(route??""));
+  const reasons=new Map<string,string>();
+  if(term && !unlinked) for(const {feature,rule,reason} of detail.searchRules){
+    if(matches(rule)) reasons.set(feature,"Decision · "+rule);
+    else if(matches(reason)) reasons.set(feature,"Reason · "+reason);
+  }
+  const results=features.filter(({id,name,purpose,route})=>matches(name)||matches(purpose)||matches(route??"")||reasons.has(id));
   for(const {route} of features) if(route) counts.set(route,(counts.get(route)??0)+1);
   for(const {route} of results) if(route) matchedRoutes.add(route);
   const routes=pages.filter(page=>(!unlinked||!counts.has(page.route)) &&
@@ -367,13 +372,16 @@ function ProjectMap({detail,send,focusEditor}:{
     </FormButton>}
     {!!(pages.length||features.length) && <label>Find a feature or page
       <input className={field} type="search" value={query} onChange={event=>setQuery(event.target.value)}
-        placeholder="Name, purpose or route"/>
+        placeholder={unlinked?"Name or route":"Name, route, purpose, decision or reason"}/>
     </label>}
     {!!pages.length && !!counts.size && <label><input type="checkbox" checked={unlinked}
       onChange={event=>setUnlinked(event.target.checked)}/> Unlinked pages only</label>}
     {!unlinked && <>
       <h3>Confirmed features</h3>
-      {results.length ? results.map(link) : <p>{term?"No matching features.":"No confirmed features yet."}</p>}
+      {results.length ? results.map(feature=><div key={feature.id} className="min-w-0">
+        {link(feature)}
+        {reasons.has(feature.id) && <p className="text-sm text-form-muted">{reasons.get(feature.id)}</p>}
+      </div>) : <p>{term?"No matching features.":"No confirmed features yet."}</p>}
     </>}
     <h3>Proposed pages</h3>
     <p>Saved commit · {detail.revision}</p>
