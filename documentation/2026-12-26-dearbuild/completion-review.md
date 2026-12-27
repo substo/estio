@@ -1,5 +1,19 @@
 # DearBuild owner verification · 26 December 2026
 
+## Signed-in Work and T3 guidance on 248e432e7 · 27 December 2026
+
+The keeper accepted green build `QAkaT2Aift7lrbRdX-EZF`. On the phone layout, **Home → Needs you → Plan unconfirmed → Review delivery in Work** opened the original Home shortcut task. **Link published replacement** became available after the status check. The confirmation showed `a2b2652f4` and required a selection. I used **Cancel**. Returning to Work restored keyboard focus. No live task was linked or settled.
+
+In **Work → Context for new T3 chats**, the Import video preview matched the T3 project reader for Estio and Substo. Studio navigation appeared once for a Studio lookup. Email and notifications omitted it. The 390 px and 1280 px views fit the viewport. The offline revocation check used a local fixture only.
+
+## Library drafts and Product browsing · 27 December 2026
+
+On the signed-in 390 px layout of `248e432e7`, I picked the Library search control and selected **Library search · revision 1**. I checked decisions and work and prepared a review plan. After **Product → Companies → Home**, the draft still described Library search. The composer showed Companies and allowed plan creation. I stopped before sending and discarded the test draft.
+
+The [local regression test](../../app/%28main%29/dearbuild/library-plan-picker.browser.test.ts) also reproduced a change from **No feature** to Companies. The candidate separates the Library draft from Product browsing. It checks the selected revision before sending. A newer revision requires an explicit selection. The database and planner checks use synthetic data. Live verification of the fix remains open.
+
+All 61 focused browser checks passed without skips. Strict TypeScript passed on the three changed files. At 390 px, the owner could accept revision 2 by keyboard and keep the draft. At 1440 px, the saved task kept Import video revision 1. The planner received the approved Import video rule after the owner browsed Companies.
+
 ## Unconfirmed planning requests · 27 December 2026
 
 On the signed-in phone layout of `5b467f83c`, **Home → Needs you** opened a chat that directed the owner to T3. The same plan in Work offered **Link published replacement**. The live check stopped before linking or settling anything.

@@ -56,7 +56,9 @@ type OwnerChatProps = {
   app?: Edition;
   product?: LookupProduct;
   draft: string;
-  setDraft: (value: string) => void;
+  // undefined follows Product, null is an explicit choice of no feature.
+  libraryProduct?: LookupProduct | null;
+  setDraft: (value: string, libraryProduct?: LookupProduct | null) => void;
 };
 
 const editionName = { estio: "Estio", substo: "Substo" };
@@ -119,7 +121,7 @@ function LibraryReturn({target}:{target:LibraryTargetKey}) {
     rel="noopener noreferrer" href={"/studio/library?dearbuild=plan#locate-"+target}>Find in Library</a>;
 }
 
-export function OwnerChat({ libraryWork, selectDraftProduct, findKnowledge, attentionHost, ruleRecorded, planning, cancelPlanning, recheckPlanning, visible = true, onAttention, onAvailable, linked, returnProduct, openProduct, allChats, products, refreshProducts, refreshingProduct, contextRequest = 0, navigate, view, app, product, draft, setDraft }: OwnerChatProps) {
+export function OwnerChat({ libraryWork, libraryProduct, selectDraftProduct, findKnowledge, attentionHost, ruleRecorded, planning, cancelPlanning, recheckPlanning, visible = true, onAttention, onAvailable, linked, returnProduct, openProduct, allChats, products, refreshProducts, refreshingProduct, contextRequest = 0, navigate, view, app, product, draft, setDraft }: OwnerChatProps) {
   const [checkingPlan, setCheckingPlan] = useState<"checking"|"held">();
   const [planningDraft, setPlanningDraft] = useState("");
   const [homeThread, setHomeThread] = useState<string>();
@@ -276,7 +278,13 @@ export function OwnerChat({ libraryWork, selectDraftProduct, findKnowledge, atte
     if (draft === sent) setDraft("");
   });
   const productKey = product ? `${contextRequest}:${product.id}:${product.revision}` : "";
-  const context = product && productKey !== removedProduct ? product : undefined;
+  const libraryActive = libraryProduct !== undefined;
+  const currentFeature = libraryProduct && products?.find(item => item.id === libraryProduct.id &&
+    item.app === libraryProduct.app && item.kind === libraryProduct.kind && item.primaryArea === libraryProduct.primaryArea);
+  const context = libraryActive
+    ? currentFeature && currentFeature.revision === libraryProduct?.revision ? currentFeature : undefined
+    : product && productKey !== removedProduct ? product : undefined;
+  const staleLibrary = !!libraryProduct && (!context || !selectDraftProduct);
   const linkApp = linkedEdition(draft);
   const edition = app ?? localEdition ?? (context && context.app !== "both" ? context.app : linkApp);
   const models = session.snapshot?.models ?? [];
@@ -314,7 +322,7 @@ export function OwnerChat({ libraryWork, selectDraftProduct, findKnowledge, atte
         <FormButton size="sm" disabled={!!session.busy} onClick={() => openProduct(replacement,homeSummary.app)}>
           <span className="min-w-0 truncate">Open in Product · {replacement.name}</span>
         </FormButton>
-        {draft.trim() && <p>This selects the current product and edition for your unsent question.</p>}
+        {!libraryActive && draft.trim() && <p>This selects the current product and edition for your unsent question.</p>}
       </> : null}
       {refreshProducts && <FormButton size="sm" disabled={refreshingProduct==="loading" || !!session.busy} onClick={refreshProducts}>
         {refreshingProduct==="loading" ? "Refreshing Product…" : "Refresh Product"}
@@ -347,10 +355,10 @@ export function OwnerChat({ libraryWork, selectDraftProduct, findKnowledge, atte
   const reportedTarget=libraryQuestionTarget(draft);
   const wrongLibraryEdition=!!reportedTarget && edition!=="estio";
   const needsDescription=!!reportedTarget && !draft.trim().includes("\n");
-  const needsChoice = mode === "auto" && !context && !!edition &&
+  const needsChoice = mode === "auto" && !staleLibrary && !context && !!edition &&
     session.needsChoice?.app === edition && session.needsChoice.question === draft;
   function start() {
-    if (wrongLibraryEdition || needsDescription || needsChoice || !canSend || staleStart || (task && reviewerIssue) || !edition || !currentModel || !canSubmit(draft) || (context && !isInEdition(context, edition))) return;
+    if (staleLibrary || wrongLibraryEdition || needsDescription || needsChoice || !canSend || staleStart || (task && reviewerIssue) || !edition || !currentModel || !canSubmit(draft) || (context && !isInEdition(context, edition))) return;
     const input = chatRequest.safeParse({
       ...(mode==="auto" && loadedVersion ? {defaultsVersion:loadedVersion} : {}),
       ...(mode === "ask" ? {} : { task: { stage: "plan", planner: true, options: { execution: "adaptive", models: savedModels, mode, ...(maxSteps < 6 ? {maxSteps} : {}), ...(independent ? {independent:true} : {}), push: mode === "auto" && push } } }),
@@ -476,7 +484,7 @@ export function OwnerChat({ libraryWork, selectDraftProduct, findKnowledge, atte
         <span className="min-w-0 truncate">Select suggested product · {match.name}</span>
       </FormButton>
       <p className="text-form-muted">Opens {editionName[source.app]} in Product. This chat stays unlinked.</p>
-      {draft.trim() && <p>This selects the product and edition for your unsent question.</p>}
+      {!libraryActive && draft.trim() && <p>This selects the product and edition for your unsent question.</p>}
     </div>;
   }
 
@@ -888,11 +896,11 @@ export function OwnerChat({ libraryWork, selectDraftProduct, findKnowledge, atte
         if (item) selectDraftProduct?.(item, "estio");
         setRemovedProduct(item ? "" : productKey);
         setHomeThread(undefined);
-        setDraft(libraryHeading(target)+"\n\n");
+        setDraft(libraryHeading(target)+"\n\n", item ?? null);
         dismissTarget();
       }}/>}
     {planning ? filingPlan(planning) : <Composer fieldRef={draftField} label="Question" actionName={mode === "auto" ? "Start autonomous task" : task ? "Create plan" : undefined} placeholder={task ? "What would you like to change?" : "What would you like to understand or plan?"} value={draft} setValue={setDraft}
-      ready={!wrongLibraryEdition && !needsDescription && !needsChoice && canSend && !staleStart && (task ? plannerAvailable && !reviewerIssue : models.length > 0) && (!context || !edition || isInEdition(context, edition))}
+      ready={!staleLibrary && !wrongLibraryEdition && !needsDescription && !needsChoice && canSend && !staleStart && (task ? plannerAvailable && !reviewerIssue : models.length > 0) && (!context || !edition || isInEdition(context, edition))}
       busy={session.busy?.action === "send" && !session.busy.threadId} submit={start} hint={guidance}>
       {app ? <span className="shrink-0 rounded-md bg-form-soft px-2.5 py-1.5 text-sm font-medium">{editionName[app]}</span>
         : <label className="fm-label">
@@ -919,7 +927,10 @@ export function OwnerChat({ libraryWork, selectDraftProduct, findKnowledge, atte
           <select aria-label="Product for this task" className="fm-field mt-1 w-full min-w-0 max-w-full"
             value="" disabled={!!session.busy} onChange={event => {
               const item = products.find(p => p.id === event.target.value && isInEdition(p, edition));
-              if (item && edition) selectDraftProduct(item, edition);
+              if (item && edition) {
+                if (libraryActive) setDraft(draft,item);
+                selectDraftProduct(item, edition);
+              }
             }}>
             <option value="">Choose product</option>
             {products.filter(p => isInEdition(p, edition)).map(p =>
@@ -942,13 +953,21 @@ export function OwnerChat({ libraryWork, selectDraftProduct, findKnowledge, atte
         <option value="">Choose model</option>
         {models.map(m => <option key={m} value={m}>{m}</option>)}
       </select>}
-      {context && <Chip className="min-w-0 max-w-full" aria-label={`Remove product context: ${context.name}`}
-        onClick={() => setRemovedProduct(productKey)}>
+      {staleLibrary && <div className="w-full space-y-2 text-sm">
+        <p role="alert">The selected revision is unavailable. Your draft is still here.</p>
+        {currentFeature && currentFeature.revision > libraryProduct.revision && selectDraftProduct &&
+          <FormButton type="button" size="sm" disabled={!!session.busy} onClick={()=>setDraft(draft,currentFeature)}>
+            Use {currentFeature.name} · revision {currentFeature.revision}
+          </FormButton>}
+        <FormButton type="button" size="sm" disabled={!!session.busy} onClick={()=>setDraft(draft,null)}>Remove feature</FormButton>
+      </div>}
+      {!staleLibrary && context && <Chip className="min-w-0 max-w-full" aria-label={`Remove product context: ${context.name}`}
+        onClick={() => libraryActive ? setDraft(draft,null) : setRemovedProduct(productKey)}>
         <span className="min-w-0 truncate">{context.name}</span><X className="size-3.5 shrink-0" aria-hidden="true" />
       </Chip>}
     </Composer>}
     {!planning && reportedTarget && !wrongLibraryEdition && libraryDraftAvailable && <LibraryReturn target={reportedTarget}/>}
-    {visible && !planning && !wrongLibraryEdition && edition && draft.trim() && session.snapshot?.routes &&
+    {visible && !planning && !staleLibrary && !wrongLibraryEdition && edition && draft.trim() && session.snapshot?.routes &&
       <ThreadRecall key={"recall-"+edition} app={edition} query={draft} product={context?.name} productId={context?.id} productRevision={context?.revision} preview/>}
     {!planning && !reportedTarget && !target && navigate && libraryDraftAvailable && edition!=="substo" &&
       <a className="inline-block py-1 text-sm font-medium text-form-accent" target="_blank" rel="noopener noreferrer"

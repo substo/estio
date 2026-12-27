@@ -67,6 +67,8 @@ export function OwnerLookupView({ initial, atlas, libraryLinks, pilotSetup, prod
   const [catalog, setCatalog] = useState(initial);
   const [reload, setReload] = useState<"loading" | "failed" | "done">();
   const [draft, setDraft] = useState("");
+  // Browsing another product can change the guidance preview, never a prepared Library request.
+  const [libraryDraft, setLibraryDraft] = useState<{text:string; product:LookupProduct | null}>();
   const [previewVersion, setPreviewVersion] = useState(0);
   const [differenceVisit, setDifferenceVisit] = useState<{ edition: LookupEdition; version: number }>();
   const [ruleVersion, setRuleVersion] = useState(0);
@@ -353,7 +355,12 @@ export function OwnerLookupView({ initial, atlas, libraryLinks, pilotSetup, prod
               filter(linked.app);
               chooseProduct(linked.product);
             } else navigate("product");
-          }} products={products} refreshProducts={refresh} contextRequest={contextRequest} navigate={navigate} view={chatView} app={app} product={product} draft={draft} setDraft={value => {
+          }} products={products} refreshProducts={refresh} contextRequest={contextRequest} navigate={navigate} view={chatView} app={app} product={product}
+          libraryProduct={libraryDraft?.product} draft={libraryDraft?.text ?? draft} setDraft={(value, selected = libraryDraft?.product) => {
+          if (selected !== undefined) {
+            setLibraryDraft(value ? {text:value, product:selected} : undefined);
+            return;
+          }
           if (value === draft) return;
           clearPreviewHistory();
           setPreviewVersion(version => version + 1);
@@ -520,11 +527,13 @@ export function OwnerLookupView({ initial, atlas, libraryLinks, pilotSetup, prod
               </div>}
             <div className="flex flex-wrap gap-2">
               <FormButton size="sm" icon={<Sparkles aria-hidden="true" />} onClick={() => {
-                requestContext(value => value + 1);
-                if (selectionEdition) setApp(selectionEdition);
+                if (!libraryDraft) {
+                  requestContext(value => value + 1);
+                  if (selectionEdition) setApp(selectionEdition);
+                }
                 navigate("home");
                 requestAnimationFrame(() => composer.current?.querySelector("textarea")?.focus());
-              }}>Ask AI about this</FormButton>
+              }}>{libraryDraft ? "Return to Library draft" : "Ask AI about this"}</FormButton>
               {filedControl()}
               {selectionEdition && chatAvailable && linkedHistory(product, selectionEdition)}
               {selectionEdition && <FormButton size="sm" onClick={() => openHistory(product, { scope: selectionEdition })}>

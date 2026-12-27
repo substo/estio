@@ -78,6 +78,7 @@ test("pick a Library control or area and send only explicit review context", {sk
     await draftTab.route(origin+"/api/build/owner-chat",route=>{
       const input=route.request().postDataJSON();
       if(input.action!=="tracked" || input.command.kind!=="recall") return route.fallback();
+      if(!input.command.app) return route.fulfill({status:200,json:{sources:[],tasks:[]}});
       assert.equal(input.command.app,"estio");
       return route.fulfill({status:200,json:{sources:[source],tasks:[]}});
     });
@@ -139,6 +140,16 @@ test("pick a Library control or area and send only explicit review context", {sk
     await mode.selectOption("review");
     await question.fill(draft+"Make the button easier to find.");
     assert.ok(await submit.isEnabled());
+    const browseCompanies=async()=>{
+      await draftTab.getByRole("button",{name:"Product",exact:true}).click();
+      await draftTab.getByRole("region",{name:"Confirmed products"}).getByRole("button",{name:/^Companies/}).click();
+      await draftTab.getByRole("heading",{name:"Companies",exact:true}).waitFor({timeout:5000});
+      assert.equal(await draftTab.getByRole("textbox",{name:"Question",exact:true}).inputValue(),"");
+      await draftTab.getByRole("button",{name:"Home",exact:true}).click();
+      assert.equal(await question.inputValue(),draft+"Make the button easier to find.");
+      const chip=draftTab.getByRole("button",{name:/^Remove product context:/});
+      assert.deepEqual(await chip.allTextContents(),width===390?[]:["Import video"]);
+    };
     const locate = async (from:typeof page, key:string) => {
       const link=from.getByRole("link",{name:"Find in Library",exact:true});
       const href="/studio/library?dearbuild=plan#locate-"+key;
@@ -156,6 +167,7 @@ test("pick a Library control or area and send only explicit review context", {sk
       return result;
     };
     if(width===390) {
+      await browseCompanies();
       const region=await locate(draftTab,"studio.library.top-left");
       await region.getByText(/current screen/).waitFor();
       await region.route(origin+"/studio/library",route=>route.fulfill({contentType:"text/html",body:"Library"}));
@@ -177,11 +189,8 @@ test("pick a Library control or area and send only explicit review context", {sk
       await preview.getByText("Related feature outcomes · 1",{exact:true}).click();
       await preview.getByText(reported,{exact:true}).waitFor();
       assert.doesNotMatch(await preview.innerText(),/Different record|Other edition/);
-      // The release link and preview must not share a React key when
-      // the dashboard and composer both have Estio selected.
-      await question.fill("");
-      await preview.waitFor({state:"detached"});
-      await question.fill(draft+"Make the button easier to find.");
+      await browseCompanies();
+      await preview.getByText("Related feature outcomes · 1",{exact:true}).waitFor();
       await submit.click();
       await draftTab.getByText("Waiting for the Mac…").first().waitFor({timeout:8000});
       const assignment=await relay(poll);
@@ -192,6 +201,7 @@ test("pick a Library control or area and send only explicit review context", {sk
       assert.equal(turn.productId,id);
       assert.equal(turn.revision,1);
       assert.equal(turn.app,"estio");
+      assert.equal(await question.inputValue(),"");
       const {prompt}=await relay({id:assignment.id,claim:assignment.claim,thread:"picker-thread",action:"release"});
       assert.match(prompt,/Import video/);
       assert.ok(prompt.includes(rule));
@@ -235,6 +245,35 @@ test("pick a Library control or area and send only explicit review context", {sk
       await draftTab.getByRole("button",{name:"Finish the open draft first"}).waitFor();
       await draftTab.getByRole("button",{name:"Dismiss target"}).click();
       assert.equal(await question.inputValue(),draft+"Make the button easier to find.");
+      await question.fill("");
+      await draftTab.evaluate(()=>location.hash="#plan-studio.library.search");
+      await feature.selectOption({label:"Library search · revision 1"});
+      await draftTab.getByRole("button",{name:"Prepare review plan"}).click();
+      const search=(await question.inputValue())+"Check keyboard access.";
+      await question.fill(search);
+      await draftTab.getByRole("button",{name:"Product",exact:true}).click();
+      await draftTab.getByRole("region",{name:"Confirmed products"}).getByRole("button",{name:/^Companies/}).click();
+      await draftTab.getByRole("button",{name:"Return to Library draft"}).click();
+      await draftTab.getByRole("button",{name:"Remove product context: Library search"}).waitFor();
+      assert.ok(await submit.isEnabled());
+      await draftTab.route(origin+"/api/build/product-memory",route=>route.fulfill({status:409,json:{error:"Product memory conflict"}}));
+      await draftTab.route(origin+"/api/build",route=>route.fulfill({json:{mode:"lookup-only",products:[
+        {id:"pilot-20261220-studio-source-search",name:"Library search",primaryArea:"Studio",kind:"feature",app:"both",revision:2}
+      ]}}));
+      await draftTab.getByRole("button",{name:"Product",exact:true}).click();
+      await draftTab.getByRole("region",{name:"Confirmed products"}).getByRole("button",{name:/^Import video/}).click();
+      await draftTab.getByText(/Product refreshed/).waitFor();
+      await draftTab.getByRole("button",{name:"Home",exact:true}).click();
+      assert.equal(await question.inputValue(),search);
+      assert.ok(await submit.isDisabled());
+      await draftTab.getByRole("button",{name:"Use Library search · revision 2"}).press("Enter");
+      assert.equal(await question.inputValue(),search);
+      assert.ok(await submit.isEnabled());
+      await draftTab.getByRole("button",{name:"Remove product context: Library search"}).click();
+      assert.equal(await draftTab.getByRole("button",{name:/^Remove product context:/}).count(),0);
+      assert.ok(await submit.isEnabled());
+      await question.fill("");
+      await draftTab.getByRole("link",{name:"Find in Library",exact:true}).waitFor({state:"detached"});
       assert.equal(await db.buildChatTurn.count(),0);
     }
     await draftTab.close();
