@@ -79,6 +79,11 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "reope
     {...base, what:"Wrapped the table", checks:"Checked the fixture diff.", steps:[]},
     {...base, what:"Verified the wrapper", checks:"Inspected the committed component.", steps:[]},
   ];
+  if (autonomousRelease) {
+    // Match the length of the report which previously stopped a verified push.
+    results[2].checks = "Phone and desktop checks passed. ".repeat(15) + "No overflow.";
+    assert.equal(results[2].checks.length, 507);
+  }
   // In recovery the owner requests a revision before approving. The first
   // edit then fails verification and requires another plan and approval.
   const correction = "Keep the table on desktop. Use labelled rows at phone width.";
@@ -210,6 +215,7 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "reope
         assert.ok(count<results.length);
         sent.push({model:selection.model,effort:selection.options.reasoningEffort,message:String(args.message)});
         const stage = stages[count];
+        if (autonomousRelease && stage === "verify") assert.match(sent[count].message, /maximum 1200/);
         if (stage === "implement" || stage === "verify") {
           const currentPlan = results[stages.lastIndexOf("plan",count)];
           const data = sent[count].message.split("\n").find(line=>line.includes(currentPlan.checks));
@@ -1362,6 +1368,12 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "reope
     await review.getByText(results[3].checks,{exact:true}).waitFor({timeout:5000});
   }
   assert.equal(sent.length,stages.length-1);
+  if (autonomousRelease) {
+    await page.getByRole("region",{name:"Release review"}).getByText(results[2].checks,{exact:true}).waitFor({timeout:5000});
+    const snapshot = chatSnapshot.parse(await (await post({action:"list"},"v3")).json());
+    assert.deepEqual(snapshot.changes!.find(change => change.thread === id)?.verification,
+      {outcome:"passed",checks:results[2].checks});
+  }
   if (scenario==="external-auto") {
     assert.deepEqual(settlements,[]);
     await publish();
@@ -1540,6 +1552,11 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "reope
     await fresh.getByText(/T3 thread settled/).waitFor();
     await fresh.getByText("This commit is outside the current release history.").waitFor();
     assert.equal(await fresh.getByRole("button",{name:/Request deployment|Push task branch|Settle in T3/i}).count(),0);
+    await press("Work");
+    const change = fresh.getByRole("region",{name:"Recent changes"}).locator("details").filter({hasText:"Wrapped the table"});
+    await change.locator("summary").first().press("Enter");
+    await change.getByText(results[2].checks,{exact:true}).waitFor();
+    assert.ok(await fresh.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
     assert.equal(await poll(),false);
     assert.deepEqual(settlements,[threadId]);
     assert.equal(sent.length,stages.length);

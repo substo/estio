@@ -268,6 +268,15 @@ test("verification checks the whole task against its original tree after revisio
   commit(checkout);
   const middle = head();
   assert.equal(verify().result.ok,true);
+  // A real verification reply exceeded the old 500-character limit by seven.
+  for (const length of [507, 1200]) {
+    const checks = "Phone and desktop passed. ".padEnd(length - 4, ".") + "Done";
+    const evidence = {...JSON.parse(success), checks};
+    const review = taskResult({...w, head:middle}, checkout, "", middle, middle, JSON.stringify(evidence));
+    assert.equal(review.result.ok, true);
+    assert.equal(review.result.checks, checks);
+    assert.equal(validatePlan({...w, stage:"implement"}, evidence), false);
+  }
   git("-C",checkout,"rm","first.txt");
   commit(checkout);
   assert.notEqual(head(),base);
@@ -298,6 +307,8 @@ test("an unreadable verification on the expected commit blocks push and requires
     JSON.stringify({ok:true, checks:"private-output"}),
     JSON.stringify({...response, what:"private-output"}),
     JSON.stringify({...valid, question:"private-output"}),
+    JSON.stringify({...valid, checks:"private-output".padEnd(1201, ".")}),
+    JSON.stringify({...valid, checks:"private-output".padEnd(507, "."), extra:true}),
   ]) {
     const outcome = taskResult(w, "", "", head, head, text);
     assert.equal(outcome.result.ok, false);

@@ -25,7 +25,10 @@ export type TaskOptions = z.infer<typeof taskOptions>;
 export const revision = z.string().regex(/^[a-f0-9]{40}$/);
 const stage = z.enum(["plan", "implement", "verify", "push", "ship"]);
 export type Stage = z.infer<typeof stage>;
-const brief = z.string().trim().min(1).max(500).regex(/^[^\0]+$/);
+const briefLimit = 500;
+const brief = z.string().trim().min(1).max(briefLimit).regex(/^[^\0]+$/);
+// Keep the full verification evidence, including any finding at the end.
+export const verificationChecksLimit = 1200;
 const step = z.object({ title: brief, difficulty: z.enum(["easy", "standard", "hard"]) }).strict();
 const modelChoice = z.object({ route, reason: brief }).strict();
 const modelPlan = z.object({
@@ -36,7 +39,9 @@ export function plannedRoutes(plan: ModelPlan) {
   return [...plan.steps.map(s => s.route), plan.verify.route];
 }
 export const report = z.object({
-  question: brief.optional(), ok: z.boolean(), what: brief, why: brief, how: brief, checks: brief, steps: z.array(step).max(6), modelPlan: modelPlan.optional(),
+  question: brief.optional(), ok: z.boolean(), what: brief, why: brief, how: brief,
+  checks: z.string().trim().min(1).max(verificationChecksLimit).regex(/^[^\0]+$/),
+  steps: z.array(step).max(6), modelPlan: modelPlan.optional(),
 }).strict();
 export type Report = z.infer<typeof report>;
 export const taskCommand = z.discriminatedUnion("stage", [
@@ -75,6 +80,7 @@ export const labels = {
 };
 export function validatePlan(w: Workflow, result: Report) {
   const plan = result.modelPlan;
+  if (w.stage !== "verify" && result.checks.length > briefLimit) return false;
   if (result.question && (result.ok || w.stage === "ship" || w.stage === "push")) return false;
   if (result.steps.length > (w.options.maxSteps ?? 6)) return false;
   if (w.stage !== "plan") return !plan && !result.steps.length;

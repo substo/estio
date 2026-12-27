@@ -3,7 +3,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { z } from "zod";
-import { heldEditReport, report, unchangedTaskReport, validatePlan, revision, routes, taskBranch, taskLaunchTitle, type Route, type Workflow } from "../../lib/build/chat-task";
+import { heldEditReport, report, unchangedTaskReport, validatePlan, revision, routes, taskBranch, taskLaunchTitle, verificationChecksLimit, type Route, type Workflow } from "../../lib/build/chat-task";
 import { localGit } from "../../lib/build/worker-diagnostics";
 import { readPrivateJson, writePrivateJson } from "../../lib/build/worker-storage";
 import type { Assignment } from "../../lib/build/owner-chat-protocol";
@@ -161,8 +161,10 @@ export function taskResult(w: Workflow, checkout: string, branch: string, before
       check(w.head === before);
       return {head:revision.parse(after),result:report.parse({ok:false,steps:[],
         what:"DearBuild could not read the verification report.",
-        why:"T3 finished, but the reply did not contain a valid report.",
-        how:"Explain what to check again and request a new plan in this chat.",
+        why:!parsed.success && parsed.error.issues.some(issue => issue.code === "too_big" && issue.path[0] === "checks")
+          ? `The verification evidence exceeded ${verificationChecksLimit} characters.`
+          : "T3 finished, but the reply did not contain a valid report.",
+        how:"Choose Verify again to repeat the checks on this commit. Request a new plan only if the work needs to change.",
         checks:"The local commit did not change. Verification remains incomplete. Push is blocked."})};
     }
     check(w.stage === "plan");

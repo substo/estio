@@ -3,7 +3,7 @@ import { releaseDescription, reviewedEdits, sourceDescription } from "./owner-re
 import type { InclusionChange, ReleaseGaps } from "./owner-chat-api";
 import { readReleaseTrail, type ReleaseTrail } from "./release-evidence";
 import { instant } from "./release-publication";
-import { matchesVerificationRetry, missingChildEvidence, delegatedStep, routes, taskBranch, workflow, type Workflow } from "./chat-task";
+import { matchesVerificationRetry, missingChildEvidence, delegatedStep, routes, taskBranch, workflow, verificationChecksLimit, type Workflow } from "./chat-task";
 
 // Quote model-authored text separately from phase permissions and owner input.
 // Escape markup, code fences, the owner delimiter and Unicode line controls.
@@ -75,7 +75,10 @@ export function taskPrompt(w: Workflow, conversation: string, checks?: string) {
     w.stage === "ship" ? "" : "No deployment request or release actions.",
     rules[w.stage],
     ...planContext(w, checks),
-    "Return only a JSON object with optional question (up to 500 characters on failure only, omit for push or ship), fields ok (boolean), what, why, how, checks (nonempty text, up to 500 characters each), " +
+    "Return only a JSON object with optional question (up to 500 characters on failure only, omit for push or ship), fields ok (boolean), " +
+      (w.stage === "verify"
+        ? `what, why, how (nonempty text, up to 500 characters each), checks (nonempty text, aim for 400 characters, maximum ${verificationChecksLimit}, include failures and skipped checks), `
+        : "what, why, how, checks (nonempty text, up to 500 characters each), ") +
       "steps (array of {title, difficulty}, empty outside successful planning)" +
       (planning ? " and modelPlan on success as specified above." : ".") + " No markdown fences."
   ].join("\n");

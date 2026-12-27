@@ -3,7 +3,7 @@ import { lookupProduct } from "./owner-lookup-api";
 import type { Workflow } from "./chat-task";
 import { z } from "zod";
 import { libraryCheck, matchesLibraryRule } from "./library-check-api";
-import { separatePublicationHead, failedReleaseHead, unconfirmedPushHead, unconfirmedReleaseHead, preferences, taskCommand, route, workflow, revision } from "./chat-task";
+import { separatePublicationHead, failedReleaseHead, unconfirmedPushHead, unconfirmedReleaseHead, preferences, taskCommand, route, workflow, revision, verificationChecksLimit } from "./chat-task";
 import { id, productName } from "./contract";
 import { briefingLimits, chatBriefingQuery } from "./briefing-query";
 
@@ -266,7 +266,7 @@ const change = z.object({
   thread: uuid.nullable(), app: z.enum(["estio","substo","both","platform"]),
   serving: z.boolean().optional(), publishedIn: revision.optional(), at: z.string().datetime(), revision,
   what: prose(500), why: prose(500), how: prose(500), checks: prose(500),
-  verification: z.object({outcome:z.enum(["passed","failed","unconfirmed"]), checks:prose(500)}).strict().optional(),
+  verification: z.object({outcome:z.enum(["passed","failed","unconfirmed"]), checks:prose(verificationChecksLimit)}).strict().optional(),
   state: z.enum(["committed", "pushed", "requested", "published"]),
 }).strict().refine(c => !c.verification || (!!c.thread && (c.app==="estio" || c.app==="substo")))
   .refine(c => !c.reviewedEdit || (c.thread === null && !c.product && c.app !== "platform" &&
