@@ -469,13 +469,14 @@ test("Work checks a task changed on another device without waiting for T3 or rep
   assert.equal(read.input.threadId,task.id);
   const turns:Turn[] = (["implement","verify","verify"] as const).map((stage,i)=>({
     id:crypto.randomUUID(),question:task.title,answer:"Report",status:"answered",created:timestamp,
-    workflow:{stage,options:{execution:"adaptive",mode:"auto",push:true,models:defaults},
+    workflow:{stage,options:{execution:"adaptive",mode:i===2?"review":"auto",push:i!==2,models:defaults},
       route:"sol-low",automatic:i!==2,index:0,steps:[{title:"Layout",difficulty:"easy"}],head:"a".repeat(40),
       result:{ok:i!==1,what:"Mobile layout",why:"Fit phones",how:"Stack cards",checks:"Check "+i,steps:[]}}
   }));
   await read.send({...old,thread:{id:task.id,turns}});
   const history=page.getByRole("region",{name:"Task history"});
-  await history.getByText("2 verification attempts").waitFor();
+  await history.getByText(/Owner review · Started in Autonomous/).waitFor();
+  await history.getByText("2 verification attempts · Latest passed",{exact:true}).waitFor();
   await history.getByText("Verify · Failed").click();
   await history.getByText(/Check 1/).waitFor();
   await history.getByText("Verify · Passed").waitFor();
@@ -485,8 +486,11 @@ test("Work checks a task changed on another device without waiting for T3 or rep
   const pendingHistory=await next("read");
   await page.getByText("Loading task history…").waitFor();
   assert.ok(await refreshHistory.evaluate(el=>el===document.activeElement));
-  await pendingHistory.send({...old,thread:{id:task.id,turns}});
-  await history.getByText("2 verification attempts").waitFor();
+  // A revised plan can keep the same head. Its checks have not run yet.
+  const revised:Turn={...turns[2],id:crypto.randomUUID(),workflow:{...turns[2].workflow!,stage:"plan",revising:true}};
+  await pendingHistory.send({...old,thread:{id:task.id,turns:[...turns,revised]}});
+  await history.getByText("2 verification attempts",{exact:true}).waitFor();
+  assert.equal(await history.getByText(/Latest passed/).count(),0);
   assert.ok(await refreshHistory.evaluate(el=>el===document.activeElement));
   await refreshHistory.press("Enter");
   await (await next("read")).send({...old,thread:{id:crypto.randomUUID(),turns}});
@@ -499,12 +503,16 @@ test("Work checks a task changed on another device without waiting for T3 or rep
   await button("Board").click();
   await page.getByText("Awaiting publication", { exact: true }).waitFor();
   assert.equal(count(), 5);
+  await page.setViewportSize({width:1280,height:840});
   await row.click();
   const head="a".repeat(40);
   const shipped:Turn={...turns[2],id:crypto.randomUUID(),workflow:{...turns[2].workflow!,stage:"ship"}};
   await (await next("read")).send({...old,thread:{id:task.id,turns:[...turns,shipped],
     publication:{head,revision:"b".repeat(40),included:"no",at:timestamp}}});
   await history.getByText(/Outside the current release/).waitFor();
+  await history.getByText(/Owner review · Started in Autonomous/).waitFor();
+  await history.getByText("2 verification attempts · Latest passed",{exact:true}).waitFor();
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await button("Refresh task history").click();
   await (await next("read")).fail(403);
   await page.getByRole("alert").getByText("DearBuild access denied").waitFor();

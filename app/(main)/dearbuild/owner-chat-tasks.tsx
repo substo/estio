@@ -85,7 +85,7 @@ export function TaskReport({ w, change, outdated, comparison, retryFullRequest }
         "Task closed. The failed result stays in Chats." : w.stage==="verify" ? "Finished locally. No push was requested." : !result.ok ? "Request closed. The conversation stays in Chats." :
         w.revising ? "Revised plan declined. Earlier work stays in this chat." : "Plan declined. No changes started."}</strong>}
       {!w.declined && (result.question ? <div className="rounded-xl bg-form-soft p-3"><strong>{outdated ? "Earlier question" : "AI needs your answer"}</strong>
-        <p>{result.question}</p></div> : !result.ok && <strong>Stopped for review</strong>)}
+        <p>{result.question}</p></div> : !result.ok && <strong>{outdated?"Earlier attempt":"Stopped for review"}</strong>)}
       {!w.declined && (w.guidanceChanged ? !outdated && <ChangeNotice w={w} change={change} />
         : retryFullRequest ? !outdated && <p role="alert">Product search could not match this long request. You can now recheck the full text in this chat.</p>
         : w.guidance?.review ? !outdated && <p role="alert">{w.guidance.match==="explicit"

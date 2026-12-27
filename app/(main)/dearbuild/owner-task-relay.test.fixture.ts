@@ -1368,19 +1368,27 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "reope
     await review.getByText(results[3].checks,{exact:true}).waitFor({timeout:5000});
   }
   assert.equal(sent.length,stages.length-1);
-  if (autonomousRelease) {
-    await page.getByRole("region",{name:"Release review"}).getByText(results[2].checks,{exact:true}).waitFor({timeout:5000});
+  if (autonomousRelease || recheck) {
+    const verification=results[recheck?3:2];
+    await page.getByRole("region",{name:"Release review"}).getByText(verification.checks,{exact:true}).waitFor({timeout:5000});
     const snapshot = chatSnapshot.parse(await (await post({action:"list"},"v3")).json());
     assert.deepEqual(snapshot.changes!.find(change => change.thread === id)?.verification,
-      {outcome:"passed",checks:results[2].checks});
+      {outcome:"passed",checks:verification.checks});
     const {page: work}=await session(390);
     await work.getByRole("button",{name:"Work",exact:true}).click();
     await work.getByRole("region",{name:"Active tasks"}).getByRole("button",{name:/platform overview/i}).click();
     const history=work.getByRole("region",{name:"Task history"});
     await history.getByText(/Pushed .*Publication unconfirmed/).waitFor({timeout:5000});
+    assert.match(await history.innerText(),recheck?/Owner review · Started in Autonomous/:/Estio · Autonomous/);
+    if(recheck){
+      await history.getByText("2 verification attempts · Latest passed").waitFor({timeout:5000});
+      await history.getByText("Verify · Failed").click();
+      await history.getByText("Earlier attempt",{exact:true}).waitFor({timeout:5000});
+      await history.getByText(/DearBuild could not read the verification report/).waitFor({timeout:5000});
+    }
     assert.ok((await history.innerText()).includes(pushed.thread!.turns.at(-1)!.workflow!.head!.slice(0,12)));
     await history.getByText("Verify · Passed").click();
-    await history.getByText(results[2].checks,{exact:false}).waitFor({timeout:5000});
+    await history.getByText(verification.checks,{exact:false}).waitFor({timeout:5000});
     assert.equal(await work.getByRole("button",{name:"Request deployment"}).count(),0);
     assert.ok(await work.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     await work.close();

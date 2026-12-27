@@ -42,9 +42,12 @@ export function WorkTask({id, app}: {id:string; app:"estio"|"substo"}) {
   },[read,id,app,attempt]);
   if (!read) return null;
   const steps = detail?.turns.flatMap(t=>t.workflow ? [{turn:t,w:t.workflow}] : []) ?? [];
+  const last = steps[steps.length-1]?.w;
+  const mode = last?.options.mode==="auto" ? "Autonomous"
+    : steps[0]?.w.options.mode==="auto" ? "Owner review · Started in Autonomous" : "Review plan";
   // Keep the same button mounted while hiding all stale detail during a read.
   const header = <div className="flex flex-wrap justify-between gap-2 text-form-muted">
-    {detail ? <span>{app==="estio"?"Estio":"Substo"} · {steps[0].w.options.mode==="auto"?"Autonomous":"Review plan"}</span>
+    {detail ? <span>{app==="estio"?"Estio":"Substo"} · {mode}</span>
       : detail===undefined ? <p role="status">Loading task history…</p> : <p role="alert">Couldn’t load task history.</p>}
     {(detail!==undefined || attempt>0) && <button className="text-form-accent underline" type="button"
       aria-disabled={detail===undefined} onClick={()=>{
@@ -54,10 +57,12 @@ export function WorkTask({id, app}: {id:string; app:"estio"|"substo"}) {
   if (!detail) return <section>{header}</section>;
 
   const {turns,publication} = detail;
-  const last = steps[steps.length-1].w;
   const implementation = steps.findLast(s=>s.w.stage==="implement" && s.turn.status==="answered" && s.w.result?.ok);
   const pushed = completedPush(turns);
   const checks = steps.filter(s=>s.w.stage==="verify");
+  // A later plan or edit invalidates the previous verification summary.
+  const latest = steps.findLast(s=>s.w.stage!=="push" && s.w.stage!=="ship");
+  const currentCheck = latest?.w.stage==="verify" && latest.w.head && latest.w.head===last.head;
   return <section aria-label="Task history" className="space-y-3">
     {header}
     <div className="space-y-2 rounded-xl bg-form-soft p-3">
@@ -71,7 +76,8 @@ export function WorkTask({id, app}: {id:string; app:"estio"|"substo"}) {
         <p className="whitespace-pre-wrap">{turns[0].question}</p></details>}
     </div>
     <h3 className="font-semibold">Task history · {steps.length} {steps.length===1?"step":"steps"}</h3>
-    {checks.length>1 && <p className="text-form-muted">{checks.length} verification attempts</p>}
+    {checks.length>1 && <p className="text-form-muted">{checks.length} verification attempts
+      {currentCheck && " · Latest "+outcome(latest.turn,latest.w).toLowerCase()}</p>}
     <ol className="divide-y divide-form-line">
       {steps.map(({turn,w})=><li key={turn.id} className="py-2">
         <details>

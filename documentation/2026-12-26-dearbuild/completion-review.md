@@ -1,5 +1,27 @@
 # DearBuild owner verification · 26 December 2026
 
+## Autonomous task recovery · 28 December 2026
+
+On the signed-in phone layout of `77d22007d`, **Work → product chooser → Task history** showed five steps.
+The first verification report was unreadable. The next check passed on the same commit, `1456aa4fb5be`.
+The retry and push required owner action. The header still showed Autonomous because it used the initial plan.
+The branch had no confirmed publication. This was a read-only check.
+
+The local change reads the latest workflow mode. A task that changed modes shows **Owner review · Started in Autonomous**.
+Expand each verification to see its report. An older failed report remains visible as an earlier attempt.
+Work shows the latest check beside the attempt count only while the same change remains under review or delivery.
+A revised plan clears that indication even when it keeps the same commit.
+
+Local Chrome and PostgreSQL checks used simulated T3 runs. The retry case failed before the change.
+A fresh phone session then showed both attempts and the switch to owner review.
+The uninterrupted case kept Autonomous through push and waited for separate deployment approval.
+The phone check cleared the earlier pass after replanning. The desktop board kept the release status separate from the check result.
+Live uninterrupted delivery still needs verification.
+
+The project lookup found no confirmed rule for this flow in either edition.
+The earlier report in **Persistent AI Project Workflow**, message 2420, describes retaining previous verification evidence.
+It is partial. The saved workflow and the relay checks determine the actual mode and permissions.
+
 ## Corrections in completed summaries · 27 December 2026
 
 On `77d22007d`, **Work → Settled thread history** showed 853 project entries checked and 21 links from history.
