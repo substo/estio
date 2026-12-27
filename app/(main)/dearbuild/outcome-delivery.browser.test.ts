@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import snapshot from "@/lib/build/architecture-source.json";
 import { defaults } from "@/lib/build/chat-task";
+import { syncHeader, syncJob } from "@/lib/build/thread-sync";
+import { syncThreads } from "../../../scripts/build/thread-sync";
 import { analyzeThread } from "../../../scripts/build/thread-knowledge";
 import { taskWorkspace } from "./owner-task.test.fixture";
 
@@ -19,10 +21,23 @@ test("Product, fresh Ask AI and a fresh plan use the same correction after an ol
     "20261224170000_dearbuild_project_threads","20261224180000_dearbuild_thread_knowledge","20261226090000_dearbuild_history"])
     sql("-f","prisma/migrations/"+name+"/migration.sql");
   const {POST}=await import("../../api/build/chat-relay/route");
-  const worker=async()=>await (await POST(new Request("https://estio.co/api/build/chat-relay",{
+  const worker=async(sync=false)=>await (await POST(new Request("https://estio.co/api/build/chat-relay",{
     method:"POST",headers:{host:"estio.co",authorization:"Bearer "+secret,"content-type":"application/json",
-      "x-dearbuild-track":"v1","x-dearbuild-analysis":"v1"},body:JSON.stringify(poll)
+      "x-dearbuild-track":"v1","x-dearbuild-analysis":"v1","x-dearbuild-backfill":"v1",
+      ...(sync?{[syncHeader]:"v1"}:{})},body:JSON.stringify(poll)
   }))).json();
+  await relay(poll);
+  const {page:work}=await session(390);
+  work.setDefaultTimeout(11000);
+  await work.getByRole("button",{name:"Work",exact:true}).click();
+  await work.getByText("Checking T3…",{exact:true}).waitFor();
+  const first=syncJob.parse(await worker(true));
+  assert.equal(first.backfill,undefined);
+  await relay({action:"sync-result",sync:first.sync,verified:false,items:[]});
+  await work.getByText("Settled thread history",{exact:true}).click();
+  await work.getByRole("button",{name:"Analyze settled threads"}).click();
+  await work.getByRole("button",{name:"Pause history analysis"}).waitFor();
+  await work.close();
   const projectId=randomUUID(),environment=randomUUID();
   for(const state of ["current","old","disputed"]){
     const current=state==="current";
@@ -30,8 +45,25 @@ test("Product, fresh Ask AI and a fresh plan use the same correction after an ol
     const title=current?"Replace the export method":state==="disputed"?"Unresolved invoice export":"Initial invoice export";
     const at=current?"2026-12-20T11:00:00Z":state==="disputed"?"2026-12-01T11:00:00Z":"2026-11-10T11:00:00Z";
     const thread={threadId,projectId,runCount:1,status:"completed",parentThreadId:null,createdBy:"user",archived:false,
-      link:"t3-thread://v2/"+environment+"/"+threadId,updatedAt:updated};
-    assert.equal((await post({action:"tracked",command:{kind:"add",threadId,app:"estio"}})).status,200);
+      link:"t3-thread://v2/"+environment+"/"+threadId,updatedAt:updated,title,settled:true,snoozed:false,
+      pinned:false,waitingForInput:false,blockedOnThreadWait:false,activeRunId:null,pendingRequestCount:0,pendingBackgroundTasks:[]};
+    if(state==="disputed") {
+      assert.equal((await post({action:"tracked",command:{kind:"add",threadId,app:"estio"}})).status,200);
+    } else {
+      // The correction arrives first. The next scan discovers an older conversation with the same activity date.
+      if(!current) assert.equal((await post({action:"threads",command:{kind:"scan"}})).status,200);
+      const job=syncJob.parse(await worker(true));
+      assert.equal(job.backfill,0);
+      await syncThreads({directory:"",projectId,checkout:""},job,async(name,args)=>{
+        assert.equal(name,"t3_thread_list");
+        assert.equal(args.projectId,projectId);
+        return {projectId,nextCursor:null,threads:[thread]};
+      },async input=>{
+        assert.equal(input.action,"sync-result");
+        assert.deepEqual(input.backfill?.roots,[{id:threadId,updated}]);
+        assert.deepEqual(await relay(input),{ok:true});
+      });
+    }
     const snapshot={environment,title,model:"gpt-6.2-sol",branch:null,status:"completed",pending:0,runs:1,settled:true,snoozed:false,updated};
     const receipt={action:"tracked-result",snapshot};
     assert.deepEqual(await relay({...receipt,...await worker()}),{ok:true});
@@ -111,10 +143,21 @@ test("Product, fresh Ask AI and a fresh plan use the same correction after an ol
   assert.equal(await review.getByRole("button",{name:/Open (Backup tools|Company backups)/}).count(),0);
   await second.page.close();
   for(const plan of [false,true]){
-    const request={action:"send",threadId:randomUUID(),turnId:randomUUID(),previous:null,model:plan?plannerModel:"gpt-6.2-sol",
-      app:"estio",product:null,question:plan?"Which invoice export format is available?":"Can I still export an invoice as CSV?",
-      ...(plan?{task:{stage:"plan",planner:true,options:{execution:"adaptive",mode:"review",models:defaults,push:false}}}:{})};
-    assert.equal((await post(request,"v2")).status,200);
+    if(plan){
+      const request={action:"send",threadId:randomUUID(),turnId:randomUUID(),previous:null,model:plannerModel,
+        app:"estio",product:null,question:"Which invoice export format is available?",
+        task:{stage:"plan",planner:true,options:{execution:"adaptive",mode:"review",models:defaults,push:false}}};
+      assert.equal((await post(request,"v2")).status,200);
+    } else {
+      await relay(poll);
+      const {page:home}=await session(390);
+      home.setDefaultTimeout(11000);
+      await home.getByRole("textbox",{name:"Question",exact:true}).fill("Can I still export an invoice as CSV?");
+      await home.getByRole("combobox",{name:"Chat edition"}).selectOption("estio");
+      await home.getByRole("button",{name:"Send question",exact:true}).click();
+      await home.getByText("Waiting for the Mac…").waitFor();
+      await home.close();
+    }
     const {id,claim}=await relay(poll);
     const ticket={id,claim,thread:plan?"plan-invoices":"ask-invoices"};
     const {prompt}=await relay({...ticket,action:"release"});
