@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
 import {threadKnowledge} from "./thread-knowledge";
-import {matchingTasks,publishedTask,featureOutcomes,knowledgeBrief,priorFindings,forAgent,recall,recallContext,recallSources} from "./thread-recall";
+import {matchingTasks,publishedTask,featureOutcomes,knowledgeBrief,priorFindings,forAgent,recall,recallContext,recallSources,
+  missingCorrections,outcomeIdentity} from "./thread-recall";
 
 const sample={
   threadId:randomUUID(),environment:randomUUID(),app:"estio",title:"Registration",
@@ -64,6 +65,30 @@ const entry={area:"Billing",feature:"Invoices",featureId:null,topic:"Export form
 const old={...sample,title:"Invoice export",outcomes:[entry],messageDates:[{position:8,at:"2026-02-01T10:00:00Z"}]};
 const change={...old,title:"Format change",threadId:randomUUID(),messageDates:[{position:8,at:"2026-03-01T10:00:00Z"}],
   outcomes:[{...entry,value:"XLSX",replaces:["CSV"],summary:"Invoice exports use XLSX. The download includes totals."}]};
+
+test("an omitted correction blocks only its retired choice until dated evidence resolves it",()=>{
+  const [record]=recallSources.parse([change]);
+  const item=record.outcomes![0];
+  const key=outcomeIdentity(item,record)!.key;
+  const at=record.messageDates![0].at;
+  const next={...old,threadId:randomUUID(),messageDates:[{position:8,at:"2026-04-01T10:00:00Z"}]};
+  function blocked(rows:unknown[],date:string|undefined=at,correction=item) {
+    const history=missingCorrections(),pending=new Set<string>();
+    history.remember(key,correction,date||undefined);
+    history.check(recallSources.parse(rows),pending);
+    return [...pending];
+  }
+  assert.deepEqual(blocked([old]),[key]);
+  assert.deepEqual(blocked([{...old,messageDates:[]}]),[key]);
+  assert.deepEqual(blocked([{...old,messageDates:change.messageDates}]),[key]);
+  assert.deepEqual(blocked([next],""),[key]);
+  assert.deepEqual(blocked([old],at,{...item,status:"planned"}),[]);
+  assert.deepEqual(blocked([{...old,app:"substo",outcomes:[{...entry,edition:"substo"}]}]),[]);
+  assert.deepEqual(blocked([{...old,outcomes:[{...entry,topic:"Import format"}]}]),[]);
+  assert.deepEqual(blocked([old,{...next,outcomes:[{...entry,status:"planned"}]}]),[key]);
+  assert.deepEqual(blocked([old,next]),[]);
+  assert.deepEqual(blocked([{...next,outcomes:change.outcomes},old]),[]);
+});
 
 test("a late backfill or query for a retired choice cannot displace the corrected outcome",()=>{
   for(const rows of [[old,change],[change,old]]){

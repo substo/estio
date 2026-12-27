@@ -1,7 +1,7 @@
 import "server-only";
 import { Prisma } from "@prisma/client";
 import { randomUUID } from "node:crypto";
-import { recallSources, priorFindings, outcomeIdentity } from "./thread-recall";
+import { recallSources, priorFindings, outcomeIdentity, missingCorrections } from "./thread-recall";
 import { matchesCompletedRun, retainRunLookups, threadSnapshot, trackingList, type TrackCommand, type trackResult } from "./tracked-threads";
 import { withhold } from "./briefing-safety";
 import { recallProducts } from "./recall-products";
@@ -46,11 +46,24 @@ export async function readRecall(tx:Tx,o:Owner,app?:"estio"|"substo",linkFeature
     ORDER BY knowledge->>'updated' DESC,"threadId"`;
   const bind=linkFeatures && rows.length?await recallProducts(tx,o.projectId,app):undefined;
   const pending=new Set<string>();
+  const corrections=missingCorrections();
   const sources=rows.flatMap(row=>{
     const s=threadSnapshot.safeParse(row.snapshot).data;
     const k=threadKnowledge.safeParse(row.knowledge).data;
     if(!k) return [];
     const outcomes=k.outcomes?.map(item=>bind?bind(item,row.app):item);
+    const current=new Set(outcomes?.filter(item=>item.status==="implemented" || item.status==="deployed")
+      .map(item=>outcomeIdentity(item,row)?.key));
+    const prior=(row.prior??[]).flatMap(previous=>{
+      const parsed=threadKnowledge.safeParse(previous);
+      if(!parsed.success) return [];
+      return priorFindings(parsed.data).map((item,i)=>{
+        const past=bind?bind(item,row.app):item;
+        const subject=outcomeIdentity(past,row);
+        if(subject && !current.has(subject.key)) corrections.remember(subject.key,parsed.data.outcomes![i],item.at);
+        return past;
+      });
+    });
     if(!s || row.requested || !matchesCompletedRun(s,k)) {
       // A stale correction must not make an older report current again.
       // Keep only the subject key, never the stale text.
@@ -60,10 +73,6 @@ export async function readRecall(tx:Tx,o:Owner,app?:"estio"|"substo",linkFeature
       }
       return [];
     }
-    const prior=(row.prior??[]).flatMap(previous=>{
-      const parsed=threadKnowledge.safeParse(previous);
-      return parsed.success ? priorFindings(parsed.data).map(item=>bind?bind(item,row.app):item) : [];
-    });
     const source=recallSources.element.safeParse({
       ...(prior.length?{prior}:{}),outcomes,
       threadId:row.threadId,app:row.app,title:s.title,environment:s.environment,
@@ -80,6 +89,7 @@ export async function readRecall(tx:Tx,o:Owner,app?:"estio"|"substo",linkFeature
     }
     return [source.data];
   });
+  corrections.check(sources,pending);
   if(pending.size) for(const source of sources) {
     const keys=(source.outcomes??[]).flatMap(item=>{
       const subject=outcomeIdentity(item,source);

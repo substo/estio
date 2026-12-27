@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import snapshot from "@/lib/build/architecture-source.json";
 import { defaults } from "@/lib/build/chat-task";
+import { knowledgeBrief, recallSources } from "@/lib/build/thread-recall";
 import { syncHeader, syncJob } from "@/lib/build/thread-sync";
 import { syncThreads } from "../../../scripts/build/thread-sync";
 import { analyzeThread } from "../../../scripts/build/thread-knowledge";
@@ -39,6 +40,7 @@ test("Product, fresh Ask AI and a fresh plan use the same correction after an ol
   await work.getByRole("button",{name:"Pause history analysis"}).waitFor();
   await work.close();
   const projectId=randomUUID(),environment=randomUUID();
+  let reanalyze!:(runs:number,omit:boolean)=>Promise<void>;
   for(const state of ["current","old","disputed"]){
     const current=state==="current";
     const threadId=randomUUID(),updated="2026-12-24T11:00:00Z";
@@ -105,7 +107,30 @@ test("Product, fresh Ask AI and a fresh plan use the same correction after an ol
     assert.equal(knowledge.messages,items.length);
     assert.deepEqual(await relay({...receipt,...ticket,knowledge}),{ok:true});
     assert.equal(await worker(),null);
+    if(current) reanalyze=async(runs,omit)=>{
+      sql("-c",`UPDATE "BuildTrackedThread" SET snapshot=jsonb_set(snapshot,'{runs}','${runs}') WHERE "threadId"='${threadId}'`);
+      const next=await worker();
+      assert.equal(next.inspect,threadId);
+      const outcomes=omit ? knowledge.outcomes!.filter(item=>item.topic!=="Invoice export") : knowledge.outcomes;
+      assert.deepEqual(await relay({...next,action:"tracked-result",snapshot:{...snapshot,runs},
+        knowledge:{...knowledge,outcomes,runs}}),{ok:true});
+    };
   }
+  // A bounded summary can lose the corrected topic on the next run.
+  // Never bring the old choice back as current just because it still fits.
+  await reanalyze(2,true);
+  const sources=recallSources.parse(await (await post({action:"tracked",command:{kind:"recall",app:"estio"}})).json());
+  const brief=knowledgeBrief(sources,"estio","Invoice export","",null,5200);
+  assert.doesNotMatch(brief,/as CSV files|as XLSX files/);
+  assert.match(brief,/earlier reports/);
+  const {page:partial}=await session(390);
+  await partial.getByRole("button",{name:"Product",exact:true}).click();
+  await partial.getByRole("searchbox",{name:"Name, alias or subject link"}).fill("CSV");
+  const uncertain=partial.getByRole("region",{name:"Feature outcomes"});
+  await uncertain.getByText(/before relying on earlier reports/).waitFor({timeout:5000});
+  assert.doesNotMatch(await uncertain.innerText(),/as CSV files|as XLSX files/);
+  await partial.close();
+  await reanalyze(3,false);
   // An owner confirms the earlier report under a different name. The
   // stored analysis stays unchanged. A competing alias must break the link.
   const rename=(id:string,name:string,previous:string)=>sql("-c",`UPDATE "BuildNode" SET revision=2,

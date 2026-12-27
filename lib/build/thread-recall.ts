@@ -164,6 +164,44 @@ function report(source:Source,position:number,text:string): Match {
     messageAt:source.messageDates?.find(date=>date.position===position)?.at};
 }
 
+// A later extract can omit a whole topic. An archived replacement can
+// withhold an obsolete choice, but cannot supply a new current answer.
+export function missingCorrections() {
+  const retired=new Map<string,number>();
+  const choice=(key:string,value:string)=>JSON.stringify([key,normalize(value)]);
+  const delivered=(item:ExtractedOutcome)=>item.status==="implemented" || item.status==="deployed";
+  return {
+    remember(key:string,item:ExtractedOutcome,at:string|undefined) {
+      if(!delivered(item) || !item.value) return;
+      for(const value of item.replaces) {
+        if(normalize(value)===normalize(item.value)) continue;
+        const id=choice(key,value);
+        retired.set(id,Math.max(retired.get(id)??-Infinity,at?Date.parse(at):Infinity));
+      }
+    },
+    check(sources:Source[],pending:Set<string>) {
+      if(!retired.size) return;
+      const candidates=new Map<string,string>();
+      const resolved=new Set<string>();
+      for(const source of sources) for(const item of source.outcomes??[]) {
+        if(!delivered(item) || !item.value) continue;
+        const subject=outcomeIdentity(item,source);
+        if(!subject) continue;
+        const at=source.messageDates?.find(d=>d.position===item.position)?.at;
+        const id=choice(subject.key,item.value);
+        if(retired.has(id)) candidates.set(id,subject.key);
+        // A later explicit reintroduction or replacement resolves this
+        // choice. Thread activity and analysis dates are not evidence.
+        if(at) for(const value of [item.value,...item.replaces]) {
+          const key=choice(subject.key,value);
+          if(Date.parse(at)>(retired.get(key)??Infinity)) resolved.add(key);
+        }
+      }
+      for(const [id,key] of candidates) if(!resolved.has(id)) pending.add(key);
+    }
+  };
+}
+
 // A choice can list several services. Match a complete member of the
 // list, without treating one word of a multiword name as the whole name.
 // Keep the original value intact for supersession, display and conflicts.
