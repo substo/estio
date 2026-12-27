@@ -232,11 +232,16 @@ test("owner registers a paused project, pairs, limits and revokes without exposi
   assert.ok(result.kind==="work-receipt" && result.receipt);
   assert.equal(result.receipt.harness,"external");
   assert.equal(result.receipt.outcome,task.outcome);
-  assert.deepEqual(Object.keys(result.receipt).sort(),["basis","harness","outcome","registered"]);
+  assert.equal(result.receipt.check?.passed,false);
+  assert.equal(result.receipt.check?.commit,source.revision.slice(0,12));
+  assert.ok(result.receipt.feedbackAt && Number.isFinite(Date.parse(result.receipt.feedbackAt)));
+  assert.deepEqual(Object.keys(result.receipt).sort(),["basis","check","feedbackAt","harness","outcome","registered"]);
   assert.deepEqual(result.receipt.basis,{feature,name:"Search",version:1,number:1,current:true});
   const withoutDecision=await owner({...lookup,event:unlinkedWork});
   assert.ok(withoutDecision.kind==="work-receipt" && withoutDecision.receipt?.basis===null);
-  for(const secret of ["private-thread","Keep the first match","Other request",receipt,device!])
+  assert.equal(withoutDecision.receipt.check,null);
+  assert.equal(withoutDecision.receipt.feedbackAt,null);
+  for(const secret of ["private-thread","Keep the first match","Two results","Other request",receipt,device!])
     assert.ok(!JSON.stringify(result).includes(secret));
   await press("Back to project");
   const lookupField=page.getByLabel("Registration event ID");
@@ -247,6 +252,11 @@ test("owner registers a paused project, pairs, limits and revokes without exposi
   await press("Check receipt");
   const registration=page.getByText("Work registered · External");
   await registration.waitFor();
+  const receiptPanel=registration.locator("..");
+  assert.match(await receiptPanel.innerText(),/Reported failure/);
+  assert.doesNotMatch(await receiptPanel.innerText(),/Reported pass/);
+  assert.ok((await receiptPanel.innerText()).includes(source.revision.slice(0,12)));
+  assert.match(await receiptPanel.innerText(),/Latest feedback/);
   await page.getByText(/Matches the latest decision/).waitFor();
   assert.equal(await page.getByRole("link",{name:"Open Search"}).getAttribute("href"),href);
   await page.getByText(task.outcome,{exact:true}).waitFor();

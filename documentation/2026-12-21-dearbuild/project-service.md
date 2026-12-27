@@ -180,6 +180,10 @@ For retained work linked to a decision, the receipt shows the original feature r
 
 Keep both devices paused during recovery. Use the private export only when you need a wider comparison. A second project can use the same event ID independently.
 
+The private console shows the latest retained check for that registration, including the reported result, short commit and date. **Latest feedback** shows only the time. The receipt omits the feedback and check text. A newer failure replaces an earlier pass in this view. Compare the commit with the checkout before continuing. A backup may omit later reports. An expired registration hides its reports even when a newer check still exists.
+
+The [local recovery test](../../scripts/build/projects/work-receipt.db.test.ts) restored two registrations with the same title from a PostgreSQL backup. The phone view showed the corrected failure for one registration and a pass for the other. Both devices stayed revoked. The [console test](../../scripts/build/projects/console.browser.test.ts) also found the latest result outside the 20 most recent registrations.
+
 ### Receipt verification on 24 December 2026
 
 The [restore test](../../scripts/build/projects/work-receipt.db.test.ts) started two local MCP processes with T3 and external profiles. Both read one project decision. They submitted the same registration ID concurrently. One succeeded. The other connection used its own ID for a separate registration. A correction blocked new work against the original decision. An exact retry recovered the original receipt.

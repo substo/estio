@@ -52,7 +52,7 @@ test("a restored owner can identify which connection registered work without sen
       DEARBUILD_CONNECTOR_UID:String(process.getuid!()),PATH:process.env.PATH!,NODE_ENV:"test" as const};
     const entry=["--import","tsx","scripts/build/projects/device.ts"];
     const publicKey=execFileSync(process.execPath,[...entry,"init"],{encoding:"utf8",env}).trim();
-    const info={harness,capabilities:["read-guidance","register-work"] as const,publicKey};
+    const info={harness,capabilities:["read-guidance","register-work","report-evidence","receive-event"] as const,publicKey};
     const pair=await administer(db,project,"alice",{action:"pair",device:{...info,capabilities:[...info.capabilities]}});
     writeFileSync(path+"/profile.json",JSON.stringify({
       version:1,project,repository,generation,device:pair.device,...info
@@ -84,6 +84,15 @@ test("a restored owner can identify which connection registered work without sen
   assert.equal((await second.client.callTool(second.registration(randomUUID(),first.guide.arguments.event))).isError,true);
   const separate=randomUUID();
   assert.equal(registrationReply.parse(await second.client.callTool(second.registration(separate))).structuredContent.event,separate);
+  for(const [client,work,passed] of [[first.client,shared,true],[first.client,shared,false],[second.client,separate,true]] as const) {
+    const result=await client.callTool({name:"dearbuild_report_evidence",arguments:{
+      event:randomUUID(),work:work.toUpperCase(),commit:revision,check:"Private report",passed
+    }});
+    assert.ok(!result.isError);
+  }
+  assert.ok(!(await first.client.callTool({name:"dearbuild_receive_event",arguments:{
+    event:randomUUID(),work:shared,feedback:"Private feedback"
+  }})).isError);
   await administer(db,project,"alice",{...decision,previous:1,rule:"Keep all matching products"});
   for(const c of connections) {
     assert.equal((await c.client.callTool(c.guide)).isError,true);
@@ -145,7 +154,13 @@ test("a restored owner can identify which connection registered work without sen
       await input.press("Enter");
       const harness=before[index].harness==="t3"?"T3 Code":"External";
       await result.getByText("Work registered · "+harness,{exact:true}).waitFor();
-      assert.equal(await result.locator("time").getAttribute("datetime"),before[index].registered);
+      assert.equal(await result.locator("time").first().getAttribute("datetime"),before[index].registered);
+      const text=await result.innerText();
+      assert.ok(text.includes(revision.slice(0,12)));
+      assert.equal(text.includes("Reported failure"),index===0);
+      assert.equal(text.includes("Reported pass"),index===1);
+      assert.equal(text.includes("Latest feedback"),index===0);
+      assert.doesNotMatch(text,/Private report|Private feedback/);
       await result.getByText("Check results",{exact:true}).waitFor();
       assert.match(await result.innerText(),/Decision 1/);
       assert.match(await result.innerText(),/Earlier guidance/);
@@ -174,6 +189,8 @@ test("a restored owner can identify which connection registered work without sen
   assert.ok(expired.kind==="work-receipt" && expired.receipt);
   assert.equal(expired.receipt.outcome,null);
   assert.equal(expired.receipt.basis,null);
+  assert.equal(expired.receipt.check,null);
+  assert.equal(expired.receipt.feedbackAt,null);
   assert.equal(sql("-Atc","SELECT count(*) FROM build_connection.entry WHERE operation='register-work'").toString().trim(),"2");
   assert.equal(await pilot.db.buildJob.count(),0);
   assert.equal(await pilot.db.buildTalk.count(),0);

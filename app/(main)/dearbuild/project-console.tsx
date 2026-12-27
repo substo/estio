@@ -261,7 +261,13 @@ function FindWorkReceipt({detail,busy,reply,send,clear}:{
           <p>Feature revision {receipt.basis.version} · Decision {receipt.basis.number}</p>
           <p>{receipt.basis.current?"Matches the latest decision at last check.":"Earlier guidance. Check the current decision before continuing."}</p>
         </>}
-        <p>This confirms registration only. Check progress before continuing.</p>
+        {receipt.feedbackAt && <p>Latest feedback · <time dateTime={receipt.feedbackAt}>
+          {new Date(receipt.feedbackAt).toLocaleString()}</time></p>}
+        {receipt.check ? <p>
+          <strong>{receipt.check.passed?"Reported pass":"Reported failure"}</strong> · <code>{receipt.check.commit}</code>
+          <br/><time dateTime={receipt.check.at}>{new Date(receipt.check.at).toLocaleString()}</time>
+        </p> : receipt.outcome && <p>No retained check for this registration.</p>}
+        <p>Check the original connection before retrying. A backup can miss later changes. This receipt cannot confirm a release.</p>
       </> : <p>No matching registration in this project. A backup can miss later work. Check the original connection before retrying.</p>}
     </div>}
   </details>;

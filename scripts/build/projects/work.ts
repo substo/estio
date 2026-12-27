@@ -72,14 +72,16 @@ export async function ownerWork(db:PrismaClient,project:string,user:string,membe
 // return another operation's receipt for the same ID.
 export async function workReceipt(
   db:PrismaClient,project:string,user:string,generation:string,event:string,
-  check:CheckSession,
+  checkSession:CheckSession,
 ) {
   return db.$transaction(async tx=>{
-    const [row]=await tx.$queryRaw<{
+    const rows=await tx.$queryRaw<{
       registered:Date|null; harness:"t3"|"external"|null; outcome:string|null;
       feature:string|null; name:string|null; version:number|null; number:number|null; current:boolean|null;
+      operation:"receive-event"|"report-evidence"|null; reported:Date|null; passed:boolean|null; commit:string|null;
     }[]>`
       SELECT e.observed AS registered,d.harness,
+        report.operation,report.observed AS reported,report.passed,report.commit,
         retained.payload->>'outcome' AS outcome, f.id AS feature, f.name,
         (retained.payload->'basis'->>'version')::integer AS version,
         (retained.payload->'basis'->>'number')::integer AS number,
@@ -95,6 +97,16 @@ export async function workReceipt(
         SELECT e.payload WHERE e.observed>=statement_timestamp()-make_interval(days=>p.retention_days)
       ) retained ON true
       LEFT JOIN LATERAL (
+        SELECT DISTINCT ON (r.operation) r.operation,r.observed,
+          (r.payload->>'passed')::boolean AS passed,left(r.payload->>'commit',12) AS commit
+        FROM build_connection.entry r
+        WHERE retained.payload IS NOT NULL AND r.project=e.project AND r.device=e.device
+          AND r.operation IN ('receive-event','report-evidence')
+          AND lower(r.payload->>'work')=e.event::text
+          AND r.observed>=statement_timestamp()-make_interval(days=>p.retention_days)
+        ORDER BY r.operation,r.observed DESC,r.event DESC
+      ) report ON true
+      LEFT JOIN LATERAL (
         SELECT id,name,version FROM build_connection.feature
         WHERE project=p.project AND id=(retained.payload->'basis'->>'feature')::uuid
         ORDER BY version DESC LIMIT 1
@@ -106,12 +118,19 @@ export async function workReceipt(
       WHERE p.project=${project} AND p.generation=${generation}::uuid AND m."userId"=${user}
         AND m.role='OWNER' AND m."revokedAt" IS NULL
       FOR SHARE OF p,m`;
+    const [row]=rows;
     if(!row) throw Error("Project access changed");
-    await check(tx);
+    await checkSession(tx);
     if(!row.registered) return null;
     if(!row.harness) throw Error("Invalid work history");
     const basis=row.feature && row.name && row.version && row.number ?
       {feature:row.feature,name:row.name,version:row.version,number:row.number,current:row.current===true}:null;
-    return {registered:row.registered.toISOString(),harness:row.harness,outcome:row.outcome,basis};
+    // Both rows refer to the same registration. Only expose the result and
+    // timestamps, never the device's feedback text or check details.
+    const feedbackAt=rows.find(r=>r.operation==="receive-event")?.reported?.toISOString()??null;
+    const evidence=rows.find(r=>r.operation==="report-evidence");
+    const check=evidence?.reported && evidence.commit && evidence.passed!==null
+      ? {at:evidence.reported.toISOString(),commit:evidence.commit,passed:evidence.passed} : null;
+    return {registered:row.registered.toISOString(),harness:row.harness,outcome:row.outcome,basis,feedbackAt,check};
   });
 }
