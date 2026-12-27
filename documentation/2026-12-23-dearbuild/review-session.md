@@ -67,7 +67,7 @@ The [approval verifier](../../scripts/review-approval.py) accepts one signed dec
 
 ### Installation boundary
 
-Keep this operation separate from deployment. No production installation or key enrollment has occurred.
+Keep this operation separate from deployment. The [27 December installation check](../2026-12-26-dearbuild/completion-review.md#inactive-library-installation--27-december-2026) covers the inactive files only. Key enrollment remains pending.
 
 #### First installation with access disabled
 

@@ -1,5 +1,18 @@
 # DearBuild owner verification · 26 December 2026
 
+## Inactive Library installation · 27 December 2026
+
+The approved source was `baa6310febf88d8837d97aad5e5a33eafa3c7ba7`. The branch on GitHub matched that revision. The installer checked the serving release `678fabc03` and build `n_xkWLtZ24uktgZNTVcZ0`. The web release stayed unchanged.
+
+| Check | Result |
+| --- | --- |
+| Package SHA-256 | `db862493578ca09755665cf489cb15d58dd8566095d71837bb3567515ad1f80a` |
+| Listener SHA-256 | `45ce799157d684fb7bca374cc55488f78ac9313bb2c7c4eb18204a6a15588c7f` |
+| Guarded checks | Preview listed six files. Installation wrote those six. A fresh preview found zero differences in contents and modes. Admission remained unprovisioned. |
+| Signed-in Settings | At 390 px and 1280 px, all five Library tools showed Off. Owner decisions and goals remained available. |
+
+No listener started. The listener and tunnel accounts and enrollment directories remained absent. The [private session](../2026-12-23-dearbuild/review-session.md#independent-enrollment) still needs independent authorization, signing, transport and access checks before a live save.
+
 ## Work task history · 27 December 2026
 
 On the signed-in phone layout of `678fabc03`, Work showed the product chooser task ID and **Open chat**. Chats held the failed verification, the successful retry and the push of `1456aa4fb`. The branch push did not establish publication. This check made no change to the task.
