@@ -28,6 +28,10 @@ test("guidance through loopback TLS and stock Next", async t => {
   const bin = privateRuntime();
   const fixture = build(t, "guidance");
   const seed = await guidanceReviewFixture(t, bin);
+  // Both identities pass registration. Only the original owner may read the note.
+  seed.sql("-c", `INSERT INTO access_request(realm,email,subject,state)
+    VALUES ('estio','other@example.invalid','second','active');
+    GRANT SELECT (realm, subject, state) ON access_request TO serving`);
   const gate = await approvalGate(t, seed);
   await gate.install();
   const { eventId, feedback, decision, db, url } = seed;

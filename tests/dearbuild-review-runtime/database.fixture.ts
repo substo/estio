@@ -60,6 +60,9 @@ export async function setup(t: TestContext, browser: boolean | "reported" = fals
   // The actual web login cannot sample the gate or write a Review ticket.
   // The signed operation needs its own login, including in the real transaction.
   const webUrl = browser === "reported" ? url.replace("estio_review_app@", "serving@") : url;
+  // The registration policy migration runs as the fixture administrator.
+  // Only the web login needs the three columns read by allowed().
+  sql("-c", `GRANT SELECT (realm, subject, state) ON access_request TO ${browser === "reported" ? "serving" : "estio_review_app"}`);
   if (browser === "reported") {
     sql("-c", `GRANT USAGE ON SCHEMA studio TO serving;
       GRANT SELECT ON studio.platform_profile_deletions, "Location", "UserLocationRole", "_LocationToUser",

@@ -144,6 +144,7 @@ test("lookup-only owner API through TLS Caddy and next start", async t => {
   const url = database.url.replace("fixture@", "serving@");
   assert.ok(url.includes("serving@") && new URL(url).searchParams.get("host") === database.dir);
   await buildTestAdmin(t, database, "private-owner");
+  sql("-c", "GRANT SELECT (realm, subject, state) ON access_request TO serving");
   const { state } = await seedLibraryDecisions(db);
   sql("-c", `INSERT INTO "BuildProjectMember" VALUES ('estio-pilot','private-owner','OWNER')`);
   await db.buildNode.create({ data: { id: "private-unconfirmed", spec: {
@@ -180,6 +181,18 @@ test("lookup-only owner API through TLS Caddy and next start", async t => {
             DEARBUILD_ASSOCIATION_REVIEW_KEY: randomBytes(32).toString("hex") }) }, "default");
         const send = await client(t, fixture, slot);
         const before = await snapshot();
+        await t.test("suspending the account blocks an existing owner session", async () => {
+          const setState = (state: "active" | "suspended") => sql("-c",
+            `UPDATE access_request SET state='${state}' WHERE realm='estio' AND subject='clerk'`);
+          setState("suspended");
+          try {
+            const reply = await send(api, "", { "user-agent": "owner", cookie: "__session=fixture", origin: [] }, "GET");
+            assert.equal(reply.status, 403);
+            assert.deepEqual(JSON.parse(reply.body), { error: "Access requires approval" });
+          } finally {
+            setState("active");
+          }
+        });
         for (const agent of ["owner", "identical"]) {
           await t.test(agent, async () => {
             const call = requests(send, agent);

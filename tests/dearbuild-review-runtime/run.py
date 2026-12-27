@@ -61,6 +61,10 @@ with tempfile.TemporaryDirectory(prefix="dearbuild-suite.", dir="/tmp") as direc
     def run(*args):
         subprocess.run([node, "--v8-pool-size=2", *args], env=env, check=True, timeout=360 if story else None)
 
+    def typecheck():
+        # The full set of Review imports exceeds Node's default heap on an 8 GiB Mac.
+        run("--max-old-space-size=3072", "node_modules/typescript/bin/tsc", "-p", "focused.json", "--pretty", "false")
+
     schema = root / "prisma/schema.prisma"
     cli = mods / "prisma/build/index.js"
     for command in ("validate", "generate"):
@@ -97,7 +101,7 @@ with tempfile.TemporaryDirectory(prefix="dearbuild-suite.", dir="/tmp") as direc
             "extends": "./tsconfig.json", "include": [*checks, *inputs],
             "compilerOptions": {"strict": True, "incremental": False, "noEmit": True},
         }))
-        run("node_modules/typescript/bin/tsc", "-p", "focused.json", "--pretty", "false")
+        typecheck()
         options = ["--test-timeout=150000"] if story else []
         run("--import", "tsx", "--test", "--test-concurrency=1", "--test-reporter=tap", *options, *checks)
         sys.exit(0)
@@ -108,7 +112,7 @@ with tempfile.TemporaryDirectory(prefix="dearbuild-suite.", dir="/tmp") as direc
       "middleware.ts","app/api/build/review/route.ts","app/api/build/product-memory/route.ts","scripts/build/review-forward.test.ts",
       "scripts/build/review-session.ts","scripts/build/review-wire.test.ts",
       "tests/dearbuild-ingress/delivery/reserved*.fixture.ts*","lib/ops/process-diagnostics.ts"]}''')
-    run("node_modules/typescript/bin/tsc", "-p", "focused.json", "--pretty", "false")
+    typecheck()
     def check(entry):
         run("--import", "tsx", "--test", "--test-reporter=tap", suite + entry)
 

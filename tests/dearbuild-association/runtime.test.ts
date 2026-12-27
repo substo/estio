@@ -139,6 +139,7 @@ test("owner filing and Saved comments on stock Next production dispatch", async 
   assert.equal(sql("-Atc", "SHOW listen_addresses").toString().trim(), "");
   const { admin } = await buildTestAdmin(t, database);
   sql("-c", `INSERT INTO "User" VALUES ('other','estio','PLATFORM_ADMIN','second');
+    INSERT INTO access_request(realm,email,subject,state) VALUES ('estio','other@example.invalid','second','active');
     INSERT INTO "BuildProjectMember" VALUES ('estio-pilot','owner','OWNER'), ('estio-pilot','other','OWNER')`);
   const { reviewNoteColumns } = await import("../../lib/build/review-note-storage");
   const { reconcile } = await import("../../lib/build/store");

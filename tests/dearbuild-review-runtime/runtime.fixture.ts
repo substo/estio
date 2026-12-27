@@ -39,8 +39,7 @@ export function build(t: TestContext, mode: "browser" | "review" | "guidance" | 
   let clerk = readFileSync("tests/dearbuild-association/clerk.fixture.ts", "utf8");
   if (browser || mode==="reported") {
     // The original two-route probe never visits the protected launcher page.
-    clerk = clerk.replace("callback({}, req)", 'callback({ protect() { if (req.headers.get("user-agent") === "anonymous") throw new Error("Denied"); } }, req)')
-      .replace('case "redirect":', 'case "redirect": if (req.method === "GET") return NextResponse.next({ request: { headers } });')
+    clerk = clerk.replace('case "redirect":', 'case "redirect": if (req.method === "GET") return NextResponse.next({ request: { headers } });')
       .replace('sessionId: "fixture"', 'sessionId: mode === "owner" ? "fresh-owner" : "private-session"');
   }
   write("clerk.ts", clerk +

@@ -12,7 +12,19 @@ The web release `63e492267` passed both production samples. The Mac now runs the
 | 4. Delivery and release evidence | Both editions showed the build-matched isolated import check in Product and the Work context preview. The phone task reached the verified branch push after a retry. | The owner stopped the task before deployment and settlement. A [serving measurement](../2026-12-21-dearbuild/library-check.md) requires independent signers. |
 | 5. Independent projects | Local console, reader, connector and receipt checks used isolated projects and disposable data. | Verify an authorized second project and physical device, including revocation and recovery. |
 
+### Library access rehearsal on 27 December
+
+The [signed session](../../tests/dearbuild-review-runtime/session.fixture.ts) passed 35 checks on local copies of both serving slots. Chrome saved one test comment from **Add source** and reopened it through **Saved comments**. The original text, target and release matched. Withdrawing permission stopped the listener. Restarting it did not make a used approval valid again.
+
+The first attempt exhausted the TypeScript heap. The next stopped at the closed listener check because the simulated sign-in did not support the account approval query. The test runner now allows 3 GiB for TypeScript. The fixture uses the real registration policy and a simulated identity. Production permissions did not change.
+
+All 28 filing, guidance and lookup checks passed. [Suspending the account](../../tests/dearbuild-review-runtime/lookup.test.ts) blocked the existing owner session in both slots. Restoring access allowed normal lookup again. A different approved owner could not read the original comment. Another 54 checks covered operator approval, opening, shutdown, route configuration and import evidence.
+
+The rehearsal used local TLS, temporary signing keys and disposable PostgreSQL. It does not establish that production can save comments. Keep live saves off.
+
 ### Verification report recovery
+
+The isolated production build of `f88ea3a1a` passed. The local Work preview covered T3 thread tracking and Ask AI tasks. The server architecture snapshot matched the agent lookup. Both compiled checks passed with simulated services. They covered owner privacy, relay readiness and phone task verification. The build skipped repository-wide TypeScript validation and reported the existing protobuf warning. This candidate still needs a production release.
 
 The first live report had 507 characters in its checks field. The relay rejected it at 500. **Verify again** checked the same commit, then **Push task branch** published the reviewed commit. Production remained unchanged.
 

@@ -2,9 +2,14 @@ import { NextResponse, type NextRequest } from "next/server";
 
 // Only in the isolated build. No credentials or external calls.
 export const createRouteMatcher = () => () => false;
+export function createClerkClient(): never { throw new Error("Offline Clerk"); }
 export function clerkMiddleware(callback: (auth: object, req: NextRequest) => Promise<Response>) {
   return async (req: NextRequest) => {
-    const response = await callback({}, req);
+    const mode = req.headers.get("user-agent");
+    const userId = mode === "anonymous" ? null : mode === "second" ? "second" : "clerk";
+    const response = await callback(Object.assign(async () => ({ userId }), {
+      protect() { if (!userId) throw new Error("Denied"); },
+    }), req);
     if (!response.headers.has("x-middleware-next")) return response;
     const headers = new Headers(req.headers);
     headers.set("x-clerk-auth-status", "simulated");
