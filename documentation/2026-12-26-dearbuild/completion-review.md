@@ -2,6 +2,12 @@
 
 ## Signed-in verification after DNS recovery · 27 December 2026
 
+The registry, public resolvers and server recovered. The release keeper accepted `0bc42350f` on blue after green retired and two scheduled checks passed. The relay was idle. No migration remained unfinished.
+
+The signed-in owner opened **Home → Pick a Library control to change → Add source → Import video → Check decisions and work**. The page showed two reported outcomes and the isolated import check for the serving revision. **Continue a recent chat → Add target to reply** filled the reply field. The owner sent nothing and saved no Library comment. The isolated check does not measure live imports.
+
+The saved delivery record showed a verification retry before the chooser branch push. That task still awaits a release decision. It does not demonstrate uninterrupted Autonomous delivery.
+
 The public version returned build `S36orJBagJFfzXD-sxL9U`. The signed-in owner saw `0bc42350f` in **Work → Recent changes** at 390 and 1280 pixels. Neither view overflowed. After sync, Work showed the earlier Home shortcut as published. **Settings → Check connection** showed the Mac online with Full access for new tasks. Chats showed the searchable product chooser awaiting a deployment decision. Playbook displayed the shared Studio navigation preference.
 
 On the phone, **Product → AWS SES** returned three feature outcomes. The Access requests and Email & notifications sections distinguished Amazon SES delivery from Clerk invitations. These are reported outcomes with partial evidence. The check used existing records and made no new AI request, Library save or settlement.
@@ -9,6 +15,8 @@ On the phone, **Product → AWS SES** returned three feature outcomes. The Acces
 **Work → Settled thread history** showed 853 entries checked on the first scan, 21 links from history and no pending or failed updates. The Work list also includes threads linked separately. The first scan count cannot establish how many threads have usable outcomes.
 
 ### Local coverage checks after that release
+
+The [Library browser check](../../app/%28main%29/dearbuild/library-plan-picker.browser.test.ts) opens **Check decisions and work → Linked chats and changes → View linked changes** at 390 and 1440 pixels. It checks the Estio feature ID and revision, the empty history and the selection after returning Home. No chat turn is created by the lookup.
 
 Open **Work → All sources → Settled T3 threads**. Choose **With outcomes**, **Summary only**, **Waiting for updates** or **Analysis failed**. Select a row to inspect the evidence. Use **View outcomes in Product** to compare the report with newer information. This filter uses existing owner data and sends no new analysis request.
 
@@ -30,9 +38,9 @@ The [independent project recovery check](../../scripts/build/projects/work-recei
 
 After blue retired, the server recorded two network errors for the Estio health check at 09:57 UTC. The Mac received HTTP 200. A read-only check from the server returned `ECONNRESET` for Estio and HTTP 200 for Substo. **Refresh changes** in the signed-in desktop browser still showed `f88ea3a1a` in the current release. Neither that result nor the Mac response counts toward the two scheduled [acceptance samples](../release-workflow.md#worker-handoff-and-release-acceptance).
 
-**Final acceptance is blocked by domain expiry.** Namecheap WHOIS listed 27 December at 09:42:47 UTC as the registration expiry. At 10:13 UTC all four .co registry servers delegated Estio to `dns101.registrar-servers.com` and `dns102.registrar-servers.com`. Both returned parking nameservers. Google and Cloudflare public resolvers agreed on the parking addresses. The Mac still resolved the previous Cloudflare addresses. The 10:12 UTC sample recorded zero consecutive passes with Substo healthy, one active green CRM worker and zero unfinished migrations. The Mac relay was idle at that check.
+**The DNS outage delayed acceptance.** Namecheap WHOIS listed 27 December at 09:42:47 UTC as the registration expiry. At 10:13 UTC all four .co registry servers delegated Estio to `dns101.registrar-servers.com` and `dns102.registrar-servers.com`. Both returned parking nameservers. Google and Cloudflare public resolvers agreed on the parking addresses. The Mac still resolved the previous Cloudflare addresses. The 10:12 UTC sample recorded zero consecutive passes with Substo healthy, one active green CRM worker and zero unfinished migrations. The Mac relay was idle at that check.
 
-After renewal, verify the registry delegation and public DNS against the Cloudflare zone. Confirm HTTPS and the serving build before using a signed-in session. Check two scheduled samples and the relay heartbeat. Reopen Work and refresh changes. Do not retry the deployment to correct DNS.
+The DNS issue cleared before the next release. Both scheduled checks for `f88ea3a1a` passed. See the [signed-in verification after recovery](#signed-in-verification-after-dns-recovery--27-december-2026).
 
 ### Independent project receipt links · local verification
 

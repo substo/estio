@@ -311,14 +311,23 @@ export function OwnerLookupView({ initial, atlas, libraryLinks, pilotSetup, prod
         refreshProduct: refresh, targetIsCurrent }} />;
   }
 
+  function linkedHistory(item: LookupProduct, edition: LookupEdition) {
+    return <FormButton type="button" size="sm" disabled={chatAccess?.busy} onClick={() => {
+      setLinked({ product: item, app: edition });
+      navigate("chats");
+    }}>Linked chats and changes</FormButton>;
+  }
+
   return <OwnerDashboardShell taskAttention={taskAttention} view={view} setView={navigate} app={app} setApp={filter}>
     <div className={view === "home" ? "grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(21rem,1fr)] lg:gap-6" : "contents"}>
       <div ref={composer} hidden={!chatVisible} className="min-w-0 empty:hidden">
-        <OwnerChat libraryWork={mapReady && chatAccess?.snapshot.routes ? item=>
+        <OwnerChat libraryWork={mapReady && chatAccess?.snapshot.routes ? item=><>
           <ProductTasks access={chatAccess} product={item} app="estio" open={initial=>{
             setLinked({product:item,app:"estio",initial});
             navigate("chats");
-          }}/> : undefined} selectDraftProduct={mapReady ? (item, edition) => {
+          }}/>
+          {linkedHistory(item, "estio")}
+        </> : undefined} selectDraftProduct={mapReady ? (item, edition) => {
           filter(edition);
           setProduct(item);
           requestContext(value => value + 1);
@@ -517,10 +526,7 @@ export function OwnerLookupView({ initial, atlas, libraryLinks, pilotSetup, prod
                 requestAnimationFrame(() => composer.current?.querySelector("textarea")?.focus());
               }}>Ask AI about this</FormButton>
               {filedControl()}
-              {selectionEdition && chatAvailable && <FormButton size="sm" onClick={() => {
-                setLinked({ product, app: selectionEdition });
-                navigate("chats");
-              }}>Linked chats and changes</FormButton>}
+              {selectionEdition && chatAvailable && linkedHistory(product, selectionEdition)}
               {selectionEdition && <FormButton size="sm" onClick={() => openHistory(product, { scope: selectionEdition })}>
                 Decisions and feedback
               </FormButton>}

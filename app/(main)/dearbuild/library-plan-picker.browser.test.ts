@@ -96,6 +96,19 @@ test("pick a Library control or area and send only explicit review context", {sk
     await selection.getByRole("heading",{name:"Estio decisions and feedback"}).waitFor();
     await selection.getByRole("button",{name:"Close history"}).press("Enter");
     assert.ok(await citation.evaluate(el=>document.activeElement===el));
+    // History must stay scoped even when the dashboard shows all editions.
+    await selection.getByRole("button",{name:"Linked chats and changes"}).press("Enter",{timeout:3000});
+    await draftTab.getByRole("heading",{name:"Import video · Estio"}).waitFor({timeout:5000});
+    const historyRead=draftTab.waitForRequest(request=>request.url()===origin+"/api/build/owner-chat" &&
+      request.method()==="POST" && request.postDataJSON().action==="changes",{timeout:5000});
+    await draftTab.getByRole("button",{name:"View linked changes"}).press("Enter");
+    const request=(await historyRead).postDataJSON();
+    assert.equal(request.app,"estio");
+    assert.deepEqual(request.product,{id,revision:1});
+    await draftTab.getByText(/No completed edits linked to this product/).waitFor({timeout:5000});
+    await draftTab.getByRole("button",{name:"Home",exact:true}).click();
+    await selection.waitFor({timeout:5000});
+    assert.equal(await feature.inputValue(),id+":1");
     assert.ok(await draftTab.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     assert.equal(await db.buildChatTurn.count(),0);
     if(width===390) {
