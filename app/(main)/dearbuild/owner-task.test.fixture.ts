@@ -71,7 +71,7 @@ export async function taskHarness(t: TestContext, {request, sql}:Pick<Awaited<Re
   if (filing) routes.set("POST /api/build/review-note-association",(await import("../../api/build/review-note-association/route")).POST);
   const attempts = { answers: 0, settings: 0 };
   const session=(width:number, dropRule=false)=>open(t, {
-    width, ownerDashboard: true, search: "?pilot-setup-fixture"+(process.env.DEARBUILD_OWNER_PRODUCT_RULES_ENABLED==="1" ? "&rules-fixture" : ""), network: async route => {
+    width, ownerDashboard: true, search: "?pilot-setup-fixture"+(process.env.DEARBUILD_OWNER_PAGE_FEATURES_ENABLED==="1"?"&page-features-fixture":"")+(process.env.DEARBUILD_OWNER_PRODUCT_RULES_ENABLED==="1" ? "&rules-fixture" : ""), network: async route => {
       const incoming = route.request(), url = new URL(incoming.url());
       const handler = routes.get(incoming.method() + " " + url.pathname);
       assert.ok(handler, url.pathname);

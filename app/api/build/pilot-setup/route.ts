@@ -1,17 +1,18 @@
 import { z } from "zod";
 import { atlasRequest } from "@/lib/build/pilot/atlas-api";
 import { libraryLinkRequest } from "@/lib/build/pilot/library-links-api";
+import { pageFeatureRequest } from "@/lib/build/pilot/page-feature-api";
 import { ruleRequest } from "@/lib/build/pilot/rule-api";
 import { readOwnerRequest } from "@/lib/build/owner-request";
 import { setupRequest, setupPreview } from "@/lib/build/pilot/setup-api";
-import { atlasEnabled, libraryLinksEnabled, pilotSetupEnabled, productRulesEnabled } from "@/lib/build/pilot/setup-gate";
+import { atlasEnabled, pageFeaturesEnabled, libraryLinksEnabled, pilotSetupEnabled, productRulesEnabled } from "@/lib/build/pilot/setup-gate";
 import { runPilotSetup } from "@/lib/build/pilot/setup-store";
 import { BuildForbidden, withOwnerLookup } from "@/lib/build/project-access";
 import { BuildConflict } from "@/lib/build/store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-const allowed = z.discriminatedUnion("action",[...setupRequest.options,...ruleRequest.options,...libraryLinkRequest.options,...atlasRequest.options]);
+const allowed = z.discriminatedUnion("action",[...setupRequest.options,...pageFeatureRequest.options,...ruleRequest.options,...libraryLinkRequest.options,...atlasRequest.options]);
 const headers = { "Cache-Control": "private, no-store" };
 const failure = (status: number, error: string) => Response.json({ error }, { status, headers });
 
@@ -31,6 +32,11 @@ export async function POST(request: Request) {
         if (!libraryLinksEnabled()) return failure(404, "Library links unavailable");
         const { runLibraryLinks } = await import("@/lib/build/pilot/library-links");
         return Response.json(await runLibraryLinks(input, actor, check), { headers });
+      }
+      if (input.action === "review-page-feature" || input.action === "confirm-page-feature") {
+        if (!pageFeaturesEnabled()) return failure(404, "Page feature review unavailable");
+        const { runPageFeature } = await import("@/lib/build/pilot/page-feature-store");
+        return Response.json(await runPageFeature(input,actor,check), { headers });
       }
       if ("draft" in input) {
         if (!productRulesEnabled()) return failure(404, "Product rules unavailable");

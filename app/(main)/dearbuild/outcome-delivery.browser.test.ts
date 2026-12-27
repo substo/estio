@@ -17,7 +17,7 @@ test("Product, fresh Ask AI and a fresh plan use the same correction after an ol
     {file:"lib/export.ts",layer:"Server",partial:false,edges:[["Prisma/Invoice","model",4]]},
     {file:"Prisma/Invoice",layer:"Data",partial:false,edges:[]},
   ]});
-  const {post,relay,session,poll,sql,secret,plannerModel}=await taskWorkspace(t,bin!);
+  const {prepare,db,post,relay,session,poll,sql,secret,plannerModel}=await taskWorkspace(t,bin!);
   for(const name of ["20261224090000_dearbuild_tracked_threads","20261224150000_dearbuild_thread_sync",
     "20261224170000_dearbuild_project_threads","20261224180000_dearbuild_thread_knowledge","20261226090000_dearbuild_history"])
     sql("-f","prisma/migrations/"+name+"/migration.sql");
@@ -138,7 +138,21 @@ test("Product, fresh Ask AI and a fresh plan use the same correction after an ol
       (spec->'productIdentity'->'confirmations') || jsonb_build_array(jsonb_build_object(
         'previousName','${previous}','revision',2,'actorId','fixture','at','2026-12-24T11:00:00Z',
         'priorKeys','[]'::jsonb,'aliases','["Backups"]'::jsonb))) WHERE id='pilot-20261220-${id}'`);
-  rename("platform-devices","Backup tools","Paired devices");
+  const key=JSON.stringify(["estio",["crm","invoices"],"invoice export"]);
+  const request={action:"review-page-feature",key};
+  assert.equal((await prepare(request)).status,404);
+  process.env.DEARBUILD_OWNER_PAGE_FEATURES_ENABLED="1";
+  process.env.DEARBUILD_OWNER_PRODUCT_RULES_ENABLED="1";
+  assert.equal((await prepare({...request,app:"both"})).status,400);
+  const reviewResult=await prepare(request);
+  assert.equal(reviewResult.status,200);
+  const {digest,id:reviewId}=await reviewResult.json();
+  const confirm={action:"confirm-page-feature",key,digest};
+  await reanalyze(4,true);
+  assert.equal((await prepare(confirm)).status,409,"omitted correction must invalidate a review");
+  await reanalyze(5,false);
+  const before=await db.buildNode.count();
+  assert.equal((await prepare({...confirm,digest:"0".repeat(64)})).status,409);
   const {page}=await session(390);
   await page.getByRole("button",{name:"Product",exact:true}).click();
   await page.getByRole("searchbox",{name:"Name, alias or subject link"}).fill("CSV");
@@ -154,12 +168,57 @@ test("Product, fresh Ask AI and a fresh plan use the same correction after an ol
   await page.getByRole("button",{name:"Back to matching topics"}).press("Enter");
   await outcomes.getByText("Sources and history").click();
   await outcomes.getByText("Reported replacement · PDF and CSV → PDF and XLSX").waitFor();
-  const search=page.getByRole("searchbox",{name:"Name, alias or subject link"});
-  await search.fill("Backup tools");
-  await outcomes.getByRole("heading",{name:"Platform → Backup tools"}).waitFor();
-  await outcomes.getByRole("button",{name:"Open Backup tools"}).waitFor();
-  rename("platform-business-profile","Company backups","Business profile");
+  const start=outcomes.getByRole("button",{name:"Review feature"});
+  await start.press("Enter");
+  const dialog=page.getByRole("region",{name:"Confirm Product feature"});
+  await dialog.getByText("Estio only · /finance/invoices").waitFor({timeout:4000});
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await page.keyboard.press("Escape");
+  await start.waitFor();
+  assert.equal(await db.buildNode.count(),before);
+  await start.click();
+  const duplicate={...confirm,digest:(await (await prepare(request)).json()).digest};
+  await dialog.getByRole("button",{name:"Confirm feature"}).click();
+  await page.getByText(/Product refreshed/).waitFor({timeout:5000});
+  await page.getByRole("button",{name:"Add decision or goal"}).waitFor({timeout:4000});
+  assert.equal((await prepare(duplicate)).status,409);
+  assert.equal(await db.buildNode.count(),before+1);
+  assert.equal(await db.buildMemoryEvent.count(),0);
+  const added=await db.buildNode.findUniqueOrThrow({where:{id:reviewId}});
+  assert.doesNotMatch(JSON.stringify(added.spec),/XLSX|CSV|disputed|backup/i);
+  assert.equal((await (await prepare({action:"preview"})).json()).status,"confirmed");
   await page.close();
+  const {page:fresh}=await session(1280);
+  fresh.setDefaultTimeout(5000);
+  await fresh.getByRole("button",{name:"Product",exact:true}).click();
+  const edition=fresh.getByRole("combobox",{name:"Edition",exact:true});
+  await edition.selectOption("substo");
+  const search=fresh.getByRole("searchbox",{name:"Name, alias or subject link"});
+  await search.fill("Invoices");
+  assert.equal(await fresh.getByRole("button",{name:/^Invoices/}).count(),0);
+  await edition.selectOption("estio");
+  await search.fill("CSV");
+  const linked=fresh.getByRole("region",{name:"Feature outcomes"});
+  await linked.getByRole("button",{name:"Open Invoices"}).click();
+  await fresh.getByRole("button",{name:"Add decision or goal"}).waitFor();
+  await fresh.getByText(/Owners can download invoices as XLSX/).first().waitFor();
+  await fresh.getByRole("button",{name:"Add decision or goal"}).click();
+  const rule=fresh.getByRole("dialog");
+  await rule.getByLabel("Your decision").fill("Preserve invoice reference numbers in exports.");
+  await rule.getByLabel("Your reason").fill("Enable reconciliation.");
+  await rule.getByRole("button",{name:"Review decision"}).click();
+  await rule.getByRole("button",{name:"Approve decision"}).click();
+  await rule.getByText("Approved · revision 2").waitFor();
+  await fresh.close();
+  rename("platform-devices","Backup tools","Paired devices");
+  const {page:alias}=await session(390);
+  await alias.getByRole("button",{name:"Product",exact:true}).click();
+  const renamed=alias.getByRole("region",{name:"Feature outcomes"});
+  await alias.getByRole("searchbox",{name:"Name, alias or subject link"}).fill("Backup tools");
+  await renamed.getByRole("heading",{name:"Platform → Backup tools"}).waitFor();
+  await renamed.getByRole("button",{name:"Open Backup tools"}).waitFor();
+  rename("platform-business-profile","Company backups","Business profile");
+  await alias.close();
   const second=await session(1280);
   await second.page.getByRole("button",{name:"Product",exact:true}).click();
   await second.page.getByRole("searchbox",{name:"Name, alias or subject link"}).fill("Backups");
@@ -170,7 +229,7 @@ test("Product, fresh Ask AI and a fresh plan use the same correction after an ol
   for(const plan of [false,true]){
     if(plan){
       const request={action:"send",threadId:randomUUID(),turnId:randomUUID(),previous:null,model:plannerModel,
-        app:"estio",product:null,question:"Which invoice export format is available?",
+        app:"estio",product:{id:reviewId,revision:1},question:"Which invoice export format is available?",
         task:{stage:"plan",planner:true,options:{execution:"adaptive",mode:"review",models:defaults,push:false}}};
       assert.equal((await post(request,"v2")).status,200);
     } else {
@@ -192,7 +251,10 @@ test("Product, fresh Ask AI and a fresh plan use the same correction after an ol
     assert.match(prompt,/"position":602/);
     assert.doesNotMatch(prompt,/as CSV files|Initial invoice export|disputed|"status":"uncertain"/);
     if(!plan) assert.doesNotMatch(prompt,/Export backups/);
-    else assert.doesNotMatch(prompt,/CSV/);
+    else {
+      assert.doesNotMatch(prompt,/CSV/);
+      assert.match(prompt,/Preserve invoice reference numbers in exports/);
+    }
     if(!plan) await relay({...ticket,action:"finish",run:"run-invoices",answer:"Verified the export."});
   }
 });

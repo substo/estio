@@ -21,7 +21,7 @@ const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", tim
 
 type PilotTools = {
   source?: (rule: PlaybookRule) => ReactNode;
-  history: boolean; filing: boolean; delivery: boolean; review: boolean; guidance: boolean; comparison: boolean; productRules?: boolean;
+  history: boolean; filing: boolean; delivery: boolean; review: boolean; guidance: boolean; comparison: boolean; productRules?: boolean; pageFeatures?: boolean;
 };
 type ReviewDifference = (hint: LibraryDifference) => void;
 type PanelProps = PanelRequest & { pipeline?:{rows:WorkRow[];toolbar:ReactNode;leave?:()=>void}; tools?: PilotTools; reviewDifference?: ReviewDifference };
@@ -412,6 +412,7 @@ function Settings({ data, tools }: { data: Extract<OwnerPanel, { view: "settings
       <dl className="divide-y divide-form-line text-sm">
         <Field name="Product catalog">Owner · Lookup only</Field>
         <Field name="Pilot setup">{permissions.pilotSetup === "available" ? "Available" : "Off"}</Field>
+        <Field name="Confirm features from linked pages">{tools?.pageFeatures ? "Available" : "Off"}</Field>
         <Field name="Write product decisions and goals">{tools?.productRules ? "Available" : "Off"}</Field>
         <Field name="External work reports">{savedSwitch[permissions.externalReports]}</Field>
         <Field name="Direct merge and deployment">{savedSwitch[permissions.workflowActions]}</Field>

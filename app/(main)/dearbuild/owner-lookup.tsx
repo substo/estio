@@ -60,7 +60,7 @@ function lookupQuery(text: string): ProductLinkQuery | undefined {
   if (productLinkQuery.safeParse(query).success) return query;
 }
 
-export function OwnerLookupView({ initial, atlas, libraryLinks, pilotSetup, productRules, review, guidance }: { initial: OwnerLookup; atlas?: boolean; libraryLinks?: boolean; productRules?: boolean; pilotSetup?: boolean; review?: ReactNode; guidance?: GuidanceCapability }) {
+export function OwnerLookupView({ initial, pageFeatures, atlas, libraryLinks, pilotSetup, productRules, review, guidance }: { initial: OwnerLookup; pageFeatures?: boolean; atlas?: boolean; libraryLinks?: boolean; productRules?: boolean; pilotSetup?: boolean; review?: ReactNode; guidance?: GuidanceCapability }) {
   const { filedComments, productMemory, readWorkspace, readProductLink, invalidateWorkspace, isDenied, routing } = useBuildRequests();
   const routeComment = useRouteComment();
   const { capability, connect } = usePilotPins({ productMemory, isDenied });
@@ -98,7 +98,10 @@ export function OwnerLookupView({ initial, atlas, libraryLinks, pilotSetup, prod
   const lastProduct = useRef<LookupProduct | undefined>(undefined);
   const listRows = useRef(new Map<string, HTMLButtonElement>());
 
-  const refresh = useCommittedCallback(async () => {
+  const revealConfirmed = useCommittedCallback((item: LookupProduct) => {
+    if (view === "product" && !product && visibleIn(item,app)) setProduct(item);
+  });
+  const refresh = useCommittedCallback(async (confirmedId?:string) => {
     if (reloading.current || isDenied()) return;
     reloading.current = true;
     setLinked(undefined);
@@ -115,6 +118,8 @@ export function OwnerLookupView({ initial, atlas, libraryLinks, pilotSetup, prod
       if (isDenied()) return;
       if (!lookup) return invalidateWorkspace();
       setCatalog(lookup);
+      const confirmed=confirmedId && lookup.products.find(item=>item.id===confirmedId);
+      if(confirmed) revealConfirmed(confirmed);
       setReload("done");
     } catch (error) {
       if (isDenied()) return;
@@ -384,7 +389,7 @@ export function OwnerLookupView({ initial, atlas, libraryLinks, pilotSetup, prod
               history: !!catalog.savedComments, filing: !!catalog.savedComments && !!catalog.commentFiling,
               delivery: !!catalog.savedComments && !!catalog.commentRouting, review: !!catalog.savedComments && !!review,
               guidance: !!catalog.savedComments && !!catalog.commentFiling && guidance?.authority === "owner",
-              comparison: !!catalog.publicationComparison, productRules: !!ruleRecorded,
+              comparison: !!catalog.publicationComparison, productRules: !!ruleRecorded, pageFeatures: !!pageFeatures,
             }} />}
           </section>
           {view === "settings" && pilotSetup && atlas && <AtlasReviewPanel/>}
@@ -462,9 +467,9 @@ export function OwnerLookupView({ initial, atlas, libraryLinks, pilotSetup, prod
           <p role="alert">Couldn’t refresh Product.</p>
           <FormButton size="sm" onClick={() => void refresh()}>Retry Product refresh</FormButton>
         </>}
-        {reload === "done" && <p role="status">Product refreshed. Select the current record to check its guidance.</p>}
+        {reload === "done" && <p role="status">Product refreshed.{!product && " Select the current record to check its guidance."}</p>}
         {mapReady && mapVisible && chatAccess?.snapshot.routes && (historyQuery || view==="product" && !product) &&
-          <ThreadRecall key={app} app={app} sourceThread={sourceThread} query={historyQuery} products={products}
+          <ThreadRecall key={app} app={app} confirmPage={view==="product" && pageFeatures ? id=>void refresh(id) : undefined} sourceThread={sourceThread} query={historyQuery} products={products}
             openProduct={target=>{
               clear();
               setInvalidLink(false);

@@ -4,17 +4,19 @@ import {matchingTasks, memoryResponse, taskRecallHeader, type PublishedTask, ide
 import {useBuildRequests} from "./access-boundary";
 import {importCheckHeader, importResult, importUnavailable, matchesImport} from "@/lib/build/isolated-import";
 
+import {PageFeature} from "./page-feature";
 import {ArchitectureView} from "./architecture-view";
 import type {LookupProduct} from "./owner-lookup-read";
 
 type Props={
+  confirmPage?:(id:string)=>void;
   app?:"estio"|"substo";query:string;product?:string;preview?:boolean;
   productId?:string;productRevision?:number;sourceThread?:string;products?:LookupProduct[];openProduct?:(item:LookupProduct)=>void
 };
 const scope={project:"Project",estio:"Estio",substo:"Substo"};
 const kind={decision:"Owner decision",goal:"Original goal",progress:"Reported progress"};
 
-export function ThreadRecall({app,query,product,preview,productId,productRevision,sourceThread,products,openProduct}:Props) {
+export function ThreadRecall({confirmPage,app,query,product,preview,productId,productRevision,sourceThread,products,openProduct}:Props) {
   const {denyAccess,isDenied}=useBuildRequests();
   const [memory,setMemory]=useState<ReturnType<typeof memoryResponse.parse>>();
   const sources=memory?.sources;
@@ -96,7 +98,7 @@ export function ThreadRecall({app,query,product,preview,productId,productRevisio
       <details open={expanded} key={JSON.stringify([expanded,sourceThread,productId])}>
         <summary className="cursor-pointer py-2 font-semibold">{preview?"Related feature outcomes":"Feature outcomes"} · {topics.length}</summary>
         <p className="pb-2 text-xs text-form-muted">AI summaries from Work. Playbook rules take priority. Deployment reports need independent verification.</p>
-        <OutcomeGroups key={JSON.stringify([search,active])} topics={topics}
+        <OutcomeGroups confirmPage={confirmPage} key={JSON.stringify([search,active])} topics={topics}
           inspect={!active && !browse && !preview && !productId?key=>setDetail({search,key}):undefined}
           browse={browse} products={products} openProduct={openProduct} preview={preview}/>
       </details>
@@ -167,7 +169,7 @@ function featureKey(item:FeatureOutcome){
   // evidence scope even when two topics link to the same URL.
   return JSON.stringify([item.app,item.featureId??[identityLabel(item.area),identityLabel(item.feature)]]);
 }
-function OutcomeGroups({topics,browse,products,openProduct,preview,inspect}:Pick<Props,"products"|"openProduct"|"preview"> & {
+function OutcomeGroups({confirmPage,topics,browse,products,openProduct,preview,inspect}:Pick<Props,"confirmPage"|"products"|"openProduct"|"preview"> & {
   topics:FeatureOutcome[];browse:boolean;inspect?:(key:string)=>void;
 }) {
   const [filter,setFilter]=useState("All");
@@ -198,7 +200,7 @@ function OutcomeGroups({topics,browse,products,openProduct,preview,inspect}:Pick
           <h4 className="pt-2 font-semibold">{match?.primaryArea??item.area} → {match?.name??item.feature}</h4>
           {inspect && !match && <button type="button" className="py-2 text-sm text-form-accent underline"
             onClick={()=>inspect(key)}>All topics for {item.feature}</button>}
-          {rows.map(o=><OutcomeCard key={o.key} outcome={o}
+          {rows.map(o=><OutcomeCard confirmPage={confirmPage} key={o.key} outcome={o}
             initial={!browse && (filter==="All"?topics.slice(0,2).includes(o):rows[0]===o)}
             products={products} openProduct={openProduct}/>)}
         </div>;
@@ -207,7 +209,7 @@ function OutcomeGroups({topics,browse,products,openProduct,preview,inspect}:Pick
   </>;
 }
 
-function OutcomeCard({outcome:o,initial,products,openProduct}:Pick<Props,"products"|"openProduct"> & {
+function OutcomeCard({confirmPage,outcome:o,initial,products,openProduct}:Pick<Props,"confirmPage"|"products"|"openProduct"> & {
   outcome:FeatureOutcome;initial:boolean;
 }) {
   const [expanded,setExpanded]=useState(initial);
@@ -232,6 +234,7 @@ function OutcomeCard({outcome:o,initial,products,openProduct}:Pick<Props,"produc
         {(o.pages.length>0 || o.screens.length>0 || o.featureId) && <ArchitectureView products={products} topic={o}/>}
         {match && openProduct && <button className="py-2 text-form-accent underline" onClick={()=>openProduct(match)}>Open {match.name}</button>}
       </div>}
+      {confirmPage && !match && <PageFeature outcome={o} refresh={confirmPage}/>}
       <details onToggle={e=>showHistory(e.currentTarget.open)}>
         <summary className="cursor-pointer py-2 text-sm font-medium">Sources and history</summary>
         {history && <>

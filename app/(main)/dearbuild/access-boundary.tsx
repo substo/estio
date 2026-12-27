@@ -11,6 +11,7 @@ import { routingCommand, routingHeader, routingResponse, type RoutingCommand } f
 import { associationDisabled, associationReceiptFor, associationRequest, associationReviewFor, type LibraryAssociationRequest } from "@/lib/build/review-note-association-api";
 import type { LibraryLinkRequest } from "@/lib/build/pilot/library-links-api";
 import type { RuleRequest } from "@/lib/build/pilot/rule-api";
+import type { PageFeatureInput } from "@/lib/build/pilot/page-feature-api";
 import type { SetupRequest } from "@/lib/build/pilot/setup-api";
 import type { AtlasRequest } from "@/lib/build/pilot/atlas-api";
 import type { ProductLinkQuery } from "@/lib/build/product-links";
@@ -24,7 +25,7 @@ type BuildRequests = {
   invalidateWorkspace: () => void;
   denyAccess: () => void;
   readDiscussion: (id: string) => Promise<unknown>;
-  pilotSetup: (input: SetupRequest | RuleRequest | LibraryLinkRequest | AtlasRequest) => Promise<unknown>;
+  pilotSetup: (input: SetupRequest | PageFeatureInput | RuleRequest | LibraryLinkRequest | AtlasRequest) => Promise<unknown>;
   readProductLink: (query: ProductLinkQuery) => Promise<unknown>;
   productIdentity: (input: OwnerIdentityRequest | PageFeatureReviewRequest) => Promise<unknown>;
   productMemory: (input: OwnerMemoryRequest) => Promise<unknown>;
@@ -129,8 +130,8 @@ export function DearBuildAccess({ current, children, showNavigation = true }: {
   const readProductLink = useCallback((query: ProductLinkQuery) =>
     request<unknown>("/product-link", { method: "POST", cache: "no-store", mode: "same-origin", redirect: "error",
       headers: { "content-type": "application/json" }, body: JSON.stringify(query) }, true), [request]);
-  const pilotSetup = useCallback((input: SetupRequest | RuleRequest | LibraryLinkRequest | AtlasRequest) =>
-    request<unknown>("/pilot-setup", { ...(("draft" in input || input.action === "review-library-links" || input.action.endsWith("-library-link") || input.action.endsWith("-atlas")) && {signal:AbortSignal.timeout(15000)}), method: "POST", cache: "no-store", mode: "same-origin", redirect: "error",
+  const pilotSetup = useCallback((input: SetupRequest | PageFeatureInput | RuleRequest | LibraryLinkRequest | AtlasRequest) =>
+    request<unknown>("/pilot-setup", { ...(("draft" in input || input.action === "review-library-links" || input.action.endsWith("-library-link") || input.action.endsWith("-page-feature") || input.action.endsWith("-atlas")) && {signal:AbortSignal.timeout(15000)}), method: "POST", cache: "no-store", mode: "same-origin", redirect: "error",
       headers: { "content-type": "application/json" }, body: JSON.stringify(input) }, true), [request]);
   const productIdentity = useCallback((input: OwnerIdentityRequest | PageFeatureReviewRequest) =>
     request<unknown>("/product-identity", { method: "POST", cache: "no-store", mode: "same-origin", redirect: "error",

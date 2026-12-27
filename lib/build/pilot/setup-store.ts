@@ -7,6 +7,7 @@ import { appendPilotSetupDecision } from "../product-memory-store";
 import { adminProject, BuildForbidden, projectIdOf, type BuildAdmin } from "../project-access";
 import { BuildConflict, json, lockBuildLedger, requireCondition } from "../store";
 import { pilotCatalog, pilotNodeSpec } from "./setup-catalog";
+import { isPageFeature } from "./page-feature-node";
 import { pilotSetupEnabled } from "./setup-gate";
 import type { SetupPreview, SetupRequest } from "./setup-api";
 
@@ -23,7 +24,7 @@ export async function checkSetupOwner(tx: Prisma.TransactionClient, actor: Build
   return owners[0];
 }
 
-async function setupState(tx: Prisma.TransactionClient, actor: BuildAdmin, projectId: string, lock: boolean): Promise<SetupPreview["status"]> {
+export async function setupState(tx: Prisma.TransactionClient, actor: BuildAdmin, projectId: string, lock: boolean): Promise<SetupPreview["status"]> {
   const ids = pilotCatalog.features.map(({ id }) => id);
   const rows = await tx.$queryRaw<{ id: string; revision: number; projectId: string; spec: unknown }[]>`
     SELECT id, revision, "projectId", spec FROM public."BuildNode"
@@ -33,7 +34,7 @@ async function setupState(tx: Prisma.TransactionClient, actor: BuildAdmin, proje
     const hasMemory = await tx.buildMemoryEvent.findFirst({ where: { projectId }, select: { eventId: true } });
     return hasMemory ? "conflict" : "ready";
   }
-  if (rows.length !== ids.length) return "conflict";
+  if (rows.some(row => !ids.includes(row.id) && !isPageFeature(row, actor.internalUserId))) return "conflict";
   const exact = pilotCatalog.features.every(feature => {
     const row = rows.find(row => row.id === feature.id);
     if (!row || row.projectId !== projectId || row.revision !== 1) return false;

@@ -82,7 +82,7 @@ export async function readRecall(tx:Tx,o:Owner,app?:"estio"|"substo",linkFeature
     if(!source.success) return [];
     if(linkFeatures) for(const item of source.data.outcomes??[]){
       const subject=outcomeIdentity(item,source.data);
-      if(!subject || subject.featureId || (app && subject.app!=="project" && app!==subject.app)) continue;
+      if(!subject || (subject.featureId && !subject.featureId.startsWith("page-feature-")) || (app && subject.app!=="project" && app!==subject.app)) continue;
       const path=linkedPage(o.projectId,subject.app==="project"?undefined:subject.app,
         subject.feature,item.pages,item.screens??[]);
       if(path) item.featurePage=path;

@@ -1,5 +1,37 @@
 # DearBuild owner verification · 26 December 2026
 
+## Confirm a feature from a linked page · 27 December 2026
+
+The live Product search for Resend showed Amazon SES in the current outcome and Resend under Sources and history.
+The thread linked to `/admin/platform/notifications` without a confirmed Product record.
+Work and the T3 reader agreed for both editions. Substo excluded private Estio evidence.
+
+The local change adds **Product → Feature outcomes → Review feature** for a reported implementation with a unique page match.
+Read the area, name, edition and route. Choose **Confirm feature** to add the identity and open its Product record.
+Matching reports link automatically. This action does not approve their content, create rules or certify a deployment.
+Approve any rule separately in **Add decision or goal**.
+
+The server requires the existing owner setup and `DEARBUILD_OWNER_PAGE_FEATURES_ENABLED=1`.
+Check **Settings → Pilot permissions → Confirm features from linked pages**.
+Removing the switch closes the confirmation route while preserving saved records.
+Before reverting to an older build, keep the setup editor closed. Older setup checks treat extra records as conflicts.
+
+The isolated Chrome and PostgreSQL test used a recent invoice correction followed by an older import.
+It checked cancellation at 390 px, an omitted correction during review, a duplicate confirmation and a fresh 1280 px session.
+The new Estio record stayed out of Substo. Its confirmation wrote no decision.
+After a separate approval, the captured planning request included the rule, the corrected outcome and the path to the data model.
+The unscoped question used the same correction. No paid model or live write was used.
+The live editor and any real owner confirmation still need separate verification.
+
+## Work on the live release of 27 December 2026
+
+Signed-in Work on `59ce4ecd7` showed five steps for the chooser task. Both verification attempts were visible.
+The task branch was pushed at `1456aa4fb`. Work correctly showed publication as unconfirmed.
+The earlier Home tasks showed inclusion in the current release. Git ancestry confirmed both.
+List at 390 px and Board at 1280 px restored focus and retained search after **Back to Work**.
+Refreshing task history dropped keyboard focus. The local fix keeps the button mounted during a read and on failure.
+The browser regression also checks that a mismatched reply removes private details and a 403 closes access.
+
 ## Inactive Library installation · 27 December 2026
 
 The approved source was `baa6310febf88d8837d97aad5e5a33eafa3c7ba7`. The branch on GitHub matched that revision. The installer checked the serving release `678fabc03` and build `n_xkWLtZ24uktgZNTVcZ0`. The web release stayed unchanged.

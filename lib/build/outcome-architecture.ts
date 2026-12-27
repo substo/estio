@@ -71,7 +71,10 @@ export function resolveOutcomePaths(graph: Architecture, featureId: string | nul
   const scope=app ?? graph.app;
   const entry=graph.entries.find(e=>e.id===featureId);
   const allowed=(e:Architecture["entries"][number])=>!scope || e.app==="both" || e.app===scope;
-  if (featureId!==null && (!entry || !allowed(entry))) return [];
+  // Owner-confirmed page features have no static catalog entry. Resolve
+  // their screen evidence with the same edition checks used before review.
+  const ownerPage=featureId?.match(/^page-feature-(estio|substo|both)-[a-f0-9]{32}$/)?.[1];
+  if (featureId!==null && (entry ? !allowed(entry) : !ownerPage || (ownerPage!=="both" && ownerPage!==scope))) return [];
   const index=indexes.get(graph) ?? indexGraph(graph);
   indexes.set(graph,index);
   const {links}=index;
