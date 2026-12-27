@@ -3,7 +3,7 @@ import { requestParams } from "@/lib/build/http";
 import { panelRequest, playbookSourcesHeader, researchPanelHeader } from "@/lib/build/owner-panels-api";
 import { readOwnerPanel } from "@/lib/build/owner-panels";
 import { architectureRequest } from "@/lib/build/architecture-api";
-import { readArchitecture } from "@/lib/build/architecture";
+import { ownerArchitecture } from "@/lib/build/architecture";
 import { BuildForbidden, withOwnerLookup } from "@/lib/build/project-access";
 
 export const runtime = "nodejs";
@@ -23,7 +23,7 @@ export async function GET(request: Request) {
       } catch {
         return reply({ error: "Invalid DearBuild panel request" }, 400);
       }
-      if (input.view === "architecture") return reply(readArchitecture(actor, input.app), 200);
+      if (input.view === "architecture") return reply(await ownerArchitecture(actor, input.app), 200);
       const library = input.view === "home" && request.headers.get(libraryReadHeader) === "v1";
       const sources = input.view === "playbook" && request.headers.get(playbookSourcesHeader) === "v1";
       const findings = input.view === "work" && request.headers.get(researchPanelHeader) === "v1";

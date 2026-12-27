@@ -1,5 +1,24 @@
 # DearBuild owner verification · 26 December 2026
 
+## Product pages in the chart and agent context · 27 December 2026
+
+The local phone test reproduced a missing link. After the owner confirmed a page, Product opened the record.
+**App architecture** still opened the overview. The source catalog only knew the original features.
+
+The chart now checks the confirmed page against the current build before applying the edition filter.
+The heading and route must still identify one screen. A move, a duplicate heading or a different edition can prevent a match.
+The build scan stays unchanged. Chart access still requires the current owner.
+
+In isolated Chrome and PostgreSQL, the owner confirmed Invoices on a phone. A fresh desktop session opened the same feature.
+The chart traced the screen through the export service to the Invoice model. Substo excluded the Estio feature.
+The captured plan included that source path and the approved rule. No model ran.
+A separate test used a confirmed page without matching thread history.
+**Work → Context for new T3 chats** and the test MCP client returned the same path for Estio only.
+These paths describe possible code connections. They cannot prove that a request ran or a release changed behavior.
+
+The [receipt recovery test](../2026-12-21-dearbuild/conditional-routing.md#receipt-recovery-across-visits) also passed locally.
+Library saves and delivery remain closed in production.
+
 ## Confirm a feature from a linked page · 27 December 2026
 
 The live Product search for Resend showed Amazon SES in the current outcome and Resend under Sources and history.
@@ -21,7 +40,11 @@ It checked cancellation at 390 px, an omitted correction during review, a duplic
 The new Estio record stayed out of Substo. Its confirmation wrote no decision.
 After a separate approval, the captured planning request included the rule, the corrected outcome and the path to the data model.
 The unscoped question used the same correction. No paid model or live write was used.
-The live editor and any real owner confirmation still need separate verification.
+Release `77d22007d` passed both production checks with owner feature confirmation enabled.
+At 390 px and 1280 px, **Review feature** showed **Platform → Email & notifications** for Estio only.
+Escape and Cancel restored focus. The total stayed at 40 records. Substo showed no private Estio result.
+Work retained keyboard focus on **Refresh task history** and restored the selected task after **Back to Work**.
+The check used an existing task. It created no feature, rule or task.
 
 ## Work on the live release of 27 December 2026
 
@@ -53,7 +76,8 @@ The local change opens **Work → List or Board → task** at a full page. Expan
 
 All 31 local browser checks passed. At 390 px, a new session showed the verified branch and its unpublished status. The retry test preserved both verification results. The rollback test marked the commit outside the current release. A mismatched thread response cleared the old history. A 403 closed the private workspace. Local checks used simulated T3 runs and temporary data.
 
-The signed-in production check remains open. Check the existing chooser task and return to Work without requesting deployment or settlement. An uninterrupted Autonomous run also remains unverified in production.
+The signed-in production check passed on `59ce4ecd7`. The focus correction passed on `77d22007d`.
+An uninterrupted Autonomous run remains unverified in production.
 
 ## Live owner rules and Library readiness · 27 December 2026
 

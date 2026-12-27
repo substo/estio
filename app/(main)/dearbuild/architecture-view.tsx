@@ -24,6 +24,9 @@ function compact(file:string) {
 
 type Topic = Pick<FeatureOutcome, "featureId" | "pages" | "screens" | "topic" | "app">;
 
+// Owner confirmations can change the visible roots without a new build.
+const chartVersion=(data:Architecture)=>JSON.stringify([data.digest,data.entries.map(entry=>entry.id)]);
+
 export function ArchitectureView({ app, product, products, topic }: {
   topic?: Topic;
   app?: MapEdition; product?: LookupProduct; products: LookupProduct[];
@@ -56,8 +59,9 @@ export function ArchitectureView({ app, product, products, topic }: {
         const value = architecture.parse(await response.json());
         if (value.app !== (app ?? null)) throw Error();
         if (current !== generation || isDenied()) return;
-        setChanged(!!digest && digest !== value.digest);
-        digest = value.digest;
+        const version=chartVersion(value);
+        setChanged(!!digest && digest !== version);
+        digest = version;
         setData(value);
       } catch {
         if (current === generation && !isDenied()) setData("error");
@@ -110,7 +114,7 @@ export function ArchitectureView({ app, product, products, topic }: {
       <div role="alert">Source links are unavailable. <FormButton size="sm" onClick={() => {setData(undefined); retry(n => n+1);}}>Try again</FormButton></div> : null}
     {data && data !== "error" && <div ref={chart} hidden={checking}>
       {changed && <p role="status">Source links changed while you were away. The chart has reset.</p>}
-      <Explorer key={data.digest} data={data} product={product} products={products} topic={topic}/>
+      <Explorer key={chartVersion(data)} data={data} product={product} products={products} topic={topic}/>
     </div>}
   </FormDialog>;
 }
@@ -178,7 +182,9 @@ function Explorer({ data,product,products,topic }: { data:Architecture; topic?:T
     </div>}
     <h3 ref={title} tabIndex={-1} className="text-base font-semibold">{browsing ? "Search results" : source && path.length ? compact(source.file) : entry?.name ?? (area || "System overview")}</h3>
     {!browsing && !source && !entry && !area && <>
-      {product && !entries.some(e => e.id === product.id) && <p>No source entry for {product.name}.</p>}
+      {product && !entries.some(e => e.id === product.id) && <p>{product.id.startsWith("page-feature-")
+        ? "This build cannot verify a unique page for "+product.name+". Check the page and heading before using this link."
+        : "No source entry for "+product.name+"."}</p>}
       <SystemLayers data={data} select={filter}/>
       <h4 className="font-medium">Product areas</h4>
       <div className="grid grid-cols-2 gap-2">

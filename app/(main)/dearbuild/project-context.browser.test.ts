@@ -1,4 +1,5 @@
 import snapshotGraph from "@/lib/build/architecture-source.json";
+import {pageFeatureNode} from "@/lib/build/pilot/page-feature-node";
 import {writeFile} from "node:fs/promises";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -15,8 +16,11 @@ test("owner pairs the read-only T3 context tool on a phone, checks both editions
   {skip:!bin,timeout:90000},async t=>{
   Object.assign(snapshotGraph,{version:1,digest:"b".repeat(64),entries:[],nodes:[
     {file:"app/(main)/mail/page.tsx",heading:"Mail",layer:"Screen",partial:false,edges:[]},
+    {file:"app/(main)/receipts/page.tsx",heading:"Payment receipts",layer:"Screen",partial:false,
+      edges:[["Prisma/Receipt","model",7]]},
+    {file:"Prisma/Receipt",layer:"Data",partial:false,edges:[]},
   ]});
-  const {post,relay,poll,session,sql,prepare,digest,decisions,secret,web,model}=await taskWorkspace(t,bin!);
+  const {post,relay,poll,session,sql,prepare,digest,decisions,secret,web,model,db}=await taskWorkspace(t,bin!);
   for(const name of ["20261224090000_dearbuild_tracked_threads","20261224150000_dearbuild_thread_sync",
     "20261224170000_dearbuild_project_threads","20261224180000_dearbuild_thread_knowledge",
     "20261226090000_dearbuild_history","20261226100000_dearbuild_context"])
@@ -109,6 +113,19 @@ test("owner pairs the read-only T3 context tool on a phone, checks both editions
   const result=page.getByRole("region",{name:"Context preview"});
   const topic=page.getByRole("textbox",{name:"Preview topic"});
   const edition=page.getByRole("combobox",{name:"Preview edition"});
+  // Only the confirmed page remains. No matching thread history is available.
+  const receiptPage=pageFeatureNode("estio-pilot",{app:"estio",area:"CRM",name:"Payment receipts",page:"/receipts"},
+    "private-admin",updated,"c".repeat(64));
+  await db.buildNode.create({data:{...receiptPage,projectId:"estio-pilot"}});
+  const receiptText=JSON.parse(await query("estio","Payment receipts"))[0].text;
+  assert.match(receiptText,/No matching shareable thread outcomes/);
+  assert.match(receiptText,/receipts\/page\.tsx.*Prisma\/Receipt/);
+  assert.doesNotMatch(await query("substo","Payment receipts"),/receipts\/page\.tsx|Prisma\/Receipt/);
+  await topic.fill("Payment receipts");
+  await topic.press("Enter");
+  await result.getByText("Product match · Payment receipts",{exact:true}).waitFor();
+  assert.equal(await result.locator("pre").textContent(),receiptText);
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await topic.fill(input.topic);
   await topic.press("Enter");
   await result.getByText("The dispatcher sends the access alert.",{exact:true}).waitFor();

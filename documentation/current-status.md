@@ -2,6 +2,10 @@
 
 Updated 2026-11-08. This is the task/status source of truth; [architecture and decisions](how-the-app-works.md) owns product rules. Historical checkpoints do not override this page.
 
+## DearBuild feature confirmation · 27 December 2026
+
+Release `77d22007d` enabled owner review of linked pages. **Product → Review feature** showed the correct page and edition on phone and desktop. The owner check stopped before confirmation. [The acceptance record](2026-12-26-dearbuild/completion-review.md) separates production checks from the subsequent local chart and receipt changes. Library saves remain off.
+
 ## DearBuild knowledge workflow · 26 December 2026
 
 Release `88961f1a9` passed production checks. The Library picker opened the same Ask only conversation on desktop and phone. The owner enabled historical analysis in Work. Product lookup, a cited Ask AI answer and Library drafts passed signed-in checks. See [the seven workflows](2026-12-26-dearbuild/completion-review.md) for limits and outstanding checks. Library saves remain off. The Estio project reader is connected. Work shows whether the latest tracked run has a recognizable lookup result.

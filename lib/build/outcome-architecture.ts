@@ -32,6 +32,10 @@ const indexes = new WeakMap<Architecture,ReturnType<typeof indexGraph>>();
 // unique heading, corroborated by the source screen or literal route. Never
 // derive a product ID, permission or approved rule from a page.
 export function featurePage(graph:Architecture,app:MapEdition|undefined,feature:string,pages:string[],screens:string[]){
+  return featureScreen(graph,app,feature,pages,screens)?.path;
+}
+
+export function featureScreen(graph:Architecture,app:MapEdition|undefined,feature:string,pages:string[],screens:string[]){
   if(graph.app && graph.app!==app) return;
   const index=indexes.get(graph)??indexGraph(graph);
   indexes.set(graph,index);
@@ -44,7 +48,7 @@ export function featurePage(graph:Architecture,app:MapEdition|undefined,feature:
   if(pages.some(route=>route!==path) || screens.some(label=>headingKey(label)!==name)) return;
   const bindings=graph.entries.filter(e=>e.files.includes(node.file));
   if(bindings.length && !bindings.some(e=>e.app==="both" || e.app===app)) return;
-  return path;
+  return {path,file:node.file};
 }
 
 // When a screen and an imported service both use the same tables, show a

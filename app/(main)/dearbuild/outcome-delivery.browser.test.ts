@@ -181,6 +181,26 @@ test("Product, fresh Ask AI and a fresh plan use the same correction after an ol
   await dialog.getByRole("button",{name:"Confirm feature"}).click();
   await page.getByText(/Product refreshed/).waitFor({timeout:5000});
   await page.getByRole("button",{name:"Add decision or goal"}).waitFor({timeout:4000});
+  async function checkChart(browser:typeof page,allowed:boolean){
+    await browser.getByRole("button",{name:"App architecture",exact:true}).click();
+    const chart=browser.getByRole("dialog",{name:"App architecture"});
+    const search=chart.getByRole("searchbox",{name:"Find a feature or file"});
+    await search.waitFor({timeout:5000});
+    if(allowed){
+      assert.equal(await chart.getByRole("heading",{name:"Invoices",exact:true}).count(),1,
+        "Opening the chart from the confirmed Product record must select that feature");
+      const path=chart.getByRole("region",{name:"Source path",exact:true});
+      await path.getByTitle("app/(main)/finance/invoices/page.tsx").waitFor();
+      await path.getByTitle("Prisma/Invoice").waitFor();
+      assert.ok(await chart.evaluate(el=>el.scrollWidth<=el.clientWidth));
+    }
+    await search.fill("Invoices");
+    assert.equal(await chart.getByRole("button",{name:/^Invoices Estio/i}).count(),allowed?1:0);
+    if(!allowed) await chart.getByText("0 files and data nodes",{exact:true}).waitFor();
+    await browser.keyboard.press("Escape");
+    await chart.waitFor({state:"hidden"});
+  }
+  await checkChart(page,true);
   assert.equal((await prepare(duplicate)).status,409);
   assert.equal(await db.buildNode.count(),before+1);
   assert.equal(await db.buildMemoryEvent.count(),0);
@@ -196,12 +216,14 @@ test("Product, fresh Ask AI and a fresh plan use the same correction after an ol
   const search=fresh.getByRole("searchbox",{name:"Name, alias or subject link"});
   await search.fill("Invoices");
   assert.equal(await fresh.getByRole("button",{name:/^Invoices/}).count(),0);
+  await checkChart(fresh,false);
   await edition.selectOption("estio");
   await search.fill("CSV");
   const linked=fresh.getByRole("region",{name:"Feature outcomes"});
   await linked.getByRole("button",{name:"Open Invoices"}).click();
   await fresh.getByRole("button",{name:"Add decision or goal"}).waitFor();
   await fresh.getByText(/Owners can download invoices as XLSX/).first().waitFor();
+  await checkChart(fresh,true);
   await fresh.getByRole("button",{name:"Add decision or goal"}).click();
   const rule=fresh.getByRole("dialog");
   await rule.getByLabel("Your decision").fill("Preserve invoice reference numbers in exports.");
@@ -254,6 +276,8 @@ test("Product, fresh Ask AI and a fresh plan use the same correction after an ol
     else {
       assert.doesNotMatch(prompt,/CSV/);
       assert.match(prompt,/Preserve invoice reference numbers in exports/);
+      assert.match(prompt,/Selected feature in the web build[^\n]*\n[^\n]*finance\/invoices\/page\.tsx[^\n]*Prisma\/Invoice/);
+      assert.doesNotMatch(prompt,/source-graph\.cjs page-feature-/);
     }
     if(!plan) await relay({...ticket,action:"finish",run:"run-invoices",answer:"Verified the export."});
   }

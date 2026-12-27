@@ -2,6 +2,8 @@ import {createHash} from "node:crypto";
 import {isDeepStrictEqual} from "node:util";
 import {nodeSpec} from "../contract";
 import type {PageIdentity} from "./page-feature-api";
+import type {Architecture} from "../architecture-api";
+import {featureScreen} from "../outcome-architecture";
 
 export const fingerprint=(value:unknown)=>createHash("sha256").update(JSON.stringify(value)).digest("hex");
 export function pageFeatureNode(project:string,identity:PageIdentity,actorId:string,at:string,revision:string){
@@ -20,13 +22,33 @@ export function pageFeatureNode(project:string,identity:PageIdentity,actorId:str
 }
 
 // Keep the catalog integrity check strict for unrelated extra rows.
-export function isPageFeature(row:{id:string;projectId:string;revision:number;spec:unknown},actorId:string){
-  if(row.revision!==1 || !row.id.startsWith("page-feature-")) return false;
+export type PageRow={id:string;projectId:string;revision:number;spec:unknown};
+function confirmedPage(row:PageRow,actorId:string):PageIdentity|undefined {
+  if(row.revision!==1 || !row.id.startsWith("page-feature-")) return;
   const data=nodeSpec.safeParse(row.spec);
-  if(!data.success) return false;
+  if(!data.success) return;
   const {productIdentity:identity,route,name,app,sourceRevision}=data.data;
-  if(!identity || !route || !/^[a-f0-9]{64}$/.test(sourceRevision)) return false;
-  const expected=pageFeatureNode(row.projectId,{area:identity.primaryArea,page:route,app,name},
-    actorId,identity.confirmations[0].at,sourceRevision);
-  return row.id===expected.id && isDeepStrictEqual(row.spec,expected.spec);
+  if(!identity || !route || !/^[a-f0-9]{64}$/.test(sourceRevision)) return;
+  const page={area:identity.primaryArea,page:route,app,name};
+  const expected=pageFeatureNode(row.projectId,page,actorId,identity.confirmations[0].at,sourceRevision);
+  if(row.id===expected.id && isDeepStrictEqual(row.spec,expected.spec)) return page;
+}
+
+export function isPageFeature(row:PageRow,actorId:string){
+  return !!confirmedPage(row,actorId);
+}
+
+// Recheck the exact heading and route against this build. A rename, move
+// or duplicate heading must not silently redirect the owner's feature.
+export function withPageFeatures(graph:Architecture,projectId:string,userId:string,rows:PageRow[]):Architecture {
+  const extra:Architecture["entries"]=[];
+  for(const row of rows){
+    if(row.projectId!==projectId) continue;
+    const identity=confirmedPage(row,userId);
+    if(!identity) continue;
+    const {app,name,area,page}=identity;
+    const screen=featureScreen(graph,app==="both"?undefined:app,name,[page],[]);
+    if(screen) extra.push({id:row.id,app,name,area,files:[screen.file]});
+  }
+  return extra.length?{...graph,entries:[...graph.entries,...extra]}:graph;
 }

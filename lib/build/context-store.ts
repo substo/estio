@@ -8,7 +8,7 @@ import {chatPolicy, ChatConflict, contextOwner, contextWorkNote} from "./owner-c
 import {knowledgeBrief} from "./thread-recall";
 import {publishedTasks} from "./published-task-memory";
 import {readRecall} from "./tracked-store";
-import {outcomePaths} from "./architecture";
+import {outcomePaths,subjectTrail} from "./architecture";
 import {checkedBriefing, currentLibraryCheck} from "./library-check";
 import {readContextRules} from "./subject-briefing";
 import {studioNavigationGuidance} from "./studio-preferences";
@@ -95,6 +95,12 @@ async function buildContext(tx:Prisma.TransactionClient,who:Awaited<ReturnType<t
     const checked=checkedBriefing(rules,sample);
     const warning=checked?.oversize ? "The full release comparison did not fit. Review the evidence in DearBuild before edits.\n" : "";
     guidance=work+warning+(checked?.evidence ?? rules.promptBlock);
+    // Keep confirmed page links usable after a report is withheld or ages
+    // out. Never displace history or approved guidance to fit a source path.
+    if(rules.subject.id.startsWith("page-feature-")){
+      const trail=await subjectTrail(tx,who,app,rules.subject.id,rules.subject.revision,true);
+      if(trail && trail.length+history.length+navigation.length<=4300) guidance+="\n"+trail;
+    }
     if(!checked && matchesImport(rules.subject.id,rules.subject.revision)){
       // An obsolete signed criterion must not silently fall back to a passing fixture.
       const commit=sample ? undefined : await isolatedImportCommit();

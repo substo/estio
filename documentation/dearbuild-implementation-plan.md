@@ -6,6 +6,8 @@ DearBuild helps a team explain a decision once. A later agent can find the goal,
 
 ## Owner verification · 27 December 2026
 
+The [owner review on 77d22007d and local architecture checks](2026-12-26-dearbuild/completion-review.md#product-pages-in-the-chart-and-agent-context--27-december-2026) cover feature confirmation, charts, planning and T3 context. The production check stopped before saving.
+
 The [five-phase acceptance record](2026-12-26-dearbuild/completion-review.md#signed-in-acceptance-and-remaining-work--27-december-2026) separates live results on `63e492267` from local checks. The searchable chooser stopped at a verified branch push. Live Library saves remain off.
 
 ## DearBuild knowledge workflow · 26 December 2026

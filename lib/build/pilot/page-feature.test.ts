@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {pageIdentity} from "./page-feature-api";
-import {pageFeatureNode,isPageFeature} from "./page-feature-node";
+import {pageFeatureNode,isPageFeature,withPageFeatures} from "./page-feature-node";
+import {architecture,sourceArchitecture,scopeArchitecture} from "../architecture-api";
 import {sensitive} from "../briefing-safety";
 
 const outcome={
@@ -31,4 +32,30 @@ test("only an intact owner-confirmed page record can accompany the setup catalog
   assert.equal(isPageFeature(row,"another"),false);
   assert.equal(isPageFeature({...row,spec:{...row.spec,app:"both"}},"owner"),false);
   assert.equal(isPageFeature({...row,spec:{...row.spec,observed:"Replaced"}},"owner"),false);
+});
+
+test("the chart rechecks page identity, project, owner and scope without changing the build scan",()=>{
+  const identity=pageIdentity(outcome)!;
+  const row={...pageFeatureNode("project",identity,"owner",new Date().toISOString(),"a".repeat(64)),
+    projectId:"project",revision:1};
+  const node={file:"app/(main)/finance/invoices/page.tsx",heading:"Invoices",layer:"Screen",partial:false,edges:[]};
+  const scan=sourceArchitecture.parse({version:1,digest:"b".repeat(64),app:null,nodes:[node],entries:[]});
+  const expanded=withPageFeatures(scan,"project","owner",[row]);
+  assert.equal(architecture.safeParse(expanded).success,true);
+  assert.equal(sourceArchitecture.safeParse(expanded).success,false);
+  assert.equal(architecture.safeParse({...expanded,entries:[{...expanded.entries[0],app:"both"}]}).success,false);
+  assert.deepEqual(scopeArchitecture(expanded,"estio").entries[0].files,[node.file]);
+  assert.deepEqual(scopeArchitecture(expanded,"substo").nodes,[]);
+  assert.deepEqual(scan.entries,[]);
+  assert.equal(withPageFeatures(scan,"other","owner",[row]),scan);
+  assert.equal(withPageFeatures(scan,"project","other",[row]),scan);
+  const moved={...node,file:"app/new/invoices/page.tsx"};
+  for(const nodes of [[moved],[node,moved],[{...node,heading:"Different feature"}]]){
+    const changed=sourceArchitecture.parse({...scan,nodes});
+    assert.equal(withPageFeatures(changed,"project","owner",[row]),changed);
+  }
+  const restricted=sourceArchitecture.parse({...scan,entries:[{
+    id:"pilot-20261220-other",app:"substo",area:"CRM",name:"Other",files:[node.file],
+  }]});
+  assert.equal(withPageFeatures(restricted,"project","owner",[row]),restricted);
 });

@@ -10,7 +10,7 @@ import type { TrackCommand } from "./tracked-threads";
 import { inquiryAnswers, validAnswers, type InquiryView } from "./chat-inquiry";
 import { isDeepStrictEqual } from "node:util";
 import { studioNavigationGuidance, studioNavigationPreference } from "./studio-preferences";
-import { outcomePaths, planningTrail } from "./architecture";
+import { outcomePaths, subjectTrail } from "./architecture";
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
@@ -1908,7 +1908,7 @@ export async function relayChat(input: RelayRequest, config: Policy, access?: Ta
         turn.workflow.options.mode === "review" && !turn.workflow.options.push);
       const research = key ? await researchForPlan(tx, turn, turn.policy, turn.app, turn.productId, turn.revision, key) : undefined;
       const trail = turn.workflow?.stage === "plan" && guidance?.version
-        ? planningTrail(turn.projectId, turn.app, turn.productId) : undefined;
+        ? await subjectTrail(tx,turn,turn.app,turn.productId,turn.revision) : undefined;
       // Resolve again under relay authorization. The browser never supplies
       // history, and history cannot replace a rule or displace owner input.
       let history: ((budget:number)=>string) | undefined;
