@@ -7,6 +7,7 @@ import { NextRequest } from "next/server";
 
 const origin = "https://estio.co";
 const root = "/api/build";
+const contextPath = `${root}/context`;
 const existingPaths = [root, `${root}/worker`, `${root}/external`];
 const productRoutes = [
   {
@@ -36,7 +37,7 @@ test("the DearBuild API filesystem routes all have middleware coverage", () => {
     .filter(file => routeFile.test(file))
     .map(file => file.replace(routeFile, ""));
   // Review, filing and guidance have separate exact POST-only middleware fixtures.
-  assert.deepEqual(routes.sort(), [...existingPaths, ...productRoutes.map(route => route.path),
+  assert.deepEqual(routes.sort(), [...existingPaths, contextPath, ...productRoutes.map(route => route.path),
     `${root}/pilot-setup`, `${root}/owner-panels`, `${root}/owner-chat`, `${root}/chat-relay`, `${root}/review`, `${root}/review-note-association`, `${root}/review-guidance-share`, `${root}/review-guidance`].sort());
 });
 
@@ -95,7 +96,13 @@ test("DearBuild Product API middleware and handler boundaries", async t => {
     });
     return { id: "fixture-owner", authRealm: "estio", clerkId: "fixture-account", platformRole };
   });
-  mockModule("../db", { __esModule: true, default: { user: { findUnique } } });
+  let accountState = "active";
+  async function $queryRaw(parts: TemplateStringsArray, ...values: unknown[]) {
+    assert.match(parts.join("?"), /select state from access_request where realm=\? and subject=\?/i);
+    assert.deepEqual(values, ["estio", "fixture-account"]);
+    return [{ state: accountState }];
+  }
+  mockModule("../db", { __esModule: true, default: { user: { findUnique }, $queryRaw } });
   const fetch = t.mock.method(globalThis, "fetch", async () => assert.fail("Unexpected site lookup"));
 
   const { default: middleware, config } = await import("../../middleware");
@@ -155,6 +162,51 @@ test("DearBuild Product API middleware and handler boundaries", async t => {
   await t.test("existing DearBuild API entries still pass through Clerk", async () => {
     for (const path of existingPaths) {
       for (const suffix of ["", "/"]) await checkPass(request(path + suffix));
+    }
+  });
+
+  await t.test("project context requires the exact Estio path and rejects a browser session", async () => {
+    const before = clerk.mock.callCount();
+    for (const host of ["substo.com", "customer.example"]) await checkBlocked(request(contextPath, host));
+    for (const suffix of ["/", "/child", "%2F", ".js"]) await checkBlocked(request(contextPath + suffix));
+    assert.equal(clerk.mock.callCount(), before);
+    const req = request(contextPath, "estio.co", "POST", {
+      authorization: "Bearer dbctx_" + "0".repeat(64),
+      cookie: "fixture=browser",
+    });
+    session.userId = "fixture-account";
+    try {
+      await checkPass(req);
+    } finally {
+      session.userId = null;
+    }
+    const { POST } = await import("../../app/api/build/context/route");
+    const response = await POST(req);
+    assert.equal(response.status, 404);
+    assert.equal(response.headers.get("cache-control"), "private, no-store");
+    assert.equal(req.bodyUsed, false);
+  });
+
+  await t.test("account approval precedes Product authorization even for platform administrators", async () => {
+    const before = findUnique.mock.callCount();
+    session.userId = "fixture-account";
+    try {
+      for (const state of ["pending", "suspended", "revoked"]) {
+        accountState = state;
+        for (const { path } of productRoutes) {
+          const req = request(path);
+          const result = await middleware(req, undefined);
+          assert.ok(result);
+          assert.equal(result.status, 403);
+          assert.deepEqual(await result.json(), { error: "Access requires approval" });
+          assert.equal(result.headers.get("x-middleware-next"), null);
+          assert.equal(req.bodyUsed, false);
+        }
+      }
+      assert.equal(findUnique.mock.callCount(), before);
+    } finally {
+      accountState = "active";
+      session.userId = null;
     }
   });
 
