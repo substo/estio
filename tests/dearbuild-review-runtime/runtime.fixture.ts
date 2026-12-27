@@ -141,8 +141,10 @@ export function build(t: TestContext, mode: "browser" | "review" | "guidance" | 
     NODE_OPTIONS: "--dns-result-order=ipv4first --require " + join(cwd, "offline.cjs"),
   });
   // The signed browser fixture compiles and type-checks both DearBuild and Studio Library.
+  const buildEnv = environment();
+  if (signedBrowser) buildEnv.NODE_OPTIONS += " --max-old-space-size=3072";
   execFileSync(process.execPath, [cli, "build", "--no-lint"], {
-    cwd, env: environment(), timeout: signedBrowser ? 240000 : 90000, stdio: "inherit",
+    cwd, env: buildEnv, timeout: signedBrowser ? 240000 : 90000, stdio: "inherit",
   });
   write("launch.key", randomBytes(32));
   write("assets.json", "{}");

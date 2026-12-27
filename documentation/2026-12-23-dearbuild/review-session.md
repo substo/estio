@@ -69,6 +69,17 @@ The [approval verifier](../../scripts/review-approval.py) accepts one signed dec
 
 Keep this operation separate from deployment. No production installation or key enrollment has occurred.
 
+#### First installation with access disabled
+
+The [installer](../../scripts/install-review.py) installs six files only. It leaves the existing deployment guard, accounts, databases, Caddy and web configuration unchanged. It cannot start a listener or create credentials. Keep all Library permissions off.
+
+1. Use a clean, reviewed checkout. Run `python3 -IBS scripts/install-review.py --pack` and direct standard output to a private file outside the repository. Verify the source revision, package digest and listener digest printed on standard error. Keep that exact package for the approved installation.
+2. Verify the installed guard and accepted publication independently. Use a fresh release guard lease for the accepted web revision. Keep it active through the entire operation. Under the monitored operation, run the reviewed installer with `/usr/bin/python3 -IBS` and the arguments `--preview PACKAGE_SHA256 LIVE_REVISION LIVE_BUILD_ID`. Supply the lease token, a newline and the exact package through private standard input. Never log the input. Verify the code and package independently before supplying either to the privileged process.
+3. Check the preview against the approved source and build. Require an unprovisioned admission schema and no enrollment directories. Obtain explicit authorization before replacing `--preview` with `--install`. Run preview again after installation. An empty file list confirms identical installed contents and modes. It does not confirm access.
+4. After interruption, keep access off. Inspect the files and repeat preview with the original package under a fresh lease. The installer skips identical files and refuses conflicts. It writes the operator entry point last. Never remove signing material or a journal to make this check pass.
+
+#### Independent enrollment
+
 - Install the reviewed `review-operator.py`, `review-opening.py` and `review-approval.py` under the same root controls as the [Linux supervisor](#linux-supervisor). Verify the absolute paths for Node, PostgreSQL and OpenSSH. Check that the independent release guard and the Caddy configuration describe the serving process.
 - Keep `/var/lib/estio/review-approvals` root-owned with mode `0700` on a durable local volume. Use a private `allowed-signers` file with mode `0600`. Store one line containing `estio-review-operator ssh-ed25519 PUBLIC_KEY` and a final newline. Replace `PUBLIC_KEY` with the independently verified OpenSSH public key field. Omit comments and options.
 - Keep the dedicated operator signing key outside the web server, listener and deployment credentials. The key must differ from the ingress key. Verify its owner and the accepted release before enrollment. Key replacement invalidates pending checks. Stop entry and withdraw any active session separately.

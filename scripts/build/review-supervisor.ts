@@ -14,8 +14,11 @@ const unavailable = () => Error("Review route unavailable");
 
 export function supervisedReview(control: Duplex, port: 3001 | 3002, key: KeyObject,
   transport: ReviewTransport = "direct") {
-  const ready = Promise.withResolvers<boolean>();
-  const closed = Promise.withResolvers<void>();
+  // The installed listener runs on Node 20, which lacks Promise.withResolvers.
+  let markReady!: (available: boolean) => void;
+  let markClosed!: () => void;
+  const ready = new Promise<boolean>(resolve => { markReady = resolve; });
+  const closed = new Promise<void>(resolve => { markClosed = resolve; });
   let forwarder: ReturnType<typeof reviewForwarder> | undefined;
   let original: string | undefined;
   let pending: string | undefined;
@@ -36,8 +39,8 @@ export function supervisedReview(control: Duplex, port: 3001 | 3002, key: KeyObj
     original = pending = undefined;
     frame = "";
     control.destroy();
-    ready.resolve(false);
-    closed.resolve();
+    markReady(false);
+    markClosed();
   }
 
   // An event loop stall can delay timers. Check the original deadline at
@@ -87,7 +90,7 @@ export function supervisedReview(control: Duplex, port: 3001 | 3002, key: KeyObj
     clearTimeout(deadline);
     deadline = setTimeout(close, lifetimeMs - elapsed).unref();
     refresh = setTimeout(challenge, Math.max(1000, refreshMs - elapsed)).unref();
-    ready.resolve(true);
+    markReady(true);
   }
 
   control.on("error", close).once("end", close).once("close", close).once("finish", close);
@@ -105,8 +108,8 @@ export function supervisedReview(control: Duplex, port: 3001 | 3002, key: KeyObj
   }
 
   return {
-    ready: ready.promise,
-    closed: closed.promise,
+    ready,
+    closed,
     close,
     async prepare(req: IncomingMessage, res: ServerResponse) {
       if (!live() || !forwarder) throw unavailable();
