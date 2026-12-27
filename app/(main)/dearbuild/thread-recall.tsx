@@ -1,6 +1,6 @@
 "use client";
 import {useEffect, useMemo, useState} from "react";
-import {matchingTasks, memoryResponse, taskRecallHeader, type PublishedTask, identityLabel, featureOutcomes, type FeatureOutcome, forAgentOutcomes, forAgent, recall, recallSources} from "@/lib/build/thread-recall";
+import {matchingTasks, memoryResponse, taskRecallHeader, type PublishedTask, identityLabel, featureOutcomes, type FeatureOutcome, forAgentOutcomes, summaryContext, summaryForAgent, recall, recallSources} from "@/lib/build/thread-recall";
 import {useBuildRequests} from "./access-boundary";
 import {importCheckHeader, importResult, importUnavailable, matchesImport} from "@/lib/build/isolated-import";
 
@@ -71,9 +71,9 @@ export function ThreadRecall({confirmPage,app,query,product,preview,productId,pr
     if (preview && topics.length) return {topics:forAgentOutcomes(topics,query),hits:[]};
     const legacy=productId?[]:list.filter(s=>!s.outcomes?.length && (!sourceThread || sourceThread===s.threadId));
     const results=recall(legacy,app,query,product,!!preview && reports.length>0);
-    const eligible=preview ? forAgent(results,query) : results;
-    const pending=preview && eligible.some(({source})=>source.decisions.length+source.stages.length+1>6);
-    return {topics,hits:pending?[]:preview?eligible.slice(0,6):eligible,pending};
+    if(!preview) return {topics,hits:summaryContext(results)};
+    const evidence=summaryForAgent(results,query,3200);
+    return {topics,hits:evidence.hits,pending:evidence.warning};
   },[sources,app,query,product,preview,sourceThread,productId,reports,active]);
   if(error) return <p className="text-sm text-form-muted">Thread history unavailable.{" "}
     <button className="underline" onClick={()=>setRetry(r=>r+1)}>Retry history</button></p>;
@@ -92,7 +92,7 @@ export function ThreadRecall({confirmPage,app,query,product,preview,productId,pr
       </> : <p role="status">{importUnavailable}</p>}
       <button type="button" className="py-2 text-form-accent underline" onClick={()=>{setMemory(undefined);setRetry(n=>n+1);}}>Recheck build</button>
     </section>}
-    {pending && <p className="text-sm text-form-muted">Earlier history needs feature analysis before Ask AI can use it.</p>}
+    {pending && <p role="status" className="text-sm text-form-muted">{pending}</p>}
     {active && <button autoFocus type="button" className="py-2 text-sm text-form-accent underline" onClick={()=>setDetail(undefined)}>Back to matching topics</button>}
     {!!topics.length && <section aria-label="Feature outcomes" className="min-w-0 rounded-2xl border border-form-line px-4 py-2 text-sm">
       <details open={expanded} key={JSON.stringify([expanded,sourceThread,productId])}>
@@ -108,7 +108,7 @@ export function ThreadRecall({confirmPage,app,query,product,preview,productId,pr
     {!!hits.length && <section aria-label={label} className="min-w-0 rounded-2xl border border-form-line px-4 py-3 text-sm">
       <details open={!preview && !topics.length}>
         <summary className="cursor-pointer font-semibold">{label} · {hits.length}</summary>
-        <p className="mt-1 text-xs text-form-muted">These older excerpts have no consolidated outcome yet. They may describe earlier decisions. Check Work → Settled thread history for progress.</p>
+        <p className="mt-1 text-xs text-form-muted">These excerpts have no confirmed feature link. Check later messages for corrections. Approved Playbook rules take priority.</p>
         <Evidence rows={hits.slice(0,3)}/>
         {hits.length>3 && <details><summary className="cursor-pointer py-2 font-medium">Show {hits.length-3} more</summary>
           <Evidence rows={hits.slice(3)}/></details>}
@@ -152,7 +152,7 @@ function Evidence({rows}:{rows:EvidenceRow[]}) {
   return <ul className="divide-y divide-form-line">{rows.map((row,i)=>{
     const {source,kind:type,text,reason,messageAt}=row;
     return <li key={i} className="space-y-1 py-3 [overflow-wrap:anywhere]">
-      <p className="text-xs text-form-muted">{scope[source.app]} · {kind[type]} · {messageAt?"Message updated":"Thread updated"}{" "}
+      <p className="text-xs text-form-muted">{row.related && "Same thread · "}{scope[source.app]} · {kind[type]} · {messageAt?"Message updated":"Thread updated"}{" "}
         <time dateTime={messageAt??source.updated}>{new Date(messageAt??source.updated).toLocaleDateString()}</time>{source.partial?" · Partial summary":""}</p>
       <p>{text}</p>
       {reason && <p className="text-form-muted">{reason}</p>}

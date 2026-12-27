@@ -126,6 +126,22 @@ test("owner pairs the read-only T3 context tool on a phone, checks both editions
   await result.getByText("Product match · Payment receipts",{exact:true}).waitFor();
   assert.equal(await result.locator("pre").textContent(),receiptText);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  // The replacement does not repeat either search term. The preview
+  // and a fresh reader must return it together with the original decision.
+  const summary={...knowledge,outcomes:[],intent:{text:"Choose a format",position:0},decisions:[
+    {position:1,text:"Use tabular markup",reason:null},
+    {position:2,text:"Replace that choice with plain text",reason:"Support older clients"},
+  ],messages:3,ownerMessages:3};
+  sql("-c",`INSERT INTO "BuildTrackedThread" ("projectId","userId","ownerVersion","accountVersion","threadId",app,requested,checked,snapshot,knowledge,note)
+    SELECT "projectId","userId","ownerVersion","accountVersion",gen_random_uuid(),'estio',NULL,now(),
+      '${JSON.stringify({...snapshot,title:"Message format"})}','${JSON.stringify(summary)}','' FROM "BuildContextGrant"`);
+  const related=JSON.parse(await query("estio","tabular markup"))[0].text;
+  assert.match(related,/Replace that choice with plain text/);
+  assert.doesNotMatch(await query("substo","tabular markup"),/plain text|Support older clients/);
+  await topic.fill("tabular markup");
+  await check.click();
+  await result.getByText("Support older clients",{exact:true}).waitFor();
+  assert.equal(await result.locator("pre").textContent(),related);
   await topic.fill(input.topic);
   await topic.press("Enter");
   await result.getByText("The dispatcher sends the access alert.",{exact:true}).waitFor();

@@ -180,7 +180,8 @@ test("track outside work, verify receipt, save a blocker and draft a separate Re
   assert.equal(await inspect(true),null);
   const knowledge={updated:automatic.analyze,analyzed:new Date().toISOString(),runs:4,model:"gpt-6.2-sol",partial:false,
     messages:7,ownerMessages:3,intent:{text:"Make navigation consistent",position:0},
-    decisions:[{position:12,text:"Keep breadcrumbs",reason:"Help visitors go back"}],stages:[],open:[]};
+    decisions:[{position:12,text:"Keep breadcrumbs",reason:"Help visitors go back"},
+      {position:16,text:"Replace that trail with a single return link",reason:"Reduce clutter"}],stages:[],open:[]};
   // An analysis refresh can inspect the same run without a stable activity
   // page. Reopening Work must still show the observed results for both apps.
   const analysis={...receipt,...automatic,knowledge,snapshot:{...receipt.snapshot,context:undefined}};
@@ -271,13 +272,17 @@ test("track outside work, verify receipt, save a blocker and draft a separate Re
   await search.fill("breadcrumbs");
   await found.getByText("Keep breadcrumbs").waitFor();
   await found.getByText("Help visitors go back").waitFor();
-  assert.match(await found.getByRole("link").innerText(),/Message #12/);
+  assert.match(await found.getByRole("link").first().innerText(),/Message #12/);
+  await found.getByText("Replace that trail with a single return link").waitFor();
+  await found.getByText("Reduce clutter").waitFor();
   assert.ok(await phone.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await click("Home");
   await phone.getByLabel("Chat edition").selectOption("estio");
   await phone.getByLabel("Task mode").selectOption("ask");
   await phone.getByRole("textbox",{name:"Question",exact:true}).fill("Why keep breadcrumbs?");
   await phone.getByText(/Related thread history ·/).waitFor();
+  await phone.getByText(/Related thread history ·/).click();
+  await phone.getByRole("region",{name:"Related thread history"}).getByText("Replace that trail with a single return link").waitFor();
   const sent=phone.waitForResponse(r=>r.request().postDataJSON()?.action==="send");
   await click("Send question");
   assert.equal((await sent).status(),200);
@@ -288,6 +293,8 @@ test("track outside work, verify receipt, save a blocker and draft a separate Re
     assert.match(prompt,/Keep breadcrumbs/);
     assert.match(prompt,/Help visitors go back/);
     assert.match(prompt,/"position":12/);
+    assert.match(prompt,/Replace that trail with a single return link/);
+    assert.match(prompt,/"position":16/);
     assert.doesNotMatch(prompt,/Check layout on phones/);
     return ticket;
   };

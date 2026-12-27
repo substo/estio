@@ -32,7 +32,10 @@ const settled=(name:string)=>({...thread,threadId:randomUUID(),snapshot:{...thre
 const delayed=settled("Late correction");
 const coverage=[
   thread,
-  {...settled("Short conversation"),knowledge:{...thread.knowledge,outcomes:[]}},
+  {...settled("Short conversation"),knowledge:{...thread.knowledge,outcomes:[],messages:7,ownerMessages:3,
+    decisions:[{position:1,text:"Use the old format",reason:null},
+      {position:4,text:"Ask private@example.com about a replacement",reason:null}],
+    open:[{position:6,text:"Check the last change before proceeding."}]}},
   {...settled("Sampled conversation"),app:"substo",knowledge:{...thread.knowledge,partial:true,
     outcomes:[{...outcome,edition:"estio"}]}},
   {...delayed,snapshot:{...delayed.snapshot,runs:2}},
@@ -105,7 +108,8 @@ for(const width of [390,1440]) test("Product links Work to the latest cross-thre
   await source.selectOption({label:"Summary only (1)"});
   assert.match((await titles()).join(" "),/Short conversation/);
   await press(/Short conversation/);
-  await page.getByText("This summary contains no feature outcomes.").waitFor();
+  await page.getByText(/Analysis complete. No feature outcome was identified/).waitFor();
+  await page.getByText(/Only your next step and thread ID carry over/).waitFor();
   await press(/Back to Work/);
   await tasks.locator("button:focus").filter({hasText:"Short conversation"}).waitFor({timeout:4000});
   const workQuery=page.getByRole("searchbox",{name:"Find a thread"});

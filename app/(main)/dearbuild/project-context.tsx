@@ -7,6 +7,7 @@ import {importCheckText,importUnavailable} from "@/lib/build/isolated-import";
 import {LibrarySample} from "./library-sample";
 import {studioNavigationGuidance,studioNavigationPreference} from "@/lib/build/studio-preferences";
 import {useBuildRequests} from "./access-boundary";
+import {incompleteSummary,needsAnalysis} from "@/lib/build/thread-recall";
 
 function hex(bytes:Uint8Array){
   return Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join("");
@@ -18,7 +19,7 @@ const lineSchema=z.union([
   z.object({check:z.literal("Isolated import check"),app:z.enum(["estio","substo"]),commit:z.string().regex(/^[a-f0-9]{12}$/),
     source:z.string(),result:z.string(),limit:z.string()}).strict(),
   z.object({area:z.string(),feature:z.string(),featurePage:z.string().optional(),topic:z.string(),status:z.string(),paragraphs:z.array(z.string()),sources:z.array(source)}),
-  source.extend({text:z.string()}),
+  source.extend({text:z.string(),reason:z.string().nullable().optional(),related:z.boolean().optional()}),
   z.object({feature:z.string(),what:z.string(),commit:z.string()}),
   z.object({scopes:z.array(z.object({app:z.string(),accepted:z.array(z.object({text:z.string()}))}))}),
 ]);
@@ -36,7 +37,8 @@ function readableLine(line:string):{label:string;paragraphs:string[];sources:str
     })));
     if("check" in item) return [{label:item.check+" · "+item.commit,paragraphs:[item.result,item.limit],sources:[item.source]}];
     if("commit" in item) return [{label:item.feature+" · Published edit",paragraphs:[item.what],sources:[item.commit.slice(0,9)]}];
-    if("text" in item) return [{label:"Earlier excerpt",paragraphs:[item.text],sources:[cite(item)]}];
+    if("text" in item) return [{label:item.related?"Same thread":"Earlier excerpt",
+      paragraphs:item.reason?[item.text,item.reason]:[item.text],sources:[cite(item)]}];
     return [{label:item.area+" → "+item.feature+" · "+item.topic+" · "+item.status,page:item.featurePage,
       paragraphs:item.paragraphs,sources:item.sources.map(cite)}];
   }catch{return [];}
@@ -45,6 +47,7 @@ function readableLine(line:string):{label:string;paragraphs:string[];sources:str
 function PreviewResult({preview}:{preview:Preview}){
   const lines=preview.text.split("\n");
   const entries=lines.flatMap(readableLine);
+  const warning=lines.find(line=>line===incompleteSummary || line===needsAnalysis);
   const marker=lines.indexOf("<dearbuild-evidence>");
   const guidance=marker>=0 && lines[marker+2]==="</dearbuild-evidence>"
     ? projectedGuidance(lines[marker+1],preview.app,"estio-pilot") : undefined;
@@ -55,7 +58,7 @@ function PreviewResult({preview}:{preview:Preview}){
     <p>{preview.subject?"Product match · "+preview.subject:entries.some(item=>item.page)
       ?"Linked by page. No owner-confirmed product match.":"No confirmed product match."}</p>
     {!preview.hasHistory && <p>No matching history for this edition. A report can mention both editions and still be private to one.</p>}
-    {preview.hasHistory && <p>Reported history can be incomplete. Check the full response for warnings and guidance.</p>}
+    {preview.hasHistory && <p>{warning || "Reported history can be incomplete. Check the full response for warnings and guidance."}</p>}
     {sample ? <LibrarySample check={sample}/> : missing && <p role="status">{importUnavailable}</p>}
     {entries.map((item,i)=><div key={i} className="space-y-1 border-t border-form-line pt-2">
       <strong>{item.label}</strong>
