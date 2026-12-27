@@ -27,6 +27,19 @@ const thread={threadId:earlier.threadId,revision:randomUUID(),app:"estio",analys
     outcomes:earlier.outcomes,decisions:[],stages:[],open:[],intent:base.intent},
   snapshot:{environment,title,status:"completed",model:"gpt-6.2-sol",branch:null,pending:0,runs:1,settled:true,snoozed:false,updated:update}};
 
+const settled=(name:string)=>({...thread,threadId:randomUUID(),snapshot:{...thread.snapshot,title:name}});
+const delayed=settled("Late correction");
+const coverage=[
+  thread,
+  {...settled("Short conversation"),knowledge:{...thread.knowledge,outcomes:[]}},
+  {...settled("Sampled conversation"),knowledge:{...thread.knowledge,partial:true}},
+  {...delayed,snapshot:{...delayed.snapshot,runs:2}},
+  {...settled("Failed analysis"),analysis:"failed",knowledge:null},
+  {...settled("Refreshing conversation"),requested:update},
+  {...settled("Still open"),snapshot:{...thread.snapshot,title:"Still open",settled:false}},
+  {...settled("Future timestamp"),knowledge:{...thread.knowledge,updated:"2026-12-25T11:00:00.000Z"}},
+];
+
 for(const width of [390,1440]) test("Product links Work to the latest cross-thread outcome and verified source paths at "+width,async t=>{
   let graphs=0,deny=false,revision=randomUUID();
   const toggles:boolean[]=[];
@@ -60,7 +73,7 @@ for(const width of [390,1440]) test("Product links Work to the latest cross-thre
         return route.fulfill({json:{revision,pending:false,checked:update,result:"verified",items:[],apps:[],backfill}});
       }
       case "tracked":
-        if(input.command.kind==="list") return route.fulfill({json:[thread]});
+        if(input.command.kind==="list") return route.fulfill({json:coverage});
         assert.equal(input.command.kind,"recall");
         return route.fulfill({json:[
           base, earlier,
@@ -75,6 +88,37 @@ for(const width of [390,1440]) test("Product links Work to the latest cross-thre
   await press("Work");
   await page.getByText("Settled thread history",{exact:true}).press("Enter");
   await page.getByText(/This uses model allowance/).waitFor();
+  await page.getByText("Feature outcomes in 2 of 7 settled T3 threads").waitFor();
+  const source=page.getByRole("combobox",{name:"Work source"});
+  const tasks=page.getByRole("region",{name:"Active tasks"});
+  const titles=()=>tasks.locator("li > button").allInnerTexts();
+  await source.selectOption({label:"With outcomes (2)"});
+  assert.equal((await titles()).length,2);
+  assert.match((await titles()).join(" "),/Partial evidence/);
+  await press("Board");
+  await source.selectOption({label:"Summary only (1)"});
+  assert.match((await titles()).join(" "),/Short conversation/);
+  await press(/Short conversation/);
+  await page.getByText("This summary contains no feature outcomes.").waitFor();
+  await press(/Back to Work/);
+  await tasks.locator("button:focus").filter({hasText:"Short conversation"}).waitFor({timeout:4000});
+  const workQuery=page.getByRole("searchbox",{name:"Find a thread"});
+  await workQuery.fill("Sampled conversation");
+  await page.getByText("No matching work.").waitFor();
+  await source.selectOption({label:"All settled (7)"});
+  assert.equal((await titles()).length,1);
+  await workQuery.fill("");
+  await source.selectOption({label:"Waiting for updates (3)"});
+  assert.deepEqual((await titles()).map(t=>t.split("\n")[0]).sort(),["Future timestamp","Late correction","Refreshing conversation"]);
+  await press(/Future timestamp/);
+  await page.getByText(/Earlier summary through run/).waitFor();
+  assert.equal(await page.getByRole("button",{name:"View outcomes in Product"}).count(),0);
+  await press(/Back to Work/);
+  await source.selectOption({label:"Analysis failed (1)"});
+  assert.match((await titles()).join(" "),/Failed analysis/);
+  await fits();
+  await press("List");
+  await source.selectOption({label:"All sources"});
   await fits();
   assert.deepEqual(toggles,[]);
   await press("Analyze settled threads");

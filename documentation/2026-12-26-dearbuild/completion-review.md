@@ -1,5 +1,21 @@
 # DearBuild owner verification · 26 December 2026
 
+## Signed-in verification after DNS recovery · 27 December 2026
+
+The public version returned build `S36orJBagJFfzXD-sxL9U`. The signed-in owner saw `0bc42350f` in **Work → Recent changes** at 390 and 1280 pixels. Neither view overflowed. After sync, Work showed the earlier Home shortcut as published. **Settings → Check connection** showed the Mac online with Full access for new tasks. Chats showed the searchable product chooser awaiting a deployment decision. Playbook displayed the shared Studio navigation preference.
+
+On the phone, **Product → AWS SES** returned three feature outcomes. The Access requests and Email & notifications sections distinguished Amazon SES delivery from Clerk invitations. These are reported outcomes with partial evidence. The check used existing records and made no new AI request, Library save or settlement.
+
+**Work → Settled thread history** showed 853 entries checked on the first scan, 21 links from history and no pending or failed updates. The Work list also includes threads linked separately. The first scan count cannot establish how many threads have usable outcomes.
+
+### Local coverage checks after that release
+
+Open **Work → All sources → Settled T3 threads**. Choose **With outcomes**, **Summary only**, **Waiting for updates** or **Analysis failed**. Select a row to inspect the evidence. Use **View outcomes in Product** to compare the report with newer information. This filter uses existing owner data and sends no new analysis request.
+
+The count covers settled T3 rows in the selected edition view before search or status filters. It includes partial reports and does not imply publication or owner approval. A different run, pending refresh or older snapshot cannot establish a current summary. The phone and desktop checks cover these distinctions and the return to Work.
+
+The [history journey](../../app/%28main%29/dearbuild/outcome-delivery.browser.test.ts) enabled analysis through Work on a phone. An isolated relay found a settled conversation with a correction and later found an older report. Product and the outgoing Ask AI and review plan prompts retained the correction. The test used disposable PostgreSQL, synthetic messages and a simulated model. It checked the prompt, not a live answer.
+
 ## Work and relay verification on 27 December 2026
 
 Green served `f88ea3a1a` with build `PZUHQmhRnHVz8iW1Rrk00`. The public version, release manifest and authenticated relay agreed. All 82 project inputs to the Mac bundle matched the canonical checkout. Both required chat migrations were present. The queue, tracked reads, analysis, sync and history claims were clear before the switch. The new relay reported HTTP 200, both chat models and six task routes.

@@ -2,7 +2,7 @@ import "server-only";
 import { Prisma } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 import { recallSources, priorFindings, outcomeIdentity } from "./thread-recall";
-import { retainRunLookups, threadSnapshot, trackingList, type TrackCommand, type trackResult } from "./tracked-threads";
+import { matchesCompletedRun, retainRunLookups, threadSnapshot, trackingList, type TrackCommand, type trackResult } from "./tracked-threads";
 import { withhold } from "./briefing-safety";
 import { recallProducts } from "./recall-products";
 import { linkedPage } from "./architecture";
@@ -51,7 +51,7 @@ export async function readRecall(tx:Tx,o:Owner,app?:"estio"|"substo",linkFeature
     const k=threadKnowledge.safeParse(row.knowledge).data;
     if(!k) return [];
     const outcomes=k.outcomes?.map(item=>bind?bind(item,row.app):item);
-    if(!s || row.requested || Date.parse(s.updated)<Date.parse(k.updated) || s.status!=="completed" || s.waiting || s.background || s.pending || s.runs!==k.runs) {
+    if(!s || row.requested || !matchesCompletedRun(s,k)) {
       // A stale correction must not make an older report current again.
       // Keep only the subject key, never the stale text.
       for(const item of outcomes??[]) {

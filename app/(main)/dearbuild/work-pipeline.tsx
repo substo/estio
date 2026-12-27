@@ -3,8 +3,10 @@ import {useEffect,useRef,useState,type ReactNode} from "react";
 import {Columns3,List,Search} from "lucide-react";
 
 const lanes={attention:"Needs you",progress:"In progress",blockers:"Blocked",results:"Done"};
+const knowledgeLabels={outcomes:"With outcomes",summary:"Summary only",waiting:"Waiting for updates",failed:"Analysis failed"};
 export type WorkRow={
   id:string; title:string; at:string; lane:keyof typeof lanes; status:string;
+  settledKnowledge?:keyof typeof knowledgeLabels;
   detail?:boolean; summary?:string; search?:string; open?:()=>void; pending?:boolean; source:"T3 Code"|"DearBuild"|"Build"; content:ReactNode;
 };
 
@@ -34,7 +36,9 @@ export function WorkPipeline({rows,toolbar,leave}:{rows:WorkRow[];toolbar:ReactN
   const [source,setSource]=useState("");
   const [sort,setSort]=useState("latest");
   const order=Object.keys(lanes) as (keyof typeof lanes)[];
-  const visible=rows.filter(r=>(!lane||r.lane===lane)&&(!source||source===r.source)&&
+  const settled=rows.filter(r=>r.settledKnowledge);
+  const visible=rows.filter(r=>(!lane||r.lane===lane)&&(!source||source===r.source||source===r.settledKnowledge||
+    (source==="settled" && r.settledKnowledge))&&
     (r.title+" "+r.status+" "+r.id+" "+(r.search??"")).toLowerCase().includes(query.trim().toLowerCase()))
     .sort((a,b)=>(sort==="status"?order.indexOf(a.lane)-order.indexOf(b.lane):0)||
       Date.parse(b.at)-Date.parse(a.at)||a.id.localeCompare(b.id));
@@ -74,6 +78,12 @@ export function WorkPipeline({rows,toolbar,leave}:{rows:WorkRow[];toolbar:ReactN
       </select>
       <select aria-label="Work source" className={field} value={source} onChange={e=>setSource(e.target.value)}>
         <option value="">All sources</option><option>DearBuild</option><option>T3 Code</option><option>Build</option>
+        {(settled.length>0 || source==="settled" || Object.hasOwn(knowledgeLabels,source)) &&
+          <optgroup label="Settled T3 threads">
+            <option value="settled">All settled ({settled.length})</option>
+            {Object.entries(knowledgeLabels).map(([key,label])=>
+              <option key={key} value={key}>{label} ({settled.filter(r=>r.settledKnowledge===key).length})</option>)}
+          </optgroup>}
       </select>
       {!board&&<select aria-label="Order work" className={field} value={sort} onChange={e=>setSort(e.target.value)}>
         <option value="latest">Latest first</option><option value="status">By status</option></select>}

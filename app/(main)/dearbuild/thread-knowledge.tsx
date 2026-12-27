@@ -4,7 +4,7 @@ import type {TrackedThread} from "@/lib/build/tracked-threads";
 export function ThreadKnowledge({item,busy,retry,newer,findKnowledge}:{findKnowledge?:(text:string,threadId:string)=>void;item:TrackedThread;busy:boolean;retry:()=>void;newer:boolean}){
   const {knowledge:k,snapshot:s}=item;
   const live=s && (s.pending || s.waiting || s.background || s.status!=="completed");
-  const stale=!!k && (!s || k.runs!==s.runs || newer);
+  const stale=!!k && (!s || k.runs!==s.runs || newer || Date.parse(s.updated)<Date.parse(k.updated));
   const processing=item.analysis==="queued" && item.requested && Date.now()-Date.parse(item.requested)<180000;
   const failed=item.analysis==="failed" || (item.analysis==="queued" && !processing);
   const outcomes=k?.outcomes ?? [];
@@ -18,6 +18,8 @@ export function ThreadKnowledge({item,busy,retry,newer,findKnowledge}:{findKnowl
         onClick={retry}>Retry analysis</button>}
     </div>
     {k && <>
+      {k.outcomes?.length===0 && !live && !stale && !item.requested && !item.analysis &&
+        <p className="text-sm text-form-muted">This summary contains no feature outcomes.</p>}
       {stale && <p className="text-sm text-form-notice">Earlier summary through run {k.runs}. Check for recent changes.</p>}
       {k.outcomes===undefined && !live && !stale && !processing && !failed &&
         <p className="text-sm text-form-muted">This older summary has no feature outcomes yet. Check Work → Settled thread history for analysis progress and controls.</p>}

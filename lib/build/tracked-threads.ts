@@ -74,6 +74,13 @@ export const trackingList = z.array(z.object({
   requested:z.string().datetime().nullable(),checked:z.string().datetime().nullable()
 }).strict());
 export type TrackedThread = z.infer<typeof trackingList>[number];
+
+// Work and Product must agree about the run that supplied a summary.
+// A metadata refresh can advance the timestamp without changing the run.
+export function matchesCompletedRun(s:Snapshot|null|undefined,k:{runs:number;updated:string}|null|undefined) {
+  return !!s && !!k && s.status==="completed" && !s.waiting && !s.background && !s.pending &&
+    s.runs===k.runs && Date.parse(s.updated)>=Date.parse(k.updated);
+}
 export const namingHints=z.array(outcomeSchema.pick({area:true,feature:true,topic:true})).max(32);
 export const trackTicket = z.object({inspect:uuid,claim:uuid,hints:namingHints.optional(),analyze:z.string().datetime({offset:true}).optional()}).strict();
 export const trackResult = trackTicket.extend({action:z.literal("tracked-result"),knowledge:threadKnowledge.optional(),snapshot:threadSnapshot.nullable()}).strict();

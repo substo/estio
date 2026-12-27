@@ -5,7 +5,7 @@ import type {WorkRow} from "./work-pipeline";
 import {OwnerPanels} from "./owner-panels";
 import {useCallback,useEffect,useRef,useState} from "react";
 import {syncRequest,syncView,type SyncCommand,type SyncView,type InventoryItem} from "@/lib/build/thread-sync";
-import type {TrackedThread} from "@/lib/build/tracked-threads";
+import {matchesCompletedRun,type TrackedThread} from "@/lib/build/tracked-threads";
 import {useBuildRequests} from "./access-boundary";
 
 type Props={
@@ -146,6 +146,7 @@ export function ThreadCenter({savedOnly,edition,tracked,busy,tasks,toolbar,detai
         {task && a.kind==="task" && !item.settled && item.state==="finished" ? null : controls(item,a.kind,a.app)}
       </div>});
   }
+  let settledCount=0,withOutcomes=0;
   for(const row of tracked){
     if(edition && row.app!=="project" && row.app!==edition) continue;
     const item=items.find(t=>t.source==="external" && t.id===row.threadId);
@@ -158,17 +159,21 @@ export function ThreadCenter({savedOnly,edition,tracked,busy,tasks,toolbar,detai
     const review=waiting||row.outcome==="review"||finished;
     const newer=!!(item&&s&&Date.parse(item.updated)>Date.parse(s.updated));
     const k=row.knowledge;
+    const ready=!newer && !row.requested && !row.analysis && matchesCompletedRun(s,k);
+    const settledKnowledge=!settled?undefined:row.analysis==="failed"?"failed":!ready?"waiting":
+      k?.outcomes?.length?"outcomes":"summary";
+    if(settledKnowledge) settledCount++;
+    if(settledKnowledge==="outcomes") withOutcomes++;
+    const findings=k?.outcomes?.length ? k.outcomes.length+(k.outcomes.length===1?" outcome":" outcomes") :
+      k?.decisions.length ? k.decisions.length+(k.decisions.length===1?" decision":" decisions") : "Summary only";
     const summary=row.analysis==="queued"?"Analyzing":row.analysis==="failed"?"Check analysis":
-      k&&k.runs===s?.runs&&!newer?(k.outcomes?.length
-        ? k.outcomes.length+" "+(k.outcomes.length===1?"outcome":"outcomes")
-        : k.decisions.length+" "+(k.decisions.length===1?"decision":"decisions")):
-        finished?"Analysis pending":undefined;
+      ready?findings+(k?.partial?" · Partial evidence":""):finished?"Analysis pending":undefined;
     rows.set(row.threadId,{id:row.threadId,source:"T3 Code",title:item?.title??s?.title??row.threadId,
       at:item?.updated??s?.updated??row.requested??row.checked??new Date(0).toISOString(),
       lane:waiting?"attention":done?"results":failed?"blockers":review?"attention":"progress",
       status:waiting?"Input needed":settled?"Settled":done?"Done":failed?"Blocked":review?"Review result":
         item?.state==="protected"?"Protected":s?"In progress":"Checking T3",
-      detail:true,summary,search:[row.note,k?.intent.text,...(k?.decisions.flatMap(d=>[d.text,d.reason])??[]),
+      detail:true,summary,settledKnowledge,search:[row.note,k?.intent.text,...(k?.decisions.flatMap(d=>[d.text,d.reason])??[]),
         ...(k?.outcomes?.flatMap(o=>[o.area,o.feature,o.topic,o.summary,...o.pages])??[])].join(" "),
       content:<>
         {details(row,newer)}
@@ -198,6 +203,10 @@ export function ThreadCenter({savedOnly,edition,tracked,busy,tasks,toolbar,detai
           <p>History · {data.backfill.imported} linked {data.backfill.imported===1 ? "thread" : "threads"}</p>
           <p>Updates · {data.backfill.pending} pending · {data.backfill.failed} failed</p>
         </div>
+        {settledCount>0 && <div className="space-y-1 border-t border-form-line pt-2">
+          <p className="font-medium">Feature outcomes in {withOutcomes} of {settledCount} settled T3 {settledCount===1?"thread":"threads"}</p>
+          <p>These totals include all settled T3 threads in this edition view, even those linked before the scan. Use the source filter to see each group.</p>
+        </div>}
         <p>DearBuild links eligible settled conversations you started in T3. It skips pinned threads, subagents and tasks already in DearBuild.</p>
         {data.backfill.complete && data.backfill.enabled && <p>The Mac keeps checking for changes. The first scan count stays fixed.</p>}
         <p>The Mac sends selected messages to Sol through your ChatGPT subscription. Redaction is partial. This uses model allowance.</p>
