@@ -273,6 +273,8 @@ for (const [width,pilot,scenario] of [
   [390,true,"cancel wait"], [1440,true,"lost wait"], [390,true,"denied wait"],
   [390,true,"queued"], [390,true,"refresh first"], [1440,false,"revoked"],
   [390,true,"disagree"], [1440,true,"unavailable"], [390,true,"close"],
+  [390,true,"manual disagreement"], [1440,true,"manual wrong filing"], [390,true,"manual wrong attempt"],
+  [390,true,"manual held"], [390,true,"manual rejection"],
 ] as const) test(`owner checks one reference without sending again · ${scenario} at ${width}px pilot=${pilot}`,async t=>{
   const {page}=await open(t,{width});
   const press=(name:string)=>page.getByRole("button",{name,exact:true}).press("Enter");
@@ -360,7 +362,8 @@ for (const [width,pilot,scenario] of [
     assert.equal(await page.evaluate(()=>window.dearBuildFixture.calls.length),index+1);
     return;
   }
-  if(scenario==="refresh first" || scenario==="unavailable"){
+  const manual=scenario.startsWith("manual ");
+  if(scenario==="refresh first" || scenario==="unavailable" || manual){
     if(scenario==="unavailable") await page.evaluate(i=>window.dearBuildFixture.disconnect(i),index++);
     else await reply(page,index++,200,"held");
     await delivery.getByText(/Confirmation reply unavailable/).waitFor();
@@ -375,9 +378,25 @@ for (const [width,pilot,scenario] of [
     await reply(page,index,403,null);
     return denied(page);
   }
-  await reply(page,index++,200,"confirmed");
+  if(scenario==="manual held"){
+    await reply(page,index++,200,"held");
+    await delivery.getByText(/Could not verify the receipt/).waitFor({timeout:2000});
+    assert.equal(await page.evaluate(()=>window.dearBuildFixture.calls.length),index);
+    return;
+  }
+  await reply(page,index++,200,scenario==="manual disagreement" || scenario==="manual rejection"?"rejected":"confirmed");
   await call(page,index,memory,request);
   assert.equal(await delivery.getByText(/Delivery was confirmed/).count(),0);
+  if(manual){
+    const changed=scenario==="manual wrong filing" ? {...old,classificationRevision:2,relation:"current"} :
+      scenario==="manual wrong attempt" ? {...old,sequence:2} : old;
+    await reply(page,index++,200,{...status(2),delivery:{state:scenario==="manual rejection"?"verified-rejection":"confirmed",...changed}});
+    await delivery.getByText(/The destination rejected|Could not verify the receipt|Delivery was confirmed/).waitFor({timeout:2000});
+    assert.doesNotMatch(await delivery.innerText(),/Delivery was confirmed/);
+    assert.match(await delivery.innerText(),scenario==="manual rejection"?/earlier classification 1.*The destination rejected/:/Could not verify the receipt/);
+    assert.equal(await page.evaluate(()=>window.dearBuildFixture.calls.length),index);
+    return;
+  }
   if(scenario==="disagree"){
     await reply(page,index,200,{...status(2),delivery:{state:"verified-rejection",...old}});
     await delivery.getByRole("button",{name:"Find receipt"}).waitFor();

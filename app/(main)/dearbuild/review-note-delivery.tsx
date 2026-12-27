@@ -13,7 +13,8 @@ import type { ProductMemorySession } from "./product-memory";
 import type { FilingSession } from "./use-comment-filing";
 
 type Check = { state: "loading" | "changed" | "conflict" | "clarification-conflict" | "invalid" | "unavailable" |
-  "preview-invalid" | "preview-unavailable" | "reconciling" | "staging" | "wait-uncertain" | "wait-cancelled" | "queued" | "held" | "uncertain" }
+  "preview-invalid" | "preview-unavailable" | "reconciling" | "staging" | "wait-uncertain" | "wait-cancelled" | "held" }
+  | { state: "queued" | "uncertain" | "unverified"; revision: number }
   | { state: "ready" | "previewing"; data: RoutingStatus; version: number;
       advice?: OwnerRoutingPreview["advice"]; clarification?: RoutingClarification };
 
@@ -138,6 +139,33 @@ export function useCommentDelivery({ eventId, session, filing, visible, comparis
     }
   }
 
+  // The archive can recover only the first attempt. Match both reads to
+  // its original filing, even after the owner has corrected the assignment.
+  async function checkReceipt(revision:number, fallback:"queued"|"uncertain"|"unverified",
+    current:()=>boolean, changed:()=>boolean) {
+    if(!clarification?.recover || document.hidden) return setCheck({state:fallback,revision});
+    setCheck({state:"reconciling"});
+    const result=await clarification.recover(eventId);
+    if(!current()) return;
+    if(changed()) return setCheck({state:"changed"});
+    if(result!=="confirmed" && result!=="rejected") return setCheck({state:fallback,revision});
+    const value=await session.request({action:"read-review-note-routing",eventId});
+    if(!current()) return;
+    if(changed()) return setCheck({state:"changed"});
+    const data=routingStatusFor(eventId,readMinimum()).parse(value);
+    if(!data) return missing();
+    const delivery=data.delivery;
+    if(delivery.state==="unknown" || delivery.state!==(result==="confirmed"?"confirmed":"verified-rejection") ||
+      delivery.sequence!==1 || delivery.classificationRevision!==revision)
+      return setCheck({state:"unverified",revision});
+    if(data.current) filedComments.remember(eventId,data.current.revision,true);
+    setCheck({state:"ready",data,version:filedComments.version()});
+  }
+
+  const receiptRevision=check && "revision" in check ? check.revision :
+    check?.state==="ready" && check.data.delivery.state==="possible-send" && check.data.delivery.sequence===1
+      ? check.data.delivery.classificationRevision : undefined;
+
   async function confirm() {
     const held = offer.current;
     if (!held?.reader.confirm || blocked || pending.current || !session.canRequest() ||
@@ -161,29 +189,10 @@ export function useCommentDelivery({ eventId, session, filing, visible, comparis
       }
       if(!current()) return;
       if(changed()) return setCheck({state:"changed"});
-      if(!clarification?.recover || document.hidden) return setCheck({state:fallback});
-
-      // One receipt lookup after the owner's confirmation, even when its
-      // reply was lost. Never repeat the confirmation or infer success from
-      // the queue. Display only the independently re-read filing and result.
-      setCheck({state:"reconciling"});
-      const result=await clarification.recover(eventId);
-      if(!current()) return;
-      if(changed()) return setCheck({state:"changed"});
-      if(result!=="confirmed" && result!=="rejected") return setCheck({state:fallback});
-      const value=await session.request({action:"read-review-note-routing",eventId});
-      if(!current()) return;
-      if(changed()) return setCheck({state:"changed"});
-      const data=routingStatusFor(eventId,readMinimum()).parse(value);
-      if(!data) return missing();
-      if(data.delivery.state==="unknown" || data.delivery.state!==(result==="confirmed"?"confirmed":"verified-rejection") ||
-        data.delivery.sequence!==1 || data.delivery.classificationRevision!==held.input.classificationRevision)
-        return setCheck({state:"uncertain"});
-      if(data.current) filedComments.remember(eventId,data.current.revision,true);
-      setCheck({state:"ready",data,version:filedComments.version()});
+      await checkReceipt(held.input.classificationRevision, fallback, current, changed);
     } catch(error) {
       if(error instanceof BuildRequestError && (error.status===401 || error.status===403)) denyAccess();
-      else if(current()) setCheck({state:fallback});
+      else if(current()) setCheck({state:fallback, revision:held.input.classificationRevision});
     } finally {
       if(pending.current===token) pending.current=null;
     }
@@ -191,7 +200,7 @@ export function useCommentDelivery({ eventId, session, filing, visible, comparis
 
   async function run(kind: "delivery" | "preview" | "recover" | "attempts", choice?: string, watching=false) {
     if (check?.state === "staging" || check?.state === "reconciling" || blocked || filedComments.pending() || !session.canRequest() || check?.state === "invalid") return;
-    if (kind === "recover" && (pending.current || !clarification?.recover)) return;
+    if (kind === "recover" && (pending.current || !clarification?.recover || !receiptRevision)) return;
     const prior=kind==="attempts" && check?.state==="ready" ? check.data.delivery : undefined;
     if (kind==="attempts" && (!prior || prior.state==="unknown" || pending.current || stale)) return;
     const previous = kind === "preview" && check?.state === "ready" ? check : undefined;
@@ -268,10 +277,10 @@ export function useCommentDelivery({ eventId, session, filing, visible, comparis
           clarification: deliveryHold, data: { ...previous.data, delivery: result.delivery, attempts:undefined, queue:undefined } });
         return;
       }
-      if (kind === "recover") {
+      if (kind === "recover" && receiptRevision) {
         offline = true;
-        await clarification?.recover?.(eventId);
-        if (!active()) return;
+        await checkReceipt(receiptRevision,"unverified",active,changed);
+        return;
       }
       const input = routingStatusRequest.parse({ action: "read-review-note-routing", eventId,
         ...(kind==="attempts" ? {includeAttempts:true} : {}) });
@@ -337,8 +346,7 @@ export function useCommentDelivery({ eventId, session, filing, visible, comparis
       (check.clarification?.advice==="deferred" || (check.clarification?.advice==="wait" && check.clarification.reservation))
       ? changeWait : undefined,
     confirm: !blocked && !stale && offer.current ? confirm : undefined,
-    recover: clarification?.recover && !stale && (check?.state === "queued" || check?.state === "uncertain" ||
-      (check?.state === "ready" && check.data.delivery.state === "possible-send"))
+    recover: clarification?.recover && !stale && receiptRevision
       ? () => void run("recover") : undefined,
     attempts: () => void run("attempts"), refresh: () => void run("delivery"), preview: () => void run("preview"), choose: (choice: string) => void run("preview", choice) };
 }
@@ -377,6 +385,7 @@ export function CommentDelivery({ delivery, comparison, draftPlan, catalog }: {
         {check.state === "queued" && <p>Reference queued. Delivery is not confirmed.{!delivery.recover && " Refresh delivery to check the current status."}</p>}
         {check.state === "held" && <p>This confirmation did not queue a reference. Refresh delivery to check the current status.</p>}
         {check.state === "uncertain" && <p>Confirmation reply unavailable. The discussion may have received the reference.</p>}
+        {check.state === "unverified" && <p>Could not verify the receipt. Delivery is unknown. Check again before you retry.</p>}
         {check.state === "loading" && <p>Checking delivery…</p>}
         {check.state === "previewing" && <p>Checking routing advice…</p>}
         {check.state === "changed" && <p>Refresh delivery to check the latest assignment and delivery evidence.</p>}
