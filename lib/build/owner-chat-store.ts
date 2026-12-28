@@ -22,7 +22,7 @@ import { currentAgentWork, readAgentBriefing } from "./agent-briefing";
 import { currentLibraryCheck, checkedBriefing } from "./library-check";
 import { confirmedProductSubject } from "./product-identity-store";
 import { reviewScopes } from "./owner-scope-review";
-import { type TaskAccess, handoffReviewHeader, fullRequestHeader, taskAccessHeader, needsProduct, revisionMessage, updateProductMessage, selectionMessage, scopeMessage, scopeReviewHeader, linkedCommits, linkedCommitsHeader, releaseGapsHeader, pushPublicationHeader, inclusionHeader, reviewedEditHeader, analysisStatusHeader, activityHeader, relatedCounts, relatedWorkHeader, chooseProductHeader, chooseProductConflict, scopeBeforePlanning, existingTask, taskWording, researchExcerpt, taskDefaults, projectedGuidance, chatModel, chatSnapshot, type ChatRequest, type ExistingTask, type ContextChange } from "./owner-chat-api";
+import { type TaskAccess, handoffReviewHeader, fullRequestHeader, taskAccessHeader, needsProduct, revisionMessage, updateProductMessage, selectionMessage, scopeMessage, scopeReviewHeader, linkedCommits, linkedCommitsHeader, releaseGapsHeader, pushPublicationHeader, inclusionHeader, reviewedEditHeader, analysisStatusHeader, freshnessHeader, activityHeader, relatedCounts, relatedWorkHeader, chooseProductHeader, chooseProductConflict, scopeBeforePlanning, existingTask, taskWording, researchExcerpt, taskDefaults, projectedGuidance, chatModel, chatSnapshot, type ChatRequest, type ExistingTask, type ContextChange } from "./owner-chat-api";
 import { reopenHeader, settlementDetailHeader, settlementHeader, settlementHold, type SettlementHold } from "./owner-chat-api";
 import { chatPrompt, reopenJob, settlementJob, chatAssignment, type PreflightRequest, type RelayRequest } from "./owner-chat-protocol";
 import { heldEditReport, handoffRequest, executionChecks, failedExecutionChecks, mayInterrupt, separatePublicationHead, delayedTaskLabel, failedReleaseHead, unconfirmedPushHead, unconfirmedReleaseHead, pushCheck, releaseCheck, completedPush, missingChildEvidence, needsChild, requiresSubagents, advance, conversationLimit, revisionRequest, turnsNeeded, canAutomate, requiredRoutes, validatePlan, nextCommand, reportText, routes, taskText, workflow, type Workflow, type Route } from "./chat-task";
@@ -241,15 +241,17 @@ function changeRows(tx: Tx, o: Identity, includeChecks: boolean, includeProduct:
 }
 
 async function available(tx: Tx, project: string, config: Policy) {
-  const [current] = await tx.$queryRaw<{ policy: string; models: string[]; routes: Route[]; taskAccess: TaskAccess | null }[]>`
-    SELECT policy,models,routes,"taskAccess" FROM "BuildChatRelay" WHERE "projectId" = ${project}
+  const [current] = await tx.$queryRaw<{ policy: string; models: string[]; routes: Route[]; taskAccess: TaskAccess | null; remaining: number }[]>`
+    SELECT policy,models,routes,"taskAccess",
+      greatest(0,floor(extract(epoch FROM ("seenAt"+interval '45 seconds'-clock_timestamp()))*1000))::int AS remaining
+    FROM "BuildChatRelay" WHERE "projectId" = ${project}
     AND policy IN (${config.policy}, ${config.taskPolicy}, ${config.subagentPolicy})
-    AND "seenAt" > clock_timestamp() - interval '45 seconds'`;
+    AND "seenAt" BETWEEN clock_timestamp() - interval '45 seconds' AND clock_timestamp()`;
   const models = config.models.filter(m => current?.models.includes(m));
   const subagents = current?.policy === config.subagentPolicy;
   const choices = config.tasks && (subagents || current?.policy === config.taskPolicy)
     ? current.routes.filter(r => routes[r] && config.taskModels.includes(routes[r][0])) : [];
-  return { models, choices, subagents, newTaskAccess:choices.length ? current?.taskAccess ?? undefined : undefined, legacy: config.tasks && current?.policy === config.policy };
+  return { models, choices, subagents, remaining:current?.remaining, newTaskAccess:choices.length ? current?.taskAccess ?? undefined : undefined, legacy: config.tasks && current?.policy === config.policy };
 }
 // Do not offer planning from a filing against an offline or incompatible relay.
 export async function activePlanner(tx:Tx, project:string) {
@@ -863,12 +865,12 @@ async function ownerDefaults(tx: Tx, o: Identity, config: Policy, input: ChatReq
   return {version:defaultsVersion(o,revision),settings};
 }
 
-export async function ownerTracking(command:TrackCommand|{sync:SyncCommand}, actor:BuildAdmin, check:()=>Promise<void>, config:Policy, includeTasks:boolean|"v2"=false, includeImport:boolean|"v2"=false) {
+export async function ownerTracking(command:TrackCommand|{sync:SyncCommand}, actor:BuildAdmin, check:()=>Promise<void>, config:Policy, includeTasks:boolean|"v2"=false, includeImport:boolean|"v2"=false, includeQuestions=false) {
   const project=projectIdOf(adminProject(actor,"read"));
   return db.$transaction(async tx=>{
     const o=await owner(tx,project,actor.internalUserId,actor.clerkUserId);
     if(!o || !config.tasks || project!=="estio-pilot") throw new BuildForbidden();
-    const list="sync" in command ? await syncOwner(tx,o,config.policy,command.sync) : await trackedWork(tx,o,command,includeTasks==="v2");
+    const list="sync" in command ? await syncOwner(tx,o,config.policy,command.sync) : await trackedWork(tx,o,command,includeTasks==="v2",includeQuestions);
     requireCurrent(list);
     let result:unknown=list;
     if(includeTasks && "kind" in command && command.kind==="recall") {
@@ -989,7 +991,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
     }
     const o = await owner(tx, project, actor.internalUserId, actor.clerkUserId);
     if (!o) throw new BuildForbidden();
-    const {models, choices, legacy, subagents, newTaskAccess} = await available(tx, project, config);
+    const {models, choices, legacy, subagents, newTaskAccess, remaining} = await available(tx, project, config);
     // Only an explicit subject selection can link a conversation to Product.
     // The current record authorizes browsing earlier revisions across renames.
     const linked = (input.action === "changes" || input.action === "browse") && input.product;
@@ -1403,6 +1405,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
         AND (status='blocked' OR (status='queued' AND claim IS NULL AND created<clock_timestamp()-interval '2 minutes'))`).length;
     return chatSnapshot.parse({
       ...(showGaps && recent?.gaps ? {releaseGaps:recent.gaps} : {}),
+      ...(follow && request?.headers.get(freshnessHeader)==="v1" && remaining!==undefined ? {relayRemainingMs:remaining} : {}),
       ...(showAccess && newTaskAccess ? {newTaskAccess} : {}),
       ...(releaseRead === "v2" && choices.length && !subagents ? {directOnly:true} : {}),
       ...(analyzing ? {relayIssue:"analysis"} : legacy && releaseRead === "v2" ? { relayIssue: "upgrade" } : {}),

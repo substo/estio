@@ -1,7 +1,7 @@
 import "server-only";
 import { Prisma } from "@prisma/client";
 import { randomUUID } from "node:crypto";
-import { recallSources, priorFindings, outcomeIdentity, missingCorrections } from "./thread-recall";
+import { recallSources, priorFindings, outcomeIdentity, missingCorrections, singleTopic } from "./thread-recall";
 import { matchesCompletedRun, retainRunLookups, threadSnapshot, trackingList, type TrackCommand, type trackResult } from "./tracked-threads";
 import { withhold } from "./briefing-safety";
 import { recallProducts } from "./recall-products";
@@ -29,7 +29,7 @@ const legacy=Prisma.sql`${eligible} AND NOT knowledge ? 'outcomes' AND knowledge
 
 // Read the latest completed analysis at use time. Pending refreshes and
 // different source revisions stay out. A failed same-run upgrade keeps its prior summary.
-export async function readRecall(tx:Tx,o:Owner,app?:"estio"|"substo",linkFeatures=true) {
+export async function readRecall(tx:Tx,o:Owner,app?:"estio"|"substo",linkFeatures=true,includeQuestions=false) {
   // A rolling upgrade can still have the older chat-only schema.
   const [schema]=await tx.$queryRaw<{ready:boolean}[]>`SELECT EXISTS (
     SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('"BuildTrackedThread"')
@@ -80,6 +80,10 @@ export async function readRecall(tx:Tx,o:Owner,app?:"estio"|"substo",linkFeature
       intent:k.intent,decisions:k.decisions,stages:k.stages,partial:k.partial,analyzed:k.analyzed
     });
     if(!source.success) return [];
+    if(includeQuestions && singleTopic(source.data)) {
+      const questions=k.open.filter(q=>!withhold(q.text));
+      if(questions.length) source.data.questions=questions;
+    }
     if(linkFeatures) for(const item of source.data.outcomes??[]){
       const subject=outcomeIdentity(item,source.data);
       if(!subject || (subject.featureId && !subject.featureId.startsWith("page-feature-")) || (app && subject.app!=="project" && app!==subject.app)) continue;
@@ -100,8 +104,8 @@ export async function readRecall(tx:Tx,o:Owner,app?:"estio"|"substo",linkFeature
   return sources;
 }
 
-export async function trackedWork(tx:Tx,o:Owner,command:TrackCommand,linkFeatures=false) {
-  if(command.kind==="recall") return readRecall(tx,o,command.app,linkFeatures);
+export async function trackedWork(tx:Tx,o:Owner,command:TrackCommand,linkFeatures=false,includeQuestions=false) {
+  if(command.kind==="recall") return readRecall(tx,o,command.app,linkFeatures,includeQuestions);
   if(command.kind==="add") {
     await tx.$executeRaw`SELECT 1 FROM "BuildThreadSync" WHERE ${scope(o)} FOR UPDATE`;
     // Limit this owner only. A second click cannot overwrite a decision or create a second task.

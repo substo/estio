@@ -1,6 +1,6 @@
 "use client";
 import {useEffect, useMemo, useState} from "react";
-import {matchingTasks, memoryResponse, taskRecallHeader, type PublishedTask, identityLabel, featureOutcomes, type FeatureOutcome, forAgentOutcomes, summaryContext, summaryForAgent, recall, recallSources} from "@/lib/build/thread-recall";
+import {singleTopic,matchingTasks, memoryResponse, taskRecallHeader, type PublishedTask, identityLabel, featureOutcomes, type FeatureOutcome, forAgentOutcomes, summaryContext, summaryForAgent, recall, recallSources} from "@/lib/build/thread-recall";
 import {useBuildRequests} from "./access-boundary";
 import {importCheckHeader, importResult, importUnavailable, matchesImport} from "@/lib/build/isolated-import";
 
@@ -43,7 +43,7 @@ export function ThreadRecall({showEmpty,confirmPage,app,query,product,preview,pr
     async function read() {
       const response=await fetch("/api/build/owner-chat",{
         method:"POST",mode:"same-origin",cache:"no-store",redirect:"error",
-        headers:{"Content-Type":"application/json",[taskRecallHeader]:"v2",...(includeImport?{[importCheckHeader]:"v2"}:{})},
+        headers:{"Content-Type":"application/json",[taskRecallHeader]:preview?"v2":"v3",...(includeImport?{[importCheckHeader]:"v2"}:{})},
         signal:AbortSignal.any([controller.signal,AbortSignal.timeout(12000)]),
         body:JSON.stringify({action:"tracked",command:{kind:"recall",app}})
       });
@@ -55,7 +55,7 @@ export function ThreadRecall({showEmpty,confirmPage,app,query,product,preview,pr
     }
     void read().catch(()=>{if(!controller.signal.aborted && !isDenied()) setError(true);});
     return ()=>controller.abort();
-  },[app,denyAccess,isDenied,retry,includeImport]);
+  },[app,denyAccess,isDenied,retry,includeImport,preview]);
   const reports=useMemo(()=>sourceThread?[]:matchingTasks(memory?.tasks??[],app,query,productId),
     [memory,app,query,productId,sourceThread]);
   const [detail,setDetail]=useState<{key:string;search:string}>();
@@ -177,6 +177,15 @@ function OutcomeGroups({confirmPage,topics,browse,products,openProduct,preview,i
   topics:FeatureOutcome[];browse:boolean;inspect?:(key:string)=>void;
 }) {
   const [filter,setFilter]=useState("All");
+  const questions=new Map<string,EvidenceRow>();
+  if(!preview) for(const topic of topics) for(const citation of topic.citations) {
+    const {source}=citation;
+    if(!singleTopic(source)) continue;
+    for(const question of source.questions??[]) {
+      const key=JSON.stringify([source.environment,source.threadId,question.position,question.text]);
+      questions.set(key,{...citation,position:question.position,text:question.text});
+    }
+  }
   const groups=new Map<string,FeatureOutcome[]>();
   const counts=new Map<string,number>();
   for(const item of topics) {
@@ -196,6 +205,14 @@ function OutcomeGroups({confirmPage,topics,browse,products,openProduct,preview,i
         <button key={k} type="button" aria-pressed={filter===k} className="min-h-10 rounded-full px-3 text-xs font-medium aria-pressed:bg-form-soft aria-pressed:text-form-accent"
           onClick={()=>setFilter(k)}>{k} · {counts.get(k)??topics.length}</button>)}
     </div>}
+    {questions.size>0 && filter==="All" && <details className="border-b border-form-line py-2">
+      <summary className="cursor-pointer py-2 font-medium">Open questions · {questions.size}</summary>
+      <p className="text-xs text-form-muted">These questions were open in the cited reports. Check later decisions before acting.</p>
+      {[...questions].map(([key,row])=><div key={key} className="py-2 [overflow-wrap:anywhere]">
+        <p className="text-xs text-form-muted">{singleTopic(row.source)?.feature} · {singleTopic(row.source)?.topic}</p>
+        <p>{row.text}</p><Citation row={row}/>
+      </div>)}
+    </details>}
     <div className="divide-y divide-form-line">
       {Array.from(groups,([key,rows])=>{
         const item=rows[0];

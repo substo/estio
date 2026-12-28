@@ -20,10 +20,10 @@ function SourceImage({ src, title, channel }: { src: string | null; title: strin
   if (src && !failed) return <img src={src} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)} className={`h-full w-full ${channel ? "object-cover" : "object-contain"}`} />;
   return <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-form-tile-blue text-form-muted">{channel ? <Users aria-hidden="true" className="h-7 w-7" /> : <Bookmark aria-hidden="true" className="h-7 w-7" />}<span className="max-w-full truncate px-4 text-xs">{title}</span></div>;
 }
-export function LibraryCard({ record, locationId, monitoring }: { record: LibraryCardRecord; locationId?: string; monitoring?: ReactNode }) {
+export function LibraryCard({ record, locationId, monitoring, picking }: { picking?: boolean; record: LibraryCardRecord; locationId?: string; monitoring?: ReactNode }) {
   const item = libraryPresentation(record);
   const channel = record.kind === "channel";
-  const media = <SourceImage key={item.thumbnail} src={item.thumbnail} title={record.title} channel={channel} />;
+  const media = <SourceImage key={item.thumbnail} src={picking ? null : item.thumbnail} title={record.title} channel={channel} />;
   const mediaClass = channel ? "fm-source-media !h-20 !w-20 shrink-0 rounded-full" : `fm-source-media ${item.portrait ? "aspect-[9/16]" : item.square ? "aspect-square" : "aspect-video"}`;
   return <article className={`fm-source-card ${channel ? "fm-source-card--row" : ""}`}>
     {item.url ? <a href={item.url} target="_blank" rel="noopener noreferrer" aria-label={`Open ${record.title} on ${platformLabels[item.platform]} (new tab)`} className={mediaClass}>
@@ -39,12 +39,12 @@ export function LibraryCard({ record, locationId, monitoring }: { record: Librar
     </div>
   </article>;
 }
-export function LibraryCards({ records, channels = false, locationId, monitoring }: { records: LibraryCardRecord[]; channels?: boolean; locationId?: string; monitoring?: Record<string, ReactNode> }) {
-  if (channels) return <div className="grid gap-4 md:grid-cols-2">{records.map(record => <LibraryCard key={record.id} record={record} locationId={locationId} monitoring={monitoring?.[record.id]} />)}</div>;
+export function LibraryCards({ records, channels = false, locationId, monitoring, picking }: { picking?: boolean; records: LibraryCardRecord[]; channels?: boolean; locationId?: string; monitoring?: Record<string, ReactNode> }) {
+  if (channels) return <div className="grid gap-4 md:grid-cols-2">{records.map(record => <LibraryCard picking={picking} key={record.id} record={record} locationId={locationId} monitoring={monitoring?.[record.id]} />)}</div>;
   const landscape = records.filter(record => !libraryPresentation(record).portrait);
   const portrait = records.filter(record => libraryPresentation(record).portrait);
   return <div className="space-y-8">
-    {landscape.length ? <section aria-label="Videos and posts" className="space-y-3"><div className="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">{landscape.map(record => <LibraryCard key={record.id} record={record} locationId={locationId} />)}</div></section> : null}
-    {portrait.length ? <section aria-label="Short videos and reels" className="space-y-3"><h2 className="fm-h4 text-form-muted">Shorts & reels</h2><div className="grid items-start gap-4 grid-cols-2 sm:grid-cols-3 lg:grid-cols-4">{portrait.map(record => <LibraryCard key={record.id} record={record} locationId={locationId} />)}</div></section> : null}
+    {landscape.length ? <section aria-label="Videos and posts" className="space-y-3"><div className="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">{landscape.map(record => <LibraryCard picking={picking} key={record.id} record={record} locationId={locationId} />)}</div></section> : null}
+    {portrait.length ? <section aria-label="Short videos and reels" className="space-y-3"><h2 className="fm-h4 text-form-muted">Shorts & reels</h2><div className="grid items-start gap-4 grid-cols-2 sm:grid-cols-3 lg:grid-cols-4">{portrait.map(record => <LibraryCard picking={picking} key={record.id} record={record} locationId={locationId} />)}</div></section> : null}
   </div>;
 }

@@ -33,6 +33,12 @@ test("Mac reports command access separately from the owner's preferred workflow"
   await button("Check connection").click();
   await page.getByText("New tasks · Supervised",{exact:true}).waitFor({timeout:5000});
   assert.equal(await page.getByText("New tasks · Full access",{exact:true}).count(),0);
+  await db.$executeRaw`UPDATE "BuildChatRelay" SET "seenAt"=clock_timestamp()-interval '43 seconds'`;
+  await button("Check connection").click();
+  await page.getByText("Connection needs a check",{exact:true}).waitFor({timeout:5000});
+  assert.equal(await page.getByText(/New tasks ·/).count(),0);
+  await db.$executeRaw`UPDATE "BuildChatRelay" SET "seenAt"=clock_timestamp()+interval '1 minute'`;
+  assert.equal((await (await post({action:"list"},"v3")).json()).online,false);
   await db.$executeRaw`UPDATE "BuildChatRelay" SET "seenAt"=clock_timestamp()-interval '46 seconds'`;
   await button("Check connection").click();
   await page.getByText("Mac offline",{exact:true}).waitFor({timeout:5000});

@@ -1,3 +1,4 @@
+import { ownerFeedbackEnabled } from "@/lib/build/owner-filing-access";
 import { guidanceAvailable } from "@/lib/build/review-guidance-runtime";
 import { reviewDocument } from "@/app/(main)/_review/document";
 import type { Metadata } from "next";
@@ -14,5 +15,5 @@ export default async function DearBuildPage({ searchParams }: { searchParams: Pr
   if (!actor) notFound();
   const guidance = await guidanceAvailable(actor) ? {authority:"owner" as const} : undefined;
   const entry = await reviewDocument({ path: "/dearbuild", searchParams: await searchParams });
-  return <BuildWorkspace pageFeatures={pageFeaturesEnabled()} guidance={guidance} atlas={atlasEnabled()} pilotSetup={pilotSetupEnabled()} libraryLinks={libraryLinksEnabled()} productRules={productRulesEnabled()}>{entry}</BuildWorkspace>;
+  return <BuildWorkspace libraryFeedback={ownerFeedbackEnabled()} pageFeatures={pageFeaturesEnabled()} guidance={guidance} atlas={atlasEnabled()} pilotSetup={pilotSetupEnabled()} libraryLinks={libraryLinksEnabled()} productRules={productRulesEnabled()}>{entry}</BuildWorkspace>;
 }

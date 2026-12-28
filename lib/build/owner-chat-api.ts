@@ -134,6 +134,7 @@ export const chatRequest = z.discriminatedUnion("action", [
 export const releaseReadHeader = "x-dearbuild-release-read";
 // Opt in separately. Older dashboards reject unknown summary fields.
 export const analysisStatusHeader = "x-dearbuild-analysis-status";
+export const freshnessHeader = "x-dearbuild-relay-freshness";
 export const activityHeader = "x-dearbuild-chat-activity";
 export const scopeReviewHeader = "x-dearbuild-scope-review";
 export const scopeMessage = "For this task I reviewed the shared and edition rules together. Apply all of them. " +
@@ -275,6 +276,7 @@ const change = z.object({
     (c.reviewedEdit || (!!c.thread && (c.app === "estio" || c.app === "substo"))) &&
     validInclusion(c.inclusion,c.revision,c.at,c.serving)));
 export const chatSnapshot = z.object({
+  relayRemainingMs: z.number().int().min(0).max(45000).optional(),
   newTaskAccess: taskAccess.optional(),
   history: z.object({product:chatProduct.optional(), app:edition.nullable(), index:historyIndex, version:settingsVersion, more:z.boolean()}).strict().optional(),
   page: z.object({ request: browse, more: z.boolean() }).strict().optional(),

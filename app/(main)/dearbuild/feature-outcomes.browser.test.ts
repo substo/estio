@@ -97,7 +97,8 @@ for(const width of [390,1440]) test("Product links Work to the latest cross-thre
           {...base,threadId:project.threadId,title:project.snapshot.title,app:"project",outcomes:project.knowledge.outcomes},
         ]});
         return route.fulfill({json:[
-          base, earlier,
+          {...base,questions:[{position:24,text:"Should receipts include the tax number?"}]},
+          {...earlier,questions:[{position:14,text:"Unrelated edition question"}]},
           {...base,threadId:short.threadId,title:short.snapshot.title,outcomes:[],
             decisions:[{position:1,text:"Use the old format",reason:null}]},
           {...base,threadId:randomUUID(),outcomes:[{...outcome,topic:"Unrelated same title"}]},
@@ -202,6 +203,10 @@ for(const width of [390,1440]) test("Product links Work to the latest cross-thre
   await fits();
   await press("View outcomes in Product");
   await section.getByText(current).waitFor();
+  await section.getByText("Open questions · 1").press("Enter");
+  await section.getByText("Should receipts include the tax number?").waitFor();
+  assert.equal(await section.getByText("Unrelated edition question").count(),0);
+  await section.getByText("Open questions · 1").press("Enter");
   assert.equal(await section.getByText(otherEdition.summary).count(),0);
   assert.equal(await section.getByText(otherEdition.topic).count(),0);
   assert.equal(await section.getByText("Unrelated same title").count(),0);

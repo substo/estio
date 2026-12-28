@@ -40,6 +40,7 @@ export function SavedComments(props: {
   visible?: boolean;
   work?: ContextSession["work"];
   discussTarget?: boolean;
+  feedback?: boolean;
   products?: LookupProduct[];
   historyOnly: true; pinCorrections?: boolean; session: HistorySession; savedPin?: SavedPinCapability; routing?: ProductMemorySession["filedComments"];
   ownerFiling?: ProductMemorySession["filedComments"]; guidance?: GuidanceCapability;
@@ -193,10 +194,10 @@ export function SavedComments(props: {
       setDetail({ eventId, result: { state: "ready", data: null } });
     };
     const pin = props.historyOnly && props.pinCorrections
-      ? <CorrectSavedPin key={"pin-" + eventId} original={note} capability={savedPin} canRequest={session.canRequest} cancelRef={cancelLocate} />
+      ? <CorrectSavedPin feedback={props.feedback} key={"pin-" + eventId} original={note} capability={savedPin} canRequest={session.canRequest} cancelRef={cancelLocate} />
       : savedPin && <LocateSavedComment capability={savedPin} original={note} canRequest={session.canRequest} cancelRef={cancelLocate} />;
     const original = (visible: boolean) => props.historyOnly ? <>
-      <OriginalComment note={note} discuss={props.discussTarget} />
+      <OriginalComment note={note} discuss={props.discussTarget} feedback={props.feedback} />
       {pin}
       {(props.ownerFiling || props.routing) && <HistoryDelivery products={props.products} key={eventId} eventId={eventId} filing={filing}
         draftPlan={props.draftPlan && (offer=>{ close(); props.draftPlan?.(offer,eventId); })}
@@ -223,11 +224,16 @@ export function SavedComments(props: {
     </ReviewNoteGuidance>;
   }
 
+  const leaveFeedback=props.historyOnly && props.feedback && !unavailable &&
+    <a className="inline-block py-2 text-sm font-medium text-form-accent" href="/studio/library?dearbuild=feedback"
+      target="_blank" rel="noopener noreferrer">Leave feedback</a>;
   return <>
+    {!open && leaveFeedback}
     <FormDialog open={open} onOpenChange={next => next ? loadList() : close()} title="Saved comments"
       description="Your saved observations from Studio Library." initialFocus={refresh}
       trigger={<FormButton size="sm" aria-disabled={unavailable}>Saved comments</FormButton>}>
       {open && <>
+        {!detail && leaveFeedback}
         <section hidden={!!detail} aria-label="Recent comments" className="min-w-0 space-y-3">
           <div className="flex flex-wrap gap-2">
             <FormButton ref={refresh} size="sm" aria-disabled={list.state === "invalid"} onClick={() => loadList()}>Refresh comments</FormButton>
@@ -243,7 +249,7 @@ export function SavedComments(props: {
             ? <>
               <p role="status">{unfiled ? "No unfiled comments in Studio Library." : "You have no saved comments for Studio Library."}</p>
               {!unfiled && props.historyOnly && props.discussTarget && <div className="space-y-1">
-                <p className="fm-meta">Saving a comment requires a private Review session on your Mac.</p>
+                {!props.feedback && <p className="fm-meta">Saving a comment requires a private Review session on your Mac.</p>}
                 <p className="text-sm">You can draft a change from this device. Choose a control or area in Estio Library, then describe the change in DearBuild.</p>
                 <LibraryPickerLink />
               </div>}
@@ -293,7 +299,7 @@ export function SavedComments(props: {
   </>;
 }
 
-function OriginalComment({ note, discuss }: { note: NonNullable<ReviewNoteDetail>; discuss?: boolean }) {
+function OriginalComment({ note, discuss, feedback }: { feedback?: boolean; note: NonNullable<ReviewNoteDetail>; discuss?: boolean }) {
   return <>
     <div className="space-y-1">
       <h3 className="font-medium">Original comment</h3>
@@ -306,7 +312,7 @@ function OriginalComment({ note, discuss }: { note: NonNullable<ReviewNoteDetail
     <div className="space-y-2 rounded-lg bg-form-soft p-3 text-sm [overflow-wrap:anywhere]">
       <h3 className="font-medium">At the time of the comment</h3>
       <dl className="space-y-2">
-        <OriginalReviewTarget note={note} discuss={discuss} />
+        <OriginalReviewTarget note={note} discuss={discuss} feedback={feedback} />
         <div><dt className="fm-meta">Recorded</dt><dd><RecordedTime at={note.recordedAt} /></dd></div>
         <div><dt className="fm-meta">Edition and environment</dt><dd>Estio · Production</dd></div>
         <div><dt className="fm-meta">Release revision</dt><dd>{note.release.revision}</dd></div>

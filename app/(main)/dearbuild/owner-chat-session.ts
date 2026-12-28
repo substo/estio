@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { failedReleaseHead, unconfirmedReleaseHead } from "@/lib/build/chat-task";
-import { reopenHeader, settlementDetailHeader, settlementHeader, fullRequestHeader, taskAccessHeader, needsProduct, selectionMessage, scopeReviewHeader, linkedCommitsHeader, releaseGapsHeader, pushPublicationHeader, handoffReviewHeader, inclusionHeader, reviewedEditHeader, analysisStatusHeader, activityHeader, relatedWorkHeader, releaseReadHeader, chatRunWindow, chatSnapshot, chooseProductHeader, chooseProductConflict, scopeBeforePlanning, existingTask, taskWording, type ExistingTask, type ChatRequest, type ChatSnapshot } from "@/lib/build/owner-chat-api";
+import { reopenHeader, settlementDetailHeader, settlementHeader, fullRequestHeader, taskAccessHeader, needsProduct, selectionMessage, scopeReviewHeader, linkedCommitsHeader, releaseGapsHeader, pushPublicationHeader, handoffReviewHeader, inclusionHeader, reviewedEditHeader, analysisStatusHeader, freshnessHeader, activityHeader, relatedWorkHeader, releaseReadHeader, chatRunWindow, chatSnapshot, chooseProductHeader, chooseProductConflict, scopeBeforePlanning, existingTask, taskWording, type ExistingTask, type ChatRequest, type ChatSnapshot } from "@/lib/build/owner-chat-api";
 import { useCommittedCallback } from "./use-committed-callback";
 import { useBuildRequests } from "./access-boundary";
 
@@ -73,12 +73,13 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
   const unsaved = useRef<Send | null>(null);
 
   const request = useCallback(async (input: ChatRequest, signal: AbortSignal, activityCheck = false) => {
+    const started = performance.now();
     const deadline = new AbortController();
     const timeout = window.setTimeout(() => deadline.abort(), requestTimeout);
     try {
       const response = await fetch("/api/build/owner-chat", {
         method: "POST", cache: "no-store", mode: "same-origin", redirect: "error",
-        headers: { "content-type": "application/json", [releaseReadHeader]:"v3", [chooseProductHeader]:"v1", [taskAccessHeader]:"v1", [settlementHeader]:"v1", [settlementDetailHeader]:"v1", [reopenHeader]:"v1", [fullRequestHeader]:"v1", [scopeReviewHeader]:"v1", [inclusionHeader]:"v1", [pushPublicationHeader]:"v1", [handoffReviewHeader]:"v1", [reviewedEditHeader]:"v1", [releaseGapsHeader]:"v1", [linkedCommitsHeader]:"v1", [relatedWorkHeader]:"v2", [analysisStatusHeader]:"v1", [activityHeader]:activityCheck ? "check-v1" : "v1" },
+        headers: { "content-type": "application/json", [releaseReadHeader]:"v3", [chooseProductHeader]:"v1", [taskAccessHeader]:"v1", [settlementHeader]:"v1", [settlementDetailHeader]:"v1", [reopenHeader]:"v1", [fullRequestHeader]:"v1", [scopeReviewHeader]:"v1", [inclusionHeader]:"v1", [pushPublicationHeader]:"v1", [handoffReviewHeader]:"v1", [reviewedEditHeader]:"v1", [releaseGapsHeader]:"v1", [linkedCommitsHeader]:"v1", [relatedWorkHeader]:"v2", [analysisStatusHeader]:"v1", [freshnessHeader]:"v1", [activityHeader]:activityCheck ? "check-v1" : "v1" },
         body: JSON.stringify(input),
         signal: AbortSignal.any([signal, deadline.signal]),
       });
@@ -100,6 +101,8 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
       }
       if (response.status !== 200) throw new ChatStatus(response.status);
       const data = chatSnapshot.parse(await response.json());
+      if(data.relayRemainingMs!==undefined)
+        data.relayRemainingMs=Math.max(0, data.relayRemainingMs - Math.ceil(performance.now()-started));
       signal.throwIfAborted();
       deadline.signal.throwIfAborted();
       if (isDenied()) throw new Error("DearBuild access denied");
@@ -220,6 +223,19 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
     };
   }, [resume]);
 
+  // The Mac can disappear while an idle tab stays visible. Expire the
+  // reported capabilities in place without polling or discarding history.
+  useEffect(()=>{
+    if(!snapshot?.online) return;
+    const expire=()=>setSnapshot(current=>current!==snapshot ? current : {
+      ...current,online:false,relayRemainingMs:0,newTaskAccess:undefined,directOnly:undefined,relayIssue:undefined,
+      models:[],routes:current.routes ? [] : undefined,
+    });
+    const timer=window.setTimeout(expire,snapshot.relayRemainingMs ?? 45000);
+    window.addEventListener("offline",expire);
+    return ()=>{window.clearTimeout(timer);window.removeEventListener("offline",expire);};
+  },[snapshot]);
+
   // Reopening Home does not start a detail watch. Follow the saved turn
   // through a missed heartbeat until the server resolves or expires it.
   // A list check must not block a tap, replace settings or repeat a send.
@@ -228,7 +244,8 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
     const active = snapshot.relayIssue === "analysis" || snapshot.busy || snapshot.threads.some(t => t.pending === "active");
     const delayed = snapshot.threads.some(t => t.pending === "delayed" ||
       (t.task?.state === "running" && !t.task.awaitingPublication));
-    const checkRelay = !snapshot.online && snapshot.thread?.turns.at(-1)?.status === "answered";
+    // A locally expired display must not start a second publication poll.
+    const checkRelay = !snapshot.online && snapshot.relayRemainingMs!==0 && snapshot.thread?.turns.at(-1)?.status === "answered";
     if (!active && !delayed && !checkRelay) return;
     const interval = active || checkRelay ? 12_000 : 30_000;
     const controller = new AbortController();

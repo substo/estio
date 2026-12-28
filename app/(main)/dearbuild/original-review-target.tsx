@@ -1,3 +1,4 @@
+import { feedbackArea } from "@/lib/build/library-feedback-api";
 import { isPlacementKey, type LibraryPinPlacement } from "@/lib/build/library-pin-resolution";
 import type { ReviewNoteDetail } from "@/lib/build/review-history-api";
 
@@ -15,11 +16,12 @@ export function targetName(kind: "element" | "region" | "page", placementKey?: s
 
 // Open a fresh dashboard with a fixed navigation hint. Never carry the
 // comment, filing, event ID, coordinates or an existing draft across tabs.
-export function OriginalReviewTarget({ note, discuss }: { note: NonNullable<ReviewNoteDetail>; discuss?: boolean }) {
+export function OriginalReviewTarget({ note, discuss, feedback }: { feedback?: boolean; note: NonNullable<ReviewNoteDetail>; discuss?: boolean }) {
   const { selection } = note;
   const placementKey = selection.kind === "element" ? selection.placement.key : undefined;
   const viewport = selection.kind === "element" ? selection.placement.viewportClass : selection.viewportClass;
   const key = selection.kind === "page" ? "studio.library" : placementKey;
+  const locateKey=selection.kind==="region" ? feedbackArea(selection) : key;
   return <div>
     <dt className="fm-meta">Studio Library target</dt>
     <dd>
@@ -27,6 +29,8 @@ export function OriginalReviewTarget({ note, discuss }: { note: NonNullable<Revi
       {note.selectionSource === "reviewer-reported" && <>
         {" · "}<span className="font-medium">Reviewer-reported</span>
         <p className="fm-meta">This selection comes from the reviewer.</p>
+        {feedback && locateKey && <div><a className="font-medium text-form-accent underline" target="_blank" rel="noopener noreferrer"
+          href={"/studio/library?dearbuild=feedback#locate-" + locateKey}>Locate in Library</a></div>}
         {discuss && <div className="mt-2 space-y-1">
           {key ? <a className="font-medium text-form-accent underline" target="_blank" rel="noopener noreferrer"
             href={"/dearbuild#plan-" + key}>Open original target in Ask AI</a>

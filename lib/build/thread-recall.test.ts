@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
 import {threadKnowledge} from "./thread-knowledge";
 import {matchingTasks,publishedTask,featureOutcomes,knowledgeBrief,priorFindings,forAgent,recall,recallContext,recallSources,
-  reportedFeature,missingCorrections,outcomeIdentity} from "./thread-recall";
+  reportedFeature,missingCorrections,outcomeIdentity,singleTopic} from "./thread-recall";
 
 const sample={
   threadId:randomUUID(),environment:randomUUID(),app:"estio",title:"Registration",
@@ -377,4 +377,42 @@ test("an exact choice suggests only one confirmed feature and never resolves unc
   assert.equal(match([{...source,outcomes:[item,{...item,binding:{...binding,id:"other"}}]}]),undefined);
   const key=outcomeIdentity(recallSources.parse([source])[0].outcomes![0],{app:"estio"})!.key;
   assert.equal(match([{...source,pendingTopics:[key]}]),undefined);
+});
+
+test("positions from another environment or a contradictory source clock cannot resolve a conflict",()=>{
+  const later={...change,threadId:old.threadId,outcomes:[{...change.outcomes[0],position:10}]};
+  for(const other of [{...later,environment:randomUUID(),messageDates:[]},
+    {...later,messageDates:[{position:10,at:"2025-01-01T10:00:00Z"}]}]) {
+    const records=recallSources.parse([old,other]);
+    assert.equal(featureOutcomes(records,"estio","CSV")[0].status,"uncertain");
+    assert.match(knowledgeBrief(records,"estio","CSV","",null,4300),/uncertain/);
+  }
+});
+
+test("access email history keeps Clerk invitations separate in either import order",()=>{
+  const service={...entry,area:"Platform",feature:"Email & notifications",topic:"Access emails",pages:[]};
+  const prior={...old,title:"Original provider",outcomes:[{...service,value:"Resend",
+    summary:"Resend sends app-managed access emails."}]};
+  const current={...change,title:"Provider change",outcomes:[{...service,value:"Amazon SES",replaces:["Resend"],
+    summary:"Amazon SES sends app-managed access emails. Clerk sends invitations separately."}]};
+  for(const rows of [[prior,current],[current,prior]]) {
+    const data=recallSources.parse(rows);
+    for(const query of ["Amazon SES","Resend"]) {
+      const topics=featureOutcomes(data,"estio",query);
+      assert.deepEqual(topics.map(t=>t.paragraphs),[[current.outcomes[0].summary]]);
+      const prompt=knowledgeBrief(data,"estio",query,"",null,4300);
+      assert.ok(prompt.includes(current.outcomes[0].summary));
+      assert.doesNotMatch(prompt,/Resend/);
+      assert.equal(knowledgeBrief(data,"substo",query,"",null,4300),"");
+    }
+    assert.deepEqual(featureOutcomes(data,"estio","zznomatchingproviderzz"),[]);
+  }
+});
+
+test("questions stay with one unambiguous subject and edition",()=>{
+  const subject=(row:unknown)=>singleTopic(recallSources.element.parse(row));
+  assert.ok(subject(old));
+  assert.equal(subject({...old,outcomes:[entry,{...entry,topic:"Another subject"}]}),undefined);
+  assert.equal(subject({...old,app:"project"}),undefined);
+  assert.equal(subject({...old,app:"project",outcomes:[{...entry,edition:"unknown"}]}),undefined);
 });

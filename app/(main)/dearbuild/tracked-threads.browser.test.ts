@@ -234,13 +234,15 @@ test("track outside work, verify receipt, save a blocker and draft a separate Re
   await phone.getByRole("button").filter({hasText:"Review navigation"}).click();
   await phone.getByText(/This older summary has no feature outcomes yet/).waitFor();
   await phone.getByText("DearBuild context · Run 4 · Context returned").waitFor();
-  await desktop.getByRole("button",{name:"Check T3 status"}).click();
+  await desktop.getByRole("button",{name:"Analyze again"}).click();
   await desktop.getByText("Checking with the Mac…").waitFor();
   const emptyWindow=await inspect();
+  assert.equal(emptyWindow.analyze,undefined);
   assert.deepEqual(await relay({...receipt,...emptyWindow,snapshot:{
     ...receipt.snapshot,context:{run:4,partial:false}
   }}),{ok:true});
   await desktop.getByText("DearBuild context · Run 4 · Context returned").waitFor({timeout:7500});
+  assert.equal(await inspect(true),null,"Analyze again skips an unchanged run");
   // A refresh must hide stale evidence without making the owner expand the
   // same run again every time the live status check finishes.
   assert.ok(await desktop.getByText("Estio · Context returned",{exact:true}).isVisible(),

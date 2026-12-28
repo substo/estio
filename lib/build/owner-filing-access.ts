@@ -3,6 +3,12 @@ import type { Prisma } from "@prisma/client";
 import { associationPath, guidancePath, sharePath, type OwnerPostPath } from "../auth/host-routing-policy";
 import { adminProject, BuildForbidden, ownerMode, validBuildCredential, type BuildAdmin } from "./project-access";
 
+// Reading history alone never permits new observations.
+export function ownerFeedbackEnabled() {
+  return ownerMode() === "lookup" && process.env.DEARBUILD_OWNER_HISTORY_ENABLED === "1" &&
+    process.env.DEARBUILD_REVIEW_ENVIRONMENT === "production" && process.env.DEARBUILD_OWNER_FEEDBACK_ENABLED === "1";
+}
+
 // Independent of new capture. The owner can still correct an existing filing
 // while Review is closed. No ordinary Build command inherits these exceptions.
 export function ownerFilingEnabled() {

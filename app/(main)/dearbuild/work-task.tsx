@@ -23,10 +23,32 @@ function outcome(turn: Thread["turns"][number], w: Workflow) {
   return {plan:"Proposed", implement:"Reported complete", verify:"Passed", push:"Pushed", ship:"Requested"}[w.stage];
 }
 
+type TaskStatus = ChatSnapshot["threads"][number]["task"];
+
+export function taskOverview(turns: Thread["turns"], task?: TaskStatus) {
+  const turn = turns.at(-1);
+  const w = turn?.workflow;
+  if (!turn || !w) return;
+  // Approvals, checks and release commands also create non-automatic turns.
+  const conversation = turns.filter((t,i)=>i===0 || !t.workflow ||
+    (t.workflow.stage==="plan" && !t.workflow.automatic));
+  const result = w.cancelled || w.interrupt==="stopped" ? (w.cancelled ? "Cancelled" : "Stopped by you")
+    : turn.status==="uncertain" ? "T3 did not confirm delivery. Do not resend this request."
+    : turn.status==="blocked" ? "This step stopped before delivery."
+    : turn.status==="answered" && w.result ? w.result.question ??
+      (w.result.ok ? outcome(turn,w)+" · "+w.result.what : "This step failed. "+w.result.what+"\n"+w.result.why)
+    : outcome(turn,w);
+  const next = task?.state==="done" ? task.label
+    : turn.status==="uncertain" ? "Check delivery in the chat before taking further action."
+    : task?.state==="running" ? task.label
+    : task ? task.label+" · Open the chat to continue." : "Open the chat to check the latest status.";
+  return {conversation, result, next, stage:labels[w.stage]};
+}
+
 // Mount only for the open task. Never advance a workflow or replace an unsent chat draft.
 export function WorkTask({id, app}: {id:string; app:"estio"|"substo"}) {
   const read = useContext(WorkTaskReader);
-  const [detail, setDetail] = useState<Thread | null>();
+  const [detail, setDetail] = useState<(Thread & {task?:TaskStatus}) | null>();
   const [attempt, retry] = useState(0);
   useEffect(() => {
     if (!read) return;
@@ -36,7 +58,7 @@ export function WorkTask({id, app}: {id:string; app:"estio"|"substo"}) {
       if (signal.aborted) return;
       const summary=threads.find(t=>t.id===id);
       setDetail(thread?.id===id && summary?.app===app && thread.turns.some(t=>t.workflow)
-        ? thread : null);
+        ? {...thread,task:summary.task} : null);
     },()=>{ if (!signal.aborted) setDetail(null); });
     return ()=>controller.abort();
   },[read,id,app,attempt]);
@@ -57,6 +79,9 @@ export function WorkTask({id, app}: {id:string; app:"estio"|"substo"}) {
   if (!detail) return <section>{header}</section>;
 
   const {turns,publication} = detail;
+  const overview = taskOverview(turns,detail.task);
+  if (!overview) return <section>{header}</section>;
+  const followUps = overview.conversation.length-1;
   const implementation = steps.findLast(s=>s.w.stage==="implement" && s.turn.status==="answered" && s.w.result?.ok);
   const pushed = completedPush(turns);
   const checks = steps.filter(s=>s.w.stage==="verify");
@@ -66,15 +91,30 @@ export function WorkTask({id, app}: {id:string; app:"estio"|"substo"}) {
   return <section aria-label="Task history" className="space-y-3">
     {header}
     <div className="space-y-2 rounded-xl bg-form-soft p-3">
-      <h3 className="font-semibold">{implementation ? "Last reported change" : "Original request"}</h3>
-      <p className="whitespace-pre-wrap">{implementation?.w.result?.what ?? turns[0].question}</p>
+      <h3 className="font-semibold">Goal</h3>
+      <p className="whitespace-pre-wrap">{turns[0].question}</p>
+      <p>Stage · {overview.stage} · {followUps} {followUps===1?"follow-up":"follow-ups"}</p>
+      <h3 className="font-semibold">Current result</h3>
+      <p className="whitespace-pre-wrap">{overview.result}</p>
+      {implementation && implementation.w!==last && <details>
+        <summary className="cursor-pointer">Last reported change</summary>
+        <p className="whitespace-pre-wrap">{implementation.w.result?.what}</p>
+      </details>}
+      <p><strong>Next step</strong> · {overview.next}</p>
       {publication ? <p>Published in <code>{publication.revision.slice(0,12)}</code> · {publication.included==="yes"
         ? "In the current release" : publication.included==="no" ? "Outside the current release" : "Current release unconfirmed"}</p>
         : pushed ? <p>Pushed <code>{pushed.head.slice(0,12)}</code> · Publication unconfirmed</p>
         : last.stage==="ship" && <p>Publication unconfirmed</p>}
-      {implementation && <details><summary className="cursor-pointer">Original request</summary>
-        <p className="whitespace-pre-wrap">{turns[0].question}</p></details>}
     </div>
+    <details>
+      <summary className="cursor-pointer font-semibold">Conversation</summary>
+      <ol className="divide-y divide-form-line">
+        {overview.conversation.map(turn=><li key={turn.id} className="space-y-2 py-2 whitespace-pre-wrap">
+          <p><strong>You</strong> · {turn.question}</p>
+          {turn.answer && <p><strong>DearBuild</strong> · {turn.answer}</p>}
+        </li>)}
+      </ol>
+    </details>
     <h3 className="font-semibold">Task history · {steps.length} {steps.length===1?"step":"steps"}</h3>
     {checks.length>1 && <p className="text-form-muted">{checks.length} verification attempts
       {currentCheck && " · Latest "+outcome(latest.turn,latest.w).toLowerCase()}</p>}

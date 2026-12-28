@@ -415,7 +415,8 @@ test("Plan approval, same-thread execution, verification, release gate and autom
   assert.equal(await combo("Verification").inputValue(),"sol-high");
   await button("Load saved defaults").click();
   assert.equal(await combo("Verification").inputValue(),"sol-medium");
-  await combo("Maximum implementation steps per plan").selectOption("6");
+  assert.equal(await combo("Maximum implementation steps per plan").count(),0);
+  await button("Use automatic planning limit").click();
   await save.click();
   await saved.waitFor();
   await button("Home").click();

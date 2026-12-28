@@ -13,7 +13,8 @@ function label(target: PinRow["target"]) {
   return target ? targetName("element", target) : "Original selection";
 }
 
-export function CorrectSavedPin({original, capability, canRequest, cancelRef}: {
+export function CorrectSavedPin({original, capability, canRequest, cancelRef, feedback}: {
+  feedback?: boolean;
   original: NonNullable<ReviewNoteDetail>;
   capability?: SavedPinCapability;
   canRequest: () => boolean;
@@ -103,6 +104,10 @@ export function CorrectSavedPin({original, capability, canRequest, cancelRef}: {
     {retry && <FormButton size="sm" disabled={!!pending} onClick={() => run(retry)}>Retry same correction</FormButton>}
     {history && !stale && <>
       <p>Last checked · {label(target)}{target && " · Owner-selected center"}</p>
+      {feedback && target && !pending && !retry && <a className="inline-block py-2 text-form-accent underline"
+        href={"/studio/library?dearbuild=feedback#locate-"+target} target="_blank" rel="noopener noreferrer">
+        Locate corrected control in Library
+      </a>}
       {capability && pending !== "placement" && <LocateSavedComment capability={capability} correction={correction}
         original={original} canRequest={canRequest} cancelRef={cancelRef} />}
       <label className="block">Reattach to a Library control

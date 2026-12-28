@@ -12,7 +12,7 @@ import { LibrarySearchResults } from "./library-search";
 import { LibraryToolbar } from "./library-toolbar";
 import { isSearching, readSearchRequest, type SearchRequest, type SearchResult } from "@/lib/studio/library-search-policy";
 
-export function LibraryBrowse({ children, locationId, records, view, platform, page, hasNext, showArchived = false, search, results, trendsAvailable = false, monitoring, monitoringError }: {
+export function LibraryBrowse({ children, picking, locationId, records, view, platform, page, hasNext, showArchived = false, search, results, trendsAvailable = false, monitoring, monitoringError }: {
   locationId: string; records: LibraryCardRecord[]; view: "sources" | "channels"; platform: string; page: number; hasNext: boolean;
   showArchived?: boolean; search?: SearchRequest; results?: SearchResult[];
   /** The server kill switch allows Trends for this Location: show the Trends tab. */
@@ -20,6 +20,7 @@ export function LibraryBrowse({ children, locationId, records, view, platform, p
   monitoring?: Record<string, ReactNode>;
   monitoringError?: string;
   children?: ReactNode;
+  picking?: boolean;
 }) {
   const searching = Boolean(search && isSearching(search));
   const filteredEmpty = Boolean(platform || page > 0);
@@ -33,8 +34,8 @@ export function LibraryBrowse({ children, locationId, records, view, platform, p
     {searching && search ? <LibrarySearchResults request={search} results={results ?? []} locationId={locationId} view={view} platform={platform} /> : <>
     <LibraryViewTabs active={view} trendsAvailable={trendsAvailable} platform={platform} showArchived={showArchived} />
     {monitoringError ? <p role="alert" className="fm-meta">{monitoringError}</p> : null}
-    <LibraryAutoEnrich key={`${locationId}:${view}:${platform}:${page}`} locationId={locationId} records={records} />
-    {records.length ? <LibraryCards records={records} channels={view === "channels"} locationId={locationId} monitoring={monitoring} /> : <EmptyState
+    {!picking && <LibraryAutoEnrich key={`${locationId}:${view}:${platform}:${page}`} locationId={locationId} records={records} />}
+    {records.length ? <LibraryCards picking={picking} records={records} channels={view === "channels"} locationId={locationId} monitoring={monitoring} /> : <EmptyState
       title={filteredEmpty ? "No sources in this view" : view === "channels" ? "Start your channel watchlist" : "Start your research collection"}
       action={<LibraryAddDialog locationId={locationId} empty libraryPlacement="studio.library.add-source-empty" />}>
       {filteredEmpty ? "Try another platform or view, or add a source." : "Save a video, post or channel to keep your inspiration together."}

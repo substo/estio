@@ -25,6 +25,7 @@ const projectedOutcome=outcomeSchema.extend({binding,
 
 // Keep private task notes, checkout details and full messages out of Product.
 export const recallSources = z.array(threadBrief.omit({open:true}).extend({
+  questions:threadBrief.shape.open.optional(),
   outcomes:z.array(projectedOutcome).max(8).optional(),
   title:z.string().min(1).max(320).regex(/^[^\x00-\x1f\x7f]+$/),
   app:z.enum(["project","estio","substo"]),
@@ -214,9 +215,22 @@ export function outcomeIdentity(item:Label,source:Pick<Source,"app">) {
 }
 
 function newer(a:Match,b:Match) {
-  if(a.source.threadId===b.source.threadId) return a.position>b.position;
+  if(a.source.environment===b.source.environment && a.source.threadId===b.source.threadId) {
+    // Conflicting source clocks do not establish a correction. Positions
+    // are comparable only within one environment and one conversation.
+    return a.position>b.position && (!a.messageAt || !b.messageAt || Date.parse(a.messageAt)>Date.parse(b.messageAt));
+  }
   return !!a.messageAt && !!b.messageAt && Date.parse(a.messageAt)>Date.parse(b.messageAt);
 }
+// Open questions belong to a thread. Do not assign them to all of its
+// features or project them from a mixed-scope conversation.
+export function singleTopic(source: Source) {
+  if (source.app==="project" && source.outcomes?.some(item=>item.edition!=="both")) return;
+  const subjects=source.outcomes?.map(item=>outcomeIdentity(item,source));
+  const first=subjects?.[0];
+  return first && first.app===source.app && subjects?.every(subject=>subject?.key===first.key) ? first : undefined;
+}
+
 function report(source:Source,position:number,text:string): Match {
   return {source,position,text,kind:"progress",score:0,
     messageAt:source.messageDates?.find(date=>date.position===position)?.at};

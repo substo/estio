@@ -14,7 +14,7 @@ import { getStudioAccess } from "../studio/access";
 import { requestParams } from "./http";
 import { reviewPageActor, reviewProject, reviewRequestActor } from "./owner-review-access";
 import { readOwnerRequest, readOwnerRequestBytes } from "./owner-request";
-import { BuildForbidden, ownerMode, projectIdOf, type BuildAdmin } from "./project-access";
+import { adminProject, BuildForbidden, ownerMode, projectIdOf, type BuildAdmin } from "./project-access";
 import {
   captureCorrelation, currentPublication, documentCommitment, documentGrantProof, launchProof, openingDigest, openingPublication,
   samePublication, type ReadInitialDocument, type ReadServingPublication,
@@ -117,8 +117,27 @@ async function studioContext(actor: BuildAdmin, locationId: string) {
 // rows, including a member's actual Studio access path (no fallback on removal).
 async function authorityRows(tx: Prisma.TransactionClient, binding: Omit<Binding, "request" | "sessionId">,
   phase: "host" | "before" | "lock", accessMode: "read" | "write" = "write") {
+  const projectId = projectIdOf(reviewProject(binding.actor, phase === "host" ? "read" : accessMode));
+  return libraryRows(tx, projectId, binding, phase);
+}
+
+// Share the Studio and membership checks only. An ordinary owner observation
+// cannot create a Review authority, use the listener login or issue a ticket.
+export async function ownerLibraryRows(tx: Prisma.TransactionClient, actor: BuildAdmin, locationId: string, lock: boolean) {
+  requireReview(ownerMode() === "lookup");
+  const projectId = projectIdOf(adminProject(actor, "read"));
+  const studio = await studioContext(actor, locationId);
+  const phase = lock ? "lock" : "before";
+  await checkOperator(tx, actor, phase);
+  const rows = await libraryRows(tx, projectId, { actor, locationId, target: pilot, ...studio }, phase);
+  if (lock) await tx.$queryRaw`SELECT studio.platform_require_active_profile(
+    ${pilot.edition}, ${actor.clerkUserId})::text`;
+  return rows;
+}
+
+async function libraryRows(tx: Prisma.TransactionClient, projectId: string,
+  binding: Omit<Binding, "request" | "sessionId">, phase: "host" | "before" | "lock") {
   const { actor, target, locationId, access, role } = binding;
-  const projectId = projectIdOf(reviewProject(actor, phase === "host" ? "read" : accessMode));
   const lock = phase === "lock";
   const member = access === "member";
   requireReview(member || (access === "platform" && role === "ADMIN"));

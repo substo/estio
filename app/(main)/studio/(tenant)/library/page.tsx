@@ -55,9 +55,22 @@ export default async function StudioLibraryPage({ params, searchParams }: {
     const { LibraryPlanPicker } = await import("../../_components/library-plan-picker");
     draftPicker = <LibraryPlanPicker locationName={result.access.locationName} />;
   }
-  return <LibraryBrowse locationId={locationId} records={result.records} view={view} platform={platform} page={result.page} hasNext={result.hasNext} showArchived={showArchived} search={search} results={results ?? undefined}
+  let feedback = null;
+  if (!entry && result.access.app === "estio" && view === "sources" &&
+      (!Object.keys(query).length || (query.dearbuild === "feedback" && Object.keys(query).length === 1))) {
+    const { feedbackPage } = await import("@/lib/build/library-feedback");
+    const page = await feedbackPage(result.access.userId, locationId);
+    if (query.dearbuild === "feedback") {
+      if (!page) notFound();
+      const { LibraryPlanPicker } = await import("../../_components/library-plan-picker");
+      feedback = <LibraryPlanPicker key={page} locationName={result.access.locationName} feedback={page} />;
+    } else if (page) {
+      feedback = <a className="inline-block py-1 text-sm text-form-accent" href="/studio/library?dearbuild=feedback">Leave feedback</a>;
+    }
+  }
+  return <LibraryBrowse picking={!!draftPicker || query.dearbuild === "feedback"} locationId={locationId} records={result.records} view={view} platform={platform} page={result.page} hasNext={result.hasNext} showArchived={showArchived} search={search} results={results ?? undefined}
     monitoring={channelControls} monitoringError={monitoring && !monitoring.ok && monitoring.error.status === 503 ? monitoring.error.message : undefined}
     trendsAvailable={trendsAvailable}>
-    {entry}{draftPicker}
+    {entry}{draftPicker}{feedback}
   </LibraryBrowse>;
 }

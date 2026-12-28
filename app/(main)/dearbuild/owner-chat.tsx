@@ -643,16 +643,18 @@ export function OwnerChat({ libraryWork, libraryProduct, selectDraftProduct, fin
     });
   }
 
+  const staleRelay = !online && session.snapshot?.relayRemainingMs===0;
   const status = session.availability === "checking" ? "Checking connection…"
     : session.availability === "disabled" ? "Pilot setup required"
     : session.availability === "error" ? "Connection status unavailable"
     : !online && session.watching ? "Waiting for an answer…"
-    : analyzing ? "Analyzing a thread" : occupied ? "Mac busy" : online ? "Mac online" : "Mac offline";
+    : analyzing ? "Analyzing a thread" : occupied ? "Mac busy" : online ? "Mac online" : staleRelay ? "Connection needs a check" : "Mac offline";
   const guidance = session.availability === "checking" ? "Checking whether Ask AI is ready."
     : session.availability === "disabled" ? "Ask AI needs pilot setup. See Settings."
     : !online && session.watching ? "Waiting for the current answer."
     : session.availability === "error" ? "Couldn’t check the Mac connection. Your draft is still here."
     : analyzing ? "DearBuild is analyzing a thread. Your draft will stay here."
+    : staleRelay ? "Select Check connection to refresh the Mac status. Your draft is still here."
     : !online ? "The Mac relay is offline. Check again when your Mac is ready."
     : occupied ? "The Mac is working on another step. You can keep writing here."
     : !task && !models.length && choices.length ? "Ask only is unavailable. Choose Review plan or Autonomous."
@@ -1031,7 +1033,7 @@ export function OwnerChat({ libraryWork, libraryProduct, selectDraftProduct, fin
     <div className="grid gap-3 md:grid-cols-2">
       <div className="fm-panel content-start">
         <h3 className="flex items-center gap-2 font-semibold"><Radio className="size-4 shrink-0" aria-hidden="true" /> T3 Code connection</h3>
-        <p className="text-sm text-form-muted">Ask AI uses its own Mac relay. You can use it without pairing Studio on either site.</p>
+        <p className="text-sm text-form-muted">Ask AI uses its own Mac relay. Studio Companion handles Studio work. The project reader supplies context to T3.</p>
         <p role="status" className="flex items-center gap-2 text-sm text-form-body">
           <span className={`size-2 shrink-0 rounded-full ${online ? "bg-form-added" : "bg-form-muted"}`} aria-hidden="true" />{status}
         </p>
@@ -1040,7 +1042,7 @@ export function OwnerChat({ libraryWork, libraryProduct, selectDraftProduct, fin
         </p>}
         <p className="text-sm text-form-muted">{session.availability === "disabled"
           ? "To launch Ask AI, enable pilot owner chat, set the allowed models, and start the chat relay on the pilot Mac. Then check the connection."
-          : upgrade ? upgrade : !online ? "Check the connection to see the latest Mac permissions."
+          : upgrade ? upgrade : staleRelay ? "Select Check connection to refresh access. Saved work remains available." : !online ? "Wake the Mac and open T3 Code. Select Check connection to refresh access. Saved work remains available."
           : !choices.length ? "Ask AI uses the Mac for read-only planning."
           : newTaskAccess === "full-access" ? "The Mac allows commands outside the checkout, even during planning. Your plan and release choices still apply."
           : newTaskAccess === "approval-required" ? "T3 can ask you to approve commands on the Mac."
@@ -1073,15 +1075,12 @@ export function OwnerChat({ libraryWork, libraryProduct, selectDraftProduct, fin
         }}><ModeOptions /></select>
       </label>
       {defaultMode === "auto" && <p>Starting an autonomous task authorizes edits, local commits and verification. Push stays off unless selected for that task.</p>}
-      <h3 className="font-semibold">Reasoning preferences</h3>
-      <p className="text-sm text-form-muted">Changes apply to new tasks in this tab. Save the preferences to use them when revising a plan. The planner chooses steps and models. It can assign subagents when T3 supports them.</p>
-      <label className="fm-label">Maximum implementation steps per plan
-        <select className="fm-field" value={maxSteps} onChange={event => {
-          setMaxSteps(Number(event.target.value));
-        }}>
-          {[1,2,3,4,5,6].map(n=><option key={n} value={n}>{n}</option>)}
-        </select>
-      </label>
+      <h3 className="font-semibold">Model usage</h3>
+      <p className="text-sm text-form-muted">The planner chooses steps and models by difficulty. T3 can delegate work when available. Model calls use your subscription allowance.</p>
+      {maxSteps < 6 && <div className="flex flex-wrap items-center gap-2 text-sm">
+        <span>Your saved planning limit still applies.</span>
+        <FormButton type="button" size="sm" onClick={()=>setMaxSteps(6)}>Use automatic planning limit</FormButton>
+      </div>}
       <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1"
         checked={independent} onChange={event => {
           setIndependent(event.target.checked);

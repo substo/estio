@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { webFixture } from "@/lib/build/serving-review-evidence.test.fixture";
 import { reviewFixture, origin } from "@/lib/build/review-authority.test.fixture";
-import { chooseProductHeader, reopenHeader, settlementDetailHeader, fullRequestHeader, taskAccessHeader, type TaskAccess, scopeReviewHeader, linkedCommitsHeader, releaseGapsHeader, pushPublicationHeader, handoffReviewHeader, inclusionHeader, reviewedEditHeader, analysisStatusHeader, activityHeader, relatedWorkHeader, releaseReadHeader } from "@/lib/build/owner-chat-api";
+import { chooseProductHeader, reopenHeader, settlementDetailHeader, fullRequestHeader, taskAccessHeader, type TaskAccess, scopeReviewHeader, linkedCommitsHeader, releaseGapsHeader, pushPublicationHeader, handoffReviewHeader, inclusionHeader, reviewedEditHeader, analysisStatusHeader, freshnessHeader, activityHeader, relatedWorkHeader, releaseReadHeader } from "@/lib/build/owner-chat-api";
 import { playbookSourcesHeader } from "@/lib/build/owner-panels-api";
 import { defaults, routeIds, routes as taskRoutes } from "@/lib/build/chat-task";
 import {taskRecallHeader} from "@/lib/build/thread-recall";
@@ -12,14 +12,14 @@ import { open } from "./offline-browser";
 
 export async function taskWorkspace(t: TestContext, bin: string) {
   const web = await webFixture(t);
-  const { request, sql, db, blocked, url } = await reviewFixture(t, bin);
+  const { request, sql, db, blocked, url, select, session: identity, admin } = await reviewFixture(t, bin);
   sql("-c", `INSERT INTO "BuildProjectMember" VALUES ('estio-pilot','private-admin','OWNER')`);
   process.env.DEARBUILD_OWNER_PILOT_SETUP_ENABLED = "1";
   const harness = await taskHarness(t, {request, sql});
   const {prepare} = harness;
   const { digest, decisions } = await (await prepare({ action: "preview" })).json();
   assert.equal((await prepare({ action: "confirm-features", digest })).status, 200);
-  return {...harness, blocked, web, sql, db, url, digest, decisions};
+  return {...harness, request, select, identity, admin, blocked, web, sql, db, url, digest, decisions};
 }
 
 export async function taskHarness(t: TestContext, {request, sql}:Pick<Awaited<ReturnType<typeof reviewFixture>>,"request"|"sql">,
@@ -68,16 +68,17 @@ export async function taskHarness(t: TestContext, {request, sql}:Pick<Awaited<Re
     ["POST /api/build/product-memory",(await import("../../api/build/product-memory/route")).POST],
     ["POST /api/build/owner-chat", chat.POST], ["POST /api/build/pilot-setup", setup.POST],
   ]);
-  if (filing) routes.set("POST /api/build/review-note-association",(await import("../../api/build/review-note-association/route")).POST);
+  routes.set("POST /api/build/review-note-association",(await import("../../api/build/review-note-association/route")).POST);
   const attempts = { answers: 0, settings: 0 };
-  const session=(width:number, dropRule=false)=>open(t, {
-    width, ownerDashboard: true, search: "?pilot-setup-fixture"+(process.env.DEARBUILD_OWNER_PAGE_FEATURES_ENABLED==="1"?"&page-features-fixture":"")+(process.env.DEARBUILD_OWNER_PRODUCT_RULES_ENABLED==="1" ? "&rules-fixture" : ""), network: async route => {
+  const session=(width:number, dropRule=false, hasTouch=false)=>open(t, {
+    width, hasTouch, ownerDashboard: true, search: "?pilot-setup-fixture"+(process.env.DEARBUILD_OWNER_FEEDBACK_ENABLED==="1"?"&feedback-fixture":"")+(process.env.DEARBUILD_OWNER_PAGE_FEATURES_ENABLED==="1"?"&page-features-fixture":"")+(process.env.DEARBUILD_OWNER_PRODUCT_RULES_ENABLED==="1" ? "&rules-fixture" : ""), network: async route => {
       const incoming = route.request(), url = new URL(incoming.url());
       const handler = routes.get(incoming.method() + " " + url.pathname);
       assert.ok(handler, url.pathname);
       const response = await handler(request({ url: origin + url.pathname + url.search, method: incoming.method(),
         headers:{...headers,[taskRecallHeader]:incoming.headers()[taskRecallHeader] ?? null, [importCheckHeader]:incoming.headers()[importCheckHeader] ?? null, [playbookSourcesHeader]:incoming.headers()[playbookSourcesHeader] ?? null,
           "x-dearbuild-routing":incoming.headers()["x-dearbuild-routing"] ?? null,
+          [freshnessHeader]:incoming.headers()[freshnessHeader] ?? null,
           [fullRequestHeader]:incoming.headers()[fullRequestHeader] ?? null,
           "x-dearbuild-thread-settlement":incoming.headers()["x-dearbuild-thread-settlement"] ?? null,
           [reopenHeader]:incoming.headers()[reopenHeader] ?? null,

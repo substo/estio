@@ -12,7 +12,7 @@ export function outcomeView(item:TrackedThread, outcome:ExtractedOutcome, editio
   return edition && edition!==app ? app : "here";
 }
 
-export function ThreadKnowledge({item,busy,retry,newer,settled,findKnowledge,edition}:{edition?:Edition;findKnowledge?:(text:string,threadId:string,edition?:Edition)=>void;item:TrackedThread;busy:boolean;retry:()=>void;newer:boolean;settled:boolean}){
+export function ThreadKnowledge({item,busy,retry,newer,settled,findKnowledge,edition,recheck}:{recheck:()=>void;edition?:Edition;findKnowledge?:(text:string,threadId:string,edition?:Edition)=>void;item:TrackedThread;busy:boolean;retry:()=>void;newer:boolean;settled:boolean}){
   const {knowledge:k,snapshot:s}=item;
   const live=s && (s.pending || s.waiting || s.background || s.status!=="completed");
   const stale=!!k && (!s || k.runs!==s.runs || newer || Date.parse(s.updated)<Date.parse(k.updated));
@@ -27,8 +27,14 @@ export function ThreadKnowledge({item,busy,retry,newer,settled,findKnowledge,edi
       <span>{processing?"Analyzing on your Mac…":failed?"Analysis unavailable. Your previous notes are safe.":
         !s?"Waiting for T3 status":live?"Analysis updates after the run finishes.":!k||stale?"Waiting for automatic analysis":
         "Analyzed "+new Date(k.analyzed).toLocaleString()}</span>
+      {s && !live && !!s.runs && !processing && !item.requested && !failed && k && <div>
+        <button type="button" className="min-h-10 font-medium text-form-accent disabled:opacity-50" disabled={busy}
+          onClick={recheck}>Analyze again</button>
+        <p className="text-xs">Check this thread for a new run. Unchanged runs use no model allowance. An eligible new run uses one Sol analysis.</p>
+      </div>}
       {failed && s && !live && <button className="font-medium text-form-accent disabled:opacity-50" disabled={busy}
         onClick={retry}>Retry analysis</button>}
+      {failed && s && !live && <p className="text-xs">Retry uses model allowance for this thread only.</p>}
     </div>
     {k && <>
       {k.outcomes?.length===0 && !live && !stale && !item.requested && !item.analysis &&

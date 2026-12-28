@@ -65,7 +65,7 @@ export async function prepareWorkspace(standalone?: { contents: string; launch: 
       createRoot(document.querySelector("#root")).render(location.pathname.endsWith("/design")
         ? <Design recorded={null} /> : location.search === "?locate-fixture" ? <LocateSavedCommentFixture />
         : location.search === "?routing-fixture" ? <RoutingClarificationFixture />
-        : <Workspace pageFeatures={new URLSearchParams(location.search).has("page-features-fixture")} atlas={new URLSearchParams(location.search).has("atlas-fixture")} libraryLinks={new URLSearchParams(location.search).has("links-fixture")} pilotSetup={new URLSearchParams(location.search).has("pilot-setup-fixture")} productRules={new URLSearchParams(location.search).has("rules-fixture")} guidance={location.search === "?guidance-fixture" ? { authority: "owner" } : undefined}>
+        : <Workspace libraryFeedback={new URLSearchParams(location.search).has("feedback-fixture")} pageFeatures={new URLSearchParams(location.search).has("page-features-fixture")} atlas={new URLSearchParams(location.search).has("atlas-fixture")} libraryLinks={new URLSearchParams(location.search).has("links-fixture")} pilotSetup={new URLSearchParams(location.search).has("pilot-setup-fixture")} productRules={new URLSearchParams(location.search).has("rules-fixture")} guidance={location.search === "?guidance-fixture" ? { authority: "owner" } : undefined}>
             {new URLSearchParams(location.search).has("review-fixture") && <ReviewFixture />}
           </Workspace>);
     ` },
@@ -79,6 +79,10 @@ export async function prepareWorkspace(standalone?: { contents: string; launch: 
       setup(plugin) {
         // Standalone Studio forms have no Next server action compiler.
         if (standalone) {
+          plugin.onResolve({filter:/^\.\/library-item-menu$/}, ({path})=>({path,namespace:"item-actions"}));
+          plugin.onLoad({filter:/.*/,namespace:"item-actions"},()=>({
+            contents:'export function LibraryItemActions(){ return null; }',
+          }));
           plugin.onResolve({filter:/^\.\/video-destination-actions$/}, ({path})=>({path,namespace:"unused-action"}));
           plugin.onLoad({filter:/.*/,namespace:"unused-action"},()=>({
             contents:'export function findVideoDestinations(){ throw Error("Unexpected Knowledge request"); }',
@@ -104,14 +108,14 @@ export async function prepareWorkspace(standalone?: { contents: string; launch: 
 
 export async function open(t: TestContext, {
   width = 1440, design = false, hash = "", locate = false, guidance = false, search = "",
-  network, ownerDashboard = false,
+  network, ownerDashboard = false, hasTouch = false,
 }: {
   width?: number; design?: boolean; hash?: string; locate?: boolean; guidance?: boolean; search?: string;
   network?: (route: Route) => Promise<void>;
-  ownerDashboard?: boolean;
+  ownerDashboard?: boolean; hasTouch?: boolean;
 } = {}) {
   const { browser, js, css } = await (scripted ??= prepareWorkspace());
-  const context = await browser.newContext({ viewport: { width, height: 844 }, isMobile: width === 390, serviceWorkers: "block" });
+  const context = await browser.newContext({ hasTouch, viewport: { width, height: 844 }, isMobile: width === 390, serviceWorkers: "block" });
   const errors: string[] = [];
   t.after(async () => {
     await context.close();

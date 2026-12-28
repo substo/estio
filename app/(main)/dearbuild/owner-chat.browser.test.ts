@@ -339,6 +339,10 @@ test("a missing receipt triggers reads and an explicit retry keeps its request I
   assert.equal(await question.inputValue(), firstQuestion);
   await page.clock.fastForward(95_000);
   assert.equal(count(), 5);
+  assert.ok(await button("Send question").isDisabled());
+  await button("Check connection").press("Enter");
+  await (await next("list")).send(snapshot());
+  assert.equal(await question.inputValue(),firstQuestion);
   await button("Send question").and(page.locator(":enabled")).press("Enter");
   const retry = await next("send");
   assert.deepEqual(retry.input, sent.input);
@@ -476,6 +480,11 @@ test("Work checks a task changed on another device without waiting for T3 or rep
   await read.send({...old,thread:{id:task.id,turns}});
   const history=page.getByRole("region",{name:"Task history"});
   await history.getByText(/Owner review · Started in Autonomous/).waitFor();
+  await history.getByText("Stage · Verify · 0 follow-ups").waitFor();
+  await history.getByText("Passed · Mobile layout").waitFor();
+  await history.getByText("Last reported change").press("Enter");
+  await history.getByText("Conversation",{exact:true}).press("Enter");
+  await history.getByText("DearBuild · Report",{exact:true}).waitFor();
   await history.getByText("2 verification attempts · Latest passed",{exact:true}).waitFor();
   await history.getByText("Verify · Failed").click();
   await history.getByText(/Check 1/).waitFor();
@@ -490,6 +499,7 @@ test("Work checks a task changed on another device without waiting for T3 or rep
   const revised:Turn={...turns[2],id:crypto.randomUUID(),workflow:{...turns[2].workflow!,stage:"plan",revising:true}};
   await pendingHistory.send({...old,thread:{id:task.id,turns:[...turns,revised]}});
   await history.getByText("2 verification attempts",{exact:true}).waitFor();
+  await history.getByText(/1 follow-up$/).waitFor();
   assert.equal(await history.getByText(/Latest passed/).count(),0);
   assert.ok(await refreshHistory.evaluate(el=>el===document.activeElement));
   await refreshHistory.press("Enter");
@@ -511,6 +521,11 @@ test("Work checks a task changed on another device without waiting for T3 or rep
     publication:{head,revision:"b".repeat(40),included:"no",at:timestamp}}});
   await history.getByText(/Outside the current release/).waitFor();
   await history.getByText(/Owner review · Started in Autonomous/).waitFor();
+  await history.getByText("Stage · Request deployment · 0 follow-ups").waitFor();
+  await history.getByText("Requested · Mobile layout").waitFor();
+  await history.getByText("Last reported change").press("Enter");
+  await history.getByText("Conversation",{exact:true}).press("Enter");
+  await history.getByText("DearBuild · Report",{exact:true}).waitFor();
   await history.getByText("2 verification attempts · Latest passed",{exact:true}).waitFor();
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await button("Refresh task history").click();

@@ -159,6 +159,7 @@ function ExternalTask({findKnowledge,item,read,busy,draftBusy,prepare,app,newer,
       </> : <p>Use Check T3 status to look for a context read.</p>}
     </details>}
     <ThreadKnowledge edition={app} findKnowledge={findKnowledge} item={item} newer={newer} settled={settled} busy={busy||!!checking||!!editing}
+      recheck={()=>void read({kind:"refresh",threadId,revision})}
       retry={()=>void read({kind:"analyze",threadId,revision})}/>
     {s && <>
       <h3 className="pt-4 font-semibold">Task status</h3>

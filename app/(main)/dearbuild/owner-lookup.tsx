@@ -60,7 +60,7 @@ function lookupQuery(text: string): ProductLinkQuery | undefined {
   if (productLinkQuery.safeParse(query).success) return query;
 }
 
-export function OwnerLookupView({ initial, pageFeatures, atlas, libraryLinks, pilotSetup, productRules, review, guidance }: { initial: OwnerLookup; pageFeatures?: boolean; atlas?: boolean; libraryLinks?: boolean; productRules?: boolean; pilotSetup?: boolean; review?: ReactNode; guidance?: GuidanceCapability }) {
+export function OwnerLookupView({ initial, libraryFeedback, pageFeatures, atlas, libraryLinks, pilotSetup, productRules, review, guidance }: { initial: OwnerLookup; libraryFeedback?: boolean; pageFeatures?: boolean; atlas?: boolean; libraryLinks?: boolean; productRules?: boolean; pilotSetup?: boolean; review?: ReactNode; guidance?: GuidanceCapability }) {
   const { filedComments, productMemory, readWorkspace, readProductLink, invalidateWorkspace, isDenied, routing } = useBuildRequests();
   const routeComment = useRouteComment();
   const { capability, connect } = usePilotPins({ productMemory, isDenied });
@@ -318,7 +318,7 @@ export function OwnerLookupView({ initial, pageFeatures, atlas, libraryLinks, pi
   function filedControl(ideasOnly = false) {
     if (view !== "product" || !catalog.savedComments || selectionEdition !== "estio" ||
         product?.kind !== "feature" || product.primaryArea !== "Studio") return null;
-    return <FiledComments node={{ id: product.id, revision: product.revision, spec: product }} app="estio"
+    return <FiledComments feedback={libraryFeedback} node={{ id: product.id, revision: product.revision, spec: product }} app="estio"
       ideasOnly={ideasOnly} discussTarget={!!chatAccess?.snapshot.routes} navigation={filedNavigation} delivery={!!catalog.commentRouting}
       session={{ disabled: false, filedComments, canRequest: () => !isDenied(), request: productMemory,
         refreshProduct: refresh, targetIsCurrent }} />;
@@ -400,7 +400,7 @@ export function OwnerLookupView({ initial, pageFeatures, atlas, libraryLinks, pi
                 <ArchitectureView key={app ?? "all"} app={app} products={products}/>
               </div>,
               source: rule => <PlaybookSource rule={rule} products={products} refresh={refresh} />,
-              history: !!catalog.savedComments, filing: !!catalog.savedComments && !!catalog.commentFiling,
+              feedback: !!libraryFeedback && !!catalog.savedComments, history: !!catalog.savedComments, filing: !!catalog.savedComments && !!catalog.commentFiling,
               delivery: !!catalog.savedComments && !!catalog.commentRouting, review: !!catalog.savedComments && !!review,
               guidance: !!catalog.savedComments && !!catalog.commentFiling && guidance?.authority === "owner",
               comparison: !!catalog.publicationComparison, productRules: !!ruleRecorded, pageFeatures: !!pageFeatures,
@@ -437,7 +437,7 @@ export function OwnerLookupView({ initial, pageFeatures, atlas, libraryLinks, pi
           {catalog.savedComments && mapReady && review &&
             <LocateHost.Provider value={connect}><div hidden={app === "substo"}>{review}</div></LocateHost.Provider>}
           {catalog.savedComments && mapReady && app !== "substo" &&
-            <SavedComments historyOnly products={products} visible={mapVisible} discussTarget={!!chatAccess?.snapshot.routes}
+            <SavedComments historyOnly feedback={libraryFeedback} products={products} visible={mapVisible} discussTarget={!!chatAccess?.snapshot.routes}
               work={catalog.commentFiling && chatAccess?.snapshot.routes ? {
                 access: chatAccess, products,
                 findPlan: catalog.conditionalRouting && catalog.commentRouting

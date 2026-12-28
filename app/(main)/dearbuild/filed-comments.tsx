@@ -35,7 +35,8 @@ function RecordedTime({ at }: { at: string }) {
   return <time dateTime={at}>{dateTime.format(new Date(at))}</time>;
 }
 
-export function FiledComments({ node, app, session, navigation, delivery = true, ideasOnly = false, discussTarget }: {
+export function FiledComments({ node, app, session, navigation, delivery = true, ideasOnly = false, discussTarget, feedback }: {
+  feedback?: boolean;
   ideasOnly?: boolean;
   discussTarget?: boolean;
   node: SubjectNode;
@@ -259,14 +260,14 @@ export function FiledComments({ node, app, session, navigation, delivery = true,
             setRead({ version, view: { kind: "list", listing: view.listing } });
           }}>Back to {label}</FormButton>
           {view.kind === "checking" ? <p role="status">Checking the filing and original comment…</p>
-            : <CommentDetail {...view.comment} discuss={discussTarget} />}
+            : <CommentDetail {...view.comment} discuss={discussTarget} feedback={feedback} />}
         </section>}
       </div>}
     </FormDialog>
   </div>;
 }
 
-function CommentDetail({ reference, note, routing, discuss }: OpenComment & { discuss?: boolean }) {
+function CommentDetail({ reference, note, routing, discuss, feedback }: OpenComment & { feedback?: boolean; discuss?: boolean }) {
   const comparison = routing?.current?.target?.comparison;
   const filingLabel = reference.relation === "historical" || comparison !== "matched"
     ? reviewLabel(reference) : "Saved comparison matches this check";
@@ -282,7 +283,7 @@ function CommentDetail({ reference, note, routing, discuss }: OpenComment & { di
       <p className={prose}>{note.goal}</p>
     </div>}
     {note.selectionSource === "reviewer-reported" && <dl className="rounded-lg bg-form-soft p-2 text-sm">
-      <OriginalReviewTarget note={note} discuss={discuss} />
+      <OriginalReviewTarget note={note} discuss={discuss} feedback={feedback} />
     </dl>}
     {routing && <details className="rounded-lg bg-form-soft p-2">
       <summary className="cursor-pointer">Delivery evidence</summary>

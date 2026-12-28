@@ -22,7 +22,7 @@ const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", tim
 type PilotTools = {
   inventory?: ReactNode;
   source?: (rule: PlaybookRule) => ReactNode;
-  history: boolean; filing: boolean; delivery: boolean; review: boolean; guidance: boolean; comparison: boolean; productRules?: boolean; pageFeatures?: boolean;
+  feedback?: boolean; history: boolean; filing: boolean; delivery: boolean; review: boolean; guidance: boolean; comparison: boolean; productRules?: boolean; pageFeatures?: boolean;
 };
 type ReviewDifference = (hint: LibraryDifference) => void;
 type PanelProps = PanelRequest & { pipeline?:{rows:WorkRow[];toolbar:ReactNode;leave?:()=>void}; tools?: PilotTools; reviewDifference?: ReviewDifference };
@@ -403,13 +403,15 @@ function Settings({ data, tools }: { data: Extract<OwnerPanel, { view: "settings
     </Tile>
     <Tile title="Estio Library tools" icon={ClipboardCheck}>
       <dl className="divide-y divide-form-line text-sm">
+        <Field name="Leave feedback">{tools?.feedback ? "Available" : "Off"}</Field>
         <Field name="Saved comments">{tools?.history ? "Available" : "Off"}</Field>
         <Field name="Review and locate">{tools?.review ? "Available" : "Off"}</Field>
         <Field name="File a comment">{tools?.filing ? "Available" : "Off"}</Field>
         <Field name="Check delivery">{tools?.delivery ? "Read only" : "Off"}</Field>
         <Field name="Propose and review guidance">{tools?.guidance ? "Available" : "Off"}</Field>
       </dl>
-      <p className="mt-3 text-xs text-form-muted">Saved comments and Review use separate permissions. Saving a new comment requires a private Review session on your Mac.</p>
+      <p className="mt-3 text-xs text-form-muted">{tools?.feedback ? "Use Leave feedback in Estio Library. You can save private comments while the Mac is offline." :
+          "Saved comments and Review use separate permissions. Saving a new comment requires a private Review session on your Mac."}</p>
     </Tile>
     <details className={disclosure+" md:col-span-2"}>
       <summary className={summary}>
