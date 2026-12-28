@@ -19,7 +19,7 @@ import { supervisedReview } from "../../scripts/build/review-supervisor";
 import { verifyGuidance } from "./signed-guidance.fixture";
 import { verifySession } from "./session.fixture";
 import { setup } from "./database.fixture";
-import { startReported } from "./reported.fixture";
+import { startReported, verifyClosedOnly } from "./reported.fixture";
 import { connectBrowser } from "./tunnel.fixture";
 import type { Slot } from "./runtime.fixture";
 
@@ -307,6 +307,8 @@ test("signed browser Review through stock Next", async (t) => {
       .trim(),
     "f",
   );
+  if (process.env.REVIEW_SESSION_SIGNED === "1")
+    await t.test("check-only mode rejects other signers and all open receipts", t => verifyClosedOnly(t, runtime));
   for (const slot of [3001, 3002] as const)
     await t.test("listener " + slot, async (t) => {
       if (process.env.REVIEW_SESSION_SIGNED === "1") {

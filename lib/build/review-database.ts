@@ -1,6 +1,6 @@
 import "server-only";
 import { PrismaClient } from "@prisma/client";
-import { reportedReviewMode, reviewEnabled } from "../auth/dearbuild-review-http";
+import { closedReviewCheckOnly, reportedReviewMode, reviewEnabled } from "../auth/dearbuild-review-http";
 import { databaseUrl } from "../database-url";
 import db from "../db";
 
@@ -11,10 +11,24 @@ let pool: { source: string; password: string; client: PrismaClient } | undefined
 // Never change the application-wide datasource or borrow the operator login.
 export function reviewDatabase() {
   const mode = reportedReviewMode();
-  if (mode === "legacy" && !pool) return db;
+  if (mode === "legacy" && !pool && process.env.DEARBUILD_REVIEW_CHECK_ONLY === undefined) return db;
+  if (mode !== "reported" || !reviewEnabled()) throw Error("Review database unavailable");
+  return privatePool();
+}
+
+// Never expose the database client to a check-only caller.
+export async function checkReviewAdmissionClosed() {
+  if (!closedReviewCheckOnly() && !reviewEnabled()) return false;
+  const client = privatePool();
+  const [row] = await client.$queryRaw<{ ready: boolean; closed: boolean }[]>`
+    SELECT review_access.ready() AS ready, review_admission.sample(true) IS NULL AS closed`;
+  return row?.ready === true && row.closed === true;
+}
+
+function privatePool() {
   const source = process.env.DATABASE_URL;
   const password = process.env.DEARBUILD_REVIEW_DB_PASSWORD;
-  if (mode !== "reported" || !reviewEnabled() || !source || !password ||
+  if (!source || !password ||
       !/^[0-9a-f]{64}$/.test(password) || password === process.env.DEARBUILD_REPORTED_LAUNCH_KEY ||
       password === process.env.DEARBUILD_ASSOCIATION_REVIEW_KEY)
     throw Error("Review database unavailable");

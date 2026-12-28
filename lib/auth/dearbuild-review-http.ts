@@ -17,9 +17,20 @@ const maxLaunches = 8;
 const maxCookieBytes = 8192;
 const newCookieBytes = "; ".length + cookiePrefix.length + 32 + "=g.".length + 64;
 
+// Only the signed loopback probe can use this configuration. No browser
+// history, launch key or capture grant is needed to verify closure.
+export function closedReviewCheckOnly() {
+  return process.env.DEARBUILD_REVIEW_CHECK_ONLY === "1" &&
+    process.env.DEARBUILD_OWNER_LOOKUP_ONLY === "1" &&
+    process.env.DEARBUILD_REVIEW_ENVIRONMENT === "production" && reportedReviewMode() === "reported" &&
+    !process.env.DEARBUILD_REVIEW_ENABLED && !process.env.DEARBUILD_OWNER_REPORTED_ENABLED &&
+    !process.env.DEARBUILD_OWNER_HISTORY_ENABLED && !process.env.DEARBUILD_REPORTED_LAUNCH_KEY;
+}
+
 // A separate, explicit grant for the original owner's reported flow. It
 // cannot enable ordinary Review, Product memory writes or operator commands.
 export function ownerReviewEnabled() {
+  if (process.env.DEARBUILD_REVIEW_CHECK_ONLY !== undefined) return false;
   return process.env.DEARBUILD_OWNER_LOOKUP_ONLY === "1" &&
     process.env.DEARBUILD_OWNER_REPORTED_ENABLED === "1" &&
     process.env.DEARBUILD_OWNER_HISTORY_ENABLED === "1" &&
@@ -28,6 +39,7 @@ export function ownerReviewEnabled() {
 }
 
 export function reviewEnabled() {
+  if (process.env.DEARBUILD_REVIEW_CHECK_ONLY !== undefined) return false;
   if (ownerReviewEnabled()) return true;
   const trial = process.env.DEARBUILD_OWNER_LOOKUP_ONLY;
   return (trial === undefined || trial === "0") &&

@@ -2,11 +2,11 @@ import "server-only";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { KeyObject } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { ownerReviewEnabled } from "../auth/dearbuild-review-http";
+import { closedReviewCheckOnly, ownerReviewEnabled } from "../auth/dearbuild-review-http";
 import { checkHeader, checkReceipt, recentCheck, verifyCheck, type WebPort } from "../auth/review-check";
 import { readLocalReleaseEvidence } from "./release-evidence";
 import type { Publication } from "./release-publication";
-import { reviewDatabase } from "./review-database";
+import { checkReviewAdmissionClosed, reviewDatabase } from "./review-database";
 import { readReviewPublication } from "./review-publication-admission";
 
 type Pending = { challenge: string; closed: boolean; valid: (p: Publication) => boolean; used: boolean };
@@ -25,7 +25,7 @@ export function checkObserver(key: KeyObject, loaded: (p: Publication, port: Web
       const { socket, rawHeaders } = req;
       const port = socket.localPort;
       if (res.req !== req || socket.localAddress !== "127.0.0.1" || socket.remoteAddress !== "127.0.0.1" ||
-          (port !== 3001 && port !== 3002) || rawHeaders.length !== 8 || !ownerReviewEnabled()) return;
+          (port !== 3001 && port !== 3002) || rawHeaders.length !== 8) return;
       const fields = new Map<string, string>();
       for (let i=0; i<rawHeaders.length; i+=2) fields.set(rawHeaders[i].toLowerCase(), rawHeaders[i+1]);
       if (fields.get("host") !== "estio.co" || fields.get("connection") !== "close" ||
@@ -33,6 +33,7 @@ export function checkObserver(key: KeyObject, loaded: (p: Publication, port: Web
       const now = Date.now();
       const token = fields.get(checkHeader)!;
       const closed = token.startsWith("closed.");
+      if (!ownerReviewEnabled() && !(closed && closedReviewCheckOnly())) return;
       const challenge = verifyCheck(key, port, closed ? token.slice(7) : token, now, closed);
       if (!challenge) return;
       for (const [id, expires] of seen) if (now > expires) seen.delete(id);
@@ -52,8 +53,6 @@ export async function reviewCheckReceipt(buildId: string | null) {
   if (!check || check.used || !buildId) return;
   check.used = true;
   try {
-    const [row] = await reviewDatabase().$queryRaw<{ ready: boolean }[]>`SELECT review_access.ready() AS ready`;
-    if (row?.ready !== true) return;
     const serving = async () => {
       const evidence = await readLocalReleaseEvidence();
       return evidence.status === "local-match" ? evidence.current : null;
@@ -61,15 +60,15 @@ export async function reviewCheckReceipt(buildId: string | null) {
     if (check.closed) {
       // Only a successful query can report a closed gate. A missing grant,
       // connection failure or stale artifact cannot produce a receipt.
-      const [row] = await reviewDatabase().$queryRaw<{ closed: boolean }[]>`
-        SELECT review_admission.sample(true) IS NULL AS closed`;
-      if (row?.closed !== true) return;
+      if (!await checkReviewAdmissionClosed()) return;
       const current = await serving();
       if (current && current.buildId === buildId && check.valid(current) &&
-          ownerReviewEnabled() && recentCheck(check.challenge, Date.now()))
+          (ownerReviewEnabled() || closedReviewCheckOnly()) && recentCheck(check.challenge, Date.now()))
         return checkReceipt(check.challenge, "closed", current);
       return;
     }
+    const [row] = await reviewDatabase().$queryRaw<{ ready: boolean }[]>`SELECT review_access.ready() AS ready`;
+    if (row?.ready !== true) return;
     const gate = await readReviewPublication(serving);
     if (gate && gate.serving.buildId === buildId && check.valid(gate.serving) &&
         ownerReviewEnabled() && recentCheck(check.challenge, Date.now()))

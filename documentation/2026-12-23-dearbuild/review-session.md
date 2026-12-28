@@ -27,6 +27,20 @@ Send one lease token and a newline to standard input. Read the readiness line on
 
 The supervisor checks the release before starting the child. It binds the socket before it drops privileges. The child starts with no supplementary groups, an empty environment and no operator input. The first challenge must confirm the same slot and generation as the initial observation. Each later challenge checks the lease and route again.
 
+## Prepare a closed check without enabling Library tools
+
+Use the canonical release workflow for any change to web configuration. Set `DEARBUILD_REVIEW_CHECK_ONLY=1`, `DEARBUILD_OWNER_LOOKUP_ONLY=1`, `DEARBUILD_REVIEW_ENVIRONMENT=production` and `DEARBUILD_REPORTED_SELECTION_ENABLED=1`. Supply the ingress public key (base64url SPKI) and the dedicated reader password through the existing private release configuration. Keep all private signing material outside the release. Omit the Review, owner reporting and history switches and the launch key. Remove the check-only setting entirely before any separately approved session release. Even a value of zero blocks capture.
+
+This mode checks a signed loopback request to the version handler. It does not install the browser request observer. The reader needs schema usage and direct execution of `review_access.ready()`, `review_access.lock_authority(text,text,text,boolean)` and `review_admission.sample(boolean)`. The readiness function verifies both access grants. The non-login function owner needs no authority table grants for this check. The operator needs only the close operation. Withhold opening, claiming, comment and ticket permissions.
+
+### Installation on 28 December 2026
+
+The Mac uses a pinned host and separate tunnel and approval identities. The SSH service accepts only local forwarding to the private port for the tunnel account. The server keeps a private copy of the exact-host certificate and key in the root-only material directory. Check expiry, the issuer chain and the key match before an authorized session. Caddy renewal does not refresh the copy. The existing copy expires on 20 March 2027.
+
+The admission schema, its tables and functions now belong to `estio_admission_owner`, a dedicated non-login role. The original owner login remains unchanged. The new operator can close admission. It cannot open it. No reader permission permits saving a comment. A restore must recheck ownership, permissions and closure before any use. Never replay a gate or reuse a receipt.
+
+The initial production probe on `7d37c0841` confirmed database closure before and after the check. The web process lacked the signed check configuration and returned no receipt. Require a new successful web probe after releasing the check-only configuration.
+
 ## Verify the web process with admission closed
 
 Use the private operator under an independently authorized lease. Keep the entry stop in place. The command needs the same private input and output pipes as a session.
@@ -67,7 +81,7 @@ The [approval verifier](../../scripts/review-approval.py) accepts one signed dec
 
 ### Installation boundary
 
-Keep this operation separate from deployment. The [27 December installation check](../2026-12-26-dearbuild/completion-review.md#inactive-library-installation--27-december-2026) covers the inactive files only. Key enrollment remains pending.
+Keep this operation separate from deployment. The [27 December installation check](../2026-12-26-dearbuild/completion-review.md#inactive-library-installation--27-december-2026) covers the inactive files only. See the [closed installation](#installation-on-28-december-2026) for the later enrollment.
 
 #### First installation with access disabled
 

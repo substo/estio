@@ -4,7 +4,7 @@ import { channel } from "node:diagnostics_channel";
 import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { reportedReviewMode, reviewEnabled } from "../auth/dearbuild-review-http";
+import { closedReviewCheckOnly, reportedReviewMode, reviewEnabled } from "../auth/dearbuild-review-http";
 import { observeReviewIngress } from "../auth/review-ingress";
 import { digest, publicVerifier, verifyWire, wireHeader, type Wire } from "../auth/review-wire";
 import { observeReviewListener } from "./serving-review-evidence";
@@ -24,7 +24,8 @@ const local = globals[symbol] ??= new AsyncLocalStorage<Incoming | null>();
 // Pin the application's own loaded revision and build, including on an idle
 // slot that has not yet been published. The gate checks publication later.
 export function installReportedIngress() {
-  if (process.env.PROCESS_ROLE !== "web" || !reviewEnabled() || reportedReviewMode() !== "reported") return;
+  const checkOnly = closedReviewCheckOnly();
+  if (process.env.PROCESS_ROLE !== "web" || (!checkOnly && !reviewEnabled()) || reportedReviewMode() !== "reported") return;
   try {
     const key = process.env.DEARBUILD_REVIEW_INGRESS_PUBLIC_KEY!;
     const verify = publicVerifier(key);
@@ -37,11 +38,11 @@ export function installReportedIngress() {
       process.env.DEARBUILD_REVIEW_INGRESS_PUBLIC_KEY === key && port === String(active) &&
       revision === routed.revision && build === routed.buildId && matchesSourceFile(source, routed);
     const check = checkObserver(verify, loaded);
-    const observe = reportedObserver(verify, ({routed}, active) => loaded(routed, active));
+    const observe = checkOnly ? null : reportedObserver(verify, ({routed}, active) => loaded(routed, active));
     channel("http.server.request.start").subscribe(message => {
       const {request,response} = message as {request: IncomingMessage; response: ServerResponse};
       check(request,response);
-      observe(request,response);
+      observe?.(request,response);
     });
   } catch { /* Missing deployment evidence leaves Review unavailable. */ }
 }
