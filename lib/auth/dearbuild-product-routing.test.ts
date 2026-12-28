@@ -7,6 +7,7 @@ import { NextRequest } from "next/server";
 
 const origin = "https://estio.co";
 const root = "/api/build";
+const feedbackPath = `${root}/library-feedback`;
 const contextPath = `${root}/context`;
 const existingPaths = [root, `${root}/worker`, `${root}/external`];
 const productRoutes = [
@@ -37,7 +38,7 @@ test("the DearBuild API filesystem routes all have middleware coverage", () => {
     .filter(file => routeFile.test(file))
     .map(file => file.replace(routeFile, ""));
   // Review, filing and guidance have separate exact POST-only middleware fixtures.
-  assert.deepEqual(routes.sort(), [...existingPaths, contextPath, ...productRoutes.map(route => route.path),
+  assert.deepEqual(routes.sort(), [...existingPaths, contextPath, feedbackPath, ...productRoutes.map(route => route.path),
     `${root}/pilot-setup`, `${root}/owner-panels`, `${root}/owner-chat`, `${root}/chat-relay`, `${root}/review`, `${root}/review-note-association`, `${root}/review-guidance-share`, `${root}/review-guidance`].sort());
 });
 
@@ -47,6 +48,7 @@ test("DearBuild Product API middleware and handler boundaries", async t => {
     NEXT_PUBLIC_CLERK_DOMAIN: "",
     ESTIO_APP_HOSTS: "estio-app.example",
     SUBSTO_APP_HOSTS: "substo.com",
+    DEARBUILD_OWNER_FEEDBACK_ENABLED: undefined,
     DEARBUILD_OWNER_MEMORY_ENABLED: undefined,
     DEARBUILD_OWNER_IDENTITY_ENABLED: undefined,
     DEARBUILD_OWNER_PILOT_SETUP_ENABLED: undefined,
@@ -204,6 +206,32 @@ test("DearBuild Product API middleware and handler boundaries", async t => {
         }
       }
       assert.equal(findUnique.mock.callCount(), before);
+    } finally {
+      accountState = "active";
+      session.userId = null;
+    }
+  });
+
+  await t.test("owner feedback uses the exact Estio path, checks account approval and defaults off", async () => {
+    for (const host of ["substo.com", "customer.example", "estio.co.example"])
+      await checkBlocked(request(feedbackPath, host, "POST", {"x-forwarded-host":"estio.co"}));
+    for (const suffix of ["/", "/child", "%2F", ".js"]) await checkBlocked(request(feedbackPath + suffix));
+    session.userId = "fixture-account";
+    try {
+      accountState = "revoked";
+      const denied = request(feedbackPath);
+      assert.equal((await middleware(denied, undefined))?.status,403);
+      assert.equal(denied.bodyUsed,false);
+      accountState = "active";
+      const req = request(feedbackPath, "estio.co", "POST", {
+        "x-forwarded-host":"estio.co", "x-forwarded-proto":"https", "x-forwarded-port":"443",
+      });
+      await checkPass(req);
+      const { POST } = await import("../../app/api/build/library-feedback/route");
+      const result = await POST(req);
+      assert.equal(result.status,403);
+      assert.equal(result.headers.get("cache-control"),"private, no-store");
+      assert.equal(req.bodyUsed,false);
     } finally {
       accountState = "active";
       session.userId = null;
