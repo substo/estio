@@ -12,7 +12,7 @@ export function outcomeView(item:TrackedThread, outcome:ExtractedOutcome, editio
   return edition && edition!==app ? app : "here";
 }
 
-export function ThreadKnowledge({item,busy,retry,newer,findKnowledge,edition}:{edition?:Edition;findKnowledge?:(text:string,threadId:string,edition?:Edition)=>void;item:TrackedThread;busy:boolean;retry:()=>void;newer:boolean}){
+export function ThreadKnowledge({item,busy,retry,newer,settled,findKnowledge,edition}:{edition?:Edition;findKnowledge?:(text:string,threadId:string,edition?:Edition)=>void;item:TrackedThread;busy:boolean;retry:()=>void;newer:boolean;settled:boolean}){
   const {knowledge:k,snapshot:s}=item;
   const live=s && (s.pending || s.waiting || s.background || s.status!=="completed");
   const stale=!!k && (!s || k.runs!==s.runs || newer || Date.parse(s.updated)<Date.parse(k.updated));
@@ -32,7 +32,10 @@ export function ThreadKnowledge({item,busy,retry,newer,findKnowledge,edition}:{e
     </div>
     {k && <>
       {k.outcomes?.length===0 && !live && !stale && !item.requested && !item.analysis &&
-        <p className="text-sm text-form-muted">Analysis complete. No feature outcome was identified. Product can still find the summary.
+        <p className="text-sm text-form-muted">
+          {settled
+            ? "Analysis complete. The analysis found no distinct product capability to report. You can still search for the thread’s goal, decisions and progress in Product."
+            : "Analysis complete. No feature outcome was identified. Product can still find the summary."}
           {" "}Ask AI includes matching excerpts only when the related evidence fits.</p>}
       {stale && <p className="text-sm text-form-notice">Earlier summary through run {k.runs}. Check for recent changes.</p>}
       {k.outcomes===undefined && !live && !stale && !processing && !failed &&

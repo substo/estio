@@ -84,16 +84,16 @@ export function TrackedThreads({savedOnly,findKnowledge,app,prepare,draftBusy,re
     </form>
   </details>;
   return <ThreadCenter savedOnly={savedOnly} edition={app} tracked={rows} busy={busy} resume={resume} tasks={tasks}
-    details={(item,newer)=><>
+    details={(item,newer,settled)=><>
       {error && <span role="alert">{error}</span>}
-      <ExternalTask findKnowledge={findKnowledge} key={item.threadId} {...{item,read,busy:busy||savedOnly,draftBusy,prepare,app,newer}}/>
+      <ExternalTask findKnowledge={findKnowledge} key={item.threadId} {...{item,read,busy:busy||savedOnly,draftBusy,prepare,app,newer,settled}}/>
     </>}
     toolbar={<>{toolbar}{!savedOnly && manual}{error && <span role="alert">{error}</span>}</>}
     refresh={()=>{void read({kind:"list"});onSync();}}/>;
 }
 
-function ExternalTask({findKnowledge,item,read,busy,draftBusy,prepare,app,newer}:Pick<Props,"findKnowledge"|"prepare"|"draftBusy"|"app"> & {
-  newer:boolean;item:TrackedThread;read:(command:TrackCommand)=>Promise<boolean|undefined>;busy:boolean
+function ExternalTask({findKnowledge,item,read,busy,draftBusy,prepare,app,newer,settled}:Pick<Props,"findKnowledge"|"prepare"|"draftBusy"|"app"> & {
+  newer:boolean;settled:boolean;item:TrackedThread;read:(command:TrackCommand)=>Promise<boolean|undefined>;busy:boolean
 }) {
   const {threadId,revision,snapshot:s}=item;
   const [editing,setEditing]=useState<Pick<TrackedThread,"note"|"outcome"|"revision">>();
@@ -158,7 +158,7 @@ function ExternalTask({findKnowledge,item,read,busy,draftBusy,prepare,app,newer}
           {(s.context.estio || s.context.substo) && " Earlier results from this run may be included."}</p>}
       </> : <p>Use Check T3 status to look for a context read.</p>}
     </details>}
-    <ThreadKnowledge edition={app} findKnowledge={findKnowledge} item={item} newer={newer} busy={busy||!!checking||!!editing}
+    <ThreadKnowledge edition={app} findKnowledge={findKnowledge} item={item} newer={newer} settled={settled} busy={busy||!!checking||!!editing}
       retry={()=>void read({kind:"analyze",threadId,revision})}/>
     {s && <>
       <h3 className="pt-4 font-semibold">Task status</h3>

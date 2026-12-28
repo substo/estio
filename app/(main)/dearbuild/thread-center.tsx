@@ -11,7 +11,7 @@ import {useBuildRequests} from "./access-boundary";
 
 type Props={
   savedOnly:boolean; edition?:"estio"|"substo"; tracked:TrackedThread[]; busy:boolean;
-  tasks:WorkRow[]; toolbar:ReactNode; details:(t:TrackedThread,newer:boolean)=>ReactNode;
+  tasks:WorkRow[]; toolbar:ReactNode; details:(t:TrackedThread,newer:boolean,settled:boolean)=>ReactNode;
   refresh:()=>void; resume:(id:string,summary:{title:string;app:"estio"|"substo";updated:string})=>void;
 };
 const button="rounded-full bg-form-soft px-3 py-2 text-sm font-medium disabled:opacity-50";
@@ -190,7 +190,7 @@ export function ThreadCenter({savedOnly,edition,tracked,busy,tasks,toolbar,detai
       detail:true,summary,settledKnowledge,search:[row.note,k?.intent.text,...(k?.decisions.flatMap(d=>[d.text,d.reason])??[]),
         ...(k?.outcomes?.flatMap(o=>[o.area,o.feature,o.topic,o.summary,...o.pages])??[])].join(" "),
       content:<>
-        {details(row,newer)}
+        {details(row,newer,!!settled)}
         {savedOnly ? savedNotice : <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-form-line pt-3">
           {item&&s&&controls(item,"external",row.app)}
           {error&&<span role="alert">{error}</span>}
