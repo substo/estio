@@ -2,15 +2,25 @@
 
 ## Owner acceptance on 28 December 2026
 
-The signed-in browser ran release `e2cbb8ab6`. The table separates production checks from tests with disposable data.
+The owner checks started on `e2cbb8ab6`. The latest signed-in check used `64e26947b`. The table separates production checks from tests with disposable data.
 
 | Phase | Through the interface | Remaining production boundary |
 | --- | --- | --- |
 | Access | Settings showed Full access for new tasks. Settings → Project → App architecture opened the current map. | Keep the current grant. |
-| Product knowledge | With owner approval, the agent confirmed **Email & notifications** in Product for Estio only. The count changed from 40 to 41. No rule was approved. Work found the product in Estio and excluded its private guidance in Substo. | Check the former provider name again after release. |
-| Library | Settings showed all five tools off. Local Chrome saved and reopened a synthetic comment. The receipt test recovered one reference after a lost response and a second visit. | Private TLS, separate signing authority and an approved destination remain necessary. No production save or installation ran. |
-| Work | The accepted Autonomous task planned, implemented, verified and pushed `5df099f66`. At 390 and 1280 pixels Work showed the same four steps and requested deployment review. GitHub matched the verified commit. | The task stopped before deployment and settlement. Release approval and relay installation are separate operations. |
+| Product knowledge | With owner approval, the agent confirmed **Email & notifications** in Product for Estio only. The count changed from 40 to 41. No rule was approved. Work found the product in Estio and excluded its private guidance in Substo. | A search for Resend showed Amazon SES and opened the confirmed feature. The old alias warning contradicted the result. Verify the corrected empty state after release. |
+| Library | The private operator passed the signed closed check. Saved comments opened. Local Chrome recovered one synthetic comment after a lost response. | The private window was unreachable from the phone. The session closed without a save. Verify a live save, reload and Locate in a newly authorized session with the owner at the Mac. |
+| Work | The accepted Autonomous task planned, implemented, verified and pushed `5df099f66`. At 390 and 1280 pixels Work showed the same four steps and requested deployment review. GitHub matched the verified commit. | Work showed Published after release `7d37c0841`. The separate product chooser `1456aa4fb` still awaited deployment on `64e26947b`. |
 | Independent projects | In the isolated console, two test repositories used distinct readers. A revoked reader lost access. After restore, only a new pairing recovered access. | The owner chose isolated projects for this test. No second physical device or customer repository was used. |
+
+### Verify the Library from a phone
+
+1. Open **Home → Pick a Library control to change**. The picker opens in another tab.
+2. Check the Estio Location. A Substo Brand has a separate Library.
+3. Pick **Add source**. Check the selection in DearBuild. Close the draft without sending.
+4. After the picker update, repeat from **Saved comments** when the list is empty. Check that the first tab retains any draft.
+
+These steps do not verify private saving. The private session needs the dedicated Chrome profile on the Mac.
+Check the signed closed state before and after the session. Confirm one saved comment in history after reopening.
 
 ### Check product scope
 

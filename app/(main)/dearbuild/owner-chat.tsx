@@ -6,7 +6,7 @@ import Markdown from "react-markdown";
 import { ArrowLeft, ArrowUp, ChevronRight, Cpu, MessageSquare, Radio, RefreshCw, Sparkles, X } from "lucide-react";
 import { Chip, EmptyState, FormButton, ListRowButton } from "@/components/form";
 import type { PlanningOffer } from "@/lib/build/routing-clarification-api";
-import { LibraryTargetDraft, libraryDraftProducts, matchesLibraryChat } from "./library-target-draft";
+import { LibraryPickerLink, LibraryTargetDraft, libraryDraftProducts, matchesLibraryChat } from "./library-target-draft";
 import { LibrarySample } from "./library-sample";
 import { matchesLibraryRule } from "@/lib/build/library-check-api";
 import { askLaunchTitle, chatRequest, researchExcerpt, taskWording, type TaskDefaults } from "@/lib/build/owner-chat-api";
@@ -967,8 +967,7 @@ export function OwnerChat({ libraryWork, libraryProduct, selectDraftProduct, fin
     {visible && !planning && !staleLibrary && !wrongLibraryEdition && edition && draft.trim() && session.snapshot?.routes &&
       <ThreadRecall key={"recall-"+edition} app={edition} query={draft} product={context?.name} productId={context?.id} productRevision={context?.revision} preview/>}
     {!planning && !reportedTarget && !target && navigate && libraryDraftAvailable && edition!=="substo" &&
-      <a className="inline-block py-1 text-sm font-medium text-form-accent" target="_blank" rel="noopener noreferrer"
-        href="/studio/library?dearbuild=plan">Pick a Library control to change ↗</a>}
+      <LibraryPickerLink />}
     {!planning && task && existingNotice(draft, edition, context)}
     {!session.watching && (session.availability === "error" ||
       session.availability === "ready" && (upgrade || !online || task && (!plannerAvailable || directOnly) || !task && !models.length)) &&

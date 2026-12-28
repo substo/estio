@@ -245,6 +245,7 @@ test("A confirmed feature keeps its permanent ID across a rename and isolates ea
     const url=new URL(route.request().url());
     const input=route.request().postDataJSON();
     if(url.pathname==="/api/build") return route.fulfill({json:{mode:"lookup-only",products:[product]}});
+    if(url.pathname==="/api/build/product-link") return route.fulfill({json:{kind:"unknown"}});
     if(url.pathname==="/api/build/owner-panels") return route.fulfill({
       json:{mode:"lookup-only",app:null,view:"home",attention:group,blockers:group}});
     assert.equal(url.pathname,"/api/build/owner-chat");
@@ -254,6 +255,16 @@ test("A confirmed feature keeps its permanent ID across a rename and isolates ea
   }});
   await page.getByRole("button",{name:"Product",exact:true}).click();
   const search=page.getByRole("searchbox",{name:"Name, alias or subject link"});
+  await search.fill("NoSuchService123");
+  await search.press("Enter");
+  await page.getByText("No matching products or decisions in this view.").waitFor({timeout:4000});
+  await search.fill("Copper");
+  const response=page.waitForResponse(r=>r.url().endsWith("/api/build/product-link"),{timeout:4000});
+  await search.press("Enter");
+  await response;
+  await page.getByText("Finding product…").waitFor({state:"hidden",timeout:4000});
+  await page.getByRole("button",{name:"Open People"}).first().waitFor({timeout:4000});
+  assert.doesNotMatch(await page.locator("body").innerText(),/No confirmed product matches|No matching products or decisions/);
   await search.fill("Contacts");
   const section=page.getByRole("region",{name:"Feature outcomes"});
   const edition=page.getByRole("combobox",{name:"Edition",exact:true});

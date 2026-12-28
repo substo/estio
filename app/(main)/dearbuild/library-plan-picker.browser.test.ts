@@ -42,13 +42,29 @@ test("pick a Library control or area and send only explicit review context", {sk
   assert.equal(review.status,200);
   assert.equal((await prepare({action:"approve-rule",draft:ruleDraft,version:(await review.json()).version})).status,200);
   assert.equal(await relay(poll),null);
+  process.env.DEARBUILD_OWNER_HISTORY_ENABLED="1";
+  process.env.DEARBUILD_REVIEW_ENVIRONMENT="production";
   const openPicker=await libraryPicker(t);
   for(const width of [390,1440]) {
     const {page}=await session(width);
     const original=page.getByRole("textbox",{name:"Question",exact:true});
     await original.fill("Private unsent draft");
     const context=page.context();
-    const draftTab=await openPicker(page);
+    const dialog=page.getByRole("dialog",{name:"Saved comments"});
+    if(width===390) {
+      // The history reader must never imply permission to save a new comment.
+      await page.getByRole("button",{name:"Saved comments",exact:true}).click();
+      await dialog.getByText(/private Review session on your Mac/).waitFor();
+      assert.equal(await dialog.getByRole("button",{name:/save comment/i}).count(),0);
+      assert.equal(await db.buildChatTurn.count(),0);
+    }
+    const draftTab=await openPicker(page,width===390 ? dialog : page);
+    if(width===390) {
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({state:"hidden"});
+    }
+    await draftTab.getByText("PRIVATE_LOCATION",{exact:true}).waitFor();
+    await draftTab.getByText(/Substo Brand content/).waitFor();
     const area=draftTab.getByRole("button",{name:"Pick an area"});
     await area.click();
     const upperLeft=draftTab.getByRole("button",{name:"Top left of the visible Library"});
@@ -206,7 +222,7 @@ test("pick a Library control or area and send only explicit review context", {sk
       assert.match(prompt,/Import video/);
       assert.ok(prompt.includes(rule));
       assert.match(prompt,/Make the button easier to find/);
-      assert.doesNotMatch(prompt,/PRIVATE_SOURCE|PRIVATE_QUERY|Private unsent draft/);
+      assert.doesNotMatch(prompt,/PRIVATE_SOURCE|PRIVATE_QUERY|PRIVATE_LOCATION|Private unsent draft/);
       // Returning to the same target should reveal the open task. Reading
       // its details must neither start another plan nor lose the selection.
       await page.evaluate(()=>location.hash="#plan-studio.library.add-source");

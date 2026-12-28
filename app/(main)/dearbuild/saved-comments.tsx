@@ -8,6 +8,7 @@ import {
   type RecentReviewNotes, type ReviewNoteDetail, type ReviewNotePageRequest,
 } from "@/lib/build/review-history-api";
 import { BuildRequestError, useBuildRequests } from "./access-boundary";
+import { LibraryPickerLink } from "./library-target-draft";
 import { CorrectSavedPin } from "./correct-saved-pin";
 import { LocateSavedComment, type SavedPinCapability } from "./locate-saved-comment";
 import { OriginalReviewTarget, targetName } from "./original-review-target";
@@ -239,7 +240,14 @@ export function SavedComments(props: {
           {list.state === "failed" && <p role="alert">Couldn’t load saved comments. Use Refresh comments to try again.</p>}
           {stale && <p role="status">Filing changed. Refresh comments to check the unfiled list.</p>}
           {!stale && list.state === "ready" && (list.data.items.length === 0
-            ? <p role="status">{unfiled ? "No unfiled comments in Studio Library." : "You have no saved comments for Studio Library."}</p>
+            ? <>
+              <p role="status">{unfiled ? "No unfiled comments in Studio Library." : "You have no saved comments for Studio Library."}</p>
+              {!unfiled && props.historyOnly && props.discussTarget && <div className="space-y-1">
+                <p className="fm-meta">Saving a comment requires a private Review session on your Mac.</p>
+                <p className="text-sm">You can draft a change from this device. Choose a control or area in Estio Library, then describe the change in DearBuild.</p>
+                <LibraryPickerLink />
+              </div>}
+            </>
             : <>
               {unfiled && <p className="fm-meta">Comments without a feature at the last check, including removed assignments.</p>}
               {(list.data.newer || list.data.older) && <>

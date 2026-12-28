@@ -2,7 +2,7 @@
 
 The [listener process](../../scripts/build/review-session.ts) runs separately from Next and the release operator. It accepts a direct TLS connection for estio.co through a private loopback socket. It starts only when the operator confirms the destination and current admission generation.
 
-The [session supervisor](../../scripts/review-session.py) is a local candidate. Production has no approved first TLS hop or enrolled signer. The existing public Cloudflare and Caddy route cannot supply the original target before normalization. Leave the Review permissions off. The supervisor cannot acquire a lease or open admission.
+The [session supervisor](../../scripts/review-session.py) passed a signed closed check on 28 December 2026. The [first session](../2026-12-26-dearbuild/completion-review.md#owner-acceptance-on-28-december-2026) ended without a save. Keep admission closed between authorized sessions. The existing public Cloudflare and Caddy route cannot supply the original target before normalization. Leave the Review permissions off. The supervisor cannot acquire a lease or open admission.
 
 ## Linux supervisor
 

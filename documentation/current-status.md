@@ -5,7 +5,8 @@ Updated 2026-11-08. This is the task/status source of truth; [architecture and d
 ## DearBuild owner checks · 28 December 2026
 
 The [five-phase acceptance record](2026-12-26-dearbuild/completion-review.md#owner-acceptance-on-28-december-2026) covers the live Estio feature confirmation and verified Autonomous push.
-The private Library tools remain off. The independent project check used two isolated repositories.
+Work shows the Autonomous change as published. Private Review passed the signed check with access closed.
+The one authorized session ended without a saved comment. Saved comments can still be read. Independent projects used two isolated repositories.
 
 ## DearBuild feature confirmation · 27 December 2026
 

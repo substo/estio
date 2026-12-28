@@ -9,6 +9,7 @@ import {ArchitectureView} from "./architecture-view";
 import type {LookupProduct} from "./owner-lookup-read";
 
 type Props={
+  showEmpty?:boolean;
   confirmPage?:(id:string)=>void;
   app?:"estio"|"substo";query:string;product?:string;preview?:boolean;
   productId?:string;productRevision?:number;sourceThread?:string;products?:LookupProduct[];openProduct?:(item:LookupProduct)=>void
@@ -16,7 +17,7 @@ type Props={
 const scope={project:"Project",estio:"Estio",substo:"Substo"};
 const kind={decision:"Owner decision",goal:"Original goal",progress:"Reported progress"};
 
-export function ThreadRecall({confirmPage,app,query,product,preview,productId,productRevision,sourceThread,products,openProduct}:Props) {
+export function ThreadRecall({showEmpty,confirmPage,app,query,product,preview,productId,productRevision,sourceThread,products,openProduct}:Props) {
   const {denyAccess,isDenied}=useBuildRequests();
   const [memory,setMemory]=useState<ReturnType<typeof memoryResponse.parse>>();
   const sources=memory?.sources;
@@ -78,8 +79,11 @@ export function ThreadRecall({confirmPage,app,query,product,preview,productId,pr
   if(error) return <p className="text-sm text-form-muted">Thread history unavailable.{" "}
     <button className="underline" onClick={()=>setRetry(r=>r+1)}>Retry history</button></p>;
 
-  if(!check && !pending && !reports.length && !hits.length && !topics.length) return sourceThread && sources ?
-    <p role="status">No current analysis for this thread in this view. Check its status in Work.</p> : null;
+  if(!check && !pending && !reports.length && !hits.length && !topics.length) {
+    if(sourceThread && sources) return <p role="status">No current analysis for this thread in this view. Check its status in Work.</p>;
+    if(showEmpty) return <p role="status">{sources ? "No matching products or decisions in this view." : "Checking related decisions…"}</p>;
+    return null;
+  }
   const label=preview?"Related thread history":"Thread knowledge";
   const browse=!query && !productId && !sourceThread && !active;
   const expanded=!preview && !browse;

@@ -1,5 +1,5 @@
 import type {TestContext} from "node:test";
-import type {Page} from "playwright";
+import type {Locator,Page} from "playwright";
 import assert from "node:assert/strict";
 import {prepareWorkspace,origin} from "./offline-browser";
 
@@ -7,13 +7,14 @@ export async function libraryPicker(t:TestContext) {
   const {browser,js,css}=await prepareWorkspace({launch:{channel:"chrome",args:["--disable-background-networking"]},contents:`
     import {createRoot} from "react-dom/client";
     import {LibraryPlanPicker} from "./app/(main)/studio/_components/library-plan-picker";
-    createRoot(document.getElementById("picker")).render(<LibraryPlanPicker/>);
+    createRoot(document.getElementById("picker")).render(<LibraryPlanPicker locationName="PRIVATE_LOCATION"/>);
   `});
   t.after(()=>browser.close());
-  return async (page:Page)=>{
-    const launch=page.getByRole("link",{name:/Pick a Library control/});
+  return async (page:Page,source:Page|Locator=page)=>{
+    const launch=source.getByRole("link",{name:/Pick a Library control/});
     await launch.waitFor();
     assert.equal(await launch.getAttribute("href"),"/studio/library?dearbuild=plan");
+    assert.equal(await launch.getAttribute("rel"),"noopener noreferrer");
     const context=page.context();
     await context.addInitScript("window.useBrowserBuildRequests = true; window.ownerDashboardFixtures = true");
     await context.route(origin+"/studio/library?dearbuild=plan",route=>route.fulfill({contentType:"text/html",body:`<!doctype html>

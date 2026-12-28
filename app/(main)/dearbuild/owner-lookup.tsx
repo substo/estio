@@ -311,6 +311,8 @@ export function OwnerLookupView({ initial, pageFeatures, atlas, libraryLinks, pi
       else selectionHeading.current?.focus();
     }} />;
   const linkState = result?.status === "ready" ? result.value.kind : undefined;
+  // Only the combined search can declare an empty result for a service or previous name.
+  const searchHistory = !!(mapReady && mapVisible && chatAccess?.snapshot.routes && historyQuery);
   const workView = view === "home" || view === "playbook" || view === "settings" ? view : undefined;
 
   function filedControl(ideasOnly = false) {
@@ -481,7 +483,8 @@ export function OwnerLookupView({ initial, pageFeatures, atlas, libraryLinks, pi
         </>}
         {reload === "done" && <p role="status">Product refreshed.{!product && " Select the current record to check its guidance."}</p>}
         {mapReady && mapVisible && chatAccess?.snapshot.routes && (historyQuery || view==="product" && !product) &&
-          <ThreadRecall key={app} app={app} confirmPage={view==="product" && pageFeatures ? id=>void refresh(id) : undefined} sourceThread={sourceThread} query={historyQuery} products={products}
+          <ThreadRecall key={app} app={app} showEmpty={searchHistory && linkState==="unknown" && !matches.length}
+            confirmPage={view==="product" && pageFeatures ? id=>void refresh(id) : undefined} sourceThread={sourceThread} query={historyQuery} products={products}
             openProduct={target=>{
               clear();
               setInvalidLink(false);
@@ -500,7 +503,7 @@ export function OwnerLookupView({ initial, pageFeatures, atlas, libraryLinks, pi
           }}>Find in {editionName[edition]}</FormButton>)}
         </div>}
         {linkState === "review" && <p role="status">This link needs review before DearBuild can identify a product.</p>}
-        {linkState === "unknown" && <p role="status">
+        {linkState === "unknown" && (!searchHistory || matches.length > 0) && <p role="status">
           {matches.length ? "No approved alias matches this entry." : "No confirmed product matches this entry."}
         </p>}
         {mapReady && matches.length > 0 && <p role="status" className="text-sm font-medium">

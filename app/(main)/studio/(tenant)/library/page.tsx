@@ -53,7 +53,7 @@ export default async function StudioLibraryPage({ params, searchParams }: {
     const { libraryDraftOwner } = await import("@/lib/build/library-draft-owner");
     if (!await libraryDraftOwner(result.access.userId)) notFound();
     const { LibraryPlanPicker } = await import("../../_components/library-plan-picker");
-    draftPicker = <LibraryPlanPicker />;
+    draftPicker = <LibraryPlanPicker locationName={result.access.locationName} />;
   }
   return <LibraryBrowse locationId={locationId} records={result.records} view={view} platform={platform} page={result.page} hasNext={result.hasNext} showArchived={showArchived} search={search} results={results ?? undefined}
     monitoring={channelControls} monitoringError={monitoring && !monitoring.ok && monitoring.error.status === 503 ? monitoring.error.message : undefined}

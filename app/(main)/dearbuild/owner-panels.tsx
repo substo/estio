@@ -409,7 +409,7 @@ function Settings({ data, tools }: { data: Extract<OwnerPanel, { view: "settings
         <Field name="Check delivery">{tools?.delivery ? "Read only" : "Off"}</Field>
         <Field name="Propose and review guidance">{tools?.guidance ? "Available" : "Off"}</Field>
       </dl>
-      <p className="mt-3 text-xs text-form-muted">These tools depend on your current workspace. Each action checks access again.</p>
+      <p className="mt-3 text-xs text-form-muted">Saved comments and Review use separate permissions. Saving a new comment requires a private Review session on your Mac.</p>
     </Tile>
     <details className={disclosure+" md:col-span-2"}>
       <summary className={summary}>

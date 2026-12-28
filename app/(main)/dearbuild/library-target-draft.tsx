@@ -9,6 +9,11 @@ import {LookupHistory} from "./owner-lookup-history";
 import type {ChatSummary} from "./owner-chat-session";
 import type {LookupProduct} from "./owner-lookup-read";
 
+export function LibraryPickerLink() {
+  return <a className="inline-block py-2 text-sm font-medium text-form-accent" target="_blank" rel="noopener noreferrer"
+    href="/studio/library?dearbuild=plan">Pick a Library control to change ↗</a>;
+}
+
 // Keep the same pilot identities as the Library link editor. A draft can
 // request context without creating a catalog link or filing a comment.
 const libraryIds = new Set(["studio-library", "studio-source-import", "studio-source-search"]

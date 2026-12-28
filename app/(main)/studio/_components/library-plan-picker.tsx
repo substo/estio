@@ -5,7 +5,7 @@ import {libraryAreas,libraryDraftLabels,libraryLocateTarget} from "@/lib/build/l
 
 type Target=ReturnType<typeof listLibraryPinTargets>[number];
 
-export function LibraryPlanPicker() {
+export function LibraryPlanPicker({locationName}: {locationName: string}) {
   const [hash,setHash]=useState("");
   const locate=libraryLocateTarget(hash);
   const locating=hash.startsWith("#locate-");
@@ -70,6 +70,9 @@ export function LibraryPlanPicker() {
   const control=targets.find(t=>t.key===locate);
   const page=locate==="studio.library";
   const upper=area>=6 || (control && control.rect.top>innerHeight/2);
+  const workspace = <p className="break-words text-xs text-form-muted">
+    Estio · Location · <bdi>{locationName}</bdi>
+  </p>;
   return <dialog ref={panel} aria-labelledby="plan-target" onCancel={e=>{
     e.preventDefault();
     if (areaMode && !locating) setAreaMode(false);
@@ -82,7 +85,8 @@ export function LibraryPlanPicker() {
         style={control ? {top:control.rect.top,left:control.rect.left,width:control.rect.width,height:control.rect.height} :
           {top:Math.floor(area/3)*100/3+"%",left:(area%3)*100/3+"%",width:"33.333%",height:"33.333%"}}/>}
       <div className={"absolute inset-x-3 mx-auto max-h-[45%] max-w-lg space-y-2 overflow-auto rounded-2xl bg-form-surface p-4 shadow-lg "+(upper?"top-4":"bottom-4")}>
-        <p className="text-xs text-form-muted">Reviewer-reported · Estio</p>
+        <p className="text-xs text-form-muted">Reviewer-reported</p>
+        {workspace}
         <h2 id="plan-target" className="font-semibold">{locate ? libraryDraftLabels[locate] : "Unknown Library target"}</h2>
         <p role="status" className="text-sm">{page ? "This is the current Library page." :
           area>=0 ? "This area uses the current screen. The content can differ from the original view." :
@@ -112,7 +116,9 @@ export function LibraryPlanPicker() {
       style={{top:target.rect.top,left:target.rect.left,width:target.rect.width,height:target.rect.height}}/>)}
     <div className="absolute inset-x-3 bottom-4 mx-auto max-h-[45%] max-w-lg space-y-3 overflow-auto rounded-2xl bg-form-surface p-4 shadow-lg">
       <h2 id="plan-target" className="font-semibold">What would you like to change?</h2>
-      <p className="text-sm">Pick a control, an area or the whole page. Describe the change in DearBuild. Nothing is saved or sent here.</p>
+      {workspace}
+      <p className="text-sm">Pick a control, an area or the whole page. Nothing is saved or sent here.</p>
+      <p className="text-xs text-form-muted">Each Location has its own Library. Substo Brand content stays in Substo.</p>
       <div className="flex flex-wrap gap-2 text-sm">
         {targets.map(target=><button key={target.key} type="button" className="rounded-xl bg-form-soft px-3 py-2"
           onClick={()=>select(target)}>{libraryDraftLabels[target.key]}</button>)}

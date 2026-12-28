@@ -7,7 +7,8 @@ DearBuild helps a team explain a decision once. A later agent can find the goal,
 ## DearBuild owner checks · 28 December 2026
 
 The [five-phase acceptance record](2026-12-26-dearbuild/completion-review.md#owner-acceptance-on-28-december-2026) covers the live Estio feature confirmation and verified Autonomous push.
-The private Library tools remain off. The independent project check used two isolated repositories.
+Work shows the Autonomous change as published. Private Review passed the signed check with access closed.
+The one authorized session ended without a saved comment. Saved comments can still be read. Independent projects used two isolated repositories.
 
 ## Owner verification · 27 December 2026
 
@@ -197,12 +198,12 @@ See the [owner verification log](2026-12-26-dearbuild/completion-review.md) for 
 
 | Owner outcome | Candidate evidence | Next proof |
 | --- | --- | --- |
-| Describe one change and manage it from the phone | [Revised plan, failed check, correction and release](2026-12-21-dearbuild/release-follow-up.md). A [live Full access task](2026-12-21-dearbuild/relay-rollout.md#full-access-verification) reached verified local commit `a2b2652f4` after plan approval in DearBuild. | The shortcut shipped. Its follow-up reached production after manual plan review and push. Verify uninterrupted Autonomous delivery. Existing tasks keep their original permissions. |
+| Describe one change and manage it from the phone | [Revised plan, failed check, correction and release](2026-12-21-dearbuild/release-follow-up.md). A [live Full access task](2026-12-21-dearbuild/relay-rollout.md#full-access-verification) reached verified local commit `a2b2652f4` after plan approval in DearBuild. | The shortcut shipped. Its follow-up reached production after manual plan review and push. The Autonomous task reached verified push at `5df099f66`. Work showed Published after the approved release `7d37c0841`. Existing tasks keep their original permissions. |
 | Explain a rule once | [Direct owner entry and correction](2026-12-22-dearbuild/product-rules.md) and [consent, separate approval and cited guidance](2026-12-21-dearbuild/guidance-runtime.md) | Verify the separate production roles and keys. Confirm the approved rule appears on the intended edition only. |
-| Pin a problem in Library and find it later | [Browser save, tab close, exact retry and Locate](2026-12-21-dearbuild/reported-runtime.md#direct-forwarding-verification--22-december-2026) and [private Mac window with an OpenSSH test on both local slots](2026-12-23-dearbuild/review-session.md#private-mac-window) | Verify the production TLS path, operator installation, independent signer and real permissions. Check the serving process with admission closed. Then verify authorized sign-in and the release lock through commit. Keep the selection labelled reviewer-reported. |
+| Pin a problem in Library and find it later | [Browser save, tab close, exact retry and Locate](2026-12-21-dearbuild/reported-runtime.md#direct-forwarding-verification--22-december-2026) and [private Mac window with an OpenSSH test on both local slots](2026-12-23-dearbuild/review-session.md#private-mac-window) | The signed closed check passed. A live save, reopening the comment and Locate still need a new authorized session. Keep the selection labelled reviewer-reported. |
 | Reach the right discussion once | [Transactional receipt, race and restore checks](2026-12-21-dearbuild/conditional-routing.md#postgresql-discussion-host--22-december-2026) | Verify a native discussion host with independent history and authority. A normal thread send cannot substitute for this check. |
 | Know what changed and whether it worked | [Publication history](2026-12-21-dearbuild/change-history.md) and [measured local Library differences on Home and in Ask AI](2026-12-21-dearbuild/library-check.md#measure-three-studio-imports) | The signed-in owner view matched the serving release. Measure the serving importer against a confirmed criterion with independent signers. |
-| Use an independent project | [Separate accounts, databases and recovery](2026-12-21-dearbuild/project-service.md), [linked work](2026-12-21-dearbuild/project-service.md#link-work-to-a-decision) and [owner questions about a decision in the private console](2026-12-21-dearbuild/project-service.md#ask-codex-about-a-decision) with a local Codex client and simulated model | Enroll a real owner and a second repository. Verify durable consent, the first live prompt, revocation and restore before opening onboarding. |
+| Use an independent project | [Separate accounts, databases and recovery](2026-12-21-dearbuild/project-service.md), [linked work](2026-12-21-dearbuild/project-service.md#link-work-to-a-decision) and [owner questions about a decision in the private console](2026-12-21-dearbuild/project-service.md#ask-codex-about-a-decision) with a local Codex client and simulated model | Two isolated repositories passed the agreed test. Verify real device enrollment and consent before opening onboarding to others. |
 
 ## Local pilot checkpoint · 20 December 2026
 
