@@ -29,6 +29,7 @@ type Changes = { ingress?: Record<string, unknown>; responder?: Record<string, u
 
 test("server-local release, original ingress and responding artifact under admission", { skip: !bin }, async t => {
   const { db, sql, url, request, authority, blocked } = await reviewFixture(t, bin!, "admission");
+  sql("-c", "GRANT SELECT (realm, subject, state) ON access_request TO estio_review_app");
   const web = await webFixture(t);
   const { servingReviewEvidence } = await import("./serving-review-evidence");
   const { handleReviewPost } = await import("./review-post");

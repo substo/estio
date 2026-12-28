@@ -144,6 +144,7 @@ test("session-bound Library note transactions on private PostgreSQL", { skip: !b
     await deny(submit(request({ body }), tab, await start(), verify));
     const saved = { ...session };
     run(`INSERT INTO "User" VALUES ('other','estio','PLATFORM_ADMIN','other-clerk');
+         INSERT INTO access_request(realm,email,subject,state) VALUES ('estio','other@example.invalid','other-clerk','active');
          INSERT INTO "BuildProjectMember" VALUES ('estio-pilot','other','OWNER')`);
     session.userId = "other-clerk";
     session.sessionId = "other-session";

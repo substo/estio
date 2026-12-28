@@ -20,6 +20,7 @@ const grants = `GRANT USAGE ON SCHEMA review_admission TO estio_review_app, esti
 
 test("private publication admission and reserved saves", { skip: !bin }, async t => {
   const { db, sql, url, request, authority, blocked, dir, pg, socket } = await reviewFixture(t, bin!, "admission");
+  sql("-c", "GRANT SELECT (realm, subject, state) ON access_request TO estio_review_app");
   const { readReviewPublication } = await import("./review-publication-admission");
   const run = (query: string) => sql("-Atc", query).toString().trim();
   assert.equal(run("SHOW listen_addresses"), "");

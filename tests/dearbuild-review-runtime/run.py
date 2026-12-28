@@ -34,6 +34,7 @@ with tempfile.TemporaryDirectory(prefix="dearbuild-suite.", dir="/tmp") as direc
     tree = subprocess.check_output(["git", "write-tree"], text=True).strip()
     print("Source tree", tree, flush=True)
     archive = subprocess.check_output(["git", "archive", tree, "--", suite, "tests/dearbuild-association/clerk.fixture.ts",
+                                       "documentation/2026-12-21-dearbuild/change-history.md",
                                        "lib", "prisma", "middleware.ts", "app", "components", "tailwind.config.ts",
                                        "tests/dearbuild-ingress/delivery", "tests/dearbuild-picker/review-page-bundle.ts",
                                        "tsconfig.json", "package.json", "Caddyfile", "scripts/deploy-server-guard.py", "scripts/deploy-review-admission.py",

@@ -25,6 +25,7 @@ const hash = (value: string) => createHash("sha256").update(value).digest("hex")
 const random = () => randomBytes(32).toString("hex");
 test("the actual page and POST require a signed request for this release", { skip: !bin }, async t => {
   const { sql, url, request, ambient, blocked } = await reviewFixture(t, bin!, "reported");
+  sql("-c", "GRANT SELECT (realm, subject, state) ON access_request TO serving");
   const web = await webFixture(t);
   const enabled = "DEARBUILD_REVIEW_ENABLED", previous = process.env[enabled];
   t.after(() => { if (previous === undefined) delete process.env[enabled]; else process.env[enabled] = previous; });
