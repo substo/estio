@@ -1,4 +1,5 @@
 import "server-only";
+import { isReviewLoopback } from "../auth/review-loopback";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { KeyObject } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -24,7 +25,7 @@ export function checkObserver(key: KeyObject, loaded: (p: Publication, port: Web
     try {
       const { socket, rawHeaders } = req;
       const port = socket.localPort;
-      if (res.req !== req || socket.localAddress !== "127.0.0.1" || socket.remoteAddress !== "127.0.0.1" ||
+      if (res.req !== req || !isReviewLoopback(socket) ||
           (port !== 3001 && port !== 3002) || rawHeaders.length !== 8) return;
       const fields = new Map<string, string>();
       for (let i=0; i<rawHeaders.length; i+=2) fields.set(rawHeaders[i].toLowerCase(), rawHeaders[i+1]);

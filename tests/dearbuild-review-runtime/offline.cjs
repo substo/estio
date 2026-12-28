@@ -13,6 +13,8 @@ if (process.env.LOOKUP_LOOPBACK_ONLY === "1") {
   net.Server.prototype.listen = function (port, hostname, ...rest) {
     if (hostname !== undefined || ![3001, 3002].includes(port) || String(port) !== process.env.PORT)
       throw new Error("Unexpected lookup listener");
-    return listen.call(this, port, "127.0.0.1", ...rest);
+    // Exercise the production dual-stack address on blue and native IPv4 on green.
+    const mapped = port === 3001 && process.env.DEARBUILD_REPORTED_SELECTION_ENABLED === "1";
+    return listen.call(this, port, mapped ? "::ffff:127.0.0.1" : "127.0.0.1", ...rest);
   };
 }

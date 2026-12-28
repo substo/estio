@@ -1,4 +1,5 @@
 import "server-only";
+import { isReviewLoopback } from "../auth/review-loopback";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { isDeepStrictEqual } from "node:util";
@@ -64,7 +65,7 @@ export function observeReviewListener(req: IncomingMessage, res: ServerResponse)
     const { socket, url: target } = req;
     const port = socket.localPort;
     if (req.method !== "POST" || (target !== "/api/build/review" && target !== "/studio/library") ||
-        socket.remoteAddress !== "127.0.0.1" || socket.localAddress !== "127.0.0.1" ||
+        !isReviewLoopback(socket) ||
         (port !== 3001 && port !== 3002) || res.req !== req) return;
     if (req.rawHeaders.length % 2) return;
     const raw = new Headers();

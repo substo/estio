@@ -1,4 +1,5 @@
 import "server-only";
+import { isReviewLoopback } from "../auth/review-loopback";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { channel } from "node:diagnostics_channel";
 import { EventEmitter } from "node:events";
@@ -57,7 +58,7 @@ export function reportedObserver(verifier: ReturnType<typeof publicVerifier>, lo
     try {
       const socket=req.socket, port=socket.localPort;
       if (res.req!==req ||
-          socket.remoteAddress!=="127.0.0.1" || socket.localAddress!=="127.0.0.1" ||
+          !isReviewLoopback(socket) ||
           (port!==3001 && port!==3002) || !["/dearbuild","/studio/library","/api/build/review"].includes(req.url??"")) return;
       const raw=req.rawHeaders;
       const index=raw.findIndex((v,i)=>i%2===0 && v.toLowerCase()===wireHeader);
