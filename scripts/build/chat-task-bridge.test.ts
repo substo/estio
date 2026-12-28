@@ -268,6 +268,17 @@ test("verification checks the whole task against its original tree after revisio
   commit(checkout);
   const middle = head();
   assert.equal(verify().result.ok,true);
+  // JSON.parse alone keeps only the last verdict or evidence field.
+  for (const prefix of ['"ok":false,', '"\\u006fk":false,', '"checks":"private-output",']) {
+    const text = "{" + prefix + success.slice(1);
+    const review = taskResult({...w, head:middle}, checkout, "", middle, middle, text);
+    assert.equal(review.result.ok, false);
+    assert.equal(nextCommand({...w,...review}), undefined);
+    assert.doesNotMatch(JSON.stringify(review), /private-output/);
+  }
+  const quoted = 'Output: "ok": false in the negative test. ✅';
+  const fenced = "```json\n" + JSON.stringify({...JSON.parse(success),checks:quoted}, null, 2) + "\n```";
+  assert.equal(taskResult({...w,head:middle}, checkout, "", middle, middle, fenced).result.checks, quoted);
   // A real verification reply exceeded the old 500-character limit by seven.
   for (const length of [507, 1200]) {
     const checks = "Phone and desktop passed. ".padEnd(length - 4, ".") + "Done";
@@ -307,6 +318,8 @@ test("an unreadable verification on the expected commit blocks push and requires
     JSON.stringify({ok:true, checks:"private-output"}),
     JSON.stringify({...response, what:"private-output"}),
     JSON.stringify({...valid, question:"private-output"}),
+    JSON.stringify({...valid, checks:"private-output\ud800"}),
+    JSON.stringify({...valid, why:"private-output\udfff"}),
     JSON.stringify({...valid, checks:"private-output".padEnd(1201, ".")}),
     JSON.stringify({...valid, checks:"private-output".padEnd(507, "."), extra:true}),
   ]) {
@@ -333,6 +346,7 @@ test("an unusable planning reply permits only a new owner-reviewed plan on the s
   const w = planned();
   for (const text of [
     "Starting... private-output",
+    JSON.stringify(response).replace('"delegate":false','"delegate":true,"delegate":false'),
     JSON.stringify({...response, what:"private-output", modelPlan:undefined}),
     JSON.stringify({...response, what:"private-output", modelPlan:{...response.modelPlan, steps:[]}}),
     JSON.stringify({...response, what:"private-output", steps:response.steps.slice(1)}),

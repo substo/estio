@@ -8,8 +8,9 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { independentDatabase } from "./isolated.test.fixture";
 import { desktopConsole } from "./desktop";
 import { listenProjects } from "./listener";
-import { connectProjects } from "./host";
-import { localReader } from "./reader";
+import { connectProjects, directorySession } from "./host";
+import { projectConsole } from "./console";
+import { configuredReaders, localReader } from "./reader";
 
 const bin=process.env.DEARBUILD_TEST_PG_BIN;
 test("a second repository can share current guidance with a read-only tool and revoke the running reader",
@@ -37,17 +38,38 @@ test("a second repository can share current guidance with a read-only tool and r
   const env={NODE_ENV:"test" as const,DEARBUILD_DEVICE_DIR:path,DEARBUILD_DEVICE_SOCKET:socket,
     DEARBUILD_CONNECTOR_UID:String(process.getuid!()),PATH:process.env.PATH!};
   const command=["--import","tsx","scripts/build/projects/device.ts"];
-  const initReader=(directory:string)=>execFileSync(process.execPath,[...command,"init-reader"],{encoding:"utf8",
-    env:{...env,DEARBUILD_DEVICE_DIR:directory,DEARBUILD_READER_REPOSITORY:"github.com/example/orders",DEARBUILD_READER_ACCOUNT:"alice"}}).trim();
+  const initReader=(directory:string,repository="orders")=>execFileSync(process.execPath,[...command,"init-reader"],{encoding:"utf8",
+    env:{...env,DEARBUILD_DEVICE_DIR:directory,DEARBUILD_READER_REPOSITORY:"github.com/example/"+repository,DEARBUILD_READER_ACCOUNT:"alice"}}).trim();
   const publicKey=initReader(path);
-  const reader=await localReader(path,socket,process.getuid!());
+  const shop=root+"/shop-client";
+  mkdirSync(shop,{mode:0o700});
+  const shopKey=initReader(shop,"shop");
+  const config={...env,DEARBUILD_PROJECT_READER_DIRS:JSON.stringify([path,shop])};
+  const readers=await configuredReaders(config);
+  const [reader]=readers;
+  await t.test("ambiguous configurations cannot silently select a reader",async()=>{
+    assert.deepEqual(await configuredReaders(env),[]);
+    assert.equal((await configuredReaders({...env,DEARBUILD_PROJECT_READER_DIR:path}))[0].publicKey,publicKey);
+    await assert.rejects(configuredReaders({...config,DEARBUILD_PROJECT_READER_DIR:path}));
+    for(const invalid of ["","[]",JSON.stringify(["relative"])])
+      await assert.rejects(configuredReaders({...env,DEARBUILD_PROJECT_READER_DIRS:invalid}));
+    const other=root+"/duplicate";
+    mkdirSync(other,{mode:0o700});
+    initReader(other);
+    const duplicate={...env,DEARBUILD_PROJECT_READER_DIRS:JSON.stringify([path,other])};
+    await assert.rejects(configuredReaders(duplicate));
+    writeFileSync(other+"/reader.json",JSON.stringify({publicKey,account:"alice",repository:"github.com/example/shop"}));
+    await assert.rejects(configuredReaders(duplicate));
+  });
   const login=token("alice");
-  const win=await desktopConsole(db,login,{reader,headless:true,width:390});
+  const win=await desktopConsole(db,login,{readers,headless:true,width:390});
   t.after(()=>win.close());
   const {page}=win;
   page.setDefaultTimeout(12000);
   const click=(name:string)=>page.getByRole("button",{name,exact:true}).click();
   const setup=page.getByRole("region",{name:"Local coding tool"});
+  const control=await projectConsole(db,directorySession(db,login),undefined,undefined,readers);
+  let shopProfile="";
   for(const name of ["shop","orders"]) {
     await page.getByLabel("Approved repository").selectOption({label:"github.com/example/"+name});
     for(const [key,value] of Object.entries({name,audience:"Owners",outcome:"Find "+name,success:"See "+name}))
@@ -56,23 +78,41 @@ test("a second repository can share current guidance with a read-only tool and r
     await page.getByText("Catalog · /catalog").waitFor();
     await click("Register project");
     await page.getByText("Connections · Paused").waitFor();
+    await click("Review reader");
+    await setup.getByText(name==="shop"?shopKey:publicKey).waitFor();
+    assert.equal(await setup.getByText(name==="shop"?publicKey:shopKey).count(),0);
     if(name==="shop") {
-      assert.equal(await setup.count(),0);
+      const [project,generation]=sql("-Atc","SELECT project,generation FROM build_connection.profile").toString().trim().split("|");
+      // A manual pair attempt cannot consume another project's reserved key.
+      const pair=(key:string)=>control({action:"manage",project,generation,command:{action:"pair",
+        device:{publicKey:key,harness:"external",capabilities:["read-context","read-guidance"]}}});
+      await assert.rejects(pair(publicKey),/Project access changed/);
+      // A replacement since review requires a new enrollment and review.
+      const descriptor=shop+"/reader.json";
+      const before=readFileSync(descriptor,"utf8");
+      writeFileSync(descriptor,readFileSync(path+"/reader.json"));
+      await assert.rejects(pair(shopKey));
+      writeFileSync(descriptor,before);
+      assert.equal(sql("-Atc","SELECT count(*) FROM build_connection.device").toString().trim(),"0");
+    }
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    await click("Pair read-only tool");
+    await click("Go to connection limits");
+    assert.equal(await page.getByLabel("Pause all devices").evaluate(el=>document.activeElement===el),true);
+    assert.equal(existsSync(path+"/profile.json"),false);
+    await page.getByLabel("Pause all devices").uncheck();
+    await click("Review limits");
+    await click("Confirm change");
+    await page.getByText("Connections · Active").waitFor();
+    if(name==="shop") {
+      await click("Save profile and check access");
+      await setup.getByText("Last check passed · 1 page · 0 features").waitFor();
+      shopProfile=readFileSync(shop+"/profile.json","utf8");
+      assert.equal(JSON.parse(shopProfile).publicKey,shopKey);
+      assert.equal(existsSync(path+"/profile.json"),false);
       await click("All projects");
     }
   }
-  await click("Review reader");
-  await setup.getByText(publicKey).waitFor();
-  assert.equal(sql("-Atc","SELECT count(*) FROM build_connection.device").toString().trim(),"0");
-  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
-  await click("Pair read-only tool");
-  await click("Go to connection limits");
-  assert.equal(await page.getByLabel("Pause all devices").evaluate(el=>document.activeElement===el),true);
-  assert.equal(existsSync(path+"/profile.json"),false);
-  await page.getByLabel("Pause all devices").uncheck();
-  await click("Review limits");
-  await click("Confirm change");
-  await page.getByText("Connections · Active").waitFor();
   await click("Catalog · /catalog");
   await click("Add feature to this page");
   await page.getByLabel("Feature name").fill("Search");
@@ -93,6 +133,12 @@ test("a second repository can share current guidance with a read-only tool and r
   // An unrelated, broader profile must neither be used nor replaced.
   const profile=path+"/profile.json";
   const saved=readFileSync(profile,"utf8");
+  assert.equal(readFileSync(shop+"/profile.json","utf8"),shopProfile);
+  const {project,generation}=JSON.parse(saved);
+  await assert.rejects(control({action:"check-reader",project,generation,device:JSON.parse(shopProfile).device}),
+    /Project access changed/);
+  assert.equal(readFileSync(profile,"utf8"),saved);
+  assert.equal(readFileSync(shop+"/profile.json","utf8"),shopProfile);
   const wrong=JSON.stringify({...JSON.parse(saved),capabilities:["read-context","register-work"]});
   writeFileSync(profile,wrong);
   assert.throws(()=>execFileSync(process.execPath,[...command,"mcp"],{env,stdio:"ignore",timeout:5000}),
@@ -142,6 +188,11 @@ test("a second repository can share current guidance with a read-only tool and r
   await click("Revoke device");
   await click("Confirm change");
   await setup.getByText(/key is unavailable/).waitFor();
+  await click("All projects");
+  await click("shop · OWNER");
+  await page.getByRole("button",{name:"Save profile and check access"}).press("Enter");
+  await setup.getByText("Last check passed · 1 page · 0 features").waitFor();
+  assert.equal(readFileSync(profile,"utf8"),saved);
   if(cli) await t.test("a fresh Claude Code session cannot read the revoked project",async()=>{
     const {checkClaude}=await import("./claude.test.fixture");
     await checkClaude(cli,root,read.arguments.feature,"revoked");
@@ -161,7 +212,7 @@ test("a second repository can share current guidance with a read-only tool and r
     pg("createdb",...postgres,"dearbuild_projects");
     pg("pg_restore",...postgres,"-d","dearbuild_projects","--exit-on-error",backup);
     const count=(query:string)=>sql("-Atc",query).toString().trim();
-    assert.equal(count("SELECT count(*) FROM build_connection.device WHERE revoked IS NULL"),"1");
+    assert.equal(count("SELECT count(*) FROM build_connection.device WHERE revoked IS NULL"),"2");
     sql("-f","scripts/build/projects/recover.sql");
     const restored=await connectProjects("console",dir,55439);
     t.after(()=>restored.$disconnect());
@@ -176,7 +227,7 @@ test("a second repository can share current guidance with a read-only tool and r
       VALUES ('alice','github.com/example/orders','${root}/orders','${revision}');
       UPDATE "BuildProjectMember" SET "revokedAt"=NULL WHERE "userId"='alice' AND
       "projectId"=(SELECT project FROM build_connection.profile WHERE repository='github.com/example/orders')`);
-    const open=(tool:typeof reader)=>desktopConsole(restored,token("alice"),{reader:tool,headless:true,width:390});
+    const open=(tool:typeof reader)=>desktopConsole(restored,token("alice"),{readers:[readers[1],tool],headless:true,width:390});
     await assert.rejects(desktopConsole(restored,login,{headless:true}));
     const former=await open(reader);
     t.after(()=>former.close());

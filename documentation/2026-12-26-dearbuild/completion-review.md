@@ -1,5 +1,41 @@
 # DearBuild owner verification · 26 December 2026
 
+## Owner acceptance on 28 December 2026
+
+The signed-in browser ran release `e2cbb8ab6`. The table separates production checks from tests with disposable data.
+
+| Phase | Through the interface | Remaining production boundary |
+| --- | --- | --- |
+| Access | Settings showed Full access for new tasks. Settings → Project → App architecture opened the current map. | Keep the current grant. |
+| Product knowledge | With owner approval, the agent confirmed **Email & notifications** in Product for Estio only. The count changed from 40 to 41. No rule was approved. Work found the product in Estio and excluded its private guidance in Substo. | Check the former provider name again after release. |
+| Library | Settings showed all five tools off. Local Chrome saved and reopened a synthetic comment. The receipt test recovered one reference after a lost response and a second visit. | Private TLS, separate signing authority and an approved destination remain necessary. No production save or installation ran. |
+| Work | The accepted Autonomous task planned, implemented, verified and pushed `5df099f66`. At 390 and 1280 pixels Work showed the same four steps and requested deployment review. GitHub matched the verified commit. | The task stopped before deployment and settlement. Release approval and relay installation are separate operations. |
+| Independent projects | In the isolated console, two test repositories used distinct readers. A revoked reader lost access. After restore, only a new pairing recovered access. | The owner chose isolated projects for this test. No second physical device or customer repository was used. |
+
+### Check product scope
+
+1. Open **Settings → Project → App architecture**. Search for **notifications**.
+2. Select **Email & notifications**. Expand **API routes and data**.
+3. Select **public/access_delivery**. The live chart showed the query at line 35 of the notifications page. This query counts retries.
+4. Open **Work → Context for new T3 chats**. Preview **Email & notifications** for each edition.
+5. Repeat with the previous provider name. The live version found the replacement but missed the confirmed feature. The candidate uses a complete service name to find one eligible current feature. Ambiguous or unconfirmed evidence cannot select a feature.
+6. Browse a different product. Return to Home. Check that browsing left the unsent task unchanged. Use **Ask AI about this** for a deliberate selection.
+
+One submission stopped before T3 received it. The draft had retained a product from browsing. The agent removed that selection and chose the intended product. Only one task reached T3. The stopped entry remains in Work.
+
+### Check the history count
+
+In **Work → Settled thread history**, the first scan checked 853 project entries and linked 21 threads.
+The dashboard counted 24 settled threads including earlier links. Of these, 16 had feature outcomes and eight had summaries only.
+There were no pending or failed updates. These counts do not measure app completion.
+
+### Check evidence after release
+
+The build runs a synthetic recall check with a late older import in both input orders. It checks edition isolation too.
+Look for the result on the current platform release under **Work → Recent changes**. The test uses no live account data or model.
+A missing, skipped or failed test cannot supply a pass. A task's own verification remains separate.
+Live measurements require the [independent signatures](../2026-12-21-dearbuild/library-check.md).
+
 ## Settled outcomes by edition · local check on 28 December
 
 Open **Work → All sources → Outside edition**. Open a shared project thread that reports an outcome for the other edition.

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import {createHash,generateKeyPairSync,randomUUID} from "node:crypto";
 import {readFileSync} from "node:fs";
 import test from "node:test";
+import { provisionDiscussion } from "@/lib/build/test-fixtures/routing-host.test.fixture";
 import {preserveNotes} from "@/lib/build/test-fixtures/library-routing.test.data";
 import {ownerLookup} from "@/lib/build/owner-lookup-api";
 import {open} from "./offline-browser";
@@ -13,7 +14,7 @@ export function receiptJourney(delayed:boolean){
   {skip:!bin,timeout:60000},async t=>{
   const owner=await routingOwner(t,bin!);
   const {db,run,event,entry,receipt,second}=owner;
-  const {postgresRoutingReceiver,postgresRoutingArchive,routingPermitDigest}=await import("@/lib/build/routing-postgres");
+  const {postgresRoutingReceiver,postgresRoutingArchive}=await import("@/lib/build/routing-postgres");
   const {receiptFingerprint}=await import("@/lib/build/routing-destination");
   const {registerRoutingDestination}=await import("@/lib/build/routing-entry");
   for(const name of ["LOOKUP_ONLY","HISTORY_ENABLED","FILING_ENABLED","ROUTING_READ_ENABLED","ROUTING_WRITE_ENABLED"]){
@@ -23,7 +24,7 @@ export function receiptJourney(delayed:boolean){
     process.env[key]="1";
   }
   run('UPDATE "BuildControl" SET paused=false');
-  run(readFileSync("lib/build/test-fixtures/routing-host.sql","utf8"));
+  run(readFileSync("scripts/postgres/dearbuild-routing-host.sql","utf8"));
   run(readFileSync("scripts/postgres/dearbuild-routing-receiver.sql","utf8"));
   const generation=randomUUID();
   const {publicKey,privateKey}=generateKeyPairSync("ed25519");
@@ -33,11 +34,8 @@ export function receiptJourney(delayed:boolean){
     purposeRevision:1,purposeDigest:createHash("sha256").update(warn).digest("hex"),
     environment:"local",remoteProject:"project"};
   run(`INSERT INTO dearbuild_destination.enrollment(project,generation,signer,daily_limit,paused)
-    VALUES ('estio-pilot','${generation}','${receiptFingerprint(publicKey)}',5,false);
-    INSERT INTO dearbuild_host.permission(sender,generation,scope,proof,expires)
-      VALUES(session_user,'${generation}','${routingPermitDigest(permit)}','${randomUUID()}',${Date.now()+55000});
-    INSERT INTO dearbuild_host.discussion(thread,latest,assignment,admission,policy,purpose)
-      VALUES('${second.threadId}','run-1','${permit.assignmentId}','m1',7,'${permit.purposeDigest}')`);
+    VALUES ('estio-pilot','${generation}','${receiptFingerprint(publicKey)}',5,false)`);
+  await provisionDiscussion(db,generation,permit,Date.now()+55000);
   let offline=delayed;
   const archive=postgresRoutingArchive(db,[publicKey]);
   const register=()=>registerRoutingDestination({readers:owner.issue(1),

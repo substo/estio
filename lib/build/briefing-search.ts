@@ -207,7 +207,8 @@ async function rank(tx: Tx, question: string, docs: Document[], ownerChat: boole
   return { status: "match", id: first.id } as const;
 }
 
-function search(input: BriefingSearchQuery, schema = query) {
+export type RelatedFeature = (tx:Tx)=>Promise<string|undefined>;
+function search(input: BriefingSearchQuery, schema = query, related?:RelatedFeature) {
   return async (tx: Tx, projectId: string, direct: DirectBriefing) => {
     const parsed = schema.safeParse(input);
     if (!parsed.success) return review;
@@ -234,10 +235,13 @@ function search(input: BriefingSearchQuery, schema = query) {
     if (!await links(tx, projectId, app, candidates, docs))
       return { status: "unavailable", reason: "link-limit" } as const;
     const match = await rank(tx, question, docs, schema === chatBriefingQuery);
-    if (match.status !== "match") return match;
+    // Never use reported history to break a tie, bypass a limit or change
+    // an explicit selection. Re-read the owner record in this snapshot.
+    const id=match.status==="match" ? match.id :
+      match.reason==="no-match" || match.reason==="weak" ? await related?.(tx) : undefined;
+    if(!id || !candidates.has(id)) return match.status==="match" ? review : match;
     // Lock and project just the winner via 2.5a, retaining its conflict and
     // omission rules. No second request gate, page reads or fresh snapshot.
-    const { id } = match;
     const { subject, revision } = candidates.get(id)!;
     const result = await direct({ id, app, revision });
     if (result.status !== "found") return result;
@@ -248,10 +252,10 @@ function search(input: BriefingSearchQuery, schema = query) {
 /** Internal composition only. Finish all reads before the original account recheck. */
 export function withBriefingSearch<T>(input: BriefingSearchQuery, compose: (
   tx: Tx, projectId: string, result: Awaited<ReturnType<ReturnType<typeof search>>>,
-) => Promise<T>, issued?: BuildAdmin, source?: "owner-chat") {
+) => Promise<T>, issued?: BuildAdmin, source?: "owner-chat", related?:RelatedFeature) {
   const schema = issued && source === "owner-chat" ? chatBriefingQuery : query;
   return withBriefingSnapshot(async (tx, projectId, direct) =>
-    compose(tx, projectId, await search(input, schema)(tx, projectId, direct)), issued);
+    compose(tx, projectId, await search(input, schema, schema===chatBriefingQuery ? related : undefined)(tx, projectId, direct)), issued);
 }
 
 /** Advisory evidence only. A question never selects a Talk subject or authorizes work. */
@@ -271,6 +275,6 @@ export async function searchNewConversation(
 
 // The server has already verified the dedicated connection and membership.
 // Do not accept a caller-selected project, product or subject revision.
-export function searchContextRules(tx:Tx,input:Pick<BriefingSearchQuery,"app"|"question">,direct:DirectBriefing){
-  return search({app:input.app,question:input.question})(tx,"estio-pilot",direct);
+export function searchContextRules(tx:Tx,input:Pick<BriefingSearchQuery,"app"|"question">,direct:DirectBriefing,related?:RelatedFeature){
+  return search({app:input.app,question:input.question},query,related)(tx,"estio-pilot",direct);
 }

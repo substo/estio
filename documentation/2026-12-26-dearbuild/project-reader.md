@@ -48,6 +48,11 @@ Run `node --import tsx scripts/build/projects/device.ts init-reader` once. Give 
 
 Set `DEARBUILD_PROJECT_READER_DIR` to the same device directory for the console. Supply `DEARBUILD_DEVICE_SOCKET` and `DEARBUILD_CONNECTOR_UID` for the private socket. Start `node --import tsx scripts/build/projects/service.ts console` with its approved login file. Without a local reader directory the existing manual pairing workflow remains available.
 
+For multiple projects, set only `DEARBUILD_PROJECT_READER_DIRS` to a JSON array of absolute private directory paths.
+Enroll each reader separately. Each key and each owner and repository pair must be unique.
+The console checks enrollment when it opens a reader. A different project cannot reuse that reader.
+Remove the old single-directory setting before starting the console. Both settings together prevent startup.
+
 The check launches [the device service](../../scripts/build/projects/device.ts) over MCP standard I/O. It requires exactly two tools, `dearbuild_read_context` and `dearbuild_read_guidance`. For a separate local client, use `node --import tsx scripts/build/projects/device.ts mcp` in the trusted checkout with the same device directory, connector socket and connector UID. Withhold all database and console credentials. Never expose the console user's files to an unrestricted agent. A separate device or operating system user requires [independent pairing](../2026-12-21-dearbuild/project-service.md#connect-a-coding-tool).
 
 ## Verification

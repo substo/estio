@@ -133,11 +133,22 @@ export function taskHasChanges(w: Workflow, checkout: string, head: string) {
   return tree(start) !== tree(head);
 }
 
-export function taskResult(w: Workflow, checkout: string, branch: string, before: string, after: string, text: string) {
+function readTaskReport(text: string) {
+  const source = text.trim().replace(/^```(?:json)?\s*|\s*```$/g, "");
   let value: unknown;
-  try { value = JSON.parse(text.trim().replace(/^```(?:json)?\s*|\s*```$/g, "")); }
-  catch { value = undefined; }
+  try { value = JSON.parse(source); }
+  catch { return report.safeParse(undefined); }
   const parsed = report.safeParse(value);
+  // A repeated verdict or finding can overwrite a failure in JSON.parse.
+  // Count object fields outside quoted text, including escaped key spellings.
+  // The strict report schema has bounded depth and no field defaults.
+  const fields = (json: string) => json.replace(/"(?:[^"\\]|\\.)*"/g, "").split(":").length - 1;
+  if (parsed.success && fields(source) !== fields(JSON.stringify(parsed.data))) return report.safeParse(undefined);
+  return parsed;
+}
+
+export function taskResult(w: Workflow, checkout: string, branch: string, before: string, after: string, text: string) {
+  const parsed = readTaskReport(text);
   // The caller has checked the completed run, binding, clean tree and model.
   // A new commit alone never proves that the approved edit succeeded.
   if (w.stage === "implement") {

@@ -26,7 +26,9 @@ export const revision = z.string().regex(/^[a-f0-9]{40}$/);
 const stage = z.enum(["plan", "implement", "verify", "push", "ship"]);
 export type Stage = z.infer<typeof stage>;
 const briefLimit = 500;
-const brief = z.string().trim().min(1).max(briefLimit).regex(/^[^\0]+$/);
+// Escaped lone surrogates can survive JSON.parse but cannot reach chat history.
+const reportTextField = (limit: number) => z.string().trim().min(1).max(limit).regex(/^[^\0\uD800-\uDFFF]+$/u);
+const brief = reportTextField(briefLimit);
 // Keep the full verification evidence, including any finding at the end.
 export const verificationChecksLimit = 1200;
 const step = z.object({ title: brief, difficulty: z.enum(["easy", "standard", "hard"]) }).strict();
@@ -40,7 +42,7 @@ export function plannedRoutes(plan: ModelPlan) {
 }
 export const report = z.object({
   question: brief.optional(), ok: z.boolean(), what: brief, why: brief, how: brief,
-  checks: z.string().trim().min(1).max(verificationChecksLimit).regex(/^[^\0]+$/),
+  checks: reportTextField(verificationChecksLimit),
   steps: z.array(step).max(6), modelPlan: modelPlan.optional(),
 }).strict();
 export type Report = z.infer<typeof report>;

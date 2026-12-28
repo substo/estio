@@ -429,6 +429,24 @@ function taskFeed(trail?:ReleaseTrail) {
   return api;
 }
 
+test("only a passing isolated recall check can add recall evidence",async t=>{
+  const {root}=await fixture(t);
+  const dir=join(root,"lib","build");
+  await fs.mkdir(dir,{recursive:true});
+  await fs.symlink(join(process.cwd(),"node_modules"),join(root,"node_modules"));
+  const {recallCheck}=require("../../scripts/dearbuild-release-graph.cjs");
+  assert.equal(recallCheck(root),undefined);
+  for(const kind of ["skip","failed","passed"]){
+    await fs.writeFile(join(dir,"recall-release.test.ts"),`
+      import test from "node:test";
+      test${kind==="skip"?".skip":""}("corrected-choice-v1",()=>{
+        if("${kind}"==="failed") throw Error("failed check");
+      });
+    `);
+    assert.equal(recallCheck(root),kind==="passed"?"corrected-choice-v1":undefined);
+  }
+});
+
 test("A skipped or missing edition cannot leave an older isolated result on the build",async t=>{
   const {root}=await fixture(t);
   const dir=join(root,"lib","studio"),output=join(root,".next","dearbuild-import-check.json");
@@ -685,6 +703,9 @@ test("Work describes reviewed source edits only when the committed trail establi
   assert.equal(note?.what,"Explain how far back Work checked for changes");
   assert.ok(note && "publishedIn" in note);
   assert.equal(note.publishedIn,green.revision);
+  const withCheck=api.projectChanges([],{...coverageTrail,recall:"corrected-choice-v1"});
+  assert.deepEqual(Array.from(withCheck.filter(row=>row.checks.includes("Isolated recall test")),row=>row.revision),[green.revision]);
+  assert.equal(withCheck.find(row=>row.revision===coverage)?.checks,note.checks);
   assert.equal(api.projectChanges([],{...coverageTrail,releases:[green]}).some(row=>row.revision===coverage),false);
   const edit="541b77910f1cb2c9e885fa9332d065fc2d192cec";
   const parents=new Map([[blue.revision,[]],[edit,[blue.revision]],[green.revision,[edit]]]);

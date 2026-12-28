@@ -174,10 +174,10 @@ for (const width of [390, 1440]) test(`Home groups confirmed records and keeps a
   await page.waitForFunction(() => document.activeElement?.textContent === "Import video");
   await page.getByText("Choose an edition for this shared product.", { exact: true }).waitFor();
   await home.press("Enter");
-  await ask.getByRole("button", { name: "Remove product context: Import video" }).waitFor();
+  assert.equal(await ask.getByRole("button", { name: /^Remove product context/ }).count(),0);
   assert.equal(await ask.getByRole("textbox", { name: "Question", exact: true }).inputValue(), question);
   await button(page, "Product").press("Enter");
-  await home.press("Enter");
+  await button(page, "Ask AI about this").press("Enter");
   const remove = ask.getByRole("button", { name: "Remove product context: Import video" });
   await remove.click();
   assert.equal(await remove.count(), 0);

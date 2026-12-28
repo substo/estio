@@ -195,11 +195,11 @@ export async function openWork(tx: Tx, projectId: string, subject: TalkSubject) 
 }
 
 /** A ledger observation cannot establish delivery or the absence of constraints. */
-export function readBriefingWithWork(input: BriefingSearchQuery, issued?: BuildAdmin, source?: "owner-chat") {
+export function readBriefingWithWork(input: BriefingSearchQuery, issued?: BuildAdmin, source?: "owner-chat", related?:import("./briefing-search").RelatedFeature) {
   return withBriefingSearch(input, async (tx, projectId, memory) => {
     if (!("subject" in memory) || !memory.subject) return memory;
     return { ...memory, openWork: await openWork(tx, projectId, memory.subject), release: { status: "unknown" } } as const;
-  }, issued, source);
+  }, issued, source, related);
 }
 
 export function ownerCitation({ subjectId, app, recordId, revision }: OverviewCitation) {

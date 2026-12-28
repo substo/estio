@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import type { z } from "zod";
+import { z } from "zod";
 import { readerRegistration } from "./device-contract";
 import { trustedSocket } from "./device-socket";
 import type { readProject } from "./connector";
@@ -23,6 +23,24 @@ async function privateJson(path:string) {
   } finally {await file.close();}
 }
 
+// Operators can set DEARBUILD_PROJECT_READER_DIRS to a JSON array of
+// private directories instead of using DEARBUILD_PROJECT_READER_DIR.
+// Every directory must have its own key and owner/repository binding.
+export async function configuredReaders(env:NodeJS.ProcessEnv) {
+  const {DEARBUILD_PROJECT_READER_DIR:single,DEARBUILD_PROJECT_READER_DIRS:many}=env;
+  if(many!==undefined && single!==undefined) throw Error("Conflicting reader settings");
+  const dirs=many===undefined ? (single?[single]:[]) :
+    z.array(z.string().startsWith("/")).min(1).max(200).parse(JSON.parse(many));
+  const readers:LocalReader[]=[];
+  for(const dir of dirs) {
+    const reader=await localReader(dir,env.DEARBUILD_DEVICE_SOCKET??"",Number(env.DEARBUILD_CONNECTOR_UID));
+    if(readers.some(r=>r.publicKey===reader.publicKey ||
+      (r.account===reader.account && r.repository===reader.repository))) throw Error("Duplicate reader");
+    readers.push(reader);
+  }
+  return readers;
+}
+
 // One operator-selected local device for one owner and repository. No path,
 // socket, key, command or tool list comes from the browser.
 export async function localReader(dir:string,socket:string,uid:number) {
@@ -39,8 +57,12 @@ export async function localReader(dir:string,socket:string,uid:number) {
   const env={DEARBUILD_DEVICE_DIR:dir,DEARBUILD_DEVICE_SOCKET:socket,
     DEARBUILD_CONNECTOR_UID:String(uid),PATH:process.env.PATH!};
 
-  async function check(view:MapView,generation:string,device:string) {
+  async function verifyIdentity() {
     if(!isDeepStrictEqual(enrolled,await identity())) throw Error();
+  }
+
+  async function check(view:MapView,generation:string,device:string) {
+    await verifyIdentity();
     const profile={version:1,project:view.project,repository,generation,device,...grant};
     const destination=dir+"/profile.json";
     const previous=await privateJson(destination).catch(error=>{
@@ -81,5 +103,5 @@ export async function localReader(dir:string,socket:string,uid:number) {
       }
     } finally {await client.close();}
   }
-  return {...enrolled,grant,check};
+  return {...enrolled,grant,verifyIdentity,check};
 }

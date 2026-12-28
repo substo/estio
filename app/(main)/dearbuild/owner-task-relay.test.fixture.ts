@@ -207,7 +207,10 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "reope
         return {thread,recentRuns:run?[{runId:run,status:thread.status,requestedAt:at(1),completedAt:at(5),model:sent[count-1].model,
           executedModel:lostReply && count===1 ? null : sent[count-1].model,providerInstanceId:"codex"}]:[],
           items:run?[{type:"assistant_message",runId:run,sourceThreadId:threadId,visibility:"local",
-            status:"completed",text:(badEdit && count===2) || (unusable && count===1) || (badVerification && count===3)
+            // The final fields look like a pass if the relay drops earlier failures.
+            status:"completed",text:recheck && count===3
+              ? '{"ok":false,"checks":"private-unusable-reply",' + JSON.stringify(results[2]).slice(1)
+              : (badEdit && count===2) || (unusable && count===1) || (badVerification && count===3)
               ? "private-unusable-reply" : JSON.stringify(results[count-1]),
             textTruncated:false,position:count*2}]:[]};
       case "t3_thread_send":
@@ -215,7 +218,10 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "reope
         assert.ok(count<results.length);
         sent.push({model:selection.model,effort:selection.options.reasoningEffort,message:String(args.message)});
         const stage = stages[count];
-        if (autonomousRelease && stage === "verify") assert.match(sent[count].message, /maximum 1200/);
+        if (autonomousRelease && stage === "verify") {
+          assert.match(sent[count].message, /maximum 1200/);
+          assert.match(sent[count].message, /Give each JSON field once\. Use "steps":\[\] and omit modelPlan/);
+        }
         if (stage === "implement" || stage === "verify") {
           const currentPlan = results[stages.lastIndexOf("plan",count)];
           const data = sent[count].message.split("\n").find(line=>line.includes(currentPlan.checks));
@@ -1015,6 +1021,8 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "reope
     await page.setViewportSize({width:390,height:844});
     assert.equal(await button("Push task branch").count(),0);
     const previous=await db.buildChatTurn.findFirstOrThrow({where:{threadId:id,ordinal:3}});
+    assert.partialDeepStrictEqual(previous.workflow,{stage:"verify",head,result:{ok:false}});
+    assert.doesNotMatch(JSON.stringify(previous),/private-unusable-reply/);
     for (const task of [
       {stage:"verify",route:"sol-low",head,recheck:true},
       {stage:"verify",route:"sol-high",head:baseline,recheck:true},

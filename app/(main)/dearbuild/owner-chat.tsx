@@ -370,6 +370,7 @@ export function OwnerChat({ libraryWork, libraryProduct, selectDraftProduct, fin
     void session.send(input.data, threadId => {
       setHomeThread(threadId);
       clearHomeDraft(draft);
+      if (context && !libraryActive) setRemovedProduct(productKey);
       setMode(defaultMode);
       setPush(false);
     });

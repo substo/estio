@@ -260,14 +260,20 @@ export function missingCorrections() {
   };
 }
 
+// Advisory product selection must also preserve short words and word order.
+function choicePhrase(text:string) {
+  return " "+(text.toLowerCase().match(/[\p{L}\p{N}]+/gu)??[]).join(" ")+" ";
+}
+
 // A choice can list several services. Match a complete member of the
 // list, without treating one word of a multiword name as the whole name.
 // Keep the original value intact for supersession, display and conflicts.
-function namesChoice(value:string|null,wanted:Set<string>) {
+function namesChoice(value:string|null,wanted:Set<string>,phrase?:string) {
   if(!value || withhold(value)) return false;
   return value.split(/\s+(?:and|[&+/])\s+|[,;]/iu).some(part=>{
     const words=terms(part);
-    return words.size>0 && [...words].every(word=>wanted.has(word));
+    if(!words.size || ![...words].every(word=>wanted.has(word))) return false;
+    return phrase===undefined || phrase.includes(choicePhrase(part));
   });
 }
 
@@ -404,6 +410,28 @@ export function featureOutcomes(sources:Source[],app:"estio"|"substo"|undefined,
 export function forAgentOutcomes(outcomes:FeatureOutcome[],query:string) {
   return outcomes.filter(o=>![o.area,o.feature,o.topic,o.featurePage??"",...o.pages,...o.screens,...o.paragraphs].some(withhold)
     && forAgent(o.citations,query).length===o.citations.length);
+}
+
+// A provider or format can identify an existing confirmed feature even
+// when the owner searches for the previous name. This is advisory only.
+// Use complete choices, never a shared word from a summary or a ranking.
+export function reportedFeature(sources:Source[],app:"estio"|"substo",question:string) {
+  const wanted=terms(question), phrase=choicePhrase(question);
+  if(!wanted.size) return;
+  const keys=new Set<string>();
+  for(const s of sources) for(const item of s.outcomes??[]) {
+    const subject=outcomeIdentity(item,s);
+    if(!subject || (subject.app!=="project" && subject.app!==app)) continue;
+    if([item.value,...item.replaces].some(value=>namesChoice(value,wanted,phrase))) keys.add(subject.key);
+  }
+  if(!keys.size) return;
+  const matches=featureOutcomes(sources,app,"").filter(o=>keys.has(o.key));
+  if(!matches.length || new Set(matches.map(o=>o.key)).size!==keys.size ||
+    forAgentOutcomes(matches,question).length!==matches.length) return;
+  const id=matches[0].featureId;
+  if(!id || !matches.every(o=>o.featureId===id && o.citations.length &&
+    (o.status==="deployed" || o.status==="implemented"))) return;
+  return id;
 }
 
 type PathLookup=(featureId:string|null,pages:string[],screens:string[])=>{page:string|null;steps:{file:string}[];partial:boolean}[];

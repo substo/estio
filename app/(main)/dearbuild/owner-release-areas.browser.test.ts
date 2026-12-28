@@ -22,7 +22,7 @@ test("Work shows source areas only for a complete forward range and keeps editio
       parents:current.revision+" "+previous.revision+"\n"+previous.revision};
     const write=async(data:object)=>writeFile(web.artifact("dearbuild-parents.json"),JSON.stringify({...graph,...data}));
     for(const width of [390,1440]){
-      await write({areas:{[current.revision]:["threads","context"]}});
+      await write({recall:"corrected-choice-v1",areas:{[current.revision]:["threads","context"]}});
       const {page}=await session(width);
       page.setDefaultTimeout(7500);
       await page.getByRole("button",{name:"Work",exact:true}).click();
@@ -31,7 +31,7 @@ test("Work shows source areas only for a complete forward range and keeps editio
       const row=region.locator("details").filter({hasText:"Code changes · T3 thread tracking and T3 context"});
       await row.locator("summary").press("Enter");
       await region.getByText(/Edits since ccccccccc/).waitFor();
-      await row.getByText(/Feature behavior requires a separate check/).waitFor();
+      await row.getByText(/Isolated recall test passed.*Live behavior requires a separate check/).waitFor();
       assert.equal(await region.getByRole("button",{name:"Open task"}).count(),0);
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
       const edition=page.getByRole("combobox",{name:"Edition",exact:true});
@@ -39,11 +39,11 @@ test("Work shows source areas only for a complete forward range and keeps editio
         await edition.selectOption(app);
         await title.waitFor({state:"detached"});
       }
-      await write({areas:{[current.revision]:["sensitive"]}});
+      await write({recall:"unknown",areas:{[current.revision]:["sensitive"]}});
       await edition.selectOption({label:"All editions"});
       await region.getByRole("button",{name:"Refresh changes",exact:true}).click();
       await region.getByText("Platform release · ddddddddd").waitFor();
-      assert.doesNotMatch(await region.innerText(),/sensitive|T3 thread tracking/);
+      assert.doesNotMatch(await region.innerText(),/sensitive|T3 thread tracking|Isolated recall test passed/);
       await page.close();
     }
     assert.equal(await db.buildChatTurn.count(),0);

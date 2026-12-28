@@ -56,6 +56,20 @@ function sourceAreas(root,head) {
 }
 // Optional, isolated service tests. The release graph and signed production
 // measurements are independent. Never export TAP output or environment data.
+// A release can carry fixed evidence codes only. No test output or user data.
+function recallCheck(root) {
+  if(!existsSync(require("node:path").join(root,"lib/build/recall-release.test.ts"))) return;
+  try {
+    const tap=execFileSync(process.execPath,["--import","tsx","--test","--test-reporter=tap",
+      "lib/build/recall-release.test.ts"],{
+      cwd:root,timeout:15000,maxBuffer:65536,encoding:"utf8",stdio:["ignore","pipe","pipe"],
+      env:{PATH:process.env.PATH,TSX_DISABLE_CACHE:"1",NODE_ENV:"test"}
+    }).split(/\r?\n/);
+    if(["ok 1 - corrected-choice-v1","# tests 1","# pass 1","# fail 0","# skipped 0","# cancelled 0","# todo 0"]
+      .every(line=>tap.includes(line))) return "corrected-choice-v1";
+  } catch { /* Missing evidence never invalidates the parent graph. */ }
+  console.warn("Isolated recall result unavailable.");
+}
 function importCheck(root,identity) {
   const {join}=require("node:path");
   const output=join(root,".next","dearbuild-import-check.json");
@@ -100,6 +114,11 @@ if(require.main===module && process.argv[2]==="--archive") {
   // An optional explanation must never displace the publication graph.
   const data={head,buildId,fingerprint,parents};
   let body=JSON.stringify(data);
+  const recall=recallCheck(process.cwd());
+  if(recall && Buffer.byteLength(body)<5*1024*1024-100) {
+    data.recall=recall;
+    body=JSON.stringify(data);
+  }
   try {
     const annotated=JSON.stringify({...data,areas:sourceAreas(process.cwd(),head)});
     if (Buffer.byteLength(annotated)<=5*1024*1024) body=annotated;
@@ -108,4 +127,4 @@ if(require.main===module && process.argv[2]==="--archive") {
   try { renameSync(tmp,output); } catch (error) { unlinkSync(tmp); throw error; }
   importCheck(process.cwd(),{head,buildId,fingerprint});
 }
-module.exports={graph,archive,sourceAreas,importCheck};
+module.exports={graph,archive,sourceAreas,importCheck,recallCheck};

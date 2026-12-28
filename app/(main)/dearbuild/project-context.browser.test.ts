@@ -176,6 +176,20 @@ test("owner pairs the read-only T3 context tool on a phone, checks both editions
   await result.getByText(/No matching history/).waitFor();
   assert.equal(await result.locator("pre").textContent(),JSON.parse(limited)[0].text);
   assert.doesNotMatch(await result.textContent()??"",/access alert|old links|private draft|dbctx_/);
+  // An owner can search by the retired service without naming the feature.
+  // Only an eligible confirmed record can supply advisory guidance.
+  const mail=pageFeatureNode("estio-pilot",{app:"estio",area:"Platform",name:"Mail",page:"/mail"},
+    "private-admin",updated,"c".repeat(64));
+  await db.buildNode.create({data:{...mail,projectId:"estio-pilot"}});
+  const oldName=JSON.parse(await query("estio","Mailbox"))[0].text;
+  assert.match(oldName,/"name":"Mail"/);
+  assert.match(oldName,/The dispatcher sends the access alert/);
+  assert.doesNotMatch(await query("substo","Mailbox"),/dispatcher|Mail\b/);
+  await edition.selectOption("estio");
+  await topic.fill("Mailbox");
+  await check.click();
+  await result.getByText("Product match · Mail",{exact:true}).waitFor();
+  assert.equal(await result.locator("pre").textContent(),oldName);
   assert.ok(!known.includes(studioNavigationPreference));
   for(const app of ["estio","substo"] as const){
     const navigation="Studio breadcrumb page navigation header spacing";

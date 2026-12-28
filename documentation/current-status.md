@@ -2,6 +2,11 @@
 
 Updated 2026-11-08. This is the task/status source of truth; [architecture and decisions](how-the-app-works.md) owns product rules. Historical checkpoints do not override this page.
 
+## DearBuild owner checks · 28 December 2026
+
+The [five-phase acceptance record](2026-12-26-dearbuild/completion-review.md#owner-acceptance-on-28-december-2026) covers the live Estio feature confirmation and verified Autonomous push.
+The private Library tools remain off. The independent project check used two isolated repositories.
+
 ## DearBuild feature confirmation · 27 December 2026
 
 Release `77d22007d` enabled owner review of linked pages. **Product → Review feature** showed the correct page and edition on phone and desktop. The owner check stopped before confirmation. [The acceptance record](2026-12-26-dearbuild/completion-review.md) separates production checks from the subsequent local chart and receipt changes. Library saves remain off.

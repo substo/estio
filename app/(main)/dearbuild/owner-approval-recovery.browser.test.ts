@@ -88,7 +88,7 @@ test("Home and Chats recover from a changed product, a second device and a dropp
   await page.getByRole("heading",{name:"Save video",exact:true}).waitFor();
   await button("Home").click();
   assert.equal(await question.inputValue(),"Keep my pending question");
-  await button("Remove product context: Save video").click();
+  assert.equal(await button("Remove product context: Save video").count(),0);
 
   const task = await plan("Improve the Settings heading.");
   const phone = (await session(390)).page;

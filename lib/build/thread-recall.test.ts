@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
 import {threadKnowledge} from "./thread-knowledge";
 import {matchingTasks,publishedTask,featureOutcomes,knowledgeBrief,priorFindings,forAgent,recall,recallContext,recallSources,
-  missingCorrections,outcomeIdentity} from "./thread-recall";
+  reportedFeature,missingCorrections,outcomeIdentity} from "./thread-recall";
 
 const sample={
   threadId:randomUUID(),environment:randomUUID(),app:"estio",title:"Registration",
@@ -356,4 +356,25 @@ test("only owner projections bind a feature and unsafe labels stay out of agent 
   const records=recallSources.parse([source]);
   assert.equal(featureOutcomes(records,"estio","Backup tools")[0].featureId,binding.id);
   assert.equal(knowledgeBrief(records,"estio","Backup tools","",null,4300),"");
+});
+
+test("an exact choice suggests only one confirmed feature and never resolves uncertain evidence",()=>{
+  const binding={id:"page-feature-estio-invoices",area:"CRM",name:"Invoices",app:"estio"};
+  const item={...change.outcomes[0],binding};
+  const source={...change,outcomes:[item]};
+  const match=(rows:unknown[],q="CSV")=>reportedFeature(recallSources.parse(rows),"estio",q);
+  assert.equal(match([source]),binding.id);
+  assert.equal(match([source],"How do XLSX files work?"),binding.id);
+  assert.equal(match([source],"invoice totals"),undefined);
+  const multiple=[{...source,outcomes:[{...item,value:"US Mail and CSV Pro",replaces:[]}]}];
+  assert.equal(match(multiple,"Mail"),undefined);
+  assert.equal(match(multiple,"Pro pack for CSV"),undefined);
+  assert.equal(match(multiple,"Does US Mail work?"),binding.id);
+  assert.equal(match([change]),undefined);
+  assert.equal(match([{...source,app:"substo"}]),undefined);
+  assert.equal(match([{...source,outcomes:[{...item,status:"uncertain"}]}]),undefined);
+  assert.equal(match([{...source,title:"private@example.com"}]),undefined);
+  assert.equal(match([{...source,outcomes:[item,{...item,binding:{...binding,id:"other"}}]}]),undefined);
+  const key=outcomeIdentity(recallSources.parse([source])[0].outcomes![0],{app:"estio"})!.key;
+  assert.equal(match([{...source,pendingTopics:[key]}]),undefined);
 });

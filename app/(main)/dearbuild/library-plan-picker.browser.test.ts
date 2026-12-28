@@ -246,6 +246,9 @@ test("pick a Library control or area and send only explicit review context", {sk
       await draftTab.getByRole("button",{name:"Dismiss target"}).click();
       assert.equal(await question.inputValue(),draft+"Make the button easier to find.");
       await question.fill("");
+      await question.fill("An unrelated new task");
+      assert.equal(await draftTab.getByRole("button",{name:/^Remove product context:/}).count(),0);
+      await question.fill("");
       await draftTab.evaluate(()=>location.hash="#plan-studio.library.search");
       await feature.selectOption({label:"Library search · revision 1"});
       await draftTab.getByRole("button",{name:"Prepare review plan"}).click();

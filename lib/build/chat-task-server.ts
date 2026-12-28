@@ -65,7 +65,8 @@ export function taskPrompt(w: Workflow, conversation: string, checks?: string) {
       (w.options.independent
         ? "Use a fresh review subagent with " + model + " and " + effort + " reasoning. Give it only the acceptance criteria and diff range. No prior conclusions. Tell it to return missing criteria as a question for DearBuild. Wait for its findings. If unavailable, return ok=false. No edits, commit, push or further delegation by the reviewer. "
         : "Do not delegate. ") +
-      "Set ok=true only when all checks pass and there are no blocking findings. Do not edit, commit or push.",
+      "Set ok=true only when all checks pass and there are no blocking findings. Do not edit, commit or push. " +
+      'Give each JSON field once. Use "steps":[] and omit modelPlan. Include one verdict for the full check.',
     push: "Push only the reviewed commit " + w.head + " to origin refs/heads/" + branch + ". No other ref, force, edit, commit or delegation.",
     ship: "The owner approved a single guarded release request for " + branch + " at " + w.head +
       ". Use the Estio ship skill to request the canonical migrate-only release from the standing release keeper once. " +
@@ -308,7 +309,10 @@ function changeTimeline(rows: Row[], trail: ReleaseTrail, observed: ReturnType<t
         ? true : parents.size ? false : undefined },movement?.position ?? position)];
   });
   const others = releases.flatMap((release,i) => {
-    if (described.has(release)) return [];
+    // A task can describe one edit in a larger release. Keep the build
+    // check separate from the task verifier's report.
+    const recall = i===0 && trail.recall==="corrected-choice-v1";
+    if (described.has(release) && !recall) return [];
     const repeated = releases.some((prior,j)=>j>i && prior.revision===release.revision);
     const note = releaseDescription(release);
     const source = !note && !repeated ? sourceDescription(trail,i) : undefined;
@@ -318,7 +322,9 @@ function changeTimeline(rows: Row[], trail: ReleaseTrail, observed: ReturnType<t
       why:repeated ? "This revision appeared in an earlier release. The reason for publishing it again is unknown."
         : note?.why ?? "No linked task summary for this release.",
       how:note?.how ?? source?.how ?? "Published through the canonical release workflow.",
-      checks:!repeated && note ? note.checks : "The release record confirms publication. Feature behavior requires a separate check.",
+      checks:recall && !note
+        ? "Isolated recall test passed. A later correction survived both import orders. The other edition received no private result. Live behavior requires a separate check."
+        : !repeated && note ? note.checks : "The release record confirms publication. Feature behavior requires a separate check.",
       state:"published", serving:i===0, publishedIn:release.revision }, i)];
   });
   // Reserve space for outstanding changes even on a busy release branch.

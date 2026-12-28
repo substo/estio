@@ -4,7 +4,7 @@ import type {SyncCommand} from "./thread-sync";
 import {publishedTasks} from "./published-task-memory";
 import {importId, matchesImport, importCheckText} from "./isolated-import";
 import {isolatedImportCommit} from "./release-evidence";
-import { knowledgeBrief } from "./thread-recall";
+import { knowledgeBrief, reportedFeature } from "./thread-recall";
 import { readRecall, trackedPoll, trackedWork } from "./tracked-store";
 import type { TrackCommand } from "./tracked-threads";
 import { inquiryAnswers, validAnswers, type InquiryView } from "./chat-inquiry";
@@ -952,7 +952,11 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
       const read = await readAgentBriefing({
         app: input.app, question,
         ...(selected ? { selection: { id:selected.id, revision:selected.revision, app: input.app } } : {})
-      }, actor, "owner-chat");
+      }, actor, "owner-chat", config.tasks && project==="estio-pilot" && !prior ? async tx=>{
+        const who=await owner(tx,project,actor.internalUserId,actor.clerkUserId);
+        if(!who) throw new BuildForbidden();
+        return reportedFeature(await readRecall(tx,who,input.app),input.app,question);
+      } : undefined);
       if (read.status === "denied") throw new BuildForbidden();
       chooseBeforePlanning = follow && request?.headers.get(chooseProductHeader) === "v1" &&
         scopeBeforePlanning(input) && read.reason === "ambiguous";

@@ -272,7 +272,11 @@ test("Product, fresh Ask AI and a fresh plan use the same correction after an ol
     assert.match(prompt,/Prisma\/Invoice/);
     assert.match(prompt,/"position":602/);
     assert.doesNotMatch(prompt,/as CSV files|Initial invoice export|disputed|"status":"uncertain"/);
-    if(!plan) assert.doesNotMatch(prompt,/Export backups/);
+    if(!plan) {
+      assert.doesNotMatch(prompt,/Export backups/);
+      assert.match(prompt,/Preserve invoice reference numbers in exports/);
+      assert.match(prompt,/"match":"advisory"/);
+    }
     else {
       assert.doesNotMatch(prompt,/CSV/);
       assert.match(prompt,/Preserve invoice reference numbers in exports/);

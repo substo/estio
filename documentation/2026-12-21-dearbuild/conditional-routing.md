@@ -49,7 +49,7 @@ A [transactional receiver](../../lib/build/routing-postgres.ts) can now accept a
 ### Host requirements
 
 1. Apply the routing dispatch migration first. Install the [private schema](../../scripts/postgres/dearbuild-routing-receiver.sql) under a dedicated non-login owner. Use an isolated test database first. Check privileges on every role and schema. The installation refuses inherited default grants to other roles. Keep application roles separate from the database owner.
-2. Implement the two operations below in the protected dearbuild_host schema. Only the trusted owner of the wrapper functions may invoke them. Never permit untrusted object creation in that schema. Check the original session login. Give the dedicated sender only schema usage and execution of reserve and accept. Give the receipt reader only schema usage and execution of read_result. Do not grant application access to either table.
+2. Use the [native PostgreSQL host](#native-library-discussions--28-december-2026) or implement both operations below in the protected dearbuild_host schema. Only the trusted owner of the wrapper functions may invoke them. Never permit untrusted object creation in that schema. Check the original session login. Give the dedicated sender only schema usage and execution of reserve and accept. Give the receipt reader only schema usage and execution of read_result. Do not grant application access to either table.
 3. Enroll the operator-selected project, fresh random version 4 UUID generation, Ed25519 public key fingerprint and rolling daily limit. The row starts paused. Use a separate, trusted server process to hold the signing key. Keep past public keys for receipt recovery. Pass the same generation and private key to postgresRoutingReceiver. Pass only public keys to postgresRoutingArchive. Supply both adapters and independent readers to registerRoutingDestination. A host must check real authority before opening its gate.
 4. Verify the actual host, revocation, restart, backup and receipt recovery before enabling any sender. Pausing the host blocks new accepts. Removing enrollment leaves past results readable by the authorized reader. Removing the application registration closes the owner route.
 
@@ -65,6 +65,23 @@ dearbuild_host.append_reference(sender text, generation uuid, scope text, packet
 Derive the scope with routingPermitDigest from verified facts. It covers the author, note, filing revision, purpose, assignment, policy, environment, worker, project, thread and last run. Check the complete owner and access history. A matching digest alone grants no permission. Reserve only one unconsumed proof for an unsent reference. Its Unix millisecond expiry must be within 60 seconds. Return no row if history is incomplete.
 
 During append, lock the authorization and native discussion. Recheck the proof, scope, complete packet, expiry, current owner, work, policy, eligibility, assignment, idle status and expected previous run. Consume the proof once. Append only the structured reference with the requested new run ID. Return exactly that ID. Do not call a network service or queue a later send. Raise an error on any discrepancy. The server signs the proposed receipt before the database call. The archive exposes it only after commit.
+
+### Native Library discussions · 28 December 2026
+
+The [optional discussion schema](../../scripts/postgres/dearbuild-routing-host.sql) implements both operations. Use it only when PostgreSQL owns the discussion. Never copy a T3 thread into this schema to simulate delivery. A T3 turn can change outside the database transaction.
+
+Apply the schema under the same dedicated owner as the receiver. Both packages start closed. They grant no application access. The sender and receipt reader use the receiver functions only. Keep the host tables and functions private. Reject installations with inherited grants.
+
+The host needs two independent sources of authority.
+
+- The discussion owner controls the current run, author, purpose, assignment, policy, environment, worker, profile and eligibility. All discussion writers must lock the same row. The initial state is busy and ineligible.
+- A trusted issuer checks the original owner, session, work and complete unsent history. It records the approved scope digest, original event time, filing revision, thread, generation and sender login. Each permission lasts at most 60 seconds. Set `allowed` only after verification. Withdraw permission in the same transaction as revocation. Withdraw an expired permission before issuing a replacement. Never reset a consumed proof.
+
+The receiver locks the permission and discussion. It recomputes the digest from the approved facts and checks each packet field. A changed destination or predecessor aborts the transaction. The new run contains a structured reference. The comment, goal and purpose text stay out of the run. The signed result and the new discussion head commit together. One event can create only one reference, even with a new permission after acceptance.
+
+On PostgreSQL 17, [three competing confirmations](../../lib/build/routing-postgres.db.test.ts) produced one run. A changed packet with a matching dispatch failed against the original permission. An interruption after append left no attempt or run. [Two polls after restart](../../lib/build/routing-queue.db.test.ts) also produced one run. In [Chrome](../../app/%28main%29/dearbuild/routing-receipt.test.fixture.ts), a lost phone response recovered automatically or on a later desktop visit. A corrected filing retained the first receipt against the earlier revision.
+
+The checks used simulated sign-in, a [test issuer](../../lib/build/test-fixtures/routing-host.test.fixture.ts) and disposable databases. A live host still requires independent authority, restricted roles, enrollment and recovery verification. No real discussion or private Library save ran. Neither edition had a confirmed project rule for this receiver. The [conditional delivery requirements](#server-conditions) remain in effect.
 
 ### Restore
 
@@ -84,7 +101,7 @@ The combined run passed all 209 tests with zero skips. Strict TypeScript passed 
 
 ### Transactional checks · 22 December 2026
 
-The [PostgreSQL test](../../lib/build/routing-postgres.db.test.ts) uses the real private POST with simulated sign-in, a synthetic authorization source and a [local discussion fixture](../../lib/build/test-fixtures/routing-host.sql). Three competing confirmations produced one native record. Changing the grant, prior run, policy, assignment, deadline or busy state stopped acceptance. An interruption after insertion rolled back both sides. The owner recovered the result after a restart and correction. The original note and Talk messages stayed unchanged. No job started.
+The [PostgreSQL test](../../lib/build/routing-postgres.db.test.ts) uses the real private POST with simulated sign-in, a synthetic authorization source and a local discussion fixture. Three competing confirmations produced one native record. Changing the grant, prior run, policy, assignment, deadline or busy state stopped acceptance. An interruption after insertion rolled back both sides. The owner recovered the result after a restart and correction. The original note and Talk messages stayed unchanged. No job started.
 
 The archive test copied a live test enrollment and one signed result into an isolated backup. The restore helper rejected missing table data. The complete restore retained the signature and original dispatch. A fresh client verified the receipt with the public key. The restored database had no enrollment, native discussion schema or receipt reader grants. The expected negative checks print “Unexpected routing grants” and “Missing DearBuild archive data”.
 

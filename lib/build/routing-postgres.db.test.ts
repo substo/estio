@@ -3,6 +3,7 @@ import { createHash, generateKeyPairSync, randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import test from "node:test";
+import { provisionDiscussion, issueReferencePermission } from "./test-fixtures/routing-host.test.fixture";
 import type { TransactionalReceiver } from "./routing-destination";
 import { inspectionFixture } from "./routing-inspection.test.fixture";
 import { importVideo } from "./test-fixtures/library-routing.test.data";
@@ -14,7 +15,7 @@ test("the owner confirmation and native discussion append commit together, with 
   const {associationUrl}=await import("../auth/association-request");
   const {reviewHandoff}=await import("./routing-handoff");
   const {conditionalDestination,receiptFingerprint}=await import("./routing-destination");
-  const {postgresRoutingReceiver,postgresRoutingArchive,routingPermitDigest}=await import("./routing-postgres");
+  const {postgresRoutingReceiver,postgresRoutingArchive}=await import("./routing-postgres");
   const {recoverRoutingReceipt}=await import("./routing-inbox");
   const {readRoutingStatus}=await import("./routing-owner-status");
   const {eventId,projectId}=event;
@@ -38,11 +39,13 @@ test("the owner confirmation and native discussion append commit together, with 
   };
 
   run('UPDATE "BuildControl" SET paused=false');
-  run(readFileSync("lib/build/test-fixtures/routing-host.sql","utf8"));
+  const host=readFileSync("scripts/postgres/dearbuild-routing-host.sql","utf8");
   const install=readFileSync("scripts/postgres/dearbuild-routing-receiver.sql","utf8");
   run("CREATE ROLE receipt_reader NOLOGIN; ALTER DEFAULT PRIVILEGES GRANT SELECT ON TABLES TO receipt_reader");
+  assert.throws(()=>run(host),/Unexpected native discussion grants/);
   assert.throws(()=>run(install),/Unexpected routing grants/);
   run("ALTER DEFAULT PRIVILEGES REVOKE SELECT ON TABLES FROM receipt_reader");
+  run(host);
   run(install);
   run(readFileSync("scripts/postgres/dearbuild-routing-queue.sql","utf8"));
   run(`INSERT INTO dearbuild_destination.deferred (id,generation,event,author,revision,talk,authority,session_digest,binding,expires,signature)
@@ -60,19 +63,18 @@ test("the owner confirmation and native discussion append commit together, with 
     assignmentId:"a1",admission:"m1",workerId:"mac",previousRun:"run-1",profile:"approved",
     purposeRevision:1,purposeDigest:createHash("sha256").update("Retain my chapters").digest("hex"),
     environment:"local",remoteProject:"project"};
-  const binding=routingPermitDigest(permit);
   const receiver=postgresRoutingReceiver(db,generation,privateKey);
   const archive=postgresRoutingArchive(db,[publicKey]);
   assert.throws(()=>postgresRoutingReceiver(db,generation,publicKey));
   assert.throws(()=>postgresRoutingArchive(db,[privateKey]));
   assert.equal(await receiver.authorize(permit),null);
+  assert.equal(run(`SELECT has_schema_privilege('receipt_reader','dearbuild_host','USAGE'),
+    has_table_privilege('receipt_reader','dearbuild_host.native_run','INSERT,UPDATE,DELETE'),
+    has_function_privilege('receipt_reader','dearbuild_host.append_reference(text,uuid,text,jsonb,uuid)','EXECUTE')`),"f|f|f");
   const deadline=Date.now()+45000;
   run(`INSERT INTO dearbuild_destination.enrollment(project,generation,signer,daily_limit)
-    VALUES ('estio-pilot','${generation}','${signer}',1);
-    INSERT INTO dearbuild_host.permission(sender,generation,scope,proof,expires)
-      VALUES(session_user,'${generation}','${binding}','${grantId}',${deadline});
-    INSERT INTO dearbuild_host.discussion(thread,latest,assignment,admission,policy,purpose)
-      VALUES('private-thread','run-1','a1','m1',7,'${permit.purposeDigest}')`);
+    VALUES ('estio-pilot','${generation}','${signer}',1)`);
+  await provisionDiscussion(db,generation,permit,deadline,grantId);
   assert.equal(await receiver.authorize(permit),null);
   run("UPDATE dearbuild_destination.enrollment SET paused=false");
   assert.equal(await postgresRoutingReceiver(db,randomUUID(),privateKey).authorize(permit),null);
@@ -80,9 +82,14 @@ test("the owner confirmation and native discussion append commit together, with 
   for(const key of Object.keys(permit)) assert.equal(await receiver.authorize({...permit,[key]:"wrong"}),null,key);
   const grant={historyProofId:grantId,expires:deadline,limitPerDay:1};
   assert.deepEqual(await receiver.authorize(permit),grant);
+  await assert.rejects(issueReferencePermission(db,generation,permit,deadline),/23505.*Key \(event\)/);
   const before=await db.buildReviewNote.findFirstOrThrow();
-  async function prepare(custom:TransactionalReceiver){
-    const view=reviewHandoff(readers,conditionalDestination(custom));
+  async function prepare(custom:TransactionalReceiver, change?: "environment" | "remoteProject" | "profile" | "admission" | "assignmentId" | "purposeDigest"){
+    const destination=conditionalDestination(custom);
+    const view=reviewHandoff(readers,change ? {
+      ...destination,stage:(tx,scope,operation,reference,expires)=>
+        destination.stage(tx,{...scope,[change]:"different"},operation,reference,expires),
+    } : destination);
     const shown=await view.compare(input,auth);
     assert.ok(shown && typeof shown!=="string" && shown.advice==="outcome",JSON.stringify(shown));
     const offer=await view.choose(input,auth,{choice:shown.choices[0].choice});
@@ -99,7 +106,13 @@ test("the owner confirmation and native discussion append commit together, with 
     ["dearbuild_destination.enrollment","paused=true","paused=false"],
     ["dearbuild_host.permission","allowed=false","allowed=true"],
     ["dearbuild_host.permission","expires=1","expires="+deadline],
+    ["dearbuild_host.permission","sender='other'","sender=session_user"],
     ["dearbuild_host.discussion","busy=true","busy=false"],
+    ["dearbuild_host.discussion","eligible=false","eligible=true"],
+    ["dearbuild_host.discussion","author='other'","author='private-admin'"],
+    ["dearbuild_host.discussion","purpose_revision=2","purpose_revision=1"],
+    ["dearbuild_host.discussion","remote_project='foreign'","remote_project='project'"],
+    ["dearbuild_host.discussion","profile='unapproved'","profile='approved'"],
     ["dearbuild_host.discussion","latest='new'","latest='run-1'"],
     ["dearbuild_host.discussion","policy=9","policy=7"],
     ["dearbuild_host.discussion","assignment='new'","assignment='a1'"],
@@ -113,6 +126,15 @@ test("the owner confirmation and native discussion append commit together, with 
     await assert.rejects(confirm());
     empty();
     run("UPDATE "+table+" SET "+restore);
+  }
+  for(const field of ["environment","remoteProject","profile","admission","assignmentId","purposeDigest"] as const){
+    // Produce a consistent dispatch for a changed packet, then present the
+    // old grant. The native host must reject even if the wrapper passes.
+    const confirm=await prepare({...receiver,async append(tx,_scope,packet){
+      await receiver.append(tx,permit,packet);
+    }},field);
+    await assert.rejects(confirm(),/Library discussion or permission changed/);
+    empty();
   }
   let inserted=false;
   await assert.rejects((await prepare({...receiver,async append(tx,scope,packet){
@@ -181,11 +203,17 @@ test("the owner confirmation and native discussion append commit together, with 
   assert.equal(await db.buildRoutingAttempt.count(),1);
   assert.equal(await db.buildRoutingReceipt.count(),0);
   await assert.rejects(db.$executeRawUnsafe("DELETE FROM dearbuild_destination.result"),/append only/);
-  // A new grant cannot exceed the host's rolling cap, even with no consumption recorded on that grant.
-  run(`UPDATE dearbuild_host.permission SET consumed=false,proof='${randomUUID()}'`);
-  assert.equal(await receiver.authorize(permit),null);
+  await assert.rejects(db.$executeRawUnsafe("DELETE FROM dearbuild_host.native_run"),/append only/);
+  const previousRun=run("SELECT latest FROM dearbuild_host.discussion");
+  const nextScope={...permit,previousRun};
+  // Even a new proof on the new head cannot deliver the same event twice.
+  await issueReferencePermission(db,generation,nextScope,deadline);
+  const another={...nextScope,eventId:randomUUID()};
+  await issueReferencePermission(db,generation,another,deadline);
+  assert.equal(await receiver.authorize(another),null);
   run("UPDATE dearbuild_destination.enrollment SET daily_limit=2");
-  assert.ok(await receiver.authorize(permit));
+  assert.equal(await receiver.authorize(nextScope),null);
+  assert.ok(await receiver.authorize(another));
   // Back up an enabled destination. Exercise the same filtered restore as the
   // pilot. The host and sending authority must not follow the public records.
   const migrations=[

@@ -5,7 +5,7 @@ import db from "../db";
 import {adminProject, BuildForbidden, projectIdOf, type BuildAdmin} from "./project-access";
 import {type ContextCommand,contextPreview,contextView} from "./context-api";
 import {chatPolicy, ChatConflict, contextOwner, contextWorkNote} from "./owner-chat-store";
-import {knowledgeBrief} from "./thread-recall";
+import {knowledgeBrief,reportedFeature} from "./thread-recall";
 import {publishedTasks} from "./published-task-memory";
 import {readRecall} from "./tracked-store";
 import {outcomePaths,subjectTrail} from "./architecture";
@@ -84,8 +84,8 @@ export async function manageContext(command:ContextCommand, actor:BuildAdmin, re
 async function buildContext(tx:Prisma.TransactionClient,who:Awaited<ReturnType<typeof contextOwner>>,
   input:Extract<ContextCommand,{kind:"preview"}>["input"]){
   const {app,topic}=input;
-  const {rules,studio}=await readContextRules(tx,app,topic);
   const sources=await readRecall(tx,who,app);
+  const {rules,studio}=await readContextRules(tx,app,topic,async()=>reportedFeature(sources,app,topic));
   const navigation=(studio || /\bstudio\b/i.test(topic)) ? studioNavigationGuidance+"\n" : "";
   const history=knowledgeBrief(sources,app,topic,"",null,4300-navigation.length,(id,pages,screens)=>outcomePaths(project,app,id,pages,screens),await publishedTasks(tx,who,app),"topic");
   let guidance=rules.promptBlock;

@@ -137,6 +137,7 @@ export async function isolatedImportCommit() {
 }
 
 export type ReleaseTrail = {
+  recall?:"corrected-choice-v1";
   releases: Publication[];
   parents: Map<string, string[]>;
   // Optional codes for recent first-parent diffs. Missing data cannot prove a change.
@@ -184,8 +185,9 @@ export async function readReleaseTrail(): Promise<ReleaseTrail> {
         break;
       }
     }
+    const checks:Pick<ReleaseTrail,"recall">={};
     const areas = new Map<string,string[]>();
-    const parents = await releaseParents(join(root,"estio-app-" + current.slot,".next","dearbuild-parents.json"),current,areas);
+    const parents = await releaseParents(join(root,"estio-app-" + current.slot,".next","dearbuild-parents.json"),current,areas,checks);
     const historical = new Map<string,string[]>();
     let reads = 0;
     for (const prior of priorReleases) {
@@ -204,11 +206,11 @@ export async function readReleaseTrail(): Promise<ReleaseTrail> {
     const checked = await readLocalReleaseEvidence();
     if (checked.status !== "local-match" || JSON.stringify(checked.current) !== JSON.stringify(current) || !await sameFile(record)) return empty;
     const partial = !!(gaps.releases || gaps.commits);
-    return { releases, parents, historical, ...(areas.size ? {areas} : {}), partial, ...(partial ? {gaps} : {}) };
+    return { releases, parents, historical, ...checks, ...(areas.size ? {areas} : {}), partial, ...(partial ? {gaps} : {}) };
   } catch { return empty; }
 }
 
-async function releaseParents(path:string,current:Publication,areas?:Map<string,string[]>) {
+async function releaseParents(path:string,current:Publication,areas?:Map<string,string[]>,checks?:Pick<ReleaseTrail,"recall">) {
   const parents = new Map<string,string[]>();
   try {
     const file = await sample(path, 5*1024*1024);
@@ -240,6 +242,8 @@ async function releaseParents(path:string,current:Publication,areas?:Map<string,
         id=parents.get(id)?.[0];
       }
     }
+    if(checks && data.recall==="corrected-choice-v1" && file.info.nlink===BigInt(1) &&
+      (file.info.mode & BigInt(0o022))===BigInt(0)) checks.recall=data.recall;
   } catch { parents.clear(); areas?.clear(); }
   return parents;
 }

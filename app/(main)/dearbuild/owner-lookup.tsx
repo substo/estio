@@ -89,7 +89,11 @@ export function OwnerLookupView({ initial, pageFeatures, atlas, libraryLinks, pi
     visit: HistoryVisit; product: LookupProduct; fromPreview: boolean; opener: HTMLElement | null; version: number;
   }>();
   const reloading = useRef(false);
-  const [contextRequest, requestContext] = useState(0);
+  // Inspecting a feature must not reassign the owner's unsent Home task.
+  const [chatChoice, setChatChoice] = useState<{item:LookupProduct; request:number}>();
+  function attach(item:LookupProduct) {
+    setChatChoice(previous=>({item,request:(previous?.request??0)+1}));
+  }
   const composer = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const searchField = useRef<HTMLInputElement>(null);
@@ -337,7 +341,7 @@ export function OwnerLookupView({ initial, pageFeatures, atlas, libraryLinks, pi
         </> : undefined} selectDraftProduct={mapReady ? (item, edition) => {
           filter(edition);
           setProduct(item);
-          requestContext(value => value + 1);
+          attach(item);
         } : undefined} findKnowledge={(text,threadId,edition)=>{
           if(edition && edition!==app) filter(edition);
           setSourceThread(threadId);
@@ -353,7 +357,6 @@ export function OwnerLookupView({ initial, pageFeatures, atlas, libraryLinks, pi
           openProduct={mapReady ? (item, edition) => {
             filter(edition);
             chooseProduct(item);
-            requestContext(value => value + 1);
           } : undefined}
           linked={linked} allChats={() => setLinked(undefined)} returnProduct={() => {
             if (linked && mapReady && products.includes(linked.product) &&
@@ -361,9 +364,13 @@ export function OwnerLookupView({ initial, pageFeatures, atlas, libraryLinks, pi
               filter(linked.app);
               chooseProduct(linked.product);
             } else navigate("product");
-          }} products={products} refreshProducts={refresh} contextRequest={contextRequest} navigate={navigate} view={chatView} app={app} product={product}
+          }} products={products} refreshProducts={refresh} contextRequest={chatChoice?.request} navigate={navigate} view={chatView} app={app}
+          product={chatChoice && products.includes(chatChoice.item) && visibleIn(chatChoice.item,app) ? chatChoice.item : undefined}
           libraryProduct={libraryDraft?.product} draft={libraryDraft?.text ?? draft} setDraft={(value, selected = libraryDraft?.product) => {
           if (selected !== undefined) {
+            // The Library draft owns its own selection. Never transfer it
+            // to a new question after sending or discarding this draft.
+            if (!value) setChatChoice(undefined);
             setLibraryDraft(value ? {text:value, product:selected} : undefined);
             return;
           }
@@ -538,7 +545,7 @@ export function OwnerLookupView({ initial, pageFeatures, atlas, libraryLinks, pi
             <div className="flex flex-wrap gap-2">
               <FormButton size="sm" icon={<Sparkles aria-hidden="true" />} onClick={() => {
                 if (!libraryDraft) {
-                  requestContext(value => value + 1);
+                  attach(product);
                   if (selectionEdition) setApp(selectionEdition);
                 }
                 navigate("home");

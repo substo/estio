@@ -97,8 +97,8 @@ function project(read: Resolved, match: "explicit" | "advisory") {
 }
 
 /** Interactive server read only. Never cache or reuse an earlier private block. */
-export async function readAgentBriefing(input: BriefingSearchQuery, issued?: BuildAdmin, source?: "owner-chat") {
-  const read = await readBriefingWithWork(input, issued, source);
+export async function readAgentBriefing(input: BriefingSearchQuery, issued?: BuildAdmin, source?: "owner-chat", related?:import("./briefing-search").RelatedFeature) {
+  const read = await readBriefingWithWork(input, issued, source, related);
   if (read.status === "denied") return read;
   if (!("openWork" in read))
     return block({ ...unresolved, status: read.status, reason: read.reason });

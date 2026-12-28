@@ -4,6 +4,11 @@
 
 DearBuild helps a team explain a decision once. A later agent can find the goal, the applicable decisions, the last verified behavior and the open work. A person can give feedback on the real product and see where it went. The first proof is Studio Library → Add source. The first host is Estio at `/dearbuild`. No new domain is required.
 
+## DearBuild owner checks · 28 December 2026
+
+The [five-phase acceptance record](2026-12-26-dearbuild/completion-review.md#owner-acceptance-on-28-december-2026) covers the live Estio feature confirmation and verified Autonomous push.
+The private Library tools remain off. The independent project check used two isolated repositories.
+
 ## Owner verification · 27 December 2026
 
 The [owner review on 77d22007d and local architecture checks](2026-12-26-dearbuild/completion-review.md#product-pages-in-the-chart-and-agent-context--27-december-2026) cover feature confirmation, charts, planning and T3 context. The production check stopped before saving.

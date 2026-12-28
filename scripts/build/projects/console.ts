@@ -39,7 +39,7 @@ export type ProjectCommand=z.infer<typeof request>;
 // One console per authenticated host session. Never mount this on the Estio
 // operator endpoint. No browser path, repository URL, role or actor is trusted.
 export async function projectConsole(db:PrismaClient,authorize:(tx?:Prisma.TransactionClient)=>Promise<Session>,
-  channel?:QuestionChannel,history:QuestionHistory|undefined=channel,reader?:LocalReader) {
+  channel?:QuestionChannel,history:QuestionHistory|undefined=channel,readers:readonly LocalReader[]=[]) {
   const {user,version}=await authorize();
   function requireValid(value:unknown):asserts value {
     if(!value) throw Error("Project access changed");
@@ -104,8 +104,8 @@ export async function projectConsole(db:PrismaClient,authorize:(tx?:Prisma.Trans
       if(value && !visit.aborted) offer={project,feature:map.target.id,value};
     }
     let local:{publicKey:string;paired?:string;revoked:boolean}|undefined;
-    if(reader && reader.account===user && reader.repository===repository &&
-        session.sources.some(s=>s.repository===repository && s.revision===map.revision)) {
+    const reader=readers.find(r=>r.account===user && r.repository===repository);
+    if(reader && session.sources.some(s=>s.repository===repository && s.revision===map.revision)) {
       const match=devices.find(d=>d.publicKey===reader.publicKey);
       const [registered]=await db.$queryRaw<{id:string;valid:boolean}[]>`
         SELECT id,(sponsor=${user} AND membership=${record.membership}::uuid AND revoked IS NULL) AS valid
@@ -154,8 +154,9 @@ export async function projectConsole(db:PrismaClient,authorize:(tx?:Prisma.Trans
         await confirmSession();
         return detail;
       };
-      requireValid(reader);
       const initial=await inspect();
+      const reader=readers.find(r=>r.publicKey===initial.controls?.local?.publicKey);
+      requireValid(reader);
       const checked=await reader.check(initial,generation,device).then(()=>true,()=>false);
       const detail=await inspect();
       requireValid(!visit.aborted && isDeepStrictEqual(initial,detail));
@@ -211,10 +212,12 @@ export async function projectConsole(db:PrismaClient,authorize:(tx?:Prisma.Trans
     let target: string | undefined;
     if(value.action==="manage") {
       const change=value.command;
-      if(reader && "device" in change && change.device.publicKey===reader.publicKey) {
+      const reader="device" in change ? readers.find(r=>r.publicKey===change.device.publicKey) : undefined;
+      if(reader && "device" in change) {
         const c=(await open(session,value.project)).controls;
-        requireValid(c?.local && !c.local.paired && !c.local.revoked && change.action==="pair" &&
+        requireValid(c?.local?.publicKey===reader.publicKey && !c.local.paired && !c.local.revoked && change.action==="pair" &&
           isDeepStrictEqual(change.device,reader.grant));
+        await reader.verifyIdentity();
       }
       if(change.action==="reviewer" && change.enabled) requireValid(session.reviewers.some(r=>r.id===change.subject));
       const result=await administer(db,value.project,user,change,value.generation,confirmSession).catch(error=>{
