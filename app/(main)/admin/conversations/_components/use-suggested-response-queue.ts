@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
     acceptSuggestedResponse,
     listSuggestedResponses,
@@ -15,6 +15,9 @@ type UseSuggestedResponseQueueParams = {
     viewMode: SuggestedResponseQueueViewMode;
     activeConversationId?: string | null;
     activeDealId?: string | null;
+    recipientKey: string;
+    messageKey: string;
+    currentDraft: string;
     chatTimelineInitialPainted: boolean;
     dealTimelineInitialPainted: boolean;
     insertIntoComposer: (body: string, id: string) => void;
@@ -24,7 +27,7 @@ type UseSuggestedResponseQueueParams = {
 export function useSuggestedResponseQueue({
     viewMode,
     activeConversationId,
-    activeDealId,
+    activeDealId, recipientKey, messageKey, currentDraft,
     chatTimelineInitialPainted,
     dealTimelineInitialPainted,
     insertIntoComposer,
@@ -48,6 +51,14 @@ export function useSuggestedResponseQueue({
         ? (!!suggestedResponseQueueConversationId && chatTimelineInitialPainted)
         : (!!suggestedResponseQueueDealId && dealTimelineInitialPainted);
 
+    // A return to the same contact starts a new review. A delayed response must
+    // neither replace a newer draft nor refresh the previous conversation.
+    const scope = useMemo(() => ({ suggestedResponseQueueScopeKey, recipientKey, messageKey }),
+        [suggestedResponseQueueScopeKey, recipientKey, messageKey]);
+    const liveScope = useRef<typeof scope | null>(null);
+    const draftRevision = useRef(0);
+    useLayoutEffect(() => { draftRevision.current++; }, [currentDraft]);
+
     const clearSuggestedResponseQueueAutoLoad = useCallback(() => {
         if (
             suggestedResponseQueueIdleHandleRef.current !== null
@@ -64,6 +75,7 @@ export function useSuggestedResponseQueue({
     }, []);
 
     const refreshSuggestedResponseQueue = useCallback(async (options?: { trigger?: string }) => {
+        if (liveScope.current !== scope) return;
         if (!suggestedResponseQueueConversationId && !suggestedResponseQueueDealId) {
             setSuggestedResponseQueue([]);
             setLoadingSuggestedResponseQueue(false);
@@ -105,15 +117,19 @@ export function useSuggestedResponseQueue({
         suggestedResponseQueueConversationId,
         suggestedResponseQueueDealId,
         suggestedResponseQueueScopeKey,
-        trackClientRequest,
+        trackClientRequest, scope,
     ]);
 
-    useEffect(() => {
-        clearSuggestedResponseQueueAutoLoad();
-        suggestedResponseQueueRequestIdRef.current += 1;
+    useLayoutEffect(() => {
+        liveScope.current = scope;
         setSuggestedResponseQueue([]);
         setLoadingSuggestedResponseQueue(false);
-    }, [clearSuggestedResponseQueueAutoLoad, suggestedResponseQueueScopeKey]);
+        return () => {
+            liveScope.current = null;
+            suggestedResponseQueueRequestIdRef.current++;
+            clearSuggestedResponseQueueAutoLoad();
+        };
+    }, [clearSuggestedResponseQueueAutoLoad, scope]);
 
     useEffect(() => {
         if (!suggestedResponseQueueScopeKey || !suggestedResponseQueueReady) return;
@@ -140,44 +156,46 @@ export function useSuggestedResponseQueue({
         suggestedResponseQueueScopeKey,
     ]);
 
-    useEffect(() => {
-        return () => {
-            clearSuggestedResponseQueueAutoLoad();
-        };
-    }, [clearSuggestedResponseQueueAutoLoad]);
-
     const handleAcceptSuggestedResponse = useCallback(async (
         suggestedResponseId: string,
         mode: "insertOnly" | "sendNow"
     ) => {
-        const result = await acceptSuggestedResponse(suggestedResponseId, { mode });
+        if (liveScope.current !== scope || mode !== "insertOnly") return;
+        const revision = draftRevision.current;
+        const result = await acceptSuggestedResponse(suggestedResponseId, { mode }).catch(() => null);
+        if (liveScope.current !== scope) return;
         if (!result?.success) {
             toast({
                 title: "Action Failed",
                 description: String(result?.error || "Could not accept suggested response."),
                 variant: "destructive",
             });
+        } else if (draftRevision.current !== revision) {
+            toast({ title: "Kept your edits", description: "The suggestion arrived after you changed the reply." });
         } else {
             insertIntoComposer(String(result.body || ""), result.id);
             toast({ title: "Added to composer", description: "Review the reply before sharing it." });
         }
         await refreshSuggestedResponseQueue({ trigger: "accept" });
-    }, [insertIntoComposer, refreshSuggestedResponseQueue]);
+    }, [insertIntoComposer, refreshSuggestedResponseQueue, scope]);
 
     const handleRejectSuggestedResponse = useCallback(async (suggestedResponseId: string, reason?: string | null) => {
-        const result = await rejectSuggestedResponse(suggestedResponseId, reason);
+        if (liveScope.current !== scope) return;
+        const result = await rejectSuggestedResponse(suggestedResponseId, reason).catch(() => null);
+        if (liveScope.current !== scope) return;
         if (!result?.success) {
             toast({
                 title: "Action Failed",
-                description: String(result?.error || "Could not reject suggested response."),
+                description: String(result?.error || "Could not confirm dismissal. Check the latest suggestions."),
                 variant: "destructive",
             });
+            await refreshSuggestedResponseQueue({ trigger: "reject" });
             return;
         }
 
         toast({ title: "Suggestion Rejected" });
         await refreshSuggestedResponseQueue({ trigger: "reject" });
-    }, [refreshSuggestedResponseQueue]);
+    }, [refreshSuggestedResponseQueue, scope]);
 
     return {
         suggestedResponseQueue,

@@ -546,19 +546,6 @@ export function ConversationInterface({ locationId, accountId, scope, initialCon
 
     const [activeDealId, setActiveDealId] = useState<string | null>(initialDealId);
     const [transcriptOnDemandEnabled, setTranscriptOnDemandEnabled] = useState(false);
-    const {
-        composerInsertSeed,
-        getComposerDraft,
-        setComposerDraftForConversation,
-        clearComposerDraftForConversation,
-        insertSuggestedResponseIntoComposer,
-    } = useConversationComposerDrafts({
-        accountId,
-        locationId,
-        activeConversationIdRef: activeIdRef,
-        resetKey: `${viewMode}:${activeId || ""}:${activeDealId || ""}`,
-    });
-
     const hasActiveConversationForMobile = activeId
         ? !!(
             conversations.find((conversation) => conversation.id === activeId)
@@ -2892,6 +2879,23 @@ export function ConversationInterface({ locationId, accountId, scope, initialCon
         setChatTimelineInitialPainted(false);
     }, [viewMode, activeId]);
 
+    const reviewRecipient = viewMode === "chats" ? activeConversation : selectedDealConversation;
+    const recipientKey = JSON.stringify([reviewRecipient?.id, reviewRecipient?.contactId]);
+    const messageKey = JSON.stringify([reviewRecipient?.lastMessageDate,
+        viewMode === "chats" ? messages.at(-1)?.id : dealTimelineEvents.at(-1)?.id]);
+    const {
+        composerInsertSeed,
+        getComposerDraft,
+        setComposerDraftForConversation,
+        clearComposerDraftForConversation,
+        insertSuggestedResponseIntoComposer,
+    } = useConversationComposerDrafts({
+        accountId,
+        locationId,
+        activeConversationIdRef: activeIdRef,
+        resetKey: JSON.stringify([viewMode, activeId, activeDealId, recipientKey, messageKey]),
+    });
+
     const {
         suggestedResponseQueue,
         loadingSuggestedResponseQueue,
@@ -2900,6 +2904,8 @@ export function ConversationInterface({ locationId, accountId, scope, initialCon
         handleRejectSuggestedResponse,
     } = useSuggestedResponseQueue({
         viewMode,
+        recipientKey, messageKey,
+        currentDraft: getComposerDraft(reviewRecipient?.id),
         activeConversationId: activeId,
         activeDealId,
         chatTimelineInitialPainted,

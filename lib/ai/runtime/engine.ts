@@ -1330,6 +1330,7 @@ async function processClaimedRuntimeJob(job: Awaited<ReturnType<typeof claimNext
             requiresHumanApproval: true,
             runtimeSource: decision.source,
             replyRulesVersion: guidance.version,
+            guidanceSummary: guidance.summary,
             model: orchestration.model || null,
           } as any,
           traceId: orchestration.traceId || null,

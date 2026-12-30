@@ -122,6 +122,13 @@ export function SuggestedResponseQueue({
                         <div className="text-xs text-form-muted shrink-0">{formatCreatedLabel(item.createdAt)}</div>
                     </div>
                     <p className="text-xs text-form-ink whitespace-pre-wrap break-words">{item.body}</p>
+                    {typeof item.metadata?.guidanceSummary === "string" && item.metadata.guidanceSummary && (
+                        <details className="text-xs text-form-muted [overflow-wrap:anywhere]">
+                            <summary className="cursor-pointer rounded-sm focus-visible:outline focus-visible:outline-2">What shaped this reply?</summary>
+                            <p className="mt-1">{item.metadata.guidanceSummary}</p>
+                            {typeof item.metadata.model === "string" && <p>Model · {item.metadata.model}</p>}
+                        </details>
+                    )}
                     <div className="flex items-center justify-end gap-1.5">
                         <Button
                             type="button"

@@ -9,11 +9,15 @@ import tailwindcss from "tailwindcss";
 
 const origin = "https://reply.fixture.invalid";
 const fixture = `
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { Toaster } from "sonner";
 import { CrmRealmProvider } from "../../_components/crm-realm";
 import { ConversationComposer } from "./conversation-composer";
+import { useConversationComposerDrafts } from "./use-conversation-composer-drafts";
+import { useSuggestedResponseQueue } from "./use-suggested-response-queue";
+import { SuggestedResponseQueue } from "./suggested-response-queue";
+const trackClientRequest = () => {};
 
 const realm = new URLSearchParams(location.search).get("realm");
 const calls = [];
@@ -32,11 +36,26 @@ function Fixture() {
     const [drafts, setDrafts] = useState({ a: "  See you Tuesday.  ", b: "Original reply in B" });
     const [seed, setSeed] = useState(null);
     const write = (value) => setDrafts((old) => ({ ...old, [thread]: value }));
+    const [review, setReview] = useState(false);
+    const [sequence, setSequence] = useState(1);
+    const activeId = useRef(thread);
+    activeId.current = thread;
+    const inserts = useConversationComposerDrafts({ accountId: "test", locationId: "location",
+        activeConversationIdRef: activeId, resetKey: JSON.stringify([thread, participant, sequence]) });
+    const queue = useSuggestedResponseQueue({
+        viewMode: "chats", activeConversationId: thread, chatTimelineInitialPainted: review, dealTimelineInitialPainted: false,
+        currentDraft: drafts[thread], recipientKey: thread + participant, messageKey: String(sequence),
+        insertIntoComposer: inserts.insertSuggestedResponseIntoComposer, trackClientRequest,
+    });
+    window.fixture.showQueue = () => setReview(true);
+    window.fixture.receive = () => setSequence(old => old + 1);
     window.fixture.switchConversation = () => setThread((old) => old === "a" ? "b" : "a");
     window.fixture.switchParticipant = () => setParticipant((old) => old ? "" : "-alternate");
     return <CrmRealmProvider value={realm}>
         <button onClick={window.fixture.switchConversation}>Switch conversation</button>
         <button onClick={() => setSeed({ key: "suggested", body: "Inserted suggestion" })}>Insert suggestion</button>
+        {review && <SuggestedResponseQueue items={queue.suggestedResponseQueue}
+            onAccept={queue.handleAcceptSuggestedResponse} onReject={queue.handleRejectSuggestedResponse}/>}
         <ConversationComposer conversation={{
             id: thread, contactId: "contact-" + thread + participant, contactEmail: "customer@example.invalid", locationId: "fixture",
             lastMessageChannel: "Email", type: "TYPE_EMAIL",
@@ -47,7 +66,7 @@ function Fixture() {
             }}
             onGenerateDraft={(instruction, model, language, baseDraft, channel, chunk) => new Promise(done => {
                 calls.push({ instruction, baseDraft, channel, chunk, done });
-            })} onAddActivityEntry={async () => {}} insertDraftSeed={seed}
+            })} onAddActivityEntry={async () => {}} insertDraftSeed={inserts.composerInsertSeed || seed}
         />
         <Toaster />
     </CrmRealmProvider>;
@@ -67,7 +86,7 @@ before(async () => {
         plugins: [{
             name: "isolate-composer-actions",
             setup(build) {
-                build.onResolve({ filter: /conversations\/actions$/ }, () => ({ path: "actions", namespace: "fixture" }));
+                build.onResolve({ filter: /^(?:\.\.\/|.*conversations\/)actions$/ }, () => ({ path: "actions", namespace: "fixture" }));
                 build.onResolve({ filter: /reply-learning-actions$/ }, () => ({ path: "reply-learning", namespace: "fixture" }));
                 build.onResolve({ filter: /^next\/link$/ }, () => ({ path: "link", namespace: "fixture" }));
                 build.onLoad({ filter: /^link$/, namespace: "fixture" }, () => ({
@@ -76,6 +95,15 @@ before(async () => {
                 }));
                 build.onLoad({ filter: /^actions$/, namespace: "fixture" }, () => ({
                     contents: `
+                        export const listSuggestedResponses = async ({conversationId}) => [{
+                            id: "suggestion-" + conversationId, status: "pending", body: "Answer " + conversationId,
+                            conversationId, source: "manual", createdAt: new Date().toISOString(),
+                            metadata: { guidanceSummary: "Arrange a call · Team style", model: "fixture-model", privateField: "hidden marker" },
+                        }];
+                        export const acceptSuggestedResponse = async id => new Promise(resolve => {
+                            window.fixture.accept = () => resolve({ success: true, id, body: "Late answer" });
+                        });
+                        export const rejectSuggestedResponse = async () => ({ success: true });
                         export const improveInternalNoteText = async () => ({ success: false });
                         export const getAiModelPickerDefaultsAction = async () => ({ models: [] });
                         export const getConversationChannelCapabilities = async () => ({ success: true, capabilities: {
@@ -454,4 +482,44 @@ test("Substo sends only the typed team rule and ignores success after a conversa
     await page.getByText("Team rule sent for admin review.", { exact: true }).waitFor();
     assert.deepEqual((await readGuidanceCalls()).at(-1), ["suggest", "b", "contact-b", "Confirm the customer's time zone."]);
     assert.equal(await reply.inputValue(), "I can meet Wednesday.");
+});
+
+for (const change of ["switch", "edit", "incoming", "participant"]) {
+    test("late suggestion acceptance cannot overwrite a reply after " + change, async t => {
+        const { page, reply } = await openComposer(t, "substo", 390);
+        await page.evaluate(() => (window as any).fixture.showQueue());
+        await page.getByText("Answer a", { exact: true }).waitFor();
+        await page.getByRole("button", { name: "Use and edit" }).click();
+        await page.waitForFunction(() => !!(window as any).fixture.accept);
+        if (change === "switch") {
+            await page.getByRole("button", { name: "Switch conversation" }).click();
+            await page.getByText("Answer b", { exact: true }).waitFor();
+        } else if (change === "edit") await reply.fill("Manual work");
+        else if (change === "incoming") await page.evaluate(() => (window as any).fixture.receive());
+        else await page.evaluate(() => (window as any).fixture.switchParticipant());
+        const expected = await reply.inputValue();
+        await page.evaluate(async () => {
+            (window as any).fixture.accept();
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        });
+        assert.equal(await reply.inputValue(), expected);
+        if (change === "switch") assert.equal(await page.getByText("Answer a", { exact: true }).count(), 0);
+    });
+}
+
+test("a current suggestion explains its sources and still opens for review", async t => {
+    const { page, reply, undo } = await openComposer(t, "substo", 390);
+    await page.evaluate(() => (window as any).fixture.showQueue());
+    await page.getByText("What shaped this reply?").focus();
+    await page.keyboard.press("Enter");
+    await page.getByText("Arrange a call · Team style").waitFor();
+    await page.getByText("Model · fixture-model").waitFor();
+    assert.equal(await page.getByText("hidden marker").count(), 0);
+    const original = await reply.inputValue();
+    await page.getByRole("button", { name: "Use and edit" }).click();
+    await page.evaluate(() => (window as any).fixture.accept());
+    await undo.waitFor();
+    assert.equal(await reply.inputValue(), "Late answer");
+    await undo.click();
+    assert.equal(await reply.inputValue(), original);
 });

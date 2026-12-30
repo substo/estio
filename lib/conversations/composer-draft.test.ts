@@ -28,6 +28,10 @@ test("composer authorization precedes provider work and Substo only drafts for r
         $transaction: async (operations: Function[]) => operations.map(run => run()),
         agentExecution: { create: ({ data }: any) => () => {
             assert.equal(data.draftReply, "Bonjour");
+            assert.match(data.thoughtSummary, /Revise this draft · Reply settings v1/);
+            assert.match(data.thoughtSummary, /Team style · Contact preference/);
+            assert.doesNotMatch(data.thoughtSummary, /Bonjour|short greetings|Team guidance here|Hello/);
+            assert.equal(data.model, "actual");
             calls.push("history");
             return { id: "generation" };
         } },
@@ -73,6 +77,8 @@ test("composer authorization precedes provider work and Substo only drafts for r
         assert.equal(args.conversationId, "canonical");
         assert.equal(args.dealId, "deal");
         assert.equal(args.instruction, "Revise");
+        assert.match(args.replyHistory.summary, /Contact preference/);
+        assert.doesNotMatch(args.replyHistory.summary, /short greetings/);
         assert.match(args.teamGuidance, /Team guidance here/);
         assert.match(args.teamGuidance, /Prefer short greetings/);
         args.onToken?.("private partial");

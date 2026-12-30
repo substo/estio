@@ -78,9 +78,24 @@ function Fixture() {
 createRoot(document.getElementById("root")).render(<Fixture />);
 `;
 
+const ownershipActions = `
+const params = new URLSearchParams(location.search);
+export async function fetchChatOwnership() {
+    window.fixtureCalls.push("fetchChatOwnership");
+    const moved = sessionStorage.getItem("transfer");
+    const person = { id: "other", label: "Taylor Sample" };
+    return moved ? { inbound: 1, owner: person.id, label: person.label, choices: [] }
+        : { inbound: 1, owner: "me", label: "Owner", choices: params.has("admin") ? [person] : [] };
+}
+export async function transferChatOwnership(input) {
+    window.fixtureCalls.push("transferChatOwnership");
+    await new Promise(resolve => { window.finishTransfer = resolve; });
+    sessionStorage.setItem("transfer", JSON.stringify(input));
+    if (params.has("lost")) throw Error("Lost response");
+}
+`;
+
 const actions: Record<string, unknown> = {
-    fetchChatOwnership: {inbound: 1, owner: "me", label: "Owner", choices: []},
-    transferChatOwnership: null,
     createContactTask: { success: true },
     fetchConversationAttention: { rows: [{ conversation: {
         id: "off-page", contactId: "other", locationId: "brand", contactName: "Outside Page",
@@ -141,7 +156,7 @@ before(async () => {
                     if (Object.hasOwn(components, path)) return { path, namespace: "fixture" };
                 });
                 build.onLoad({ filter: /.*/, namespace: "fixture" }, ({ path }) => ({
-                    contents: path === "actions" ? Object.entries(actions).map(([name, value]) =>
+                    contents: path === "actions" ? ownershipActions + Object.entries(actions).map(([name, value]) =>
                         `export async function ${name}() { window.fixtureCalls.push(${JSON.stringify(name)}); return ${JSON.stringify(value)}; }`,
                     ).join("\n") : components[path],
                     loader: "tsx",
@@ -358,6 +373,7 @@ test("owner disclosure keeps personal snooze across refresh and allows undo", as
     await button("Owner and snooze").focus();
     await page.keyboard.press("Enter");
     await button("Tomorrow").click();
+    assert.equal(await page.getByLabel("New owner").count(), 0);
     await button("Undo snooze").waitFor();
     await page.reload();
     await button("Owner and snooze").click();
@@ -378,4 +394,55 @@ for (const realm of ["estio", "substo"]) test(realm + " shows the right review a
         await review.click();
         assert.deepEqual(await calls(page), ["viewing"]);
     } else assert.equal(await review.count(), 0);
+});
+
+for (const realm of ["substo", "estio"]) test(realm + " ownership transfer confirms all chats and verifies the current owner", async t => {
+    const lost = realm === "substo";
+    const { page } = await open(t, "ownership&admin&realm=" + realm + (lost ? "&lost" : ""), lost ? 390 : 1440);
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    const check = page.getByRole("alertdialog", { name: "Transfer ownership?" });
+    const transfer = button("Transfer");
+    await button("Owner and snooze").click();
+    await page.getByLabel("New owner").selectOption("other");
+    await transfer.focus();
+    await page.keyboard.press("Enter");
+    await check.waitFor();
+    assert.match(await check.innerText(), /Sample Contact and all their chats to Taylor Sample/);
+    assert.match(await check.innerText(), /unsaved drafts/i);
+    assert.equal(await check.evaluate(el => el.scrollWidth <= el.clientWidth), true);
+    await page.waitForSelector('[role="alertdialog"] button:focus');
+    const focused = () => page.evaluate(() => document.activeElement?.textContent);
+    assert.equal(await focused(), "Cancel");
+    await page.keyboard.press("Shift+Tab");
+    assert.equal(await focused(), "Confirm transfer");
+    await page.keyboard.press("Tab");
+    assert.equal(await focused(), "Cancel");
+    await page.keyboard.press("Escape");
+    await check.waitFor({ state: "hidden" });
+    await page.waitForFunction(() => document.activeElement?.textContent === "Transfer");
+    await page.keyboard.press("Enter");
+    await button("Cancel").click();
+    await check.waitFor({ state: "hidden" });
+    assert.deepEqual(await calls(page), ["fetchChatOwnership"]);
+    await transfer.click();
+    await button("Confirm transfer").click();
+    await page.getByText("Transferring ownership…").waitFor();
+    await page.keyboard.press("Escape");
+    assert.equal(await page.getByText("Transferring ownership…").isVisible(), true);
+    assert.deepEqual(await calls(page), ["fetchChatOwnership", "transferChatOwnership"]);
+    const done = () => page.evaluate(() => (window as Window & { finishTransfer?: () => void }).finishTransfer?.());
+    if (lost) {
+        await done();
+        await page.getByRole("alert").waitFor();
+        assert.match(await page.getByRole("alert").innerText(), /selected owner now has this contact/);
+        assert.deepEqual(await calls(page), ["fetchChatOwnership", "transferChatOwnership", "fetchChatOwnership"]);
+    } else {
+        await Promise.all([page.waitForEvent("load"), done()]);
+        await button("Owner and snooze").click();
+    }
+    await page.getByText("Owner · Taylor Sample").waitFor();
+    assert.equal(await transfer.count(), 0);
+    assert.deepEqual(await page.evaluate(() => JSON.parse(sessionStorage.getItem("transfer")!)), {
+        accountId: "account", locationId: "brand", contactId: "contact", id: "thread", owner: "me", next: "other",
+    });
 });

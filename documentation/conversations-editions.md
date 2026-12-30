@@ -34,7 +34,7 @@ Notes, calls, internal evidence and failed or scheduled sends do not count as re
 
 Use **Draft a reply** under the latest incoming text message to review an alternative. **Use in composer** appears when the composer is empty. Otherwise, copy the alternative without replacing existing work. **Create task** starts with the message text. Edit the title, description and optional local due time before saving. Save checks the current assignment and contact again. Existing task sync and reminder settings apply.
 
-**Owner and snooze** shows the current owner. An administrator can transfer all chats for that contact to another current member. A changed owner stops the transfer. Each user can snooze up to 100 chats per workspace on this browser until 9 am tomorrow or in a week. Needs reply and Follow up due hide these chats. All still shows them. Undo a snooze in the same dialog. The next attention refresh wakes chats when the incoming message count changes.
+**Owner and snooze** shows the current owner. An administrator can transfer all chats for that contact to another current member. The confirmation names the contact and new owner and warns that reloading may lose unsaved work. A changed owner stops the transfer. If the result is uncertain, the dialog checks the current owner without repeating the transfer. Each user can snooze up to 100 chats per workspace on this browser until 9 am tomorrow or in a week. Needs reply and Follow up due hide these chats. All still shows them. Undo a snooze in the same dialog. The next attention refresh wakes chats when the incoming message count changes.
 
 **Next steps** quotes the latest request and flags earlier statements to check. It cannot confirm an agreement. Staff can check approved Knowledge and its references without adding them to a customer draft. Estio links to viewing and requirements review. Substo keeps the review focused on the business request. Opening the panel makes no CRM changes. Cancellations prompt review of the original arrangement. Contact stop requests take priority over new bookings.
 
@@ -46,6 +46,10 @@ Administrators open **Conversation settings** from the inbox. Set a writing styl
 - Substo supports calls, partnerships, support, quotes and cancellations. It uses the brand’s CRM text route. A deal draft uses only the chosen participant.
 - The operator’s request and latest incoming text guide skill choice. A rewrite keeps the existing draft as its starting point. General requests need no sales procedure. Team instructions cannot grant access, send messages or authorize a commitment. Staff Knowledge stays separate.
 - **Refine** applies feedback to this reply. **Undo** restores the exact previous text until a manual edit or a context change. Quick suggestions wait for review. Incomplete results, missing connections and changed conversations cannot become new suggestions. The editor receives a complete reply after the final permission check.
+
+A new message or participant change resets the pending suggestion list. A delayed acceptance cannot replace a reply edited during review. A suggestion may already have left the server queue when the editor discards the delayed result. Using a suggestion never sends it.
+
+Open **What shaped this reply?** on a new suggestion to see the model and available guidance labels. Draft history records the model, selected skill when applicable, settings version and source categories. Labels omit the wording of preferences and instructions. Earlier records keep their original history.
 
 ### Rehearsal and changes
 
@@ -97,6 +101,8 @@ The [DearBuild](https://estio.co/dearbuild) project is `estio-pilot`. Open the C
 | Substo | Contact preferences and team approval | `direct-rule-3ee6a036-21ea-4da3-9dc7-c7336b43170b` v2 | `direct-original-3ee6a036-21ea-4da3-9dc7-c7336b43170b` v1 |
 | Estio | AI rehearsal and cancellations | `direct-rule-6bc4225e-c96b-477e-a25b-e399169fa6ad` v2 | `direct-original-6bc4225e-c96b-477e-a25b-e399169fa6ad` v1 |
 | Substo | AI rehearsal and cancellations | `direct-rule-9a95c0d3-3dfd-4cc8-b26a-f8d01f012e68` v2 | `direct-original-9a95c0d3-3dfd-4cc8-b26a-f8d01f012e68` v1 |
+| Estio | Review context, history and owner confirmation | `direct-rule-15a3aa83-027a-4760-a3a2-e9c22ffd8455` v2 | `direct-original-15a3aa83-027a-4760-a3a2-e9c22ffd8455` v1 |
+| Substo | Review context, history and owner confirmation | `direct-rule-2cdd7c88-74f0-4ebd-910c-e682acf73199` v2 | `direct-original-2cdd7c88-74f0-4ebd-910c-e682acf73199` v1 |
 
 The AI briefing may omit records when space runs out. Use Decisions and feedback to see the full history for each edition.
 

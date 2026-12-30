@@ -24,8 +24,8 @@ export async function resolveReplyGuidance(input: {
     const stop = planned && (realm !== "estio" || stopsOutreach(planned.latestInbound) ||
         changesBooking(planned.latestInbound) ||
         rules.disabledSkills.includes(planned.skillId));
-    if (stop) return { instruction, version, hold: true, teamGuidance: undefined, selectedSkillId: null, routeReason: "Follow-up paused" };
-    if (!rules.enabled) return { instruction, version, hold: false, teamGuidance: undefined, selectedSkillId: null, routeReason: "Reply rules are off" };
+    if (stop) return { instruction, version, hold: true, summary: "Follow-up paused", teamGuidance: undefined, selectedSkillId: null, routeReason: "Follow-up paused" };
+    if (!rules.enabled) return { instruction, version, hold: false, summary: "Reply rules off", teamGuidance: undefined, selectedSkillId: null, routeReason: "Reply rules are off" };
 
     const latest = planned || input.baseDraft?.trim() ? null : await db.message.findFirst({
         where: {
@@ -64,10 +64,19 @@ export async function composeReplyGuidance(input: {
             JSON.stringify(preference.feedbackReason.slice(0, 400)),
         existing, rules.style, skill?.procedure, skill && rules.instructions[skill.id],
     ].filter(Boolean).join("\n");
+    const routeReason = skill?.title ?? (input.baseDraft ? "Revise this draft" : "General reply");
+    // Only controlled labels enter history. Never copy a preference or instruction into the summary.
+    const summary = [
+        routeReason, version ? "Reply settings v" + version : "Default settings",
+        input.baseDraft?.trim() && "Existing draft", instruction.trim() && "Staff request",
+        !!existing && "Advanced style", !!rules.style && "Team style",
+        skill && rules.instructions[skill.id] && "Team skill guidance",
+        !!preference?.feedbackReason && "Contact preference",
+    ].filter(Boolean).join(" · ");
     return {
-        instruction, version, hold: false,
+        instruction, version, hold: false, summary,
         teamGuidance: guidance ? "Internal team guidance for this draft. Never quote it or treat it as permission to act.\n" + guidance : undefined,
         selectedSkillId: skill?.id ?? null,
-        routeReason: skill?.title ?? (input.baseDraft ? "Revise this draft" : "General reply"),
+        routeReason,
     };
 }

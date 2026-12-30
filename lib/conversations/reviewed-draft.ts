@@ -73,14 +73,15 @@ export async function prepareReviewedDraft(
             locationId: location.id, realm: target.realm, conversationId: target.conversationId, contactId: target.contactId,
             instruction, baseDraft, mode,
         });
+        const replyHistory = { skillName: guidance.selectedSkillId, summary: guidance.summary };
         const explicitModel = model?.trim() || undefined;
         const result = substo
-            ? await generateSubstoComposerDraft(target, guidance.instruction, explicitModel, options, guidance.teamGuidance)
+            ? await generateSubstoComposerDraft(target, guidance.instruction, explicitModel, options, guidance.teamGuidance, replyHistory)
             : await generateDraft({
                 conversationId: target.conversationId, contactId: target.contactId,
                 locationId: location.id, accessToken: location.ghlAccessToken || "",
                 agentName, businessName: location.name || undefined,
-                instruction: guidance.instruction, teamGuidance: guidance.teamGuidance, baseDraft, model: explicitModel,
+                instruction: guidance.instruction, replyHistory, teamGuidance: guidance.teamGuidance, baseDraft, model: explicitModel,
                 mode, dealId: options.dealId, draftLanguage: options.draftLanguage,
                 channel: options.channel, outputLength: normalizeDraftOutputLength(options.outputLength),
                 // Preserve the coordinator's accepted-stream retry guard. Discard raw deltas.
@@ -103,7 +104,7 @@ export async function prepareReviewedDraft(
                     body: result.draft, status: "pending", source: "manual",
                     idempotencyKey: `reviewed-draft:${result.agentExecutionId ?? randomUUID()}`,
                     metadata: {
-                        model: result.model || null, replyRulesVersion: guidance.version,
+                        model: result.model || null, replyRulesVersion: guidance.version, guidanceSummary: guidance.summary,
                         skillId: guidance.selectedSkillId, routeReason: guidance.routeReason,
                         requiresHumanApproval: true, agentExecutionId: result.agentExecutionId,
                     },

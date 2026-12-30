@@ -56,6 +56,7 @@ interface CoordinationContext {
     businessName?: string;
     instruction?: string;
     teamGuidance?: string;
+    replyHistory?: { skillName: string | null; summary: string };
     baseDraft?: string;
     model?: string;
     channel?: "SMS" | "Email" | "WhatsApp" | "SMS_RELAY" | null;
@@ -1514,7 +1515,9 @@ ${brandVoice ? `- Brand Voice: ${brandVoice}` : "- Brand Voice: Not provided"}
                     taskId: "quick-draft",
                     taskTitle: "Quick AI Draft",
                     taskStatus: "done",
-                    thoughtSummary: `Generated draft reply based on conversation context. ${modelAuditNote}.${policySummary}`,
+                    skillName: context.replyHistory?.skillName,
+                    thoughtSummary: [context.replyHistory?.summary,
+                        `Generated draft reply based on conversation context. ${modelAuditNote}.${policySummary}`].filter(Boolean).join("\n"),
                     latencyMs: Math.max(1, Date.now() - overallStartedAt),
                     status: "done",
                     toolCalls: [{

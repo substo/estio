@@ -48,6 +48,7 @@ test('both manual actions use one reviewed generation and never replay uncertain
       assert.equal(data.status, 'pending');
       assert.equal(data.body, 'reply');
       assert.equal(data.metadata.requiresHumanApproval, true);
+      assert.equal(data.metadata.guidanceSummary, "Team style");
       if (outcome === 'save failed') throw new Error('uncertain save');
       return { id: 'pending' };
     }, updateMany: async ({ where, data }: any) => {
@@ -79,11 +80,12 @@ test('both manual actions use one reviewed generation and never replay uncertain
     assert.equal(input.conversationId, 'canonical');
     assert.equal(input.baseDraft, 'original');
     assert.equal(input.realm, location.authRealm);
-    return { instruction: input.instruction + ' with guidance', selectedSkillId: 'fixture', routeReason: 'configured' };
+    return { instruction: input.instruction + ' with guidance', selectedSkillId: 'fixture', routeReason: 'configured', summary: 'Team style' };
   } });
   stub('@/lib/ai/coordinator', { generateDraft: async (args: any) => {
     assert.equal(args.executionMode, 'interactive');
     assert.equal(args.agentName, 'Operator');
+    assert.deepEqual(args.replyHistory, { skillName: 'fixture', summary: 'Team style' });
     assert.equal(args.baseDraft, 'original');
     assert.equal(args.conversationId, 'canonical');
     return generate('estio', args.instruction, args.model);

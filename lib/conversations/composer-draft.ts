@@ -74,6 +74,7 @@ type DraftTarget = NonNullable<Awaited<ReturnType<typeof authorizeComposerDraft>
 
 export async function generateSubstoComposerDraft(
     target: DraftTarget, instruction?: string, model?: string, options?: DraftOptions, teamGuidance?: string,
+    replyHistory?: { skillName: string | null; summary: string },
 ) {
     if (target.realm !== "substo") throw new Error("Unauthorized");
     const { conversationId, locationId, contactId, userId } = target;
@@ -150,6 +151,7 @@ export async function generateSubstoComposerDraft(
         db.agentExecution.create({
             data: {
                 locationId, conversationId, taskId: "quick-draft", taskTitle: "Quick AI Draft",
+                skillName: replyHistory?.skillName, thoughtSummary: replyHistory?.summary,
                 taskStatus: "done", status: "done", draftReply: draft, model: result.model,
                 promptTokens, completionTokens, totalTokens, cost, latencyMs: Date.now() - started,
             },
