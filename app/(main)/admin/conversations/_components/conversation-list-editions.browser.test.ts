@@ -15,6 +15,7 @@ import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { CrmRealmProvider } from "../../_components/crm-realm";
 import { ConversationList } from "./conversation-list";
+import { InboundNextSteps } from "./inbound-next-steps";
 import { CoordinatorPanel } from "./coordinator-panel";
 
 const params = new URLSearchParams(location.search);
@@ -40,7 +41,10 @@ function Fixture() {
     const [selection, setSelection] = useState(false);
     const [selectedIds, setSelectedIds] = useState(new Set());
     return <CrmRealmProvider value={realm}>
-        {params.has("sidebar") ? <CoordinatorPanel
+        {params.has("inbound") ? <InboundNextSteps conversationId="chat" contactId="contact" body="Which days are free?"
+            requestDraft={async () => { window.fixtureCalls.push("draft"); return "Wednesday"; }}
+            useDraft={params.has("typed") ? undefined : text => window.fixtureCalls.push(text)}
+        /> : params.has("sidebar") ? <CoordinatorPanel
             locationId="brand" accountId="account" conversation={conversation} selectedConversations={[conversation]}
             initialContactContext={context} initialAgentSummary={{ hasPlan: true, completedPlanSteps: 1, totalPlanSteps: 2 }}
             onDraftApproved={() => {}} onOpenPropertyCampaign={() => window.fixtureCalls.push("property campaign")}
@@ -70,6 +74,7 @@ createRoot(document.getElementById("root")).render(<Fixture />);
 `;
 
 const actions: Record<string, unknown> = {
+    createContactTask: { success: true },
     fetchConversationAttention: { rows: [{ conversation: {
         id: "off-page", contactId: "other", locationId: "brand", contactName: "Outside Page",
         lastMessageDate: Date.now(), lastMessageBody: "Synthetic question", unreadCount: 0, type: "TYPE_EMAIL",
@@ -125,7 +130,7 @@ before(async () => {
             name: "isolate-conversations",
             setup(build) {
                 build.onResolve({ filter: /./ }, ({ path }) => {
-                    if (path === "../attention-actions" || path === "../actions" || path === "../../deals/actions") return { path: "actions", namespace: "fixture" };
+                    if (path === "../../tasks/actions" || path === "../attention-actions" || path === "../actions" || path === "../../deals/actions") return { path: "actions", namespace: "fixture" };
                     if (Object.hasOwn(components, path)) return { path, namespace: "fixture" };
                 });
                 build.onLoad({ filter: /.*/, namespace: "fixture" }, ({ path }) => ({
@@ -311,4 +316,31 @@ test("keyboard users can open a read conversation beyond the first page", async 
     assert.ok((await calls(page)).includes("off-page"));
     await view.selectOption("all");
     await page.getByText("No conversations yet", { exact: true }).waitFor();
+});
+
+test("an inbound action only drafts on request and requires review before task creation", async t => {
+    const { page } = await open(t, "inbound");
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    await button("Create task").waitFor();
+    assert.deepEqual(await calls(page), []);
+    await button("Create task").click();
+    assert.equal(await page.getByLabel("Task description").inputValue(), "Which days are free?");
+    await page.keyboard.press("Escape");
+    assert.deepEqual(await calls(page), []);
+    await button("Create task").click();
+    await page.getByLabel("Task title").fill("Check availability");
+    await button("Save task").click();
+    await page.getByText("Task created", { exact: true }).waitFor();
+    await button("Draft a reply").click();
+    await page.getByRole("textbox", { name: "Reply" }).fill("Would Friday work?");
+    await button("Use in composer").click();
+    assert.deepEqual(await calls(page), ["createContactTask", "draft", "Would Friday work?"]);
+});
+
+test("inbound preview protects a previously typed reply", async t => {
+    const { page } = await open(t, "inbound&typed");
+    await page.getByRole("button", { name: "Draft a reply" }).click();
+    await page.getByRole("button", { name: "Copy reply" }).waitFor();
+    assert.equal(await page.getByRole("button", { name: "Use in composer" }).count(), 0);
+    assert.deepEqual(await calls(page), ["draft"]);
 });

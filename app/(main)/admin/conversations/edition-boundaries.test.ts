@@ -302,3 +302,38 @@ test("suggestions require a fresh pending thread and never dispatch a message", 
     assert.equal((await insert()).success, false);
     assert.equal(sends, 0);
 });
+
+test("creating a task rechecks both assignment and the selected chat contact before writing", async () => {
+    let assigned = false;
+    let writes = 0;
+    const api = actions("app/(main)/admin/tasks/actions.ts", ["createContactTask"], {
+        ...ports, getAuthContext: async () => ({ location, userId: "member", currentUserTimeZone: "UTC" }),
+        createTaskSchema: { parse: (data: unknown) => data },
+        getActiveContactsAccess: async () => access,
+        buildContactManageWhere: () => ({ assignedUserId: "member", locationId: "brand" }),
+        buildConversationReferenceWhere: (locationId: string, id: string) => ({ locationId, id }),
+        db: {
+            conversation: { findFirst: async ({ where }: any) => {
+                assert.equal(where.id, "thread");
+                assert.equal(where.locationId, "brand");
+                assert.equal(where.deletedAt, null);
+                assert.equal(where.contact.is.assignedUserId, "member");
+                return assigned && where.contact.is.OR[0].id === "contact" ? { id: "thread", contactId: "contact" } : null;
+            } },
+            contactTask: { create: async ({ data }: any) => {
+                assert.equal(data.contactId, "contact");
+                assert.equal(data.conversationId, "thread");
+                assert.equal(data.title, "Check availability");
+                return { id: ++writes };
+            } },
+        },
+        parseDueAt: () => null, Prisma: { JsonNull: null },
+        enqueueTaskSyncJobs: async () => {}, rebuildTaskReminderJobs: async () => {},
+    });
+    const input = { conversationId: "thread", contactId: "contact", title: "Check availability" };
+    assert.equal((await api.createContactTask(input)).success, false);
+    assigned = true;
+    assert.equal((await api.createContactTask({ ...input, contactId: "previous" })).success, false);
+    assert.equal((await api.createContactTask(input)).success, true);
+    assert.equal(writes, 1);
+});

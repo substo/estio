@@ -144,6 +144,8 @@ interface ChatWindowProps {
     smsRelayEnabled?: boolean;
 }
 
+import { inboundSource } from "./inbound-next-step";
+import { InboundNextSteps } from "./inbound-next-steps";
 import { MessageBubble } from "./message-bubble";
 import { MessageImageGroup } from "./message-image-group";
 import { groupAdjacentWhatsAppImageMessages } from "./message-image-grouping";
@@ -469,6 +471,7 @@ export function ChatWindow({
     const isEmailConversation = canDeliver && (conversation.type === 'Email' || conversation.lastMessageType === 'TYPE_EMAIL' || conversationType.includes("EMAIL"));
     const conversationChannelInfo = getConversationChannelInfo(conversation);
     const conversationChannelLabel = conversationChannelInfo.name;
+    const nextSource = useMemo(() => loading ? null : inboundSource(conversation, messages), [loading, conversation, messages]);
     const conversationLifecycle = getConversationLifecycleUi(conversation.status);
     const surfaceTheme = getConversationSurfaceTheme(canDeliver ? activeSurfaceChannel : "default");
     const pendingSuggestedResponseCount = useMemo(
@@ -1023,6 +1026,22 @@ export function ChatWindow({
                                     preferredDisplayLanguage={resolvedTranslationTargetLanguage}
                                     onTranslateMessage={onTranslateMessage}
                                 />
+                                {nextSource && nextSource.id === m.id && (
+                                    <InboundNextSteps
+                                        key={JSON.stringify([conversation.locationId, conversation.id, conversation.contactId, m.id, activeSurfaceChannel])}
+                                        conversationId={conversation.id}
+                                        contactId={conversation.contactId}
+                                        body={nextSource.body}
+                                        useDraft={!composerDraft.trim() ? onComposerDraftChange : undefined}
+                                        requestDraft={onGenerateDraft ? async () => {
+                                            const result = await onGenerateDraft(
+                                                undefined, selectedModel || undefined, undefined, null,
+                                                canDeliver && activeSurfaceChannel !== "default" ? activeSurfaceChannel : null
+                                            );
+                                            return result?.truncated || result?.blockedReason ? null : result?.draft ?? null;
+                                        } : undefined}
+                                    />
+                                )}
                             </div>
                         );
                     })}

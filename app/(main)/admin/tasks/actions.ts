@@ -1,5 +1,6 @@
 'use server';
 
+import { buildContactManageWhere, getActiveContactsAccess } from "@/lib/contacts/active-location-access";
 import { assertCrmActionAllowed } from "@/lib/auth/crm-action-guard";
 
 import { Prisma } from '@prisma/client';
@@ -461,21 +462,28 @@ export async function createContactTask(input: z.input<typeof createTaskSchema>)
   const { location, userId, currentUserTimeZone } = await getAuthContext();
   const parsed = createTaskSchema.parse(input);
 
-  const conversationId = await resolveConversationId(location.id, parsed.conversationId || null);
+  let conversationId: string | null = null;
   let contactId: string | null = null;
-
-  if (parsed.contactId) {
-    const contact = await resolveContact(location.id, parsed.contactId);
-    if (!contact) {
-      return { success: false, error: 'Contact not found' };
-    }
-    contactId = contact.id;
-  } else if (conversationId) {
+  if (parsed.conversationId) {
+    const access = await getActiveContactsAccess(location.id);
+    if (!access || access.internalUserId !== userId) throw new Error("Unauthorized");
     const conversation = await db.conversation.findFirst({
-      where: { id: conversationId, locationId: location.id },
-      select: { contactId: true },
+      where: {
+        ...buildConversationReferenceWhere(location.id, parsed.conversationId),
+        deletedAt: null,
+        contact: { is: {
+          ...buildContactManageWhere(access),
+          ...(parsed.contactId ? { OR: [{ id: parsed.contactId }, { ghlContactId: parsed.contactId }] } : {}),
+        } },
+      },
+      select: { id: true, contactId: true },
     });
-    contactId = conversation?.contactId || null;
+    if (!conversation) return { success: false, error: "This conversation is no longer available for this contact." };
+    conversationId = conversation.id;
+    contactId = conversation.contactId;
+  } else if (parsed.contactId) {
+    const contact = await resolveContact(location.id, parsed.contactId);
+    contactId = contact?.id || null;
   }
 
   if (!contactId) {
