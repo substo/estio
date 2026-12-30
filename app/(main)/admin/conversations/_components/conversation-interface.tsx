@@ -3251,7 +3251,9 @@ export function ConversationInterface({ locationId, accountId, scope, initialCon
             isMobileViewport={isMobileViewport}
             loadingDealContext={loadingDealContext}
             suggestions={suggestions}
-            suggestedResponseQueue={suggestedResponseQueue}
+            suggestedResponseQueue={suggestedResponseQueue.filter(item =>
+                !!selectedDealConversation && item.conversationId === selectedDealConversation.id
+            )}
             suggestedResponseQueueLoading={loadingSuggestedResponseQueue}
             composerInsertSeed={composerInsertSeed}
             composerDraft={getComposerDraft(selectedDealConversation?.id)}
@@ -3624,10 +3626,12 @@ export function ConversationInterface({ locationId, accountId, scope, initialCon
                         ));
                     }
 
-                    setActiveId(conversationId);
-                    toast({ title: "Conversation Created", description: "You can now send messages." });
+                    setSearchQuery("");
+                    setViewFilter("active");
+                    handleSelect(conversationId);
+                    toast({ title: "Conversation opened" });
 
-                    void fetchConversations(viewFilter, conversationId, { scope })
+                    void fetchConversations("active", conversationId, { scope })
                         .then((data) => {
                             replaceConversationListFromResponse(data);
                         })

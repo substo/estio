@@ -124,6 +124,7 @@ test("forbidden Server Actions fail before tenant resolution, even when posted t
   for (const [module, action] of [
     ["properties/actions.ts", "upsertProperty"], ["team/actions.ts", "inviteUser"], ["companies/actions.ts", "addFeed"],
     ["conversations/actions.ts", "createPropertyMatchCampaignAction"], ["conversations/actions.ts", "suggestViewingsFromSelection"],
+    ["conversations/actions.ts", "parseLeadFromText"], ["conversations/actions.ts", "generateMultiContextDraftAction"],
     ["conversations/actions.ts", "sendReply"], ["conversations/actions.ts", "getTraceTreeAction"], ["new/actions.ts", "newAction"],
   ]) await assert.rejects(guard.assertCrmActionAllowed(module, action), /unavailable/);
   assert.equal(resolved, 0);

@@ -55,3 +55,14 @@ test("parseSummarizeStreamResponse rejects unavailable streams", async () => {
         /Stream unavailable/
     );
 });
+
+test("neither partial output nor a failed save can confirm an activity entry", async () => {
+    for (const payload of [
+        { type: "chunk", delta: "Preview" },
+        { type: "summary_ready", summary: "Preview" },
+        { type: "complete", entry: "Preview", error: "Save failed" },
+        { type: "complete", entry: "  " },
+    ]) {
+        await assert.rejects(parseSummarizeStreamResponse(streamResponse([JSON.stringify(payload)])));
+    }
+});

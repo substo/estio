@@ -1,4 +1,5 @@
 
+import type { Prisma } from "@prisma/client";
 import db from "@/lib/db";
 
 export interface TraceNode {
@@ -15,9 +16,9 @@ export interface TraceNode {
 /**
  * Reconstruct the full execution tree for a given trace ID.
  */
-export async function getTrace(traceId: string): Promise<TraceNode | null> {
+export async function getTrace(traceId: string, locationId: string, visibility: Prisma.ConversationWhereInput): Promise<TraceNode | null> {
     const spans = await db.agentExecution.findMany({
-        where: { traceId },
+        where: { traceId, locationId, conversation: { is: visibility } },
         orderBy: { createdAt: "asc" }
     });
 

@@ -145,7 +145,9 @@ export async function loadConversationWorkspaceCore(args: {
                 }));
             }), (elapsedMs) => { activityMs = elapsedMs; })
             : timed(Promise.resolve([] as any[]), (elapsedMs) => { activityMs = elapsedMs; }),
-        transcriptEligibilityDeferred
+        args.location.authRealm === "substo"
+            ? Promise.resolve({ success: true, enabled: false, reason: "Transcription is unavailable." })
+            : transcriptEligibilityDeferred
             ? timed(Promise.resolve({
                 success: true as const,
                 enabled: false as const,

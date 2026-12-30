@@ -368,6 +368,7 @@ export type ResolvedConversationForMessages = {
 };
 
 export type ResolvedLocationForMessages = {
+    authRealm?: string;
     id: string;
     ghlAccessToken?: string | null;
 };
@@ -407,7 +408,7 @@ export async function fetchMessagesForResolvedConversation(args: {
     const location = args.location;
     const conversation = args.conversation;
     const options = args.options;
-    const ensureHistory = !!options?.ensureHistory;
+    const ensureHistory = location.authRealm !== "substo" && !!options?.ensureHistory;
     const requestedTake = Number(options?.take);
     const boundedTake = Number.isFinite(requestedTake) && requestedTake > 0
         ? Math.min(Math.max(Math.floor(requestedTake), 1), 500)
@@ -415,7 +416,7 @@ export async function fetchMessagesForResolvedConversation(args: {
     const metadataMode = options?.metadataMode === "firstPaint" ? "firstPaint" : "full";
     const refreshMode = options?.refreshMode || "default";
     const includeHeavyMessageMetadata = metadataMode !== "firstPaint";
-    const includeLegacyEmailMeta = includeHeavyMessageMetadata && options?.includeLegacyEmailMeta !== false;
+    const includeLegacyEmailMeta = location.authRealm !== "substo" && includeHeavyMessageMetadata && options?.includeLegacyEmailMeta !== false;
     const paginationCursor = decodeMessagePaginationCursor(options?.beforeCursor);
 
     if (!conversation) {

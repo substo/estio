@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
-import { summarizeSelectionToCrmLog } from "@/app/(main)/admin/conversations/actions";
 import type { SelectionBatchInput, SelectionBatchItem } from "./message-selection-actions";
 
 function normalizeSelectionForBatch(text: string) {
@@ -35,57 +34,24 @@ export async function parseSummarizeStreamResponse(response: Response): Promise<
         throw new Error("Stream unavailable");
     }
 
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
-    let finalEntry = "";
-    let finalSkipped = false;
-    let streamError: string | null = null;
-
-    while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        let newlineIndex = buffer.indexOf("\n");
-        while (newlineIndex >= 0) {
-            const line = buffer.slice(0, newlineIndex);
-            buffer = buffer.slice(newlineIndex + 1);
-            if (line.trim()) {
-                try {
-                    const payload = JSON.parse(line);
-                    if (payload?.type === "complete") {
-                        finalEntry = String(payload.entry || "");
-                        finalSkipped = !!payload.skipped;
-                    }
-                    if (payload?.type === "error") {
-                        streamError = String(payload.message || "Stream error");
-                    }
-                } catch { /* ignore parse errors */ }
-            }
-            newlineIndex = buffer.indexOf("\n");
+    // Only the final confirmation counts. A partial response may follow a committed write.
+    let result: SummarizeStreamParseResult | undefined;
+    for (const line of (await response.text()).split("\n")) {
+        if (!line.trim()) continue;
+        let payload;
+        try { payload = JSON.parse(line); } catch { continue; }
+        if (payload?.type === "error" || payload?.error) {
+            throw new Error(payload.message || payload.error || "Stream error");
+        }
+        if (payload?.type === "complete" && typeof payload.entry === "string" && payload.entry.trim()) {
+            result = { entry: payload.entry, skipped: !!payload.skipped };
         }
     }
-    buffer += decoder.decode();
-    if (buffer.trim()) {
-        try {
-            const payload = JSON.parse(buffer.trim());
-            if (payload?.type === "complete") {
-                finalEntry = String(payload.entry || "");
-                finalSkipped = !!payload.skipped;
-            }
-            if (payload?.type === "error") {
-                streamError = String(payload.message || "Stream error");
-            }
-        } catch { /* ignore */ }
-    }
-
-    if (streamError) throw new Error(streamError);
-
-    return {
-        entry: finalEntry,
-        skipped: finalSkipped,
-    };
+    if (!result) throw new Error("Missing save confirmation");
+    return result;
 }
+
+export const summarySaveUnconfirmed = "Could not confirm the save. Check the activity log before retrying.";
 
 type UseChatWindowSelectionBatchArgs = {
     conversationId: string;
@@ -166,23 +132,8 @@ export function useChatWindowSelectionBatch({
             } else {
                 toast.error("Failed to summarize batch");
             }
-        } catch (streamErr: any) {
-            console.warn("[Summarize Batch] Stream failed, falling back to server action.", streamErr);
-            try {
-                const res = await summarizeSelectionToCrmLog(conversationId, batchContextText, modelOverride);
-                if (!res?.success || !res?.entry) {
-                    toast.error(res?.error || "Failed to summarize batch");
-                    return;
-                }
-                if (res?.skipped) {
-                    toast.message("No new info found. Skipped duplicate CRM log entry.");
-                } else {
-                    toast.success("Batch summary saved to CRM log");
-                }
-                setSelectionBatch([]);
-            } catch (fallbackErr: any) {
-                toast.error(fallbackErr?.message || "Failed to summarize batch");
-            }
+        } catch {
+            toast.error(summarySaveUnconfirmed);
         } finally {
             setIsSummarizingBatch(false);
         }

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { parseSummarizeStreamResponse, summarySaveUnconfirmed } from "./use-chat-window-selection-batch";
 import { useCrmRealm } from "../../_components/crm-realm";
 import { useRouter } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
@@ -32,7 +33,6 @@ import {
     createParsedLead,
     importLeadFromText,
     suggestTasksFromSelection,
-    summarizeSelectionToCrmLog,
     runCustomSelectionPrompt,
     saveCustomSelectionToCrmLog,
     type ParsedLeadData,
@@ -222,8 +222,6 @@ export function MessageSelectionActions({
     const [summarizeSelectionText, setSummarizeSelectionText] = useState("");
     const [isSummarizing, setIsSummarizing] = useState(false);
     const [summarySavedEntry, setSummarySavedEntry] = useState("");
-    const [summarizeStreamingText, setSummarizeStreamingText] = useState("");
-    const [summarizeStreamingPrefix, setSummarizeStreamingPrefix] = useState("");
     const [summarizeSkipped, setSummarizeSkipped] = useState(false);
     const summarizeAbortRef = useRef<AbortController | null>(null);
 
@@ -503,8 +501,6 @@ export function MessageSelectionActions({
         summarizeAbortRef.current = abortController;
 
         setIsSummarizing(true);
-        setSummarizeStreamingText("");
-        setSummarizeStreamingPrefix("");
         setSummarySavedEntry("");
         setSummarizeSkipped(false);
 
@@ -520,63 +516,7 @@ export function MessageSelectionActions({
                 signal: abortController.signal,
             });
 
-            if (!response.ok) {
-                const payload = await response.json().catch(() => null);
-                throw new Error(payload?.error || `Summarize stream failed (${response.status})`);
-            }
-
-            if (!response.body) {
-                throw new Error("Summarize stream response body was empty.");
-            }
-
-            const reader = response.body.getReader();
-            const decoder = new TextDecoder();
-            let buffer = "";
-            let accumulated = "";
-            let finalEntry = "";
-            let finalSkipped = false;
-
-            const parseLine = (line: string) => {
-                if (!line.trim()) return;
-                let payload: any = null;
-                try { payload = JSON.parse(line); } catch { return; }
-
-                if (payload?.type === "started" && payload.prefix) {
-                    setSummarizeStreamingPrefix(String(payload.prefix));
-                    return;
-                }
-
-                if (payload?.type === "chunk" && typeof payload.text === "string") {
-                    accumulated += payload.text;
-                    setSummarizeStreamingText(accumulated);
-                    return;
-                }
-
-                if (payload?.type === "error") {
-                    throw new Error(String(payload?.message || "Summarize stream failed."));
-                }
-
-                if (payload?.type === "complete") {
-                    finalEntry = String(payload.entry || "");
-                    finalSkipped = !!payload.skipped;
-                }
-            };
-
-            while (true) {
-                const { value, done } = await reader.read();
-                if (done) break;
-                buffer += decoder.decode(value, { stream: true });
-                let newlineIndex = buffer.indexOf("\n");
-                while (newlineIndex >= 0) {
-                    const line = buffer.slice(0, newlineIndex);
-                    buffer = buffer.slice(newlineIndex + 1);
-                    parseLine(line);
-                    newlineIndex = buffer.indexOf("\n");
-                }
-            }
-            buffer += decoder.decode();
-            if (buffer.trim()) parseLine(buffer.trim());
-
+            const { entry: finalEntry, skipped: finalSkipped } = await parseSummarizeStreamResponse(response);
             if (abortController.signal.aborted) return;
 
             if (finalEntry) {
@@ -591,33 +531,8 @@ export function MessageSelectionActions({
                     onClearSelectionBatch?.();
                 }
             }
-        } catch (error: any) {
-            if (abortController.signal.aborted) return;
-
-            // Fallback to server action
-            console.warn("[Summarize] Stream path failed, falling back to server action.", error);
-            try {
-                const res = await summarizeSelectionToCrmLog(conversationId, text, activeAiModel);
-                if (abortController.signal.aborted) return;
-                if (!res?.success || !res?.entry) {
-                    toast.error(res?.error || "Failed to summarize and save to CRM log");
-                    return;
-                }
-                setSummarySavedEntry(res.entry);
-                setSummarizeSkipped(!!res?.skipped);
-                if (res?.skipped) {
-                    toast.message("No new info found. Skipped duplicate CRM log entry.");
-                } else {
-                    toast.success("Summary saved to CRM log");
-                }
-                if (hasBatchSelections) {
-                    onClearSelectionBatch?.();
-                }
-            } catch (fallbackError: any) {
-                if (!abortController.signal.aborted) {
-                    toast.error(fallbackError?.message || "Failed to summarize and save to CRM log");
-                }
-            }
+        } catch {
+            if (!abortController.signal.aborted) toast.error(summarySaveUnconfirmed);
         } finally {
             if (!abortController.signal.aborted) {
                 setIsSummarizing(false);
@@ -632,8 +547,6 @@ export function MessageSelectionActions({
         if (!text) return;
         setSummarizeSelectionText(text);
         setSummarySavedEntry("");
-        setSummarizeStreamingText("");
-        setSummarizeStreamingPrefix("");
         setSummarizeSkipped(false);
         setSummarizeOpen(true);
         if (selection?.text?.trim()) onClearSelection();
@@ -1746,8 +1659,6 @@ export function MessageSelectionActions({
                         summarizeAbortRef.current?.abort();
                         setIsSummarizing(false);
                         setSummarySavedEntry("");
-                        setSummarizeStreamingText("");
-                        setSummarizeStreamingPrefix("");
                         setSummarizeSkipped(false);
                     }
                 }}
@@ -1812,19 +1723,7 @@ export function MessageSelectionActions({
                             </div>
                         ) : null}
 
-                        {/* Streaming live preview */}
-                        {isSummarizing && summarizeStreamingText && !summarySavedEntry ? (
-                            <div className="rounded-md border border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] bg-form-soft p-3 text-xs text-form-accent">
-                                <div className="mb-1 flex items-center gap-2 font-semibold">
-                                    <Loader2 className="h-3 w-3 animate-spin" />
-                                    Generating summary...
-                                </div>
-                                <p className="whitespace-pre-wrap">{summarizeStreamingPrefix}{summarizeStreamingText}</p>
-                            </div>
-                        ) : null}
-
-                        {/* Show spinner when streaming hasn't started outputting yet */}
-                        {isSummarizing && !summarizeStreamingText && !summarySavedEntry ? (
+                        {isSummarizing && !summarySavedEntry ? (
                             <div className="flex items-center justify-center gap-2 py-4 text-sm text-form-muted">
                                 <Loader2 className="h-4 w-4 animate-spin" />
                                 Summarizing...

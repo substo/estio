@@ -1,11 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { auth } from "@clerk/nextjs/server";
 import db from "@/lib/db";
 import { getLocationContext } from "@/lib/auth/location-context";
 import { refreshGhlAccessToken } from "@/lib/location";
 import { ensureLocalContactSynced } from "@/lib/crm/contact-sync";
 import { generateDraft } from "@/lib/ai/coordinator";
-import { buildConversationReferenceWhere } from "@/lib/conversations/identity";
+import { authorizeComposerDraft, generateSubstoComposerDraft } from "@/lib/conversations/composer-draft";
 import { getPendingPasteLeadPropertyImports } from "@/lib/queue/paste-lead-property-import";
 import {
     normalizeDraftOutputLength,
@@ -58,24 +57,6 @@ export async function POST(req: NextRequest) {
         elapsedMs: Date.now() - authStartedAt,
     });
 
-    let location = locationBase;
-    const tokenRefreshStartedAt = Date.now();
-    if (locationBase.ghlRefreshToken) {
-        try {
-            location = await refreshGhlAccessToken(locationBase);
-        } catch (error) {
-            console.warn("[AI Draft Stream] Failed to refresh token; using existing location token", error);
-        }
-    }
-    logDraftStreamTiming("route_stream_token_refresh_end", {
-        elapsedMs: Date.now() - tokenRefreshStartedAt,
-        hasToken: !!location.ghlAccessToken,
-    });
-
-    if (location.ghlAccessToken && !location.ghlLocationId) {
-        return NextResponse.json({ success: false, error: "Misconfigured: Location has no GHL Location ID" }, { status: 400 });
-    }
-
     const body = await req.json().catch(() => null) as DraftStreamBody | null;
     const conversationId = sanitizeString(body?.conversationId);
     const contactId = sanitizeString(body?.contactId);
@@ -84,7 +65,7 @@ export async function POST(req: NextRequest) {
     const model = sanitizeString(body?.model);
     const mode = body?.options?.mode === "deal" ? "deal" : "chat";
     const dealId = sanitizeString(body?.options?.dealId);
-    const draftLanguage = body?.options?.draftLanguage ?? null;
+    const draftLanguage = sanitizeString(body?.options?.draftLanguage) ?? null;
     const channel = body?.options?.channel === "Email"
         || body?.options?.channel === "WhatsApp"
         || body?.options?.channel === "SMS"
@@ -98,63 +79,55 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ success: false, error: "conversationId and contactId are required" }, { status: 400 });
     }
 
-    if (!ignorePendingPropertyImport) {
-        const conversation = await db.conversation.findFirst({
-            where: buildConversationReferenceWhere(location.id, conversationId),
-            select: { id: true },
+    const options = { mode, dealId, draftLanguage, channel, outputLength, baseDraft } as const;
+    const target = await authorizeComposerDraft(locationBase, conversationId, contactId, options);
+    if (!target) return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 403 });
+    const substo = target.realm === "substo";
+
+    let location = locationBase;
+    const tokenRefreshStartedAt = Date.now();
+    if (!substo && locationBase.ghlRefreshToken) {
+        try {
+            location = await refreshGhlAccessToken(locationBase);
+        } catch (error) {
+            console.warn("[AI Draft Stream] Failed to refresh token; using existing location token", error);
+        }
+    }
+    logDraftStreamTiming("route_stream_token_refresh_end", {
+        elapsedMs: Date.now() - tokenRefreshStartedAt,
+        hasToken: !!location.ghlAccessToken,
+    });
+
+    if (!substo && location.ghlAccessToken && !location.ghlLocationId) {
+        return NextResponse.json({ success: false, error: "Misconfigured: Location has no GHL Location ID" }, { status: 400 });
+    }
+
+    if (!substo && !ignorePendingPropertyImport) {
+        const pendingImports = await getPendingPasteLeadPropertyImports({
+            locationId: location.id,
+            conversationId: target.conversationId,
         });
-        if (conversation?.id) {
-            const pendingImports = await getPendingPasteLeadPropertyImports({
-                locationId: location.id,
-                conversationId: conversation.id,
-            });
-            if (pendingImports.length > 0) {
-                return NextResponse.json({
-                    success: false,
-                    code: "PROPERTY_IMPORT_PENDING",
-                    message: "The contact's property is still importing in the background.",
-                    pendingPropertyReferences: pendingImports.map((item) => item.publicReference),
-                }, { status: 409 });
-            }
+        if (pendingImports.length > 0) {
+            return NextResponse.json({
+                success: false,
+                code: "PROPERTY_IMPORT_PENDING",
+                message: "The contact's property is still importing in the background.",
+                pendingPropertyReferences: pendingImports.map((item) => item.publicReference),
+            }, { status: 409 });
         }
     }
 
-    const contactSyncStartedAt = Date.now();
-    const existingContact = await db.contact.findFirst({
-        where: { OR: [{ id: contactId }, { ghlContactId: contactId }], locationId: location.id },
-        select: { ghlContactId: true },
-    });
-
-    if (location.ghlAccessToken && existingContact?.ghlContactId) {
-        await ensureLocalContactSynced(existingContact.ghlContactId, location.id, location.ghlAccessToken);
-    } else if (location.ghlAccessToken && !existingContact) {
-        await ensureLocalContactSynced(contactId, location.id, location.ghlAccessToken);
+    if (!substo && location.ghlAccessToken && target.ghlContactId) {
+        await ensureLocalContactSynced(target.ghlContactId, location.id, location.ghlAccessToken);
     }
-    logDraftStreamTiming("route_stream_contact_sync_end", {
-        conversationId,
-        elapsedMs: Date.now() - contactSyncStartedAt,
-        hadExistingContact: !!existingContact,
-        synced: !!location.ghlAccessToken && (!!existingContact?.ghlContactId || !existingContact),
-    });
-
-    const userLookupStartedAt = Date.now();
-    const { userId } = await auth();
     let agentName: string | undefined;
-    if (userId) {
-        const agentUser = await db.user.findUnique({
-            where: { clerkId: userId },
+    if (!substo) {
+        const agent = await db.user.findUnique({
+            where: { id: target.userId },
             select: { name: true, firstName: true, lastName: true, email: true },
         });
-        if (agentUser) {
-            const fullName = [agentUser.firstName, agentUser.lastName].filter(Boolean).join(" ").trim();
-            agentName = agentUser.name || fullName || agentUser.email || undefined;
-        }
+        if (agent) agentName = agent.name || [agent.firstName, agent.lastName].filter(Boolean).join(" ") || agent.email || undefined;
     }
-    logDraftStreamTiming("route_stream_user_lookup_end", {
-        conversationId,
-        elapsedMs: Date.now() - userLookupStartedAt,
-        hasAgentName: !!agentName,
-    });
 
     const encoder = new TextEncoder();
     const stream = new ReadableStream({
@@ -180,38 +153,41 @@ export async function POST(req: NextRequest) {
                     ts: new Date().toISOString(),
                 });
 
-                const result = await generateDraft({
-                    conversationId,
-                    contactId,
-                    locationId: location.id,
-                    accessToken: location.ghlAccessToken || "",
-                    agentName,
-                    businessName: location.name || undefined,
-                    instruction,
-                    baseDraft,
-                    model,
-                    mode,
-                    dealId,
-                    draftLanguage,
-                    channel,
-                    outputLength,
-                    stream: true,
-                    latencyMode: "fast",
-                    executionMode: "interactive",
-                    onToken: (chunk) => {
-                        if (!chunk) return;
-                        if (firstChunkMs === null) {
-                            firstChunkMs = Date.now() - generationStartedAt;
-                            logDraftStreamTiming("route_stream_first_chunk", {
-                                conversationId,
-                                firstChunkMs,
-                                requestElapsedMs: Date.now() - requestStartedAt,
-                            });
-                        }
-                        push({ type: "chunk", text: chunk });
-                    },
-                });
+                const result = substo
+                    ? await generateSubstoComposerDraft(target, instruction, model, options)
+                    : await generateDraft({
+                        conversationId: target.conversationId,
+                        contactId: target.contactId,
+                        locationId: location.id,
+                        accessToken: location.ghlAccessToken || "",
+                        agentName,
+                        businessName: location.name || undefined,
+                        instruction,
+                        baseDraft,
+                        model,
+                        mode,
+                        dealId,
+                        draftLanguage,
+                        channel,
+                        outputLength,
+                        stream: true,
+                        latencyMode: "fast",
+                        executionMode: "interactive",
+                        onToken: (chunk) => {
+                            if (!chunk) return;
+                            if (firstChunkMs === null) {
+                                firstChunkMs = Date.now() - generationStartedAt;
+                                logDraftStreamTiming("route_stream_first_chunk", {
+                                    conversationId,
+                                    firstChunkMs,
+                                    requestElapsedMs: Date.now() - requestStartedAt,
+                                });
+                            }
+                            push({ type: "chunk", text: chunk });
+                        },
+                    });
 
+                if (substo) push({ type: "chunk", text: result.draft });
                 logDraftStreamTiming("route_stream_complete", {
                     conversationId,
                     elapsedMs: Date.now() - generationStartedAt,

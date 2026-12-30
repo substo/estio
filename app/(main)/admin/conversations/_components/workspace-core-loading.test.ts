@@ -124,3 +124,26 @@ test('deferred activity workspace refresh does not await transcript eligibility'
     assert.equal(eligibilityCalled, false);
     assert.equal((result as any).transcriptEligibilityDeferred, true);
 });
+
+test('Substo skips provider eligibility even during full workspace hydration', async () => {
+    let calls = 0;
+    const result = await loadConversationWorkspaceCore({
+        traceId: 'trace-substo',
+        location: { id: 'brand', authRealm: 'substo' },
+        conversationId: 'conv-1',
+        metadata,
+        includeMessages: false,
+        includeActivity: false,
+        messageLimit: 50,
+        activityLimit: 20,
+        refreshMode: 'default',
+        messageMetadataMode: 'full',
+        dependencies: {
+            resolveTranscriptVisibilityAccess: async () => ({ restrictContent: false }),
+            parseLegacyCrmLeadNotificationEmail: () => null,
+            getTranscriptEligibility: async () => { calls++; return { success: true, enabled: true }; },
+        },
+    });
+    assert.equal(calls, 0);
+    assert.equal(result.transcriptEligibility.enabled, false);
+});

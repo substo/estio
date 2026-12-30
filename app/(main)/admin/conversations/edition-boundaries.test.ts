@@ -13,7 +13,7 @@ function actions(file: string, names: string[], ports: Record<string, unknown>) 
     const declarations = source.statements.filter(node =>
         ts.isFunctionDeclaration(node) && node.name && names.includes(node.name.text));
     assert.equal(declarations.length, names.length);
-    const code = ts.transpileModule(declarations.map(node => node.getText(source)).join("\n"), {
+    const code = ts.transpileModule(declarations.map(node => node.getText(source).replace(/^async function /, "export async function ")).join("\n"), {
         compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
     }).outputText;
     const output = {};
@@ -115,4 +115,145 @@ test("Substo deal binding links the complete selection without property jobs or 
 test("draft storage separates accounts and active locations", () => {
     assert.notEqual(composerDraftStorageKey("one", "a"), composerDraftStorageKey("two", "a"));
     assert.notEqual(composerDraftStorageKey("one", "a"), composerDraftStorageKey("one", "b"));
+});
+
+test("both draft actions enforce assignment before preparation and share Substo's review path", async () => {
+    let allowed = false;
+    const api = actions(moduleFile, ["generateAIDraft", "generateComposerAIDraft", "generateMultiContextDraftAction"], {
+        ...ports,
+        authorizeComposerDraft: async (loc: unknown, thread: string, person: string) => {
+            assert.equal(loc, location);
+            assert.equal(thread, "chat");
+            assert.equal(person, "contact");
+            return allowed ? { realm: "substo", conversationId: "canonical" } : null;
+        },
+        generateSubstoComposerDraft: async (target: any, instruction: string, model: string, options: any) => {
+            assert.equal(target.conversationId, "canonical");
+            assert.equal(instruction, "reply");
+            assert.equal(model, "model");
+            assert.equal(options.baseDraft, "hi");
+            return { draft: "Review" };
+        },
+    });
+    for (const action of [api.generateAIDraft, api.generateComposerAIDraft]) {
+        allowed = false;
+        await assert.rejects(action("chat", "contact"), /Unauthorized/);
+        allowed = true;
+        assert.equal((await action("chat", "contact", "reply", "model", { baseDraft: "hi" })).draft, "Review");
+    }
+    await assert.rejects(api.generateMultiContextDraftAction("deal", "OWNER"), /Unauthorized/);
+});
+
+test("selection summaries follow the edition, preserve the contact and reject empty output", async () => {
+    let authRealm = "substo";
+    let readable = false;
+    let output = "Jo needs a quote.";
+    const prompts: string[] = [];
+    let writes = 0;
+    const api = actions(moduleFile, ["summarizeSelectionToCrmLog", "runCustomSelectionPrompt"], {
+        ...ports,
+        getAuthenticatedLocationReadOnly: async () => ({ ...location, authRealm }),
+        trimSelectionText: (s: string) => s.trim(),
+        resolveConversationForCrmLog: async () => readable ? { id: "chat", contactId: "jo", contact: {} } : null,
+        deriveOptionalFirstName: () => "Jo",
+        callLLMWithMetadata: async (model: string, prompt: string, _: unknown, options: any) => {
+            assert.equal(model, "chosen");
+            assert.equal(options.operation, "crm_summary");
+            assert.equal(options.locationId, "brand");
+            prompts.push(prompt);
+            return { text: output, usage: {} };
+        },
+        normalizeSingleLine: (s: string, fallback: string) => s.trim() || fallback,
+        replaceContactIdentityMentionsWithFirstName: (s: string) => s,
+        persistSelectionLogEntry: async (args: any) => {
+            assert.equal(args.conversationId, "chat");
+            assert.equal(args.expectedContactId, "jo");
+            writes++;
+            return { success: true, conversation: { id: "chat" }, entry: args.entryBody };
+        },
+        persistSelectionAiExecution: async () => {},
+    });
+    const summarize = () => api.summarizeSelectionToCrmLog("alias", "Please quote me.", "chosen");
+    assert.equal((await summarize()).success, false);
+    assert.equal((await api.runCustomSelectionPrompt("alias", "Please quote me.", "extract")).success, false);
+    assert.equal(prompts.length, 0);
+    readable = true;
+    assert.equal((await summarize()).entry, output);
+    assert.match(prompts[0], /business or creator/);
+    assert.doesNotMatch(prompts[0], /property|real estate/i);
+    authRealm = "estio";
+    assert.equal((await summarize()).entry, output);
+    assert.match(prompts[1], /property preferences/);
+    output = " ";
+    assert.equal((await summarize()).success, false);
+    assert.equal(writes, 2);
+});
+
+test("a contact change during generation prevents an activity write", async () => {
+    const api = actions(moduleFile, ["persistSelectionLogEntry"], {
+        ...ports,
+        auth: async () => ({ userId: "user" }),
+        db: { user: { findUnique: async () => ({ id: "member" }) } },
+        resolveConversationForCrmLog: async () => ({ id: "chat", contactId: "changed" }),
+    });
+    const result = await api.persistSelectionLogEntry({ conversationId: "chat", expectedContactId: "original", entryBody: "Summary" });
+    assert.equal(result.success, false);
+});
+
+test("translations, insights and traces restrict local reads to assigned contacts", async () => {
+    const seen: string[] = [];
+    const api = actions(moduleFile, ["translateConversationMessage", "getContactInsightsAction", "getTraceTreeAction"], {
+        ...ports,
+        getTrace: async (_: string, locationId: string, where: any) => {
+            assert.equal(locationId, "brand");
+            assert.equal(where.contact.is.assignedUserId, "member");
+            seen.push("trace");
+        },
+        db: {
+            contact: { findFirst: async ({ where }: any) => {
+                assert.equal(where.assignedUserId, "member");
+                seen.push("insight");
+                return null;
+            } },
+            message: { findFirst: async ({ where }: any) => {
+                assert.equal(where.conversation.is.contact.is.assignedUserId, "member");
+                seen.push("message");
+                return null;
+            } },
+        },
+    });
+    await api.getTraceTreeAction("trace");
+    await api.getContactInsightsAction("contact");
+    await api.translateConversationMessage("message");
+    assert.deepEqual(seen, ["trace", "insight", "message"]);
+});
+
+test("Substo note editing does not fall back to a foreign contact or a property workflow", async () => {
+    let calls = 0;
+    let allowed = false;
+    const api = actions(moduleFile, ["improveInternalNoteText", "buildImproveNotePrompt"], {
+        ...ports,
+        ImproveNoteInputSchema: { safeParse: (input: unknown) => ({ success: true, data: input }) },
+        NOTE_IMPROVEMENT_MAX_OUTPUT_TOKENS: { activity: 200 },
+        resolveConversationForCrmLog: async () => allowed ? { id: "thread", contact: {} } : null,
+        deriveOptionalFirstName: () => "Jo",
+        callLLMWithMetadata: async (model: unknown, prompt: string, _: unknown, options: any) => {
+            calls++;
+            assert.equal(model, null);
+            assert.equal(options.operation, "crm_text");
+            assert.match(prompt, /creator/);
+            assert.doesNotMatch(prompt, /real.estate|property|viewing/i);
+            return { text: "Confirm the brief.", usage: {}, model: "actual" };
+        },
+        normalizeImprovedNoteOutput: (s: string) => s,
+        replaceContactIdentityMentionsWithFirstName: (s: string) => s,
+        persistSelectionAiExecution: async (args: any) => assert.equal(args.modelId, "actual"),
+    });
+    const input = { noteType: "activity", text: "confirm brief", conversationId: "thread", contactId: "jo" };
+    assert.equal((await api.improveInternalNoteText(input)).success, false);
+    allowed = true;
+    assert.equal((await api.improveInternalNoteText({ ...input, noteType: "viewing" })).success, false);
+    assert.equal(calls, 0);
+    assert.equal((await api.improveInternalNoteText(input)).improvedText, "Confirm the brief.");
+    assert.equal(calls, 1);
 });
