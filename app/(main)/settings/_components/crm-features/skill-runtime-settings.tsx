@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CheckCircle2, Loader2, PlayCircle, RefreshCw, RotateCcw, Sparkles, XCircle } from "lucide-react";
+import { CheckCircle2, Loader2, RefreshCw, RotateCcw, Sparkles, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -16,7 +16,6 @@ import {
     listLocationAiPromptVersionsFromSettingsAction,
     listSkillPoliciesFromSettingsAction,
     revertLocationAiPromptFromSettingsAction,
-    runAiRuntimeNowAction,
     simulateSkillDecisionFromSettingsAction,
     submitAgentLearningProposalFromSettingsAction,
     upsertSkillPolicyFromSettingsAction,
@@ -146,7 +145,17 @@ function getProposalContent(proposal: LearningProposal): string {
     return String(proposal.payload?.proposedContent || proposal.payload?.content || "");
 }
 
-export function SkillRuntimeSettings({ locationId, summary }: SkillRuntimeSettingsProps) {
+export function SkillRuntimeSettings(props: SkillRuntimeSettingsProps) {
+    const [opened, setOpened] = useState(false);
+    return <details className="rounded-lg border border-[var(--form-line)] p-3"
+        onToggle={event => { if (event.currentTarget.open) setOpened(true); }}>
+        <summary className="fm-h4 cursor-pointer py-2">Advanced policies and team learning</summary>
+        <p className="fm-meta mb-3">Review proposed changes and manage background drafting. Disabled policies also limit matching reply skills.</p>
+        {opened && <AdvancedPolicies {...props} />}
+    </details>;
+}
+
+function AdvancedPolicies({ locationId, summary }: SkillRuntimeSettingsProps) {
     const initialPolicies = useMemo(
         () => (summary?.policies || []).map((policy) => normalizePolicy(policy)),
         [summary?.policies]
@@ -156,7 +165,6 @@ export function SkillRuntimeSettings({ locationId, summary }: SkillRuntimeSettin
     const [decisions, setDecisions] = useState<any[]>(summary?.recentDecisions || []);
     const [jobs, setJobs] = useState<any[]>(summary?.recentJobs || []);
     const [busyPolicyId, setBusyPolicyId] = useState<string | null>(null);
-    const [running, setRunning] = useState(false);
     const [refreshing, setRefreshing] = useState(false);
     const [simulating, setSimulating] = useState(false);
     const [learningProposals, setLearningProposals] = useState<LearningProposal[]>([]);
@@ -181,27 +189,6 @@ export function SkillRuntimeSettings({ locationId, summary }: SkillRuntimeSettin
         setDecisions(summary?.recentDecisions || []);
         setJobs(summary?.recentJobs || []);
     }, [initialPolicies, summary?.recentDecisions, summary?.recentJobs]);
-
-    const derivedEnabledPolicies = policies.length > 0
-        ? policies.filter((policy) => policy.enabled).length
-        : (summary?.enabledPolicies ?? 0);
-    const derivedTotalPolicies = policies.length > 0
-        ? policies.length
-        : (summary?.totalPolicies ?? 0);
-    const derivedPendingJobs = jobs.length > 0
-        ? jobs.filter((job) => String(job?.status || "").toLowerCase() === "pending").length
-        : (summary?.pendingJobs ?? 0);
-    const derivedDeadJobs = jobs.length > 0
-        ? jobs.filter((job) => String(job?.status || "").toLowerCase() === "dead").length
-        : (summary?.deadJobs ?? 0);
-    const derivedNextRunAt = useMemo(() => {
-        const pending = jobs
-            .filter((job) => String(job?.status || "").toLowerCase() === "pending")
-            .map((job) => String(job?.scheduledAt || "").trim())
-            .filter(Boolean)
-            .sort((a, b) => new Date(a).getTime() - new Date(b).getTime());
-        return pending[0] || summary?.nextRunAt || null;
-    }, [jobs, summary?.nextRunAt]);
 
     const refreshRuntimeData = useCallback(async () => {
         setRefreshing(true);
@@ -364,26 +351,6 @@ export function SkillRuntimeSettings({ locationId, summary }: SkillRuntimeSettin
         }
     };
 
-    const runRuntimeNow = async () => {
-        setRunning(true);
-        try {
-            const result = await runAiRuntimeNowAction(locationId, { batchSize: 100 });
-            if (!result?.success) {
-                toast.error(String(result?.error || "Runtime run failed."));
-                return;
-            }
-
-            toast.success(
-                `Runtime complete. Planned ${Number(result?.stats?.planner?.decisionsCreated || 0)}, completed ${Number(result?.stats?.worker?.completed || 0)}.`
-            );
-            await refreshRuntimeData();
-        } catch (error: any) {
-            toast.error(error?.message || "Runtime run failed.");
-        } finally {
-            setRunning(false);
-        }
-    };
-
     const simulateDecision = async () => {
         setSimulating(true);
         try {
@@ -409,41 +376,7 @@ export function SkillRuntimeSettings({ locationId, summary }: SkillRuntimeSettin
 
     return (
         <div className="space-y-4">
-            <div className="space-y-1">
-                <h3 className="text-lg font-medium">Skill runtime hub</h3>
-                <p className="text-sm text-muted-foreground">
-                    Unified policy-driven runtime for manual drafts, semi-auto, mission orchestration, and cron follow-ups.
-                </p>
-            </div>
-
-            <div className="grid gap-3 rounded-lg border bg-form-soft p-4 md:grid-cols-4">
-                <div>
-                    <p className="text-xs font-medium text-form-muted">Enabled policies</p>
-                    <p className="text-sm font-semibold text-form-muted">
-                        {derivedEnabledPolicies} / {derivedTotalPolicies}
-                    </p>
-                </div>
-                <div>
-                    <p className="text-xs font-medium text-form-muted">Next runtime job</p>
-                    <p className="text-sm font-semibold text-form-muted">{formatDateLabel(derivedNextRunAt)}</p>
-                </div>
-                <div>
-                    <p className="text-xs font-medium text-form-muted">Pending jobs / dead</p>
-                    <p className="text-sm font-semibold text-form-muted">
-                        {derivedPendingJobs} / {derivedDeadJobs}
-                    </p>
-                </div>
-                <div>
-                    <p className="text-xs font-medium text-form-muted">Pending suggestions</p>
-                    <p className="text-sm font-semibold text-form-muted">{summary?.pendingSuggestions ?? 0}</p>
-                </div>
-            </div>
-
             <div className="flex items-center gap-2">
-                <Button type="button" onClick={runRuntimeNow} disabled={running}>
-                    {running ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <PlayCircle className="mr-2 h-4 w-4" />}
-                    Run runtime now
-                </Button>
                 <Button type="button" variant="outline" onClick={refreshRuntimeData} disabled={refreshing}>
                     {refreshing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}
                     Refresh

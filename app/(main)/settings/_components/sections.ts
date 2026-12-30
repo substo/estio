@@ -14,7 +14,7 @@ const SETTINGS_SECTIONS: SettingsSection[] = [
   { href: "/settings/team", label: "Team", description: "Members, roles, and invitations.", adminOnlyIn: "estio" },
   { href: "/settings/notifications", label: "Notifications", description: "Task reminders, quiet hours, and browser push." },
   { href: "/settings/integrations", label: "Integrations", description: "CRM, messaging, and workspace connections." },
-  { href: "/settings/conversations", label: "Conversations", description: "Drafting and transcription controls.", adminOnly: true },
+  { href: "/settings/conversations", label: "Conversations", description: "Writing style, reply skills and review preferences.", adminOnly: true },
   { href: "/settings/contacts", label: "Contacts", description: "Contact classification and enrichment.", adminOnly: true },
   { href: "/settings/live-assist", label: "Live Assist", description: "Live Assist preferences and operational controls.", adminOnly: true },
   { href: "/settings/property-media", label: "Property media", description: "AI models for listing images and audio.", adminOnly: true },
@@ -25,7 +25,7 @@ const SETTINGS_SECTIONS: SettingsSection[] = [
 
 export function visibleSettingsSections(app: "estio" | "substo", role: "ADMIN" | "MEMBER" | null, tenantHost: boolean, impersonating = false) {
   return SETTINGS_SECTIONS.filter((section) =>
-    (!tenantHost || !section.firstPartyOnly)
+    (!tenantHost || !section.firstPartyOnly) && (!impersonating || section.href !== "/settings/conversations")
     && (section.scope === "account" ? !impersonating : (
       role !== null
       && (app !== "substo" || isSubstoSettingsPage(section.href))

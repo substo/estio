@@ -83,7 +83,7 @@ export default async function ConversationsPage({ searchParams }: { searchParams
                 ) : (
                     <span className="fm-tab" aria-current="page">My assignments</span>
                 )}
-                {realm === 'estio' && access.role === 'ADMIN' && (
+                {access.role === 'ADMIN' && (
                     <Link className="fm-link-strong ml-auto inline-flex min-h-11 items-center" href="/settings/conversations?from=crm">Conversation settings</Link>
                 )}
             </nav>

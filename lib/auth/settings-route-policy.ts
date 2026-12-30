@@ -9,6 +9,7 @@ const SUBSTO_SETTINGS_PAGES = new Set([
   "/settings/ai/character",
   "/settings/computer",
   "/settings/automation",
+  "/settings/conversations",
   "/settings/voices",
   "/settings/general",
   "/settings/website",

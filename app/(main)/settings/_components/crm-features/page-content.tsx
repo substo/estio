@@ -3,13 +3,12 @@ import { notFound } from "next/navigation";
 import { getAiModelPickerDefaults } from "@/lib/ai/fetch-models";
 import { GEMINI_FLASH_STABLE_FALLBACK, GOOGLE_AI_MODELS } from "@/lib/ai/models";
 import { normalizeContactProfileVerificationConfig } from "@/lib/ai/contact-profile-verification/config";
-import { loadAiRuntimeSummary } from "@/lib/ai/settings/runtime-summary";
 import { LOCATION_CONFIG_DEFAULTS } from "@/lib/location-config/model";
 import { SETTINGS_DOMAINS, SETTINGS_SECRET_KEYS } from "@/lib/settings/constants";
 import { settingsService } from "@/lib/settings/service";
 import { FormButtonLink } from "@/components/form/button";
 import { requireSettingsContext } from "../context";
-import { SettingsCard, SettingsPage } from "../settings-ui";
+import { SettingsPage } from "../settings-ui";
 import { CrmFeatureSettingsForm, type AiSettingsInitialData } from "./crm-feature-settings-form";
 import { CRM_FEATURE_SETTINGS, type CrmFeatureSettingsSection } from "./fields";
 import { SkillRuntimeSettings } from "./skill-runtime-settings";
@@ -20,14 +19,13 @@ export async function CrmFeatureSettingsPage({ section }: { section: CrmFeatureS
     if (app !== "estio" || access?.role !== "ADMIN" || session.actor) notFound();
 
     const { title, featureHref } = CRM_FEATURE_SETTINGS[section];
-    const [document, modelPicker, hasGoogleAiApiKey, runtimeSummary] = await Promise.all([
+    const [document, modelPicker, hasGoogleAiApiKey] = await Promise.all([
         settingsService.getDocument<AiSettingsInitialData>({ scopeType: "LOCATION", scopeId: locationId, domain: SETTINGS_DOMAINS.LOCATION_AI }),
         getAiModelPickerDefaults(locationId).catch(() => null),
         section === "property-media" && settingsService.hasSecret({
             scopeType: "LOCATION", scopeId: locationId, domain: SETTINGS_DOMAINS.LOCATION_AI,
             secretKey: SETTINGS_SECRET_KEYS.GOOGLE_AI_API_KEY,
         }).catch(() => false),
-        section === "conversations" ? loadAiRuntimeSummary(locationId) : null,
     ]);
 
     const initialData: AiSettingsInitialData = { ...LOCATION_CONFIG_DEFAULTS, ...document?.payload };
@@ -54,7 +52,7 @@ export async function CrmFeatureSettingsPage({ section }: { section: CrmFeatureS
         "property-media": "Image editing, listing import and content models. Estio CRM only.",
     }[section];
 
-    return <SettingsPage title={title} lead={lead} width="form" actions={<FormButtonLink href={featureHref} variant="secondary">Open in CRM</FormButtonLink>}>
+    const form = (
         <CrmFeatureSettingsForm
             key={locationId}
             section={section}
@@ -64,8 +62,15 @@ export async function CrmFeatureSettingsPage({ section }: { section: CrmFeatureS
             modelOptions={modelPicker?.models.length ? modelPicker.models : GOOGLE_AI_MODELS}
             hasGoogleAiApiKey={hasGoogleAiApiKey}
         />
-        {section === "conversations" && <SettingsCard id="skill-runtime" title="Automations" help="Skills the assistant may run on its own. Each one has its own save.">
-            <SkillRuntimeSettings locationId={locationId} summary={runtimeSummary} />
-        </SettingsCard>}
+    );
+    if (section === "conversations") return <>
+        <details className="rounded-lg border border-[var(--form-line)] p-3">
+            <summary className="fm-h4 cursor-pointer py-2">Language, voice and model settings</summary>
+            {form}
+        </details>
+        <SkillRuntimeSettings key={locationId} locationId={locationId} />
+    </>;
+    return <SettingsPage title={title} lead={lead} width="form" actions={<FormButtonLink href={featureHref} variant="secondary">Open in CRM</FormButtonLink>}>
+        {form}
     </SettingsPage>;
 }
