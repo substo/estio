@@ -1,3 +1,4 @@
+import { useConversationAttention, type AttentionScope } from "./conversation-list-attention";
 import { useCrmRealm } from "../../_components/crm-realm";
 import { Conversation } from "@/lib/ghl/conversations";
 import { cn } from "@/lib/utils";
@@ -11,10 +12,11 @@ import { resolveConversationListWorkflowView } from './conversation-list-header-
 import { ConversationListHeader } from './conversation-list-header';
 import { ConversationListItem } from './conversation-list-item';
 
-interface ConversationListProps {
+interface ConversationListProps extends AttentionScope {
     conversations: Conversation[];
     selectedId: string | null;
     onSelect: (id: string) => void;
+    onSelectAttention?: (conversation: Conversation) => void;
     onHoverConversation?: (id: string) => void;
     onOpenPropertyCampaign?: (campaignId: string, candidateId: string) => void;
     hasMore?: boolean;
@@ -55,14 +57,15 @@ interface ConversationListProps {
 }
 
 export function ConversationList({
-    conversations,
+    conversations: allConversations,
+    locationId, accountId, scope,
     selectedId,
-    onSelect,
+    onSelect, onSelectAttention,
     onHoverConversation,
     onOpenPropertyCampaign,
-    hasMore = false,
-    isLoadingMore = false,
-    onLoadMore,
+    hasMore: more = false,
+    isLoadingMore: loading = false,
+    onLoadMore: loadMore,
     isSelectionMode = false,
     onToggleSelectionMode,
     selectedIds,
@@ -96,6 +99,15 @@ export function ConversationList({
     const workflowView = resolveConversationListWorkflowView(effectiveViewMode, viewFilter);
     const status = isEstio ? <WhatsAppStatus /> : null;
     const hasSearch = Boolean(searchQuery.trim());
+    const attention = useConversationAttention(
+        { locationId, accountId, scope },
+        workflowView === "chats" && viewFilter === "active" && !hasSearch && !!locationId && !!accountId && !!scope,
+        isSelectionMode,
+    );
+    const conversations = attention.active ? attention.rows.map(row => row.conversation) : allConversations;
+    const hasMore = attention.active ? attention.hasMore : more;
+    const isLoadingMore = attention.active ? attention.busy : loading;
+    const onLoadMore = attention.active ? attention.loadMore : loadMore;
     const showPagination = !hasSearch && (hasMore || isLoadingMore);
     const {
         isMenuOpen,
@@ -115,7 +127,7 @@ export function ConversationList({
         workflowView,
         hasMore,
         isLoadingMore,
-        onLoadMore,
+        onLoadMore: attention.active ? undefined : onLoadMore,
     });
 
     const header = (
@@ -227,7 +239,19 @@ export function ConversationList({
             {/* Unified Header with Mode Toggle + Action Buttons */}
             {header}
 
-            {conversations.length === 0 && !showPagination && (
+            {attention.control}
+            {attention.active && !showPagination && !conversations.length && (
+                <div className="grid gap-1 p-6 text-center" role="status">
+                    {attention.failed ? <>
+                        <p className="fm-h3">Could not load chats</p>
+                        <Button variant="ghost" onClick={attention.retry}>Try again</Button>
+                    </> : <>
+                        <p className="fm-h3">No chats in this view</p>
+                        <p className="fm-meta">{attention.empty}</p>
+                    </>}
+                </div>
+            )}
+            {!attention.active && conversations.length === 0 && !showPagination && (
                 <div className="grid gap-1 p-6 text-center" role="status">
                     <p className="fm-h3">{isSearching ? "Searching all contacts…" : hasSearch ? "No matching conversations" : viewFilter === 'archived' ? "No archived conversations" : viewFilter === 'trash' ? "Trash is empty" : "No conversations yet"}</p>
                     {!isSearching && <p className="fm-meta">{hasSearch ? "Try a different name, phone number or word." : viewFilter === 'archived' ? "Archived conversations appear here." : viewFilter === 'trash' ? "Deleted conversations wait here before they are removed." : onNewConversationClick ? "Use New conversation to start one." : "New messages appear here when a contact writes to you."}</p>}
@@ -241,18 +265,21 @@ export function ConversationList({
                 aria-busy={isLoadingMore || isSearching}
                 className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden sm:pr-1 [scrollbar-gutter:stable] min-w-0"
             >
-                {conversations.map((c) => {
+                {conversations.map((c, index) => {
                     const isChecked = selectedIds?.has(c.id) || false;
 
                     return (
                         <div key={c.id}>
                             <ConversationListItem
                                 conversation={c}
+                                attentionReason={attention.active
+                                    ? attention.reason + " " + formatDistanceToNow(attention.rows[index].reasonAt, { addSuffix: true })
+                                    : undefined}
                                 selectedId={selectedId}
                                 isSelectionMode={isSelectionMode}
                                 isChecked={isChecked}
                                 disablePreviewCard={disablePreviewCard}
-                                onSelect={onSelect}
+                                onSelect={attention.active && onSelectAttention ? () => onSelectAttention(c) : onSelect}
                                 onToggleSelect={onToggleSelect}
                                 onHoverConversation={onHoverConversation}
                                 onOpenPropertyCampaign={isEstio ? onOpenPropertyCampaign : undefined}
@@ -267,7 +294,7 @@ export function ConversationList({
                         <div className="mt-2 flex items-center justify-center">
                             {isLoadingMore ? (
                                 <div role="status" aria-live="polite" className="inline-flex items-center gap-2 text-xs text-form-muted">
-                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                    <Loader2 className="h-3.5 w-3.5 motion-safe:animate-spin" />
                                     Loading more conversations...
                                 </div>
                             ) : hasMore ? (

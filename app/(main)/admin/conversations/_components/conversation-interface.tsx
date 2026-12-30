@@ -3145,6 +3145,13 @@ export function ConversationInterface({ locationId, accountId, scope, initialCon
 
     const conversationListPane = (
         <ConversationList
+            scope={scope}
+            locationId={locationId}
+            accountId={accountId}
+            onSelectAttention={conversation => {
+                selectedConversationCacheRef.current.set(conversation.id, conversation);
+                handleSelect(conversation.id);
+            }}
             searchQuery={searchQuery}
             onSearchChange={setSearchQuery}
             isSearching={isSearching}

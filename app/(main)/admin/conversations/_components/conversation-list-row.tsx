@@ -8,6 +8,7 @@ import { getConversationChannelInfo } from "./conversation-channel-info";
 
 interface ConversationListRowProps {
     conversation: Conversation;
+    attentionReason?: string;
     selectedId: string | null;
     isSelectionMode: boolean;
     isChecked: boolean;
@@ -64,6 +65,7 @@ function formatScheduledBadgeTime(value?: string | null) {
 
 export function ConversationListRow({
     conversation,
+    attentionReason,
     selectedId,
     isSelectionMode,
     isChecked,
@@ -100,9 +102,9 @@ export function ConversationListRow({
             role="option"
             tabIndex={0}
             aria-selected={isSelectionMode ? isChecked : isActive}
-            aria-label={accessibleName}
+            aria-label={attentionReason ? accessibleName + ", " + attentionReason : accessibleName}
             className={cn(
-                "border-b transition-colors flex items-start py-2 pl-2 pr-3 cursor-pointer w-full min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)]",
+                "border-b motion-safe:transition-colors flex items-start py-2 pl-2 pr-3 cursor-pointer w-full min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)]",
                 isActive ? "bg-form-soft border-l-form-accent" : "border-l-transparent",
                 isSelectionMode && isChecked ? "bg-form-soft" : "hover:bg-form-soft",
                 selectedId === conversation.id ? "border-l-4" : "border-l-4"
@@ -152,6 +154,7 @@ export function ConversationListRow({
                     </div>
                 </div>
                 {/* Channel icon */}
+                {attentionReason && <p className="mt-0.5 text-xs font-medium text-form-accent">{attentionReason}</p>}
                 <div className="mt-1 flex min-w-0 items-center gap-1.5">
                     <div className="flex min-w-0 items-center gap-1 text-form-muted">
                         {channel.icon}

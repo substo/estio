@@ -45,6 +45,8 @@ function Fixture() {
             initialContactContext={context} initialAgentSummary={{ hasPlan: true, completedPlanSteps: 1, totalPlanSteps: 2 }}
             onDraftApproved={() => {}} onOpenPropertyCampaign={() => window.fixtureCalls.push("property campaign")}
         /> : <ConversationList
+            locationId="brand" accountId="account" scope="my"
+            onSelectAttention={row => { window.fixtureCalls.push(row.id); setSelectedId(row.id); }}
             conversations={!params.has("empty") && !query && filter === "active" ? [conversation] : []}
             selectedId={selectedId} onSelect={setSelectedId}
             onOpenPropertyCampaign={() => window.fixtureCalls.push("property campaign")}
@@ -68,6 +70,10 @@ createRoot(document.getElementById("root")).render(<Fixture />);
 `;
 
 const actions: Record<string, unknown> = {
+    fetchConversationAttention: { rows: [{ conversation: {
+        id: "off-page", contactId: "other", locationId: "brand", contactName: "Outside Page",
+        lastMessageDate: Date.now(), lastMessageBody: "Synthetic question", unreadCount: 0, type: "TYPE_EMAIL",
+    }, reasonAt: Date.now() }], hasMore: false, nextOffset: 40 },
     getEmailSyncProvidersStatus: { providers: [] },
     getAgentPlan: { plan: [] },
     getAgentExecutions: [],
@@ -119,7 +125,7 @@ before(async () => {
             name: "isolate-conversations",
             setup(build) {
                 build.onResolve({ filter: /./ }, ({ path }) => {
-                    if (path === "../actions" || path === "../../deals/actions") return { path: "actions", namespace: "fixture" };
+                    if (path === "../attention-actions" || path === "../actions" || path === "../../deals/actions") return { path: "actions", namespace: "fixture" };
                     if (Object.hasOwn(components, path)) return { path, namespace: "fixture" };
                 });
                 build.onLoad({ filter: /.*/, namespace: "fixture" }, ({ path }) => ({
@@ -291,4 +297,18 @@ test("Estio retains the plan, viewing controls and full execution trace", async 
         const recorded = (window as unknown as Window & { fixtureCalls: string[] }).fixtureCalls;
         return ["getAgentPlan", "getAgentExecutions", "getTraceTreeAction"].every(action => recorded.includes(action));
     });
+});
+
+test("keyboard users can open a read conversation beyond the first page", async t => {
+    const { page } = await open(t, "empty", 390);
+    const view = page.getByLabel("Chat view");
+    await view.focus();
+    await view.press("ArrowDown");
+    const row = page.getByRole("option", { name: /Outside Page/ });
+    await row.waitFor();
+    await row.focus();
+    await row.press("Enter");
+    assert.ok((await calls(page)).includes("off-page"));
+    await view.selectOption("all");
+    await page.getByText("No conversations yet", { exact: true }).waitFor();
 });

@@ -261,7 +261,7 @@ test("Substo note editing does not fall back to a foreign contact or a property 
 
 test("suggestions require a fresh pending thread and never dispatch a message", async () => {
     const row = {
-        id: "s", body: "A possible answer", status: "pending", createdAt: new Date(200), updatedAt: new Date(200),
+        id: "s", expiresAt: null as Date | null, body: "A possible answer", status: "pending", createdAt: new Date(200), updatedAt: new Date(200),
         conversation: { id: "chat", contactId: "person", lastMessageAt: new Date(100), archivedAt: null, deletedAt: null },
         contactId: "person",
     };
@@ -288,6 +288,9 @@ test("suggestions require a fresh pending thread and never dispatch a message", 
         assert.equal((await api.acceptSuggestedResponse("s", { mode: "sendNow" })).success, false);
         if (status !== "pending") assert.equal((await insert()).success, false);
     }
+    row.expiresAt = new Date(0);
+    assert.equal((await insert()).success, false);
+    row.expiresAt = null;
     row.contactId = "other";
     assert.equal((await insert()).success, false);
     row.contactId = "person";

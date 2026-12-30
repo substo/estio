@@ -5,6 +5,7 @@ import { ConversationPreviewCard } from "./conversation-preview-card";
 
 interface ConversationListItemProps {
     conversation: Conversation;
+    attentionReason?: string;
     selectedId: string | null;
     isSelectionMode: boolean;
     isChecked: boolean;
@@ -17,6 +18,7 @@ interface ConversationListItemProps {
 
 export function ConversationListItem({
     conversation,
+    attentionReason,
     selectedId,
     isSelectionMode,
     isChecked,
@@ -29,6 +31,7 @@ export function ConversationListItem({
     const row = (
         <ConversationListRow
             conversation={conversation}
+            attentionReason={attentionReason}
             selectedId={selectedId}
             isSelectionMode={isSelectionMode}
             isChecked={isChecked}

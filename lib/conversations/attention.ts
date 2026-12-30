@@ -1,0 +1,45 @@
+import { AI_PROPERTY_EVIDENCE_MESSAGE_SOURCE } from "./internal-message-visibility";
+import { Prisma } from "@prisma/client";
+
+export type AttentionView = "reply" | "ready" | "waiting" | "due";
+export const attentionPageSize = 40;
+
+export function attentionQuery(
+    locationId: string, assignedUserId: string | undefined, view: AttentionView, offset: number, now: Date,
+) {
+    // Limit the event lookup to one indexed row per chat before filtering direction.
+    // A failed send or an internal note cannot answer an incoming message.
+    const event = view === "due" ? Prisma.sql`
+        SELECT MIN(t."dueAt") FROM "ContactTask" t
+        WHERE t."locationId" = c."locationId" AND t."contactId" = c."contactId"
+          AND (t."conversationId" IS NULL OR t."conversationId" = c.id)
+          AND t.status = 'open' AND t."completedAt" IS NULL AND t."deletedAt" IS NULL
+          AND t."dueAt" <= ${now}
+    ` : view === "ready" ? Prisma.sql`
+        SELECT MAX(s."createdAt") FROM "AiSuggestedResponse" s
+        WHERE s."locationId" = c."locationId" AND s."conversationId" = c.id
+          AND (s."contactId" IS NULL OR s."contactId" = c."contactId")
+          AND s.status = 'pending' AND (s."expiresAt" IS NULL OR s."expiresAt" > ${now})
+          AND s."createdAt" >= c."lastMessageAt"
+          AND TRIM(s.body) <> ''
+    ` : Prisma.sql`
+        SELECT CASE WHEN m.direction = ${view === "reply" ? "inbound" : "outbound"} THEN m."createdAt" END
+        FROM "Message" m WHERE m."conversationId" = c.id
+          AND (m.source IS NULL OR m.source <> ${AI_PROPERTY_EVIDENCE_MESSAGE_SOURCE})
+          AND m.direction IN ('inbound', 'outbound')
+          AND UPPER(m.type) NOT IN ('NOTE', 'TYPE_NOTE', 'TYPE_ACTIVITY', 'TYPE_CALL')
+          AND LOWER(m.status) NOT IN ('failed', 'undelivered', 'error', 'draft', 'pending', 'queued', 'sending', 'scheduled', 'cancelled', 'canceled')
+        ORDER BY m."createdAt" DESC, m.id DESC LIMIT 1
+    `;
+    return Prisma.sql`
+        WITH candidates AS MATERIALIZED (
+            SELECT c.id, (${event}) AS "reasonAt"
+            FROM "Conversation" c
+            JOIN "Contact" k ON k.id = c."contactId" AND k."locationId" = c."locationId"
+            WHERE c."locationId" = ${locationId} AND c."deletedAt" IS NULL AND c."archivedAt" IS NULL
+            ${assignedUserId === undefined ? Prisma.empty : Prisma.sql`AND k."assignedUserId" = ${assignedUserId}`}
+        )
+        SELECT id, "reasonAt" FROM candidates WHERE "reasonAt" IS NOT NULL
+        ORDER BY "reasonAt" ASC, id ASC LIMIT ${attentionPageSize + 1} OFFSET ${offset}
+    `;
+}

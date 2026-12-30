@@ -14635,12 +14635,13 @@ type ListSuggestedResponsesInput = {
 };
 
 function isCurrentSuggestion(row: {
+    expiresAt: Date | null;
     contactId: string | null;
     createdAt: Date;
     conversation: { contactId: string; lastMessageAt: Date; deletedAt: Date | null; archivedAt: Date | null } | null;
 }) {
     const thread = row.conversation;
-    return !!thread && !thread.deletedAt && !thread.archivedAt
+    return !!thread && !thread.deletedAt && !thread.archivedAt && (!row.expiresAt || row.expiresAt > new Date())
         && (!row.contactId || row.contactId === thread.contactId)
         && thread.lastMessageAt <= row.createdAt;
 }
@@ -14843,7 +14844,6 @@ export async function acceptSuggestedResponse(
                     ghlConversationId: true,
                     contactId: true,
                     lastMessageType: true,
-                    contactId: true,
                     lastMessageAt: true,
                     deletedAt: true,
                     archivedAt: true,
@@ -14865,6 +14865,7 @@ export async function acceptSuggestedResponse(
             id: suggestion.id,
             updatedAt: suggestion.updatedAt,
             status: "pending",
+            OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
             conversation: { is: {
                 ...buildConversationVisibilityWhere(access, "location"),
                 id: suggestion.conversation.id,
