@@ -1,7 +1,7 @@
 /** Reviewed Server Actions for the generic CRM. Unknown modules/exports fail closed.
  * Providers, property workflows, GHL, public sites and legacy team writes stay Estio-only. */
 const ALLOWED: Record<string, readonly string[]> = {
-  "settings/conversations/actions.ts": ["saveReplyRules", "listReplyRuleHistory", "previewReplyRuleVersion", "restoreReplyRuleVersion", "listReplyPreviewConversations", "getReplyPreviewMessage"],
+  "settings/conversations/actions.ts": ["saveReplyRules", "listReplyRuleHistory", "previewReplyRuleVersion", "restoreReplyRuleVersion", "listReplyPreviewConversations", "getReplyPreviewMessage", "listReplyProposals", "reviewReplyProposal"],
   "settings/automation/actions.ts": ["saveAutomationAction"],
   "settings/website/actions.ts": ["saveWebsitePublicationAction"],
   "settings/website/redirects/actions.ts": ["manageWebsiteRedirectAction"],
@@ -101,6 +101,7 @@ const ALLOWED: Record<string, readonly string[]> = {
     "removeConversationFromDeal",
     "fetchDealTimeline"
   ],
+  "conversations/reply-learning-actions.ts": ["getContactReplyPreference", "saveContactReplyPreference", "proposeReplyRule"],
   "conversations/attention-actions.ts": ["fetchConversationAttention", "fetchChatOwnership", "transferChatOwnership"],
   "conversations/actions.ts": [
     "fetchConversations",

@@ -51,6 +51,15 @@ export async function listReplyPreviewConversations(locationId) {
 export async function getReplyPreviewMessage(locationId, id) {
     return new Promise(resolve => checks.set(id, resolve));
 }
+let reviewed = false;
+export async function listReplyProposals() {
+    return { success: true, approved: Number(reviewed), dismissed: 0, pending: reviewed ? [] : [{id:"p",feedbackReason:"Use local times."}] };
+}
+export async function reviewReplyProposal(locationId, id, version, decision) {
+    if (id !== "p" || version !== 5 || decision !== "approve") throw Error("Unexpected approval");
+    reviewed = true;
+    return { success: true, result: { style: "Use local times.", version: 6 } };
+}
 export async function listReplyRuleHistory(locationId) {
     const saved = JSON.parse(sessionStorage.getItem(locationId) ?? "null");
     const entries = [{ id: "saved", savedAt: "2026-12-30T12:00:00Z" }];
@@ -330,4 +339,20 @@ test("empty conversations and history stay usable on mobile", async t => {
     await page.getByText("Reply rule history", { exact: true }).click();
     await page.getByText("No reply rules have been saved yet.").waitFor();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+});
+
+test("review protects unsaved style, then applies the explicit team rule", async t => {
+    const page = await open(t, "substo", 390);
+    const style = page.getByLabel("Writing style");
+    await style.fill("Unsaved work");
+    await page.getByText("Team rule suggestions", { exact: true }).click();
+    const approve = page.getByRole("button", { name: "Approve and add to style" });
+    await approve.click();
+    await page.getByText("Save your writing style before approving a rule.").waitFor();
+    assert.equal(await style.inputValue(), "Unsaved work");
+    await style.fill("");
+    await approve.click();
+    await page.getByText("1 approved · 0 dismissed").waitFor();
+    assert.equal(await style.inputValue(), "Use local times.");
+    assert.equal(await approve.count(), 0);
 });

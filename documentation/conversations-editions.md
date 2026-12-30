@@ -34,6 +34,10 @@ Notes, calls, internal evidence and failed or scheduled sends do not count as re
 
 Use **Draft a reply** under the latest incoming text message to review an alternative. **Use in composer** appears when the composer is empty. Otherwise, copy the alternative without replacing existing work. **Create task** starts with the message text. Edit the title, description and optional local due time before saving. Save checks the current assignment and contact again. Existing task sync and reminder settings apply.
 
+**Owner and snooze** shows the current owner. An administrator can transfer all chats for that contact to another current member. A changed owner stops the transfer. Each user can snooze up to 100 chats per workspace on this browser until 9 am tomorrow or in a week. Needs reply and Follow up due hide these chats. All still shows them. Undo a snooze in the same dialog. The next attention refresh wakes chats when the incoming message count changes.
+
+**Next steps** quotes the latest request and flags earlier statements to check. It cannot confirm an agreement. Staff can check approved Knowledge and its references without adding them to a customer draft. Estio links to viewing and requirements review. Substo keeps the review focused on the business request. Opening the panel makes no CRM changes.
+
 ## How teams guide AI replies
 
 Administrators open **Conversation settings** from the inbox. Set a writing style, select a procedure, add team instructions and try a made-up message. The offline preview checks English phrases and shows a fixed example. It does not generate a reply or contact a model. Other languages can still use the normal draft and translation paths. Each workspace stores its own versioned settings and audit trail. A conflicting save preserves the local edits for review.
@@ -42,6 +46,16 @@ Administrators open **Conversation settings** from the inbox. Set a writing styl
 - Substo supports calls, partnerships, support, quotes and cancellations. It uses the brand’s CRM text route. A deal draft uses only the chosen participant.
 - The operator’s request and latest incoming text guide skill choice. A rewrite keeps the existing draft as its starting point. General requests need no sales procedure. Team instructions cannot grant access, send messages or authorize a commitment. Staff Knowledge stays separate.
 - **Refine** applies feedback to this reply. **Undo** restores the exact previous text until a manual edit or a context change. Quick suggestions wait for review. Incomplete results, missing connections and changed conversations cannot become new suggestions. The editor receives a complete reply after the final permission check.
+
+### Rehearsal and changes
+
+Admins can also select one of up to 25 recent chats. Only the matching skill ID comes back from the text check. The browser applies unsaved toggles and shows the example and guidance. Review the most recent 20 saved configurations or the defaults before restoring one. Restoring writes a new version. A concurrent edit stops the restore.
+
+Estio checks team guidance when preparing a background suggestion. Disabled skills, stop requests and cancellation language pause those drafts. An inbox reminder never enables sending. Substo does not run the Estio scheduler.
+
+**Reply guidance** appears after editing a generated reply. The default applies the correction once. Type a separate writing preference to save it for that contact. Review or remove it from the AI menu. The next draft reads it only when reply rules are enabled. Removing it clears the text and invalidates earlier editors.
+
+**Suggest a team rule** submits just the proposed wording. Administrators review the oldest 20 pending suggestions and see approval and dismissal counts under **Team rule suggestions**. Approval adds the wording to the saved style and creates a settings revision in one transaction. Dismissal leaves the style unchanged. Duplicate wording cannot create a second proposal. Use version history to reverse an approval. Review any later changes before restoring. Counts describe decisions, not reply quality.
 
 ## DearBuild sources
 
@@ -71,8 +85,20 @@ The [DearBuild](https://estio.co/dearbuild) project is `estio-pilot`. Open the C
 | Substo | Follow-up timing | `direct-rule-30899ce5-957c-475d-8035-0ccedb461e2b` v2 | `direct-original-30899ce5-957c-475d-8035-0ccedb461e2b` v1 |
 | Substo | Feedback and Undo | `direct-rule-89dd280d-5afa-49a8-9db8-70e430464804` v2 | `direct-original-89dd280d-5afa-49a8-9db8-70e430464804` v1 |
 | Substo | Incomplete and stale drafts | `direct-rule-164422dd-13ba-4ea3-9ef7-6e650bd8e8de` v2 | `direct-original-164422dd-13ba-4ea3-9ef7-6e650bd8e8de` v1 |
+| Estio | Specialist skills and background drafts | `direct-rule-2204b30e-93de-4f86-9611-6fa38ff29da8` v2 | `direct-original-2204b30e-93de-4f86-9611-6fa38ff29da8` v1 |
+| Estio | Ownership, snooze and staff review | `direct-rule-2bb31696-e1fe-463b-85b1-c2ccc4f43b6d` v2 | `direct-original-2bb31696-e1fe-463b-85b1-c2ccc4f43b6d` v1 |
+| Estio | Skill preview and version history | `direct-rule-faaaa70c-bf13-41b9-a4b7-07a476bcc010` v2 | `direct-original-faaaa70c-bf13-41b9-a4b7-07a476bcc010` v1 |
+| Estio | Contact preferences and team approval | `direct-rule-93290b5b-36ee-4697-9292-3a823fc8e1a9` v2 | `direct-original-93290b5b-36ee-4697-9292-3a823fc8e1a9` v1 |
+| Substo | Specialist skills and background drafts | `direct-rule-3b70bfe0-fb4f-4fea-b036-f6c6cee0bb17` v2 | `direct-original-3b70bfe0-fb4f-4fea-b036-f6c6cee0bb17` v1 |
+| Substo | Ownership, snooze and staff review | `direct-rule-0007e446-6a88-410c-b3f7-bbab07c47caa` v2 | `direct-original-0007e446-6a88-410c-b3f7-bbab07c47caa` v1 |
+| Substo | Skill preview and version history | `direct-rule-1a38e6e3-0a3c-42e7-94d3-b26039542f89` v2 | `direct-original-1a38e6e3-0a3c-42e7-94d3-b26039542f89` v1 |
+| Substo | Contact preferences and team approval | `direct-rule-3ee6a036-21ea-4da3-9dc7-c7336b43170b` v2 | `direct-original-3ee6a036-21ea-4da3-9dc7-c7336b43170b` v1 |
+
+The AI briefing may omit records when space runs out. Use Decisions and feedback to see the full history for each edition.
 
 ## Verification boundaries
+
+Run `bash scripts/test-conversation-reply-learning.sh` with local PostgreSQL tools to check concurrent writes, approval rollback, contact reassignment, removal, history and the next draft. It uses a temporary socket-only database.
 
 Use synthetic contacts for access, reassignment, archive, trash, phone layout and keyboard checks. Capture AI input with a test provider. Check the saved entry from the client after a successful response and after a lost response. Verify that a denied request cannot return a draft or trigger provider sync.
 

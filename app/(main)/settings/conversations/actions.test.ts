@@ -9,7 +9,7 @@ import { visibleSettingsSections } from "../_components/sections";
 test("Conversations settings and their actions are available to admins in both apps", () => {
     assert.equal(isSubstoSettingsPage("/settings/conversations"), true);
     for (const action of ["saveReplyRules", "listReplyRuleHistory", "previewReplyRuleVersion", "restoreReplyRuleVersion",
-        "listReplyPreviewConversations", "getReplyPreviewMessage"]) {
+        "listReplyPreviewConversations", "getReplyPreviewMessage", "listReplyProposals", "reviewReplyProposal"]) {
         assert.equal(isSubstoCrmAction("settings/conversations/actions.ts", action), true, action);
     }
     assert.equal(isSubstoCrmAction("settings/conversations/actions.ts", "runAiRuntimeNowAction"), false);

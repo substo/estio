@@ -70,7 +70,7 @@ export async function prepareReviewedDraft(
         const mode = options.mode ?? "chat";
         const baseDraft = options.baseDraft || undefined;
         const guidance = await resolveReplyGuidance({
-            locationId: location.id, realm: target.realm, conversationId: target.conversationId,
+            locationId: location.id, realm: target.realm, conversationId: target.conversationId, contactId: target.contactId,
             instruction, baseDraft, mode,
         });
         const explicitModel = model?.trim() || undefined;

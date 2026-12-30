@@ -160,3 +160,57 @@ export async function getReplyPreviewMessage(locationId: string, conversationId:
     const skillId = chooseReplySkill(scope.app, defaultReplyRules, message.body)?.id ?? null;
     return { success: true as const, skillId };
 }
+
+export async function listReplyProposals(locationId: string) {
+    await assertCrmActionAllowed(actionsFile, "listReplyProposals");
+    if (!await getReplySettingsAdmin(locationId)) return { success: false as const, error: accessError };
+    const scope = { locationId, sourceFeature: "reply_rule" };
+    const [pending, summary] = await Promise.all([
+        db.agentFeedback.findMany({
+            where: { ...scope, outcome: "pending" }, orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+            take: 20, select: { id: true, feedbackReason: true },
+        }),
+        db.agentFeedback.groupBy({
+            by: ["outcome"], where: scope, _count: { _all: true },
+        }),
+    ]);
+    const count = (outcome: string) => summary.find(row => row.outcome === outcome)?._count._all ?? 0;
+    return { success: true as const, pending, approved: count("approved"), dismissed: count("dismissed") };
+}
+
+export async function reviewReplyProposal(locationId: string, proposalId: string, version: number, decision: "approve" | "dismiss") {
+    await assertCrmActionAllowed(actionsFile, "reviewReplyProposal");
+    const admin = await getReplySettingsAdmin(locationId);
+    if (!admin || !validVersion(version) || typeof proposalId !== "string" ||
+        (decision !== "approve" && decision !== "dismiss")) return { success: false as const, error: accessError };
+    const approve = decision === "approve";
+    const where = { id: proposalId, locationId, sourceFeature: "reply_rule", outcome: "pending" };
+    try {
+        const result = await db.$transaction(async tx => {
+            const proposal = await tx.agentFeedback.findFirst({ where, select: { feedbackReason: true } });
+            const text = proposal?.feedbackReason?.trim();
+            if (!text || text.length > 400) throw new Error("Missing proposal");
+            const claimed = await tx.agentFeedback.updateMany({
+                where, data: { outcome: approve ? "approved" : "dismissed", sourceAction: admin.userId },
+            });
+            if (claimed.count !== 1) throw new Error("Already reviewed");
+            if (!approve) return null;
+            const key = replyDocument(locationId);
+            const current = await settingsService.getDocument<ReplyRules>({ ...key, tx });
+            const rules = current?.payload ?? defaultReplyRules;
+            const style = [rules.style, text].filter(Boolean).join("\n");
+            if (style.length > 2000) throw new RangeError();
+            const saved = await settingsService.upsertDocument({
+                ...key, tx, actorUserId: admin.userId, expectedVersion: version,
+                payload: { ...rules, style }, requestId: proposalId,
+            });
+            return { style, version: saved.version };
+        }, { isolationLevel: "Serializable" });
+        revalidatePath("/settings/conversations");
+        return { success: true as const, result };
+    } catch (error) {
+        return { success: false as const, error: error instanceof RangeError ?
+            "Shorten and save the writing style before adding this rule. The limit is 2,000 characters." :
+            "Could not confirm the review. Save any edits and reload to check the latest version." };
+    }
+}

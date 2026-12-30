@@ -38,6 +38,7 @@ import type {
     GenerateDraftResult,
 } from "./conversation-draft-generation";
 import { buildComposerSuggestionBubbles } from "./conversation-composer-suggestions";
+import { ConversationReplyGuidance, hasMeaningfulReplyEdit } from "./conversation-reply-guidance";
 import { useChatWindowActivityNote } from "./use-chat-window-activity-note";
 import {
     formatScheduleLocalSendSummary,
@@ -137,6 +138,13 @@ const EMPTY_AI_INSTRUCTION = "";
 const MOBILE_TOOLBAR_ICON_BUTTON_CLASS = "h-10 w-10 p-0 sm:h-7 sm:w-7";
 const TOOLBAR_ICON_CLASS = "h-4 w-4 sm:h-3.5 sm:w-3.5";
 const MOBILE_PRIMARY_SEND_BUTTON_CLASS = "ml-1 h-11 min-w-14 rounded-xl px-3 sm:ml-0 sm:h-7 sm:min-w-0 sm:rounded-lg";
+
+type ReplyGuidanceSession = {
+    mode: "choose" | "review";
+    replyContextKey: string;
+    trigger: HTMLButtonElement | null;
+};
+
 const QUICK_SCHEDULE_DELAYS = [
     { label: "5 min", minutes: 5 },
     { label: "10 min", minutes: 10 },
@@ -308,7 +316,8 @@ export function ConversationComposer({
     suggestedResponsesCollapsed = false,
     onToggleSuggestedResponses,
 }: ConversationComposerProps) {
-    const canDeliver = useCrmRealm() === "estio";
+    const realm = useCrmRealm();
+    const canDeliver = realm === "estio";
     const isUnavailable = disabled || !conversation;
     const isRecordingRef = useRef(false);
     const composerTextareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -319,6 +328,15 @@ export function ConversationComposer({
     const [aiInstruction, setAiInstruction] = useState(EMPTY_AI_INSTRUCTION);
     const aiInstructionId = useId();
     const focusReplyOnAiPopoverClose = useRef(false);
+    const aiMenuTriggerRef = useRef<HTMLButtonElement>(null);
+    const skipAiPopoverRestoreFocus = useRef(false);
+    const guidanceFocusRef = useRef<ReplyGuidanceSession | null>(null);
+    const [guidanceSession, setGuidanceSession] = useState<ReplyGuidanceSession | null>(null);
+    const [manualAiEdit, setManualAiEdit] = useState<{
+        source: ComposerAiDraftFeedback;
+        text: string;
+        dismissed: boolean;
+    } | null>(null);
     const [requestingWhatsAppCall, setRequestingWhatsAppCall] = useState(false);
     const [whatsAppCallRequestError, setWhatsAppCallRequestError] = useState<string | null>(null);
     const [whatsAppCallState, setWhatsAppCallState] = useState<WhatsAppCallUiState | null>(null);
@@ -345,13 +363,16 @@ export function ConversationComposer({
     });
     const aiDraftChannel = canDeliver ? selectedChannel : null;
     const replyContextKey = JSON.stringify([
-        conversation?.id, conversation?.contactId, conversation?.locationId, conversation?.replyLanguageOverride,
+        realm, conversation?.id, conversation?.contactId, conversation?.locationId, conversation?.replyLanguageOverride,
         aiDraftChannel, isNoteMode, replyingToLabel,
     ]);
     const canGenerateDraft = !!onGenerateDraft && !isUnavailable && !isNoteMode;
     useLayoutEffect(() => {
         setAiDraftOpen(false);
         setAiInstruction(EMPTY_AI_INSTRUCTION);
+        guidanceFocusRef.current = null;
+        setGuidanceSession(null);
+        setManualAiEdit(null);
     }, [replyContextKey, canGenerateDraft, insertDraftSeed?.key]);
 
     const {
@@ -395,6 +416,28 @@ export function ConversationComposer({
         translationTargetLanguageLabel,
         viewingLanguageLabel,
     });
+    const canManageReplyGuidance = canGenerateDraft && !!conversation?.id && !!conversation.contactId;
+    const showReplyGuidance = canManageReplyGuidance && manualAiEdit
+        && manualAiEdit.source === latestAiDraftFeedback && manualAiEdit.text === draft
+        && !manualAiEdit.dismissed && hasMeaningfulReplyEdit(manualAiEdit.source.aiOutput, draft);
+    const guidanceMode = guidanceSession?.replyContextKey === replyContextKey ? guidanceSession.mode : null;
+    const openReplyGuidance = (mode: ReplyGuidanceSession["mode"], trigger: HTMLButtonElement | null) => {
+        const session = { mode, trigger, replyContextKey };
+        guidanceFocusRef.current = session;
+        setGuidanceSession(session);
+    };
+    const closeReplyGuidance = (dismissOffer = false) => {
+        if (dismissOffer && guidanceMode === "choose") {
+            setManualAiEdit((edit) => edit && { ...edit, dismissed: true });
+        }
+        setGuidanceSession(null);
+    };
+    useLayoutEffect(() => {
+        if (guidanceMode === "choose" && !showReplyGuidance) {
+            guidanceFocusRef.current = null;
+            setGuidanceSession(null);
+        }
+    }, [guidanceMode, showReplyGuidance]);
     const {
         addNoteText,
         setAddNoteText,
@@ -440,6 +483,7 @@ export function ConversationComposer({
         clearAiDraftState();
         setAiDraftOpen(false);
         setAiInstruction(EMPTY_AI_INSTRUCTION);
+        setManualAiEdit(null);
     };
     const {
         sending,
@@ -459,7 +503,6 @@ export function ConversationComposer({
         translationPreviewText,
         translationPreviewLanguage,
         translationPreviewDetectedSource,
-        agentFeedback: latestAiDraftFeedback,
         onPreviewTranslatedReply,
         onSendMessage,
         onDraftClear: clearReplyDraft,
@@ -911,7 +954,15 @@ export function ConversationComposer({
                         value={textareaValue}
                         onChange={(e) => {
                             if (isNoteMode) setAddNoteText(e.target.value);
-                            else handleManualDraftChange(e.target.value);
+                            else {
+                                const text = e.target.value;
+                                setManualAiEdit((edit) => latestAiDraftFeedback && {
+                                    source: latestAiDraftFeedback,
+                                    text,
+                                    dismissed: edit?.source === latestAiDraftFeedback && edit.dismissed,
+                                });
+                                handleManualDraftChange(text);
+                            }
                         }}
                         placeholder={isNoteMode ? "Add an internal activity note..." : canDeliver ? getPlaceholderText(selectedChannel) : "Write a reply to copy..."}
                         rows={DRAFT_COMPOSER_MIN_ROWS}
@@ -951,6 +1002,18 @@ export function ConversationComposer({
                                 {translationPreviewText}
                             </div>
                         </div>
+                    )}
+
+                    {showReplyGuidance && !generatingDraft && !aiDraftBusy && (
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="mx-2 mb-1 h-7 px-2 text-xs text-form-muted hover:text-form-body"
+                            onClick={(event) => openReplyGuidance("choose", event.currentTarget)}
+                        >
+                            Reply guidance
+                        </Button>
                     )}
 
                     {!isNoteMode && latestAiDraftFeedback?.aiOutput && (
@@ -1139,6 +1202,7 @@ export function ConversationComposer({
                                 }}>
                                     <PopoverTrigger asChild>
                                         <Button
+                                            ref={aiMenuTriggerRef}
                                             variant="ghost"
                                             size="sm"
                                             disabled={isUnavailable || generatingDraft || aiDraftBusy}
@@ -1157,6 +1221,11 @@ export function ConversationComposer({
                                         align="start"
                                         aria-labelledby={`${aiInstructionId}-label`}
                                         onCloseAutoFocus={(event) => {
+                                            if (skipAiPopoverRestoreFocus.current) {
+                                                skipAiPopoverRestoreFocus.current = false;
+                                                event.preventDefault();
+                                                return;
+                                            }
                                             if (!focusReplyOnAiPopoverClose.current) return;
                                             focusReplyOnAiPopoverClose.current = false;
                                             event.preventDefault();
@@ -1208,6 +1277,22 @@ export function ConversationComposer({
                                                 </Button>
                                             ))}
                                         </div>
+                                        {canManageReplyGuidance && (
+                                            <Button
+                                                type="button"
+                                                variant="ghost"
+                                                size="sm"
+                                                className="mt-1 h-8 w-full justify-start px-2 text-xs text-form-muted"
+                                                onClick={() => {
+                                                    skipAiPopoverRestoreFocus.current = true;
+                                                    setAiDraftOpen(false);
+                                                    setAiInstruction(EMPTY_AI_INSTRUCTION);
+                                                    openReplyGuidance("review", aiMenuTriggerRef.current);
+                                                }}
+                                            >
+                                                Contact reply preference
+                                            </Button>
+                                        )}
                                     </PopoverContent>
                                 </Popover>}
                                 {canUndoAiDraft && (
@@ -1500,6 +1585,26 @@ export function ConversationComposer({
                     </div>
                 )}
             </div>
+            {guidanceMode && (guidanceMode === "review" || showReplyGuidance) && canManageReplyGuidance && conversation && (
+                <ConversationReplyGuidance
+                    initialMode={guidanceMode}
+                    conversationId={conversation.id}
+                    contactId={conversation.contactId}
+                    onClose={() => closeReplyGuidance()}
+                    onUseOnce={() => closeReplyGuidance(true)}
+                    onSaved={(message) => {
+                        toast.success(message);
+                        closeReplyGuidance(true);
+                    }}
+                    onRestoreFocus={() => {
+                        if (!guidanceSession || guidanceFocusRef.current !== guidanceSession) return;
+                        guidanceFocusRef.current = null;
+                        const { trigger } = guidanceSession;
+                        if (trigger?.isConnected) trigger.focus();
+                        else if (trigger) composerTextareaRef.current?.focus();
+                    }}
+                />
+            )}
         </div>
     );
 }

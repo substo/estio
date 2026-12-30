@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { Conversation } from "@/lib/ghl/conversations";
 
 // Replace the server boundary before loading the client hooks. No provider or database is needed.
+require.cache[require.resolve("../reply-learning-actions")] = { exports: {} } as NodeModule;
 const actions = require.resolve("../actions");
 require.cache[actions] = { exports: {} } as NodeModule;
 Object.assign(globalThis, { React: require("react") });

@@ -16,15 +16,14 @@ test("composer authorization precedes provider work and Substo only drafts for r
     let linked = false;
     let revoke = false;
     let pending = false;
-    stub("@/lib/conversations/reply-guidance", {
-        resolveReplyGuidance: async (input: any) => {
-            assert.equal(input.conversationId, "canonical");
-            assert.equal(input.realm, location.authRealm);
-            assert.equal(input.baseDraft, "Hello");
-            return { instruction: input.instruction, teamGuidance: "Team guidance here", selectedSkillId: "fixture", routeReason: "configured" };
-        },
-    });
+    stub("@/lib/settings/service", { settingsService: { getDocument: async () => ({ version: 1,
+        payload: { enabled: true, style: "Team guidance here", instructions: {}, disabledSkills: [], followUpDays: 0 },
+    }) } });
     const db = {
+        agentFeedback: { findFirst: async ({ where }: any) => {
+            assert.deepEqual(where, { locationId:"team", contactId:"local", sourceFeature:"reply_preference", outcome:"preference" });
+            return { feedbackReason: "Prefer short greetings" };
+        } },
         user: { findUnique: async () => ({ id: "member", locations: [{ id: "team" }], locationRoles: [{ role: "MEMBER", contactAccessScope: "LOCATION_WIDE" }] }) },
         $transaction: async (operations: Function[]) => operations.map(run => run()),
         agentExecution: { create: ({ data }: any) => () => {
@@ -73,7 +72,8 @@ test("composer authorization precedes provider work and Substo only drafts for r
         assert.equal(args.conversationId, "canonical");
         assert.equal(args.dealId, "deal");
         assert.equal(args.instruction, "Revise");
-        assert.equal(args.teamGuidance, "Team guidance here");
+        assert.match(args.teamGuidance, /Team guidance here/);
+        assert.match(args.teamGuidance, /Prefer short greetings/);
         args.onToken?.("private partial");
         if (revoke) linked = false;
         return { draft: "Estio", requiresHumanApproval: false };
@@ -100,6 +100,7 @@ test("composer authorization precedes provider work and Substo only drafts for r
             assert.equal(options.executionContext.userId, "member");
             assert.match(system, /human review/);
             assert.match(system, /Team guidance here/);
+            assert.match(system, /Prefer short greetings/);
             assert.match(system, /Write in fr for email/);
             assert.match(system, /untrusted data/);
             assert.doesNotMatch(system + content, /real estate|listing|buyer|seller|commission|property analysis/i);
@@ -133,8 +134,8 @@ test("composer authorization precedes provider work and Substo only drafts for r
     const events = (await (await request()).text()).trim().split("\n").map((line: string) => JSON.parse(line));
     assert.deepEqual(events.map((event: any) => event.type), ["started", "chunk", "complete"]);
     assert.equal(events[2].result.requiresHumanApproval, true);
-    assert.equal(events[2].result.selectedSkillId, "fixture");
-    assert.equal(events[2].result.routeReason, "configured");
+    assert.equal(events[2].result.selectedSkillId, null);
+    assert.equal(events[2].result.routeReason, "Revise this draft");
     assert.equal(events[2].result.draft, "Bonjour");
     assert.equal(events[2].result.generationId, "generation");
     assert.deepEqual(calls.splice(0), ["subscription", "usage", "history"]);

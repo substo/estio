@@ -4,7 +4,8 @@ import { useId, useRef, useState, type FormEvent } from "react";
 import { formButtonClass } from "@/components/form/button";
 import { replySkills, type ReplyRules } from "@/lib/conversations/reply-rules";
 import { SettingsCard } from "../_components/settings-ui";
-import { restoreReplyRuleVersion, saveReplyRules } from "./actions";
+import { ReplyProposals } from "./reply-proposals";
+import { reviewReplyProposal, restoreReplyRuleVersion, saveReplyRules } from "./actions";
 import { ReplyRuleHistory } from "./reply-rule-history";
 import { ReplyRulePreview } from "./reply-rule-preview";
 
@@ -27,6 +28,7 @@ function ReplySettingsForm({ realm, locationId, initial, version, blockedSkills 
     const id = useId();
     const skills = replySkills(realm);
     const [rules, setRules] = useState(initial);
+    const [savedStyle, setSavedStyle] = useState(initial.style);
     const [savedVersion, setSavedVersion] = useState(version);
     const [followUpDays, setFollowUpDays] = useState(String(initial.followUpDays));
     const [selectedId, setSelectedId] = useState(skills[0]?.id ?? "");
@@ -49,6 +51,7 @@ function ReplySettingsForm({ realm, locationId, initial, version, blockedSkills 
         try {
             const result = await saveReplyRules(locationId, savedVersion, { ...rules, followUpDays: Number(followUpDays) });
             if (result.success) {
+                setSavedStyle(rules.style);
                 setSavedVersion(result.version);
                 setNotice({ error: false, message: "Reply settings saved." });
             } else {
@@ -70,6 +73,7 @@ function ReplySettingsForm({ realm, locationId, initial, version, blockedSkills 
         try {
             const result = await restoreReplyRuleVersion(locationId, savedVersion, historyId);
             if (!result.success) return result.error;
+            setSavedStyle(result.rules.style);
             setRules(result.rules);
             setFollowUpDays(String(result.rules.followUpDays));
             setSavedVersion(result.version);
@@ -77,6 +81,31 @@ function ReplySettingsForm({ realm, locationId, initial, version, blockedSkills 
             return null;
         } catch {
             return "Could not confirm the restore. Your edits are still here.";
+        } finally {
+            inFlight.current = false;
+            setSaving(false);
+        }
+    }
+
+    async function review(id: string, decision: "approve" | "dismiss") {
+        if (inFlight.current) return "Wait for the current save to finish.";
+        if (decision === "approve" && rules.style !== savedStyle) return "Save your writing style before approving a rule.";
+        inFlight.current = true;
+        setSaving(true);
+        setNotice(null);
+        try {
+            const response = await reviewReplyProposal(locationId, id, savedVersion, decision);
+            if (!response.success) return response.error;
+            if (response.result) {
+                const { style, version } = response.result;
+                setRules(previous => ({ ...previous, style }));
+                setSavedStyle(style);
+                setSavedVersion(version);
+            }
+            setNotice({ error: false, message: response.result ? "Team rule added to writing style." : "Suggestion dismissed." });
+            return null;
+        } catch {
+            return "Could not confirm the change. Reload to check the latest version.";
         } finally {
             inFlight.current = false;
             setSaving(false);
@@ -149,6 +178,7 @@ function ReplySettingsForm({ realm, locationId, initial, version, blockedSkills 
             {notice?.error && <p className="fm-set-status fm-set-status--error [overflow-wrap:anywhere]" role="alert">{notice.message}</p>}
             <p className={notice && !notice.error ? "fm-set-status" : "sr-only"} role="status">{notice && !notice.error ? notice.message : ""}</p>
         </form>
+        <ReplyProposals locationId={locationId} saving={saving} review={review} />
         <ReplyRuleHistory realm={realm} locationId={locationId} version={savedVersion} saving={saving} restore={restore} />
         <div className="grid gap-3 border-t border-[var(--form-line)] pt-3">
             <div className="grid gap-1">

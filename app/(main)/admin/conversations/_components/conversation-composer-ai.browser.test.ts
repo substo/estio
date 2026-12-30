@@ -11,34 +11,45 @@ const origin = "https://reply.fixture.invalid";
 const fixture = `
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
+import { Toaster } from "sonner";
 import { CrmRealmProvider } from "../../_components/crm-realm";
 import { ConversationComposer } from "./conversation-composer";
 
 const realm = new URLSearchParams(location.search).get("realm");
 const calls = [];
 const sent = [];
-window.fixture = { calls, sent, copied: [] };
+window.fixture = {
+    calls, sent, copied: [], sendOptions: [], guidanceCalls: [],
+    preferences: {}, holdRead: false, holdWrite: false, finishRead: null, finishWrite: null,
+};
 Object.defineProperty(navigator, "clipboard", { value: {
     writeText: async (text) => window.fixture.copied.push(text),
 } });
 
 function Fixture() {
     const [thread, setThread] = useState("a");
+    const [participant, setParticipant] = useState("");
     const [drafts, setDrafts] = useState({ a: "  See you Tuesday.  ", b: "Original reply in B" });
     const [seed, setSeed] = useState(null);
     const write = (value) => setDrafts((old) => ({ ...old, [thread]: value }));
+    window.fixture.switchConversation = () => setThread((old) => old === "a" ? "b" : "a");
+    window.fixture.switchParticipant = () => setParticipant((old) => old ? "" : "-alternate");
     return <CrmRealmProvider value={realm}>
-        <button onClick={() => setThread(thread === "a" ? "b" : "a")}>Switch conversation</button>
+        <button onClick={window.fixture.switchConversation}>Switch conversation</button>
         <button onClick={() => setSeed({ key: "suggested", body: "Inserted suggestion" })}>Insert suggestion</button>
         <ConversationComposer conversation={{
-            id: thread, contactId: thread, contactEmail: "customer@example.invalid", locationId: "fixture",
+            id: thread, contactId: "contact-" + thread + participant, contactEmail: "customer@example.invalid", locationId: "fixture",
             lastMessageChannel: "Email", type: "TYPE_EMAIL",
         }} draft={drafts[thread]} onDraftChange={write} onDraftClear={() => write("")}
-            onSendMessage={(text, channel) => sent.push({ text, channel })}
+            onSendMessage={(text, channel, options) => {
+                sent.push({ text, channel });
+                window.fixture.sendOptions.push(options);
+            }}
             onGenerateDraft={(instruction, model, language, baseDraft, channel, chunk) => new Promise(done => {
                 calls.push({ instruction, baseDraft, channel, chunk, done });
             })} onAddActivityEntry={async () => {}} insertDraftSeed={seed}
         />
+        <Toaster />
     </CrmRealmProvider>;
 }
 createRoot(document.getElementById("root")).render(<Fixture />);
@@ -57,6 +68,7 @@ before(async () => {
             name: "isolate-composer-actions",
             setup(build) {
                 build.onResolve({ filter: /conversations\/actions$/ }, () => ({ path: "actions", namespace: "fixture" }));
+                build.onResolve({ filter: /reply-learning-actions$/ }, () => ({ path: "reply-learning", namespace: "fixture" }));
                 build.onResolve({ filter: /^next\/link$/ }, () => ({ path: "link", namespace: "fixture" }));
                 build.onLoad({ filter: /^link$/, namespace: "fixture" }, () => ({
                     contents: 'export default function Link(props) { return <a {...props} />; }', loader: "tsx",
@@ -72,6 +84,42 @@ before(async () => {
                             SMS: { available: false, status: "unavailable" },
                             SMS_RELAY: { available: false, status: "unavailable" },
                         } });`,
+                }));
+                build.onLoad({ filter: /^reply-learning$/, namespace: "fixture" }, () => ({
+                    contents: `
+                        const fixture = () => window.fixture;
+                        const read = (contactId) => fixture().preferences[contactId] ?? { text: "", version: null };
+                        let version = 0;
+                        export const getContactReplyPreference = async (conversationId, contactId) => {
+                            fixture().guidanceCalls.push(["read", conversationId, contactId]);
+                            const preference = read(contactId);
+                            if (fixture().holdRead) {
+                                fixture().holdRead = false;
+                                await new Promise((resolve) => { fixture().finishRead = resolve; });
+                            }
+                            return preference;
+                        };
+                        const waitForWrite = async () => {
+                            if (fixture().holdWrite) {
+                                fixture().holdWrite = false;
+                                await new Promise((resolve) => { fixture().finishWrite = resolve; });
+                            }
+                        };
+                        export const saveContactReplyPreference = async (conversationId, contactId, text, expectedVersion) => {
+                            fixture().guidanceCalls.push(["save", conversationId, contactId, text, expectedVersion]);
+                            await waitForWrite();
+                            if (read(contactId).version !== expectedVersion) {
+                                return { success: false, error: "The preference changed. Reload it before saving." };
+                            }
+                            const preference = { text, version: String(++version) };
+                            fixture().preferences[contactId] = preference;
+                            return { success: true, ...preference };
+                        };
+                        export const proposeReplyRule = async (conversationId, contactId, text) => {
+                            fixture().guidanceCalls.push(["suggest", conversationId, contactId, text]);
+                            await waitForWrite();
+                            return { success: true };
+                        };`,
                 }));
             },
         }],
@@ -120,6 +168,7 @@ async function openComposer(t: TestContext, realm: "estio" | "substo", width: nu
     const refine = page.getByRole("button", { name: "Refine", exact: true });
     const undo = page.getByRole("button", { name: "Undo AI draft" });
     const feedback = page.getByRole("textbox", { name: "Feedback for this reply" });
+    const guidance = page.getByRole("button", { name: "Reply guidance", exact: true });
 
     const submitFeedback = async (text: string) => {
         await refine.press("Enter");
@@ -134,7 +183,15 @@ async function openComposer(t: TestContext, realm: "estio" | "substo", width: nu
             call.done({ draft, truncated, routeReason: "Arrange a call", traceId: "internal-trace" });
         }, { index, draft, truncated });
     };
-    return { page, reply, refine, undo, feedback, submitFeedback, finish };
+    const openContactPreference = async () => {
+        await refine.press("Enter");
+        await page.getByRole("button", { name: "Contact reply preference", exact: true }).press("Enter");
+        const dialog = page.getByRole("dialog", { name: "Contact reply preference" });
+        await dialog.waitFor();
+        return dialog;
+    };
+    const readGuidanceCalls = () => page.evaluate(() => (window as any).fixture.guidanceCalls);
+    return { page, reply, refine, undo, feedback, guidance, submitFeedback, finish, openContactPreference, readGuidanceCalls };
 }
 
 test("Substo applies feedback to this reply and restores the exact text with Undo", async (t) => {
@@ -228,4 +285,173 @@ test("Estio keyboard delivery sends the editable reply while AI output is pendin
     assert.deepEqual(await page.evaluate(() => (window as any).fixture.sent), [{ text: "See you Tuesday.", channel: "Email" }]);
     assert.equal(await reply.inputValue(), "");
     assert.equal(await undo.count(), 0);
+});
+
+test("Substo offers local use once only after a meaningful manual edit", async (t) => {
+    const { page, reply, guidance, undo, submitFeedback, finish, readGuidanceCalls } = await openComposer(t, "substo", 390);
+    await reply.fill("A fully manual reply.");
+    assert.equal(await guidance.count(), 0);
+    await submitFeedback("Confirm the date");
+    await finish(0, "I can meet Tuesday.");
+    await undo.waitFor();
+    assert.equal(await guidance.count(), 0);
+
+    await reply.fill("   I can meet TUESDAY!  ");
+    assert.equal(await guidance.count(), 0);
+    await reply.fill("I can meet Thursday.");
+    await guidance.press("Enter");
+    const dialog = page.getByRole("dialog", { name: "Reply guidance" });
+    const useOnce = dialog.getByRole("button", { name: "Use once" });
+    await useOnce.waitFor();
+    const bounds = await dialog.boundingBox();
+    assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= 390);
+    await page.waitForFunction(() => document.activeElement?.textContent?.trim() === "Use once");
+    await page.keyboard.press("Shift+Tab");
+    await page.waitForFunction(() => document.activeElement?.textContent?.trim() === "Close");
+    await page.keyboard.press("Tab");
+    await page.waitForFunction(() => document.activeElement?.textContent?.trim() === "Use once");
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+    await page.waitForFunction(() => document.activeElement?.textContent?.trim() === "Reply guidance");
+    await page.keyboard.press("Enter");
+    await useOnce.press("Enter");
+    await dialog.waitFor({ state: "hidden" });
+    await page.waitForFunction(() => document.activeElement === document.querySelector("textarea"));
+    await reply.fill("I can meet Friday.");
+    assert.equal(await guidance.count(), 0);
+    await page.getByRole("button", { name: "Copy reply" }).click();
+    assert.deepEqual(await page.evaluate(() => (window as any).fixture.copied), ["I can meet Friday."]);
+    assert.deepEqual(await readGuidanceCalls(), []);
+});
+
+test("Estio saves only explicit guidance, protects newer edits and can remove a preference from the AI menu", async (t) => {
+    const {
+        page, reply, guidance, refine, undo, submitFeedback, finish, openContactPreference, readGuidanceCalls,
+    } = await openComposer(t, "estio", 960);
+    const empty = await openContactPreference();
+    await empty.getByText("No preference saved.").waitFor();
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => document.activeElement?.textContent?.trim() === "Refine");
+    await page.evaluate(() => {
+        (window as any).fixture.preferences["contact-a"] = { text: "Older preference", version: "older" };
+    });
+    await submitFeedback("Confirm the date");
+    await finish(0, "I can meet Tuesday.");
+    await undo.waitFor();
+    await reply.fill("I can meet Thursday after lunch.");
+    await guidance.click();
+    await page.getByRole("button", { name: "Remember for this contact" }).click();
+    const input = page.getByRole("textbox", { name: "New preference" });
+    const save = page.getByRole("button", { name: "Save preference" });
+    await page.getByText("Older preference", { exact: true }).waitFor();
+    assert.equal(await input.inputValue(), "");
+    assert.equal(await input.getAttribute("maxlength"), "400");
+    assert.equal(await save.isDisabled(), true);
+    await input.fill("  Use short paragraphs.  ");
+    await page.evaluate(() => {
+        (window as any).fixture.preferences["contact-a"] = { text: "Newer preference", version: "newer" };
+    });
+    await save.click();
+    await page.getByRole("alert").getByText("The preference changed. Reload it before saving.").waitFor();
+    assert.equal(await input.inputValue(), "  Use short paragraphs.  ");
+    assert.equal(await save.isDisabled(), true);
+    await page.getByRole("button", { name: "Reload preference" }).click();
+    await page.getByText("Newer preference", { exact: true }).waitFor();
+    await page.evaluate(() => { (window as any).fixture.holdWrite = true; });
+    await save.evaluate((button) => {
+        (button as HTMLButtonElement).form?.requestSubmit();
+        (button as HTMLButtonElement).form?.requestSubmit();
+    });
+    await page.getByRole("button", { name: "Saving…" }).waitFor();
+    assert.deepEqual(await readGuidanceCalls(), [
+        ["read", "a", "contact-a"],
+        ["read", "a", "contact-a"],
+        ["save", "a", "contact-a", "Use short paragraphs.", "older"],
+        ["read", "a", "contact-a"],
+        ["save", "a", "contact-a", "Use short paragraphs.", "newer"],
+    ]);
+    await page.evaluate(() => (window as any).fixture.finishWrite());
+    await page.getByText("Contact reply preference saved.", { exact: true }).waitFor();
+    assert.equal(await reply.inputValue(), "I can meet Thursday after lunch.");
+    await refine.waitFor();
+    const review = await openContactPreference();
+    await review.getByText("Use short paragraphs.", { exact: true }).waitFor();
+    const removePreference = review.getByRole("button", { name: "Remove preference" });
+    await removePreference.press("Enter");
+    const confirmation = page.getByRole("alertdialog", { name: "Remove contact reply preference?" });
+    await confirmation.getByRole("button", { name: "Cancel" }).press("Enter");
+    await page.waitForFunction(() => document.activeElement?.textContent?.trim() === "Remove preference");
+    assert.equal((await readGuidanceCalls()).filter(([action]: string[]) => action === "save").length, 2);
+    await removePreference.press("Enter");
+    await confirmation.getByRole("button", { name: "Remove", exact: true }).press("Enter");
+    await page.getByText("Contact reply preference removed.", { exact: true }).waitFor();
+    assert.deepEqual((await readGuidanceCalls()).at(-1), ["save", "a", "contact-a", "", "1"]);
+    const afterRemoval = await openContactPreference();
+    await afterRemoval.getByText("No preference saved.").waitFor();
+    await page.keyboard.press("Escape");
+    await reply.press("Control+Enter");
+    await page.waitForFunction(() => (window as any).fixture.sent.length === 1);
+    assert.equal(await page.evaluate(() => (window as any).fixture.sendOptions[0]?.agentFeedback ?? null), null);
+});
+
+test("A late preference read cannot reappear after changing the selected participant", async (t) => {
+    const { page, reply, openContactPreference, readGuidanceCalls } = await openComposer(t, "substo", 960);
+    await page.evaluate(() => {
+        const fixture = (window as any).fixture;
+        fixture.preferences["contact-a"] = { text: "Original participant preference", version: "a" };
+        fixture.preferences["contact-a-alternate"] = { text: "Alternate participant preference", version: "b" };
+        fixture.holdRead = true;
+    });
+    const first = await openContactPreference();
+    await first.getByText("Loading preference…").waitFor();
+    await page.waitForFunction(() => !!(window as any).fixture.finishRead);
+    await page.evaluate(() => (window as any).fixture.switchParticipant());
+    await first.waitFor({ state: "hidden" });
+    const alternate = await openContactPreference();
+    await alternate.getByText("Alternate participant preference").waitFor();
+    await page.evaluate(() => (window as any).fixture.finishRead());
+    assert.equal(await alternate.getByText("Original participant preference").count(), 0);
+    await alternate.getByRole("button", { name: "Close" }).click();
+    assert.equal(await reply.inputValue(), "  See you Tuesday.  ");
+    assert.deepEqual(await readGuidanceCalls(), [
+        ["read", "a", "contact-a"], ["read", "a", "contact-a-alternate"],
+    ]);
+});
+
+test("Substo sends only the typed team rule and ignores success after a conversation switch", async (t) => {
+    const { page, reply, undo, guidance, submitFeedback, finish, readGuidanceCalls } = await openComposer(t, "substo", 390);
+    await submitFeedback("Confirm the date");
+    await finish(0, "I can meet Tuesday.");
+    await undo.waitFor();
+    await reply.fill("I can meet Thursday at the new venue.");
+    await guidance.click();
+    await page.getByRole("button", { name: "Suggest a team rule" }).click();
+    const dialog = page.getByRole("dialog", { name: "Suggest a team rule" });
+    const input = dialog.getByRole("textbox", { name: "Proposed rule" });
+    assert.equal(await input.inputValue(), "");
+    assert.equal(await input.getAttribute("maxlength"), "400");
+    await input.fill("  Confirm the venue before sharing directions.  ");
+    await page.evaluate(() => { (window as any).fixture.holdWrite = true; });
+    await dialog.getByRole("button", { name: "Submit for review" }).click();
+    await page.waitForFunction(() => !!(window as any).fixture.finishWrite);
+    assert.deepEqual(await readGuidanceCalls(), [["suggest", "a", "contact-a", "Confirm the venue before sharing directions."]]);
+    await page.evaluate(() => (window as any).fixture.switchConversation());
+    await dialog.waitFor({ state: "hidden" });
+    await page.evaluate(() => (window as any).fixture.finishWrite());
+    assert.equal(await reply.inputValue(), "Original reply in B");
+    assert.equal(await guidance.count(), 0);
+    assert.equal(await page.getByText("Team rule sent for admin review.").count(), 0);
+
+    await submitFeedback("Confirm the new date");
+    await finish(1, "I can meet Monday.");
+    await undo.waitFor();
+    await reply.fill("I can meet Wednesday.");
+    await guidance.click();
+    await page.getByRole("button", { name: "Suggest a team rule" }).click();
+    assert.equal(await input.inputValue(), "");
+    await input.fill("Confirm the customer's time zone.");
+    await dialog.getByRole("button", { name: "Submit for review" }).click();
+    await page.getByText("Team rule sent for admin review.", { exact: true }).waitFor();
+    assert.deepEqual((await readGuidanceCalls()).at(-1), ["suggest", "b", "contact-b", "Confirm the customer's time zone."]);
+    assert.equal(await reply.inputValue(), "I can meet Wednesday.");
 });

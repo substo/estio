@@ -1206,7 +1206,7 @@ async function processClaimedRuntimeJob(job: Awaited<ReturnType<typeof claimNext
       },
     });
     const guidance = await resolveReplyGuidance({
-      locationId: job.locationId, realm: "estio", conversationId: conversation.id,
+      locationId: job.locationId, realm: "estio", conversationId: conversation.id, contactId: conversation.contactId,
       planned: { skillId: selectedSkillId, latestInbound: messages.find(row => row.direction === "inbound")?.body || "" },
     });
     if (guidance.hold) return skipInvalid("queued", "reply_rule_hold");
