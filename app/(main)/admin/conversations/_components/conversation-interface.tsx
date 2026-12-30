@@ -3023,9 +3023,6 @@ export function ConversationInterface({ locationId, accountId, scope, initialCon
                 if (!overrideResult) return null;
                 res = overrideResult;
             }
-            if (res.reasoning) {
-                toast({ title: "Draft Generated", description: res.reasoning });
-            }
             return res || null;
         } catch (e: any) {
             toast({ title: "Draft Failed", description: e.message, variant: "destructive" });
@@ -3121,9 +3118,6 @@ export function ConversationInterface({ locationId, accountId, scope, initialCon
                 const overrideResult = await requestPropertyImportDraftOverride(res, () => runDraft(true));
                 if (!overrideResult) return null;
                 res = overrideResult;
-            }
-            if (res.reasoning) {
-                toast({ title: "Draft Generated", description: res.reasoning });
             }
             return res || null;
         } catch (error: any) {

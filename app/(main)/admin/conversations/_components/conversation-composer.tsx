@@ -1,6 +1,6 @@
 import { toast } from "sonner";
 import { useCrmRealm } from "../../_components/crm-realm";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Conversation } from "@/lib/ghl/conversations";
 import {
     REPLY_LANGUAGE_AUTO_VALUE,
@@ -150,8 +150,8 @@ const CREATE_DRAFT_ACTIONS = [
     "Best next reply",
     "Short and direct",
     "Ask for budget",
-    "Confirm viewing",
-    "Send property options",
+    "Arrange a viewing",
+    "Recommend similar properties",
 ];
 
 const REFINE_DRAFT_ACTIONS = [
@@ -162,28 +162,6 @@ const REFINE_DRAFT_ACTIONS = [
     "Fix grammar",
     "Add next step",
 ];
-
-const AI_DRAFT_SKILL_LABELS: Record<string, string> = {
-    lead_intake_booking: "Lead intake",
-    lead_qualification: "Qualification",
-    viewing_management: "Viewing",
-    property_search: "Property search",
-    objection_handler: "Objection",
-    negotiator: "Negotiation",
-    closer: "Closing",
-};
-
-function formatAiDraftSkillLabel(skillId?: string | null) {
-    const normalized = String(skillId || "").trim();
-    if (!normalized) return "AI runtime";
-    return AI_DRAFT_SKILL_LABELS[normalized] || normalized.replace(/[_-]+/g, " ");
-}
-
-function formatAiDraftRouteReason(reason?: string | null) {
-    const normalized = String(reason || "").trim();
-    if (!normalized) return null;
-    return normalized.replace(/[_-]+/g, " ");
-}
 
 type WhatsAppCallUiPhase =
     | "starting"
@@ -336,12 +314,14 @@ export function ConversationComposer({
     const composerTextareaRef = useRef<HTMLTextAreaElement | null>(null);
     const composerHasDraft = draft.trim().length > 0;
     const [composerMode, setComposerMode] = useState<"reply" | "note">("reply");
+    const isNoteMode = composerMode === "note" && !!onAddActivityEntry;
     const [aiDraftOpen, setAiDraftOpen] = useState(false);
     const [aiInstruction, setAiInstruction] = useState(EMPTY_AI_INSTRUCTION);
+    const aiInstructionId = useId();
+    const focusReplyOnAiPopoverClose = useRef(false);
     const [requestingWhatsAppCall, setRequestingWhatsAppCall] = useState(false);
     const [whatsAppCallRequestError, setWhatsAppCallRequestError] = useState<string | null>(null);
     const [whatsAppCallState, setWhatsAppCallState] = useState<WhatsAppCallUiState | null>(null);
-    const [latestAiDraftFeedback, setLatestAiDraftFeedback] = useState<ComposerAiDraftFeedback | null>(null);
     const [scheduleOpen, setScheduleOpen] = useState(false);
     const [scheduleLocal, setScheduleLocal] = useState(() => getDefaultScheduleLocalValue());
     const [scheduleError, setScheduleError] = useState<string | null>(null);
@@ -363,6 +343,17 @@ export function ConversationComposer({
         isUnavailable,
         smsRelayEnabled,
     });
+    const aiDraftChannel = canDeliver ? selectedChannel : null;
+    const replyContextKey = JSON.stringify([
+        conversation?.id, conversation?.contactId, conversation?.locationId, conversation?.replyLanguageOverride,
+        aiDraftChannel, isNoteMode, replyingToLabel,
+    ]);
+    const canGenerateDraft = !!onGenerateDraft && !isUnavailable && !isNoteMode;
+    useLayoutEffect(() => {
+        setAiDraftOpen(false);
+        setAiInstruction(EMPTY_AI_INSTRUCTION);
+    }, [replyContextKey, canGenerateDraft, insertDraftSeed?.key]);
+
     const {
         generatingDraft,
         modelSelection,
@@ -376,8 +367,11 @@ export function ConversationComposer({
         setReplyLanguageOpen,
         savingReplyLanguage,
         handleAiDraft,
+        latestAiDraftFeedback,
         canUndoAiDraft,
         undoAiDraft,
+        handleManualDraftChange,
+        stopApplyingAiDraft,
         clearAiDraftState,
         handleReplyLanguageSelect,
         selectedReplyLanguageLabel,
@@ -388,14 +382,14 @@ export function ConversationComposer({
         replyLanguageSourceHint,
         autoTranslateTargetLabel,
     } = useConversationComposerAiDraft({
+        replyContextKey,
         conversation,
         draft,
-        isUnavailable,
+        isUnavailable: isUnavailable || isNoteMode,
         insertDraftSeed,
         onDraftChange,
         onGenerateDraft,
-        selectedChannel: canDeliver ? selectedChannel : null,
-        onAiDraftFeedbackChange: setLatestAiDraftFeedback,
+        selectedChannel: aiDraftChannel,
         onSetReplyLanguageOverride,
         onModelChange,
         translationTargetLanguageLabel,
@@ -441,6 +435,12 @@ export function ConversationComposer({
         onPreviewTranslatedReply,
     });
     const canUseWriteTranslation = translationWriteEnabled && !!onPreviewTranslatedReply;
+    const clearReplyDraft = () => {
+        onDraftClear();
+        clearAiDraftState();
+        setAiDraftOpen(false);
+        setAiInstruction(EMPTY_AI_INSTRUCTION);
+    };
     const {
         sending,
         setSending,
@@ -462,10 +462,7 @@ export function ConversationComposer({
         agentFeedback: latestAiDraftFeedback,
         onPreviewTranslatedReply,
         onSendMessage,
-        onDraftClear: () => {
-            onDraftClear();
-            clearAiDraftState();
-        },
+        onDraftClear: clearReplyDraft,
         clearTranslationPreview,
     });
     const copyReply = async (text: string) => {
@@ -492,6 +489,7 @@ export function ConversationComposer({
             return;
         }
         setBlockedSendReason(null);
+        stopApplyingAiDraft();
         void handleSend(mode);
     };
     const sendButtonBlocked = isSendUnavailable || isRecordingRef.current || !draft.trim();
@@ -509,14 +507,13 @@ export function ConversationComposer({
         selectedChannel,
         sending,
         setSending,
-        onSendMedia: canDeliver ? onSendMedia : undefined,
-        onDraftClear: () => {
-            onDraftClear();
-            clearAiDraftState();
-        },
+        onSendMedia: canDeliver && onSendMedia ? (file, caption) => {
+            stopApplyingAiDraft();
+            return onSendMedia(file, caption);
+        } : undefined,
+        onDraftClear: clearReplyDraft,
     });
     isRecordingRef.current = isRecording;
-    const isNoteMode = composerMode === "note" && !!onAddActivityEntry;
     const noteHasDraft = addNoteText.trim().length > 0;
     const textareaValue = isNoteMode ? addNoteText : draft;
     const textareaHasDraft = isNoteMode ? noteHasDraft : composerHasDraft;
@@ -563,11 +560,12 @@ export function ConversationComposer({
     const resolvedSurfaceTheme = surfaceTheme || getConversationSurfaceTheme(canDeliver ? selectedChannel : "default");
     const aiActionLabel = composerHasDraft ? "Refine" : "Draft";
     const aiCustomPlaceholder = composerHasDraft
-        ? "Tell AI how to change this draft..."
-        : "Tell AI what to write...";
+        ? "Example: Keep the date and shorten the opening."
+        : "Example: Confirm the appointment time.";
+    const aiDraftBusy = sending || scheduling || isRecording;
     const aiQuickActions = composerHasDraft
         ? REFINE_DRAFT_ACTIONS
-        : canDeliver ? CREATE_DRAFT_ACTIONS : ["Best next reply", "Short and direct", "Ask a follow-up question", "Confirm next steps"];
+        : canDeliver ? CREATE_DRAFT_ACTIONS : ["Best next reply", "Short and direct", "Ask a follow-up question", "Arrange a call", "Clarify the quote"];
     const visibleSuggestionBubbles = buildComposerSuggestionBubbles(canDeliver ? suggestions : [], aiQuickActions);
     const showSuggestedResponseToggle = suggestedResponseCount > 0 && !!onToggleSuggestedResponses;
     const scheduleTimingWarning = getScheduleTimingWarning(scheduleLocal);
@@ -575,11 +573,11 @@ export function ConversationComposer({
     const scheduleSendSummary = formatScheduleLocalSendSummary(scheduleLocal, scheduleDeviceTimeZone);
 
     const runAiDraftCommand = (instruction?: string) => {
-        const trimmedInstruction = String(instruction || "").trim();
-        const baseDraft = composerHasDraft ? draft : null;
+        if (!canGenerateDraft || aiDraftBusy || generatingDraft) return;
+        if (aiDraftOpen) focusReplyOnAiPopoverClose.current = true;
         setAiDraftOpen(false);
         setAiInstruction(EMPTY_AI_INSTRUCTION);
-        void handleAiDraft(trimmedInstruction || undefined, baseDraft);
+        void handleAiDraft(instruction, composerHasDraft ? draft : null);
     };
 
     const handleScheduleDraft = async () => {
@@ -594,6 +592,7 @@ export function ConversationComposer({
             return;
         }
 
+        stopApplyingAiDraft();
         setScheduling(true);
         setScheduleError(null);
         try {
@@ -610,8 +609,7 @@ export function ConversationComposer({
             }
             setScheduleOpen(false);
             setScheduleLocal(getDefaultScheduleLocalValue());
-            onDraftClear();
-            clearAiDraftState();
+            clearReplyDraft();
             clearTranslationPreview();
         } catch (error) {
             setScheduleError(error instanceof Error ? error.message : "Could not schedule message.");
@@ -746,10 +744,11 @@ export function ConversationComposer({
 
     return (
         <div className={cn("w-full min-w-0 max-w-full overflow-x-hidden pb-[env(safe-area-inset-bottom)]", resolvedSurfaceTheme.composerContainerClassName)}>
-            {!isNoteMode && onGenerateDraft && !isUnavailable && (
+            {canGenerateDraft && (
                 <SuggestionBubbles
                     suggestions={visibleSuggestionBubbles}
-                    onSelect={(text) => handleAiDraft(text === "Best next reply" ? undefined : text)}
+                    onSelect={(text) => runAiDraftCommand(text === "Best next reply" ? undefined : text)}
+                    disabled={generatingDraft || aiDraftBusy}
                     className={cn(composerContentClassName, "py-1")}
                 />
             )}
@@ -912,7 +911,7 @@ export function ConversationComposer({
                         value={textareaValue}
                         onChange={(e) => {
                             if (isNoteMode) setAddNoteText(e.target.value);
-                            else onDraftChange(e.target.value);
+                            else handleManualDraftChange(e.target.value);
                         }}
                         placeholder={isNoteMode ? "Add an internal activity note..." : canDeliver ? getPlaceholderText(selectedChannel) : "Write a reply to copy..."}
                         rows={DRAFT_COMPOSER_MIN_ROWS}
@@ -957,23 +956,13 @@ export function ConversationComposer({
                     {!isNoteMode && latestAiDraftFeedback?.aiOutput && (
                         <div
                             className="mx-2 mb-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] bg-[color:color-mix(in_srgb,var(--form-soft)_70%,var(--form-surface))] px-2 py-1 text-xs text-form-accent"
-                            title={[
-                                latestAiDraftFeedback.reasoning,
-                                formatAiDraftRouteReason(latestAiDraftFeedback.routeReason),
-                                latestAiDraftFeedback.traceId ? `Trace: ${latestAiDraftFeedback.traceId}` : null,
-                            ].filter(Boolean).join(" · ") || undefined}
+                            role="status"
                         >
                             <span className="inline-flex min-w-0 items-center gap-1 font-medium">
                                 <ShieldCheck className="h-3 w-3 shrink-0" />
-                                <span className="truncate">AI draft</span>
+                                <span className="truncate">{latestAiDraftFeedback.routeReason || "AI draft"}</span>
                             </span>
-                            <span className="truncate">Skill: {formatAiDraftSkillLabel(latestAiDraftFeedback.skillId)}</span>
-                            {latestAiDraftFeedback.requiresHumanApproval && (
-                                <span className="shrink-0 rounded-sm bg-form-surface px-1 py-0.5 text-form-accent">Review</span>
-                            )}
-                            {latestAiDraftFeedback.traceId && (
-                                <span className="min-w-0 truncate font-mono text-form-accent">Trace {latestAiDraftFeedback.traceId.slice(0, 10)}</span>
-                            )}
+                            <span className="text-form-muted">{canDeliver ? "Review before sending" : "Review before copying"}</span>
                         </div>
                     )}
 
@@ -1140,16 +1129,19 @@ export function ConversationComposer({
                                     </Button>
                                 )}
                                 {canDeliver && onGenerateDraft && <PropertyMessageAssist
-                                    disabled={isUnavailable}
+                                    disabled={isUnavailable || aiDraftBusy}
                                     generatingDraft={generatingDraft}
                                     onGenerateInstruction={(instruction) => void handleAiDraft(instruction)}
                                 />}
-                                {onGenerateDraft && <Popover open={aiDraftOpen} onOpenChange={setAiDraftOpen}>
+                                {onGenerateDraft && <Popover open={aiDraftOpen} onOpenChange={(open) => {
+                                    setAiDraftOpen(open);
+                                    if (!open) setAiInstruction(EMPTY_AI_INSTRUCTION);
+                                }}>
                                     <PopoverTrigger asChild>
                                         <Button
                                             variant="ghost"
                                             size="sm"
-                                            disabled={isUnavailable || generatingDraft}
+                                            disabled={isUnavailable || generatingDraft || aiDraftBusy}
                                             className="h-7 text-xs font-medium text-form-accent hover:text-form-accent hover:bg-form-soft gap-1 px-1.5 sm:px-2"
                                         >
                                             {generatingDraft ? (
@@ -1157,11 +1149,50 @@ export function ConversationComposer({
                                             ) : (
                                                 <Sparkles className="w-3 h-3" />
                                             )}
-                                            {generatingDraft ? "..." : aiActionLabel}
+                                            {generatingDraft ? (composerHasDraft ? "Refining…" : "Drafting…") : aiActionLabel}
                                         </Button>
                                     </PopoverTrigger>
-                                    <PopoverContent className="w-[280px] p-2" align="start">
-                                        <div className="grid grid-cols-2 gap-1.5">
+                                    <PopoverContent
+                                        className="w-72 max-w-[calc(100vw-1rem)] p-2"
+                                        align="start"
+                                        aria-labelledby={`${aiInstructionId}-label`}
+                                        onCloseAutoFocus={(event) => {
+                                            if (!focusReplyOnAiPopoverClose.current) return;
+                                            focusReplyOnAiPopoverClose.current = false;
+                                            event.preventDefault();
+                                            composerTextareaRef.current?.focus();
+                                        }}
+                                    >
+                                        <label id={`${aiInstructionId}-label`} htmlFor={aiInstructionId} className="mb-1.5 block text-xs font-medium text-form-body">
+                                            {composerHasDraft ? "Feedback for this reply" : "Instructions for this reply"}
+                                        </label>
+                                        <div className="flex gap-1.5">
+                                            <Textarea
+                                                id={aiInstructionId}
+                                                value={aiInstruction}
+                                                onChange={(event) => setAiInstruction(event.target.value)}
+                                                placeholder={aiCustomPlaceholder}
+                                                rows={2}
+                                                className="min-h-[56px] resize-none text-base sm:text-xs"
+                                                disabled={generatingDraft || aiDraftBusy}
+                                                onKeyDown={(event) => {
+                                                    if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+                                                        event.preventDefault();
+                                                        if (aiInstruction.trim()) runAiDraftCommand(aiInstruction);
+                                                    }
+                                                }}
+                                            />
+                                            <Button
+                                                type="button"
+                                                size="sm"
+                                                className="h-auto self-stretch px-2 text-xs"
+                                                onClick={() => runAiDraftCommand(aiInstruction)}
+                                                disabled={generatingDraft || aiDraftBusy || !aiInstruction.trim()}
+                                            >
+                                                {composerHasDraft ? "Apply" : "Draft"}
+                                            </Button>
+                                        </div>
+                                        <div className="mt-2 grid grid-cols-2 gap-1.5">
                                             {aiQuickActions.map((action) => (
                                                 <Button
                                                     key={action}
@@ -1170,41 +1201,35 @@ export function ConversationComposer({
                                                     size="sm"
                                                     className="h-8 justify-start px-2 text-xs text-form-body"
                                                     onClick={() => runAiDraftCommand(action === "Best next reply" ? undefined : action)}
-                                                    disabled={generatingDraft}
+                                                    disabled={generatingDraft || aiDraftBusy}
                                                 >
-                                                    <Wand2 className="mr-1.5 h-3 w-3 text-form-accent" />
+                                                    <Wand2 className="mr-1.5 h-3 w-3 shrink-0 text-form-accent" />
                                                     <span className="truncate">{action}</span>
                                                 </Button>
                                             ))}
                                         </div>
-                                        <div className="mt-2 flex gap-1.5">
-                                            <Textarea
-                                                value={aiInstruction}
-                                                onChange={(event) => setAiInstruction(event.target.value)}
-                                                placeholder={aiCustomPlaceholder}
-                                                rows={2}
-                                                className="min-h-[56px] resize-none text-xs"
-                                                disabled={generatingDraft}
-                                                onKeyDown={(event) => {
-                                                    if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
-                                                        event.preventDefault();
-                                                        runAiDraftCommand(aiInstruction);
-                                                    }
-                                                }}
-                                            />
-                                            <Button
-                                                type="button"
-                                                size="sm"
-                                                className="h-auto self-stretch px-2"
-                                                onClick={() => runAiDraftCommand(aiInstruction)}
-                                                disabled={generatingDraft || (!composerHasDraft && !aiInstruction.trim())}
-                                                title={composerHasDraft ? "Apply AI instruction to current draft" : "Generate AI draft"}
-                                            >
-                                                <Sparkles className="h-3.5 w-3.5" />
-                                            </Button>
-                                        </div>
                                     </PopoverContent>
                                 </Popover>}
+                                {canUndoAiDraft && (
+                                    <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="sm"
+                                        className="h-7 gap-1 px-1.5 text-xs text-form-muted hover:bg-form-soft hover:text-form-body"
+                                        onClick={() => {
+                                            undoAiDraft();
+                                            composerTextareaRef.current?.focus();
+                                        }}
+                                        disabled={isUnavailable || generatingDraft || aiDraftBusy}
+                                        title="Restore the draft from before the last AI change"
+                                    >
+                                        <RotateCcw className="h-3 w-3" />
+                                        Undo AI draft
+                                    </Button>
+                                )}
+                                <span role="status" className="sr-only">
+                                    {generatingDraft ? (composerHasDraft ? "Refining reply" : "Drafting reply") : ""}
+                                </span>
                             </div>
                         )}
 
@@ -1456,22 +1481,6 @@ export function ConversationComposer({
                         )}
                     </div>
                 </div>
-                {!isNoteMode && canUndoAiDraft && (
-                    <div className="px-1 pt-1">
-                        <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            className="h-7 gap-1 px-1.5 text-xs text-form-muted hover:bg-form-soft hover:text-form-body"
-                            onClick={undoAiDraft}
-                            disabled={isUnavailable || generatingDraft || sending}
-                            title="Restore the composer text from before the last AI draft"
-                        >
-                            <RotateCcw className="h-3 w-3" />
-                            Undo AI Draft
-                        </Button>
-                    </div>
-                )}
                 {!isNoteMode && onGenerateDraft && (
                     <div className="px-1 pt-1 text-xs text-form-muted">
                         {!canDeliver ? `Working draft: ${resolvedDraftLanguageLabel} · Reply language: ${autoTranslateTargetLabel}` : willAutoTranslate

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { toast } from "sonner";
 import { useAiModelCatalog } from "@/components/ai/use-ai-model-catalog";
 import { usePersistentAiModelSelection } from "@/components/ai/use-persistent-ai-model-selection";
@@ -44,6 +44,7 @@ type SetReplyLanguageOverride = (
 ) => Promise<{ success: boolean; error?: string; replyLanguageOverride?: string | null }>;
 
 interface UseConversationComposerAiDraftArgs {
+    replyContextKey: string;
     conversation: Conversation | null;
     draft: string;
     isUnavailable: boolean;
@@ -51,7 +52,6 @@ interface UseConversationComposerAiDraftArgs {
     onDraftChange: (draft: string) => void;
     onGenerateDraft?: GenerateDraft;
     selectedChannel?: "SMS" | "Email" | "WhatsApp" | "SMS_RELAY" | null;
-    onAiDraftFeedbackChange?: (feedback: ComposerAiDraftFeedback | null) => void;
     onSetReplyLanguageOverride?: SetReplyLanguageOverride;
     onModelChange?: (model: string) => void;
     translationTargetLanguageLabel?: string | null;
@@ -73,6 +73,7 @@ function logComposerDraftTiming(event: string, fields: Record<string, unknown> =
 }
 
 export function useConversationComposerAiDraft({
+    replyContextKey,
     conversation,
     draft,
     isUnavailable,
@@ -80,7 +81,6 @@ export function useConversationComposerAiDraft({
     onDraftChange,
     onGenerateDraft,
     selectedChannel,
-    onAiDraftFeedbackChange,
     onSetReplyLanguageOverride,
     onModelChange,
     translationTargetLanguageLabel,
@@ -99,8 +99,11 @@ export function useConversationComposerAiDraft({
     setReplyLanguageOpen: Dispatch<SetStateAction<boolean>>;
     savingReplyLanguage: boolean;
     handleAiDraft: (instructionOverride?: string, baseDraftOverride?: string | null) => Promise<void>;
+    latestAiDraftFeedback: ComposerAiDraftFeedback | null;
     canUndoAiDraft: boolean;
     undoAiDraft: () => void;
+    handleManualDraftChange: (draft: string) => void;
+    stopApplyingAiDraft: () => void;
     clearAiDraftState: () => void;
     handleReplyLanguageSelect: (value: string) => Promise<void>;
     selectedReplyLanguageLabel: string;
@@ -128,14 +131,55 @@ export function useConversationComposerAiDraft({
     const [savingReplyLanguage, setSavingReplyLanguage] = useState(false);
     const [agentDraftLanguage, setAgentDraftLanguage] = useState<string>(DEFAULT_REPLY_LANGUAGE);
     const [outputLength, setOutputLength] = useState<DraftOutputLength>(DEFAULT_DRAFT_OUTPUT_LENGTH);
-    const [aiDraftRestorePoint, setAiDraftRestorePoint] = useState<{ conversationId: string; draft: string } | null>(null);
+    const [latestAiDraftFeedback, setLatestAiDraftFeedback] = useState<ComposerAiDraftFeedback | null>(null);
+    const [aiDraftRestorePoint, setAiDraftRestorePoint] = useState<{
+        previousDraft: string;
+        generatedDraft: string;
+        previousFeedback: ComposerAiDraftFeedback | null;
+    } | null>(null);
+    const activeDraftRequestRef = useRef<{ previousDraft: string } | null>(null);
+    const latestDraftRef = useRef(draft);
 
     const appliedInsertDraftSeedKeyRef = useRef<string | null>(null);
+    const canGenerateDraft = !!onGenerateDraft && !isUnavailable;
+    const replyScope = useMemo(() => ({ replyContextKey, canGenerateDraft }), [replyContextKey, canGenerateDraft]);
+    const currentReplyScopeRef = useRef<typeof replyScope | null>(null);
 
-    const clearAiDraftState = () => {
+    const stopApplyingAiDraft = useCallback(() => {
+        activeDraftRequestRef.current = null;
+        setGeneratingDraft(false);
+    }, []);
+
+    const clearAiDraftState = useCallback(() => {
+        stopApplyingAiDraft();
         setAiDraftRestorePoint(null);
-        onAiDraftFeedbackChange?.(null);
+        setLatestAiDraftFeedback(null);
+    }, [stopApplyingAiDraft]);
+
+    const handleManualDraftChange = (nextDraft: string) => {
+        stopApplyingAiDraft();
+        latestDraftRef.current = nextDraft;
+        setAiDraftRestorePoint(null);
+        if (!nextDraft.trim()) setLatestAiDraftFeedback(null);
+        onDraftChange(nextDraft);
     };
+
+    useLayoutEffect(() => {
+        currentReplyScopeRef.current = replyScope;
+        clearAiDraftState();
+        return () => {
+            currentReplyScopeRef.current = null;
+            activeDraftRequestRef.current = null;
+        };
+    }, [replyScope, clearAiDraftState]);
+
+    useLayoutEffect(() => {
+        latestDraftRef.current = draft;
+        const request = activeDraftRequestRef.current;
+        if (request && request.previousDraft !== draft) stopApplyingAiDraft();
+        setAiDraftRestorePoint((point) => point?.generatedDraft === draft ? point : null);
+        if (!draft.trim()) setLatestAiDraftFeedback(null);
+    }, [draft, stopApplyingAiDraft]);
 
     useEffect(() => {
         onModelChange?.(selectedModel);
@@ -162,40 +206,44 @@ export function useConversationComposerAiDraft({
         }
     };
 
-    useEffect(() => {
+    useLayoutEffect(() => {
         if (!insertDraftSeed?.key) return;
         if (appliedInsertDraftSeedKeyRef.current === insertDraftSeed.key) return;
         appliedInsertDraftSeedKeyRef.current = insertDraftSeed.key;
         const nextBody = String(insertDraftSeed.body || "");
-        onDraftChange(nextBody);
         clearAiDraftState();
-    }, [insertDraftSeed?.key, insertDraftSeed?.body, onDraftChange]);
+        if (nextBody !== latestDraftRef.current) {
+            setAiDraftRestorePoint({
+                previousDraft: latestDraftRef.current,
+                generatedDraft: nextBody,
+                previousFeedback: latestAiDraftFeedback,
+            });
+        }
+        latestDraftRef.current = nextBody;
+        onDraftChange(nextBody);
+    }, [insertDraftSeed?.key, insertDraftSeed?.body, onDraftChange, clearAiDraftState, latestAiDraftFeedback]);
 
     useEffect(() => {
         setSelectedReplyLanguage(conversation?.replyLanguageOverride || REPLY_LANGUAGE_AUTO_VALUE);
-        clearAiDraftState();
     }, [conversation?.id, conversation?.replyLanguageOverride]);
 
     const handleAiDraft = async (instructionOverride?: string, baseDraftOverride?: string | null) => {
-        if (!onGenerateDraft || generatingDraft || isUnavailable) return;
+        if (!onGenerateDraft || !canGenerateDraft || activeDraftRequestRef.current) return;
+        if (currentReplyScopeRef.current !== replyScope || latestDraftRef.current !== draft) return;
         const startedAt = Date.now();
         let firstChunkMs: number | null = null;
         const instruction = String(instructionOverride || "").trim() || undefined;
         const baseDraft = typeof baseDraftOverride === "string" && baseDraftOverride.trim()
             ? baseDraftOverride.trim()
             : null;
-        const conversationId = String(conversation?.id || "").trim();
-        const previousComposerDraft = String(draft || "");
+        const request = { previousDraft: draft };
+        activeDraftRequestRef.current = request;
         logComposerDraftTiming("client_click_start", {
             conversationId: conversation?.id || null,
             hasInstructionOverride: !!instruction,
             hasBaseDraft: !!baseDraft,
         });
         setGeneratingDraft(true);
-        if (conversationId) {
-            setAiDraftRestorePoint({ conversationId, draft: previousComposerDraft });
-        }
-        onAiDraftFeedbackChange?.(null);
         try {
             const modelOverride = selectedModel || undefined;
             let streamedBuffer = "";
@@ -206,9 +254,9 @@ export function useConversationComposerAiDraft({
                 baseDraft,
                 selectedChannel || null,
                 (chunk, event) => {
+                    if (activeDraftRequestRef.current !== request) return;
                     if (event?.reset) {
                         streamedBuffer = "";
-                        onDraftChange("");
                         logComposerDraftTiming("client_stream_reset", {
                             conversationId: conversation?.id || null,
                             reason: "truncation_retry",
@@ -224,14 +272,12 @@ export function useConversationComposerAiDraft({
                         });
                     }
                     streamedBuffer = appendAiStreamText(streamedBuffer, chunk);
-                    onDraftChange(streamedBuffer);
                 },
                 outputLength
             );
+            if (activeDraftRequestRef.current !== request) return;
             if (result?.truncated) {
-                onDraftChange(previousComposerDraft);
-                onAiDraftFeedbackChange?.(null);
-                toast.error("The AI response reached its length limit. Your previous draft was restored; please try again.");
+                toast.error("The AI response reached its length limit. Your draft is unchanged.");
                 logComposerDraftTiming("client_truncated_result_rejected", {
                     conversationId: conversation?.id || null,
                     elapsedMs: Date.now() - startedAt,
@@ -241,19 +287,17 @@ export function useConversationComposerAiDraft({
                 return;
             }
             const text = result?.draft || null;
-            const selectedDraft = selectComposerFinalDraftText({
-                streamedText: streamedBuffer,
-                finalText: text,
-            });
-            if (selectedDraft) {
-                onDraftChange(selectedDraft);
-            }
-            const finalDraft = String(selectedDraft || "").trim();
-            if (finalDraft) {
+            if (text?.trim()) {
+                // Keep streamed text out of the editable reply until the server confirms completion.
+                const selectedDraft = selectComposerFinalDraftText({
+                    streamedText: streamedBuffer,
+                    finalText: text,
+                });
+                if (selectedDraft === request.previousDraft) return;
                 const feedback: ComposerAiDraftFeedback = {
                     sourceFeature: "ai_draft",
                     sourceAction: baseDraft ? "refine" : "draft",
-                    aiOutput: finalDraft,
+                    aiOutput: selectedDraft.trim(),
                     agentExecutionId: result?.agentExecutionId || result?.generationId || null,
                     aiDecisionId: result?.decisionId || null,
                     traceId: result?.traceId || null,
@@ -273,7 +317,14 @@ export function useConversationComposerAiDraft({
                         reasoning: result?.reasoning || null,
                     },
                 };
-                onAiDraftFeedbackChange?.(feedback);
+                setAiDraftRestorePoint({
+                    previousDraft: request.previousDraft,
+                    generatedDraft: selectedDraft,
+                    previousFeedback: latestAiDraftFeedback,
+                });
+                setLatestAiDraftFeedback(feedback);
+                latestDraftRef.current = selectedDraft;
+                onDraftChange(selectedDraft);
             }
             logComposerDraftTiming("client_click_end", {
                 conversationId: conversation?.id || null,
@@ -291,7 +342,7 @@ export function useConversationComposerAiDraft({
             });
             console.error("Draft generation failed", e);
         } finally {
-            setGeneratingDraft(false);
+            if (activeDraftRequestRef.current === request) stopApplyingAiDraft();
         }
     };
 
@@ -321,11 +372,13 @@ export function useConversationComposerAiDraft({
         }
     };
 
+    const canUndoAiDraft = aiDraftRestorePoint?.generatedDraft === draft;
     const undoAiDraft = () => {
-        if (!conversation?.id || !aiDraftRestorePoint) return;
-        if (aiDraftRestorePoint.conversationId !== conversation.id) return;
-        onDraftChange(aiDraftRestorePoint.draft);
-        clearAiDraftState();
+        if (!aiDraftRestorePoint || !canUndoAiDraft || activeDraftRequestRef.current) return;
+        setAiDraftRestorePoint(null);
+        setLatestAiDraftFeedback(aiDraftRestorePoint.previousFeedback);
+        latestDraftRef.current = aiDraftRestorePoint.previousDraft;
+        onDraftChange(aiDraftRestorePoint.previousDraft);
     };
 
     const languageContext = resolveConversationLanguageContext({
@@ -361,8 +414,11 @@ export function useConversationComposerAiDraft({
         setReplyLanguageOpen,
         savingReplyLanguage,
         handleAiDraft,
-        canUndoAiDraft: !!conversation?.id && aiDraftRestorePoint?.conversationId === conversation.id,
+        latestAiDraftFeedback,
+        canUndoAiDraft,
         undoAiDraft,
+        handleManualDraftChange,
+        stopApplyingAiDraft,
         clearAiDraftState,
         handleReplyLanguageSelect,
         selectedReplyLanguageLabel,
