@@ -11,6 +11,7 @@ type ReplySettingsProps = {
     locationId: string;
     initial: ReplyRules;
     version: number;
+    blockedSkills?: string[];
 };
 
 const sampleMessages = {
@@ -25,7 +26,7 @@ export function ReplySettings(props: ReplySettingsProps) {
     return <ReplySettingsForm key={`${props.realm}:${props.locationId}`} {...props} />;
 }
 
-function ReplySettingsForm({ realm, locationId, initial, version }: ReplySettingsProps) {
+function ReplySettingsForm({ realm, locationId, initial, version, blockedSkills = [] }: ReplySettingsProps) {
     const id = useId();
     const skills = replySkills(realm);
     const [rules, setRules] = useState(initial);
@@ -38,12 +39,15 @@ function ReplySettingsForm({ realm, locationId, initial, version }: ReplySetting
     const inFlight = useRef(false);
     const selectedSkill = skills.find(skill => skill.id === selectedId);
     const sampleMessage = sample.trim();
-    const matchedSkill = sampleMessage && rules.enabled ? chooseReplySkill(realm, rules, sampleMessage) : null;
+    const candidate = sampleMessage && rules.enabled ? chooseReplySkill(realm, rules, sampleMessage) : null;
+    const blocked = candidate && blockedSkills.includes(candidate.id);
+    const matchedSkill = blocked ? null : candidate;
     const previewInstructions = matchedSkill ? rules.instructions[matchedSkill.id]?.trim() : undefined;
     const previewStyle = rules.enabled && sampleMessage ? rules.style.trim() : "";
     let previewStatus = "No reply skill applies to this message.";
     if (!rules.enabled) previewStatus = "Reply rules are off.";
     else if (!sampleMessage) previewStatus = "Enter a sample message to see which skill applies.";
+    else if (blocked) previewStatus = "An advanced policy disables this skill.";
     else if (matchedSkill) previewStatus = `Selected skill · ${matchedSkill.title}`;
 
     function updateRules(changes: Partial<ReplyRules>) {
@@ -105,6 +109,7 @@ function ReplySettingsForm({ realm, locationId, initial, version }: ReplySetting
                             Use this skill
                         </label>
                         <p className="fm-meta">{selectedSkill.summary}</p>
+                        {blockedSkills.includes(selectedSkill.id) && <p className="fm-meta">An advanced policy disables this skill. After changing that policy, reload the preview.</p>}
                         <div className="grid min-w-0 gap-1">
                             <label className="fm-h4" htmlFor={`${id}-instructions`}>Extra instructions for {selectedSkill.title}</label>
                             <textarea key={selectedSkill.id} id={`${id}-instructions`} className="fm-field" rows={2} maxLength={2000}

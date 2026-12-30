@@ -43,7 +43,7 @@ test("composer authorization precedes provider work and Substo only drafts for r
             if (contact.assignedUserId !== assigned) return null;
             if (where.OR) {
                 if (where.OR[0].id !== "thread" || contact.OR[0].id !== "person") return null;
-                return { id: "canonical", contactId: "local", contact: { ghlContactId: "remote" } };
+                return { id: "canonical", contactId: "local", lastMessageAt: new Date(500), contact: { ghlContactId: "remote" } };
             }
             assert.equal(where.id, "canonical");
             assert.equal(where.contactId, "local");

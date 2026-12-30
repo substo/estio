@@ -67,7 +67,7 @@ export function replySkills(realm: ReplyRealm) {
 }
 
 export function chooseReplySkill(realm: ReplyRealm, rules: ReplyRules, latestMessage: string, request = "") {
-    if (!rules.enabled) return null;
+    if (!rules.enabled || /\b(?:unsubscribe|stop contacting|do not contact|do not call|remove me|no longer interested)\b/i.test(latestMessage)) return null;
     const skills = replySkills(realm);
     for (const text of [request, latestMessage]) {
         if (!text.trim()) continue;

@@ -4,6 +4,12 @@ import { Prisma } from "@prisma/client";
 export type AttentionView = "reply" | "ready" | "waiting" | "due";
 export const attentionPageSize = 40;
 
+// Prisma binds JS dates as timestamptz. These CRM columns store UTC without
+// a time zone. Do not let the database session shift a due or expiry boundary.
+function utcTimestamp(date: Date) {
+    return Prisma.sql`(${date}::timestamptz AT TIME ZONE 'UTC')`;
+}
+
 export function attentionQuery(
     locationId: string, assignedUserId: string | undefined, view: AttentionView, offset: number, now: Date, followUpDays = 0,
 ) {
@@ -13,7 +19,7 @@ export function attentionQuery(
     const cutoff = new Date(now.getTime() - followUpDays * 86_400_000);
     const latest = Prisma.sql`
         SELECT CASE WHEN m.direction = ${view === "reply" ? "inbound" : "outbound"}
-            ${reminders ? Prisma.sql`AND LOWER(c.status) <> 'closed' AND m."createdAt" <= ${cutoff}` : Prisma.empty}
+            ${reminders ? Prisma.sql`AND LOWER(c.status) <> 'closed' AND m."createdAt" <= ${utcTimestamp(cutoff)}` : Prisma.empty}
             THEN m."createdAt" END
         FROM "Message" m WHERE m."conversationId" = c.id
           AND (m.source IS NULL OR m.source <> ${AI_PROPERTY_EVIDENCE_MESSAGE_SOURCE})
@@ -27,12 +33,12 @@ export function attentionQuery(
         WHERE t."locationId" = c."locationId" AND t."contactId" = c."contactId"
           AND (t."conversationId" IS NULL OR t."conversationId" = c.id)
           AND t.status = 'open' AND t."completedAt" IS NULL AND t."deletedAt" IS NULL
-          AND t."dueAt" <= ${now}
+          AND t."dueAt" <= ${utcTimestamp(now)}
     ` : view === "ready" ? Prisma.sql`
         SELECT MAX(s."createdAt") FROM "AiSuggestedResponse" s
         WHERE s."locationId" = c."locationId" AND s."conversationId" = c.id
           AND (s."contactId" IS NULL OR s."contactId" = c."contactId")
-          AND s.status = 'pending' AND (s."expiresAt" IS NULL OR s."expiresAt" > ${now})
+          AND s.status = 'pending' AND (s."expiresAt" IS NULL OR s."expiresAt" > ${utcTimestamp(now)})
           AND s."createdAt" >= c."lastMessageAt"
           AND TRIM(s.body) <> ''
     ` : latest;

@@ -762,7 +762,8 @@ export async function generateDraft(context: CoordinationContext) {
         let draftRoute = await loadDraftRoute(requestedModelName);
         if (!draftRoute.steps.length) {
             return {
-                draft: "Error: No AI connection can run this draft.",
+                draft: "",
+                unavailable: true as const,
                 reasoning: draftRoute.stopReason || "Check the AI order in Settings → AI.",
                 telemetry,
             };

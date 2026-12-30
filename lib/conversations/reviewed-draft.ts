@@ -61,6 +61,9 @@ export async function prepareReviewedDraft(
         const current = await authorizeComposerDraft(locationBase, conversationId, contactId, options);
         if (!current || current.userId !== target.userId || current.conversationId !== target.conversationId ||
             current.contactId !== target.contactId) throw new Error("Unauthorized");
+        if (current.lastMessageAt.getTime() !== target.lastMessageAt.getTime()) {
+            throw new Error("The conversation changed. Review the latest message and draft again.");
+        }
     };
 
     const run = async (stream = false) => {
@@ -86,10 +89,14 @@ export async function prepareReviewedDraft(
             });
 
         await checkAccess();
+        if ("unavailable" in result && result.unavailable) {
+            throw new Error("No AI connection can draft this reply. Check the connections in AI settings.");
+        }
+        if (result.truncated) throw new Error("The AI reply was incomplete. Try a shorter reply.");
         if (!result.draft?.trim()) throw new Error("AI returned an empty draft.");
         // The quick action reloads the review queue. Composer drafts stay in the editor.
         if (destination === "suggestion") {
-            await db.aiSuggestedResponse.create({
+            const pending = await db.aiSuggestedResponse.create({
                 data: {
                     locationId: target.locationId, conversationId: target.conversationId,
                     contactId: target.contactId, dealId: options.dealId || null,
@@ -102,7 +109,15 @@ export async function prepareReviewedDraft(
                 },
                 select: { id: true },
             });
-            await checkAccess();
+            try {
+                await checkAccess();
+            } catch (error) {
+                await db.aiSuggestedResponse.updateMany({
+                    where: { id: pending.id, locationId: target.locationId, status: "pending" },
+                    data: { status: "expired" },
+                });
+                throw error;
+            }
         }
         return {
             ...result, requiresHumanApproval: true as const,

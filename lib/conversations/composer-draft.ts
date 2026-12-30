@@ -44,7 +44,7 @@ export async function authorizeComposerDraft(
                 OR: [{ id: contactId }, { ghlContactId: contactId }],
             } },
         },
-        select: { id: true, ghlConversationId: true, contactId: true, contact: { select: { ghlContactId: true } } },
+        select: { id: true, lastMessageAt: true, ghlConversationId: true, contactId: true, contact: { select: { ghlContactId: true } } },
     });
     if (!conversation) return null;
     if (dealId) {
@@ -66,7 +66,7 @@ export async function authorizeComposerDraft(
         realm: location.authRealm, locationId: location.id, businessName: location.name,
         userId: access.internalUserId, contactWhere: buildContactManageWhere(access),
         conversationId: conversation.id, contactId: conversation.contactId,
-        ghlContactId: conversation.contact.ghlContactId,
+        ghlContactId: conversation.contact.ghlContactId, lastMessageAt: conversation.lastMessageAt,
     };
 }
 
@@ -78,7 +78,7 @@ export async function generateSubstoComposerDraft(
     if (target.realm !== "substo") throw new Error("Unauthorized");
     const { conversationId, locationId, contactId, userId } = target;
     const where = {
-        id: conversationId, locationId, contactId, deletedAt: null,
+        id: conversationId, locationId, contactId, deletedAt: null, lastMessageAt: target.lastMessageAt,
         contact: { is: target.contactWhere },
     };
     const thread = await db.conversation.findFirst({

@@ -1,6 +1,6 @@
 # Conversations in Estio and Substo
 
-Reviewed on 30 December 2026 for `/admin/conversations`. Both editions use one page. Access comes from the signed-in account and active workspace.
+Reviewed on 31 December 2026 for `/admin/conversations`. Both editions use one page. Access comes from the signed-in account and active workspace.
 
 | Feature | Estio | Substo |
 | --- | --- | --- |
@@ -18,6 +18,31 @@ Drafts use session storage scoped to account, workspace and conversation. The ap
 
 Single and batch summaries share one save action. Check the original contact again before saving. Ignore deleted entries when checking recent duplicates. If the response lacks confirmation, check the activity log before retrying. The client does not retry the write automatically.
 
+## Working through the inbox
+
+The Chat view selector applies to active chats. Search, Archive, Trash, Deals and Tasks retain their own controls. Views query the selected assignment scope beyond the loaded page. The first page refreshes each minute while visible and on focus. Use Refresh chats after loading more rows.
+
+| View | What qualifies |
+| --- | --- |
+| All | Active conversations in the current scope. |
+| Needs reply | The latest visible chat message came from the contact. Read status has no effect. |
+| AI ready | A pending, unexpired suggestion belongs to this contact and conversation. A newer message invalidates it. |
+| Waiting | The latest recorded chat message went out. A manual copy does not establish delivery. |
+| Follow up due | An open task reached its deadline, or the team has waited for a reply for the configured period. A due task takes precedence. |
+
+Notes, calls, internal evidence and failed or scheduled sends do not count as replies. Waiting reminders are off by default. Choose 1 to 30 days in Conversations settings to enable them. The reminder uses elapsed 24-hour days. It does not create tasks or contact customers. A reply clears the waiting condition. Existing due tasks remain until staff resolve them.
+
+Use **Draft a reply** under the latest incoming text message to review an alternative. **Use in composer** appears when the composer is empty. Otherwise, copy the alternative without replacing existing work. **Create task** starts with the message text. Edit the title, description and optional local due time before saving. Save checks the current assignment and contact again. Existing task sync and reminder settings apply.
+
+## How teams guide AI replies
+
+Administrators open **Conversation settings** from the inbox. Set a writing style, select a procedure, add team instructions and try a made-up message. The offline preview checks English phrases and shows a fixed example. It does not generate a reply or contact a model. Other languages can still use the normal draft and translation paths. Each workspace stores its own versioned settings and audit trail. A conflicting save preserves the local edits for review.
+
+- Estio supports viewings, property search, objections, offers, paperwork and cancellations. Advanced policies can disable a matching skill. Language, voice, background policies and team learning remain separate controls.
+- Substo supports calls, partnerships, support, quotes and cancellations. It uses the brand’s CRM text route. A deal draft uses only the chosen participant.
+- The operator’s request and latest incoming text guide skill choice. A rewrite keeps the existing draft as its starting point. General requests need no sales procedure. Team instructions cannot grant access, send messages or authorize a commitment. Staff Knowledge stays separate.
+- **Refine** applies feedback to this reply. **Undo** restores the exact previous text until a manual edit or a context change. Quick suggestions wait for review. Incomplete results, missing connections and changed conversations cannot become new suggestions. The editor receives a complete reply after the final permission check.
+
 ## DearBuild sources
 
 The [DearBuild](https://estio.co/dearbuild) project is `estio-pilot`. Open the Conversations product `pilot-20261220-crm-conversations` and select the edition. These references identify accepted decisions and their original feedback. They do not establish deployment status.
@@ -30,6 +55,22 @@ The [DearBuild](https://estio.co/dearbuild) project is `estio-pilot`. Open the C
 | Substo | Inbox and delivery | `direct-rule-2e2ab752-feb1-44c1-b07e-502b4d129b8b` v2 | `direct-original-2e2ab752-feb1-44c1-b07e-502b4d129b8b` v1 |
 | Substo | Drafts and summaries | `direct-rule-22997d50-7c03-4eaf-ae0b-0a8e50bbb84f` v2 | `direct-original-22997d50-7c03-4eaf-ae0b-0a8e50bbb84f` v1 |
 | Substo | Activity notes | `direct-rule-e9b7b29c-c2cb-40a2-aea4-376cf7d768b0` v2 | `direct-original-e9b7b29c-c2cb-40a2-aea4-376cf7d768b0` v1 |
+| Estio | Suggestion review and job scope | `direct-rule-ae27e1f8-65b0-4d06-9130-b5e519d079c3` v2 | `direct-original-ae27e1f8-65b0-4d06-9130-b5e519d079c3` v1 |
+| Estio | Draft routing and skill selection | `direct-rule-26b2e9e5-ec87-4965-b0e1-0415a5744f04` v2 | `direct-original-26b2e9e5-ec87-4965-b0e1-0415a5744f04` v1 |
+| Estio | Workspace reply settings | `direct-rule-4637fb12-b214-4617-bfea-a77ee96f5f1c` v2 | `direct-original-4637fb12-b214-4617-bfea-a77ee96f5f1c` v1 |
+| Estio | Inbox views | `direct-rule-e2461e58-5a2d-483d-a735-07725af58380` v2 | `direct-original-e2461e58-5a2d-483d-a735-07725af58380` v1 |
+| Estio | Reply and task proposals | `direct-rule-5ecea608-f527-48d3-b535-34228a661d8d` v2 | `direct-original-5ecea608-f527-48d3-b535-34228a661d8d` v1 |
+| Estio | Follow-up timing | `direct-rule-5f9afdf5-3e7f-4fca-9bc3-1a518dda9e2f` v2 | `direct-original-5f9afdf5-3e7f-4fca-9bc3-1a518dda9e2f` v1 |
+| Estio | Feedback and Undo | `direct-rule-3a96e0d1-4c3c-443c-83a8-9cdc30c888bf` v2 | `direct-original-3a96e0d1-4c3c-443c-83a8-9cdc30c888bf` v1 |
+| Estio | Incomplete and stale drafts | `direct-rule-66c16f20-38d6-4756-a068-25733ab1f3b3` v2 | `direct-original-66c16f20-38d6-4756-a068-25733ab1f3b3` v1 |
+| Substo | Suggestion review and job scope | `direct-rule-93dcff7e-5b16-4b2b-8f58-e4b5895b8b2e` v2 | `direct-original-93dcff7e-5b16-4b2b-8f58-e4b5895b8b2e` v1 |
+| Substo | Draft routing and skill selection | `direct-rule-2b2cfff4-06ce-483f-9e74-a924836fefac` v2 | `direct-original-2b2cfff4-06ce-483f-9e74-a924836fefac` v1 |
+| Substo | Workspace reply settings | `direct-rule-4ac863ab-eab0-4e65-b2e0-9d96c6700a2f` v2 | `direct-original-4ac863ab-eab0-4e65-b2e0-9d96c6700a2f` v1 |
+| Substo | Inbox views | `direct-rule-ef556d03-d0b4-4098-b6d1-02055eb51c70` v2 | `direct-original-ef556d03-d0b4-4098-b6d1-02055eb51c70` v1 |
+| Substo | Reply and task proposals | `direct-rule-30529ae6-680b-49c7-8599-6e65fc58ba3f` v2 | `direct-original-30529ae6-680b-49c7-8599-6e65fc58ba3f` v1 |
+| Substo | Follow-up timing | `direct-rule-30899ce5-957c-475d-8035-0ccedb461e2b` v2 | `direct-original-30899ce5-957c-475d-8035-0ccedb461e2b` v1 |
+| Substo | Feedback and Undo | `direct-rule-89dd280d-5afa-49a8-9db8-70e430464804` v2 | `direct-original-89dd280d-5afa-49a8-9db8-70e430464804` v1 |
+| Substo | Incomplete and stale drafts | `direct-rule-164422dd-13ba-4ea3-9ef7-6e650bd8e8de` v2 | `direct-original-164422dd-13ba-4ea3-9ef7-6e650bd8e8de` v1 |
 
 ## Verification boundaries
 

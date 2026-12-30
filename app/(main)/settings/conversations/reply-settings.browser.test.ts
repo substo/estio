@@ -25,7 +25,8 @@ const realm = new URLSearchParams(location.search).get("realm");
 const locationId = realm + "-workspace";
 const saved = JSON.parse(sessionStorage.getItem(locationId) ?? "null");
 createRoot(document.getElementById("root")).render(<main className="form-scope mx-auto max-w-3xl p-4">
-    <ReplySettings realm={realm} locationId={locationId} initial={saved?.rules ?? ${JSON.stringify(initial)}} version={saved?.version ?? 5} />
+    <ReplySettings realm={realm} locationId={locationId}
+        blockedSkills={location.search.includes("blocked") ? ["viewing_management"] : []} initial={saved?.rules ?? ${JSON.stringify(initial)}} version={saved?.version ?? 5} />
 </main>);
 `;
 
@@ -75,7 +76,7 @@ before(async () => {
 
 after(async () => { await browser?.close(); });
 
-async function open(t: TestContext, realm: "estio" | "substo", width: number) {
+async function open(t: TestContext, realm: "estio" | "substo", width: number, blocked = false) {
     const context = await browser.newContext({ viewport: { width, height: 844 }, isMobile: width < 500, serviceWorkers: "block" });
     const errors: string[] = [];
     t.after(async () => {
@@ -97,15 +98,15 @@ async function open(t: TestContext, realm: "estio" | "substo", width: number) {
     const page = await context.newPage();
     page.setDefaultTimeout(5000);
     page.on("pageerror", error => errors.push(error.message));
-    await page.goto(`${origin}/?realm=${realm}`);
+    await page.goto(`${origin}/?realm=${realm}${blocked ? "&blocked" : ""}`);
     await page.getByRole("heading", { name: "Reply settings", exact: true }).waitFor().catch(error => {
         assert.fail(errors.length ? errors.join("\n") : error.message);
     });
     return page;
 }
 
-const calls = (page: Page) => page.evaluate(() => (window as FixtureWindow).saveCalls);
-const settle = (page: Page, result: SaveOutcome) => page.evaluate(result => (window as FixtureWindow).finishSave(result), result);
+const calls = (page: Page) => page.evaluate(() => (window as unknown as FixtureWindow).saveCalls);
+const settle = (page: Page, result: SaveOutcome) => page.evaluate(result => (window as unknown as FixtureWindow).finishSave(result), result);
 
 for (const [realm, width] of [["substo", 320], ["estio", 1280]] as const) {
     test(`${realm} presents one skill editor and an offline, keyboard-accessible preview at ${width}px`, async t => {
@@ -201,4 +202,12 @@ test("save blocks duplicate submissions and preserves edits when a saved respons
     await page.reload();
     assert.equal(await style.inputValue(), "Use clear dates.");
     assert.equal(await days.inputValue(), "0");
+});
+
+test("an Estio policy blocks the skill in the offline preview without rewriting team settings", async t => {
+    const page = await open(t, "estio", 390, true);
+    await page.getByText("Preview reply rules", { exact: true }).click();
+    await page.getByText("An advanced policy disables this skill.", { exact: true }).waitFor();
+    assert.equal(await page.getByText("Example reply", { exact: true }).count(), 0);
+    assert.deepEqual(await calls(page), []);
 });

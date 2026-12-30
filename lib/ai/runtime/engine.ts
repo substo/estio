@@ -397,6 +397,7 @@ async function collectBookViewingCandidates(args: {
 
   const candidates: RuntimeCandidate[] = [];
   for (const row of rows) {
+    if (!row.contact) continue;
     const conversation = row.contact.conversations[0];
     if (!conversation?.id) continue;
 

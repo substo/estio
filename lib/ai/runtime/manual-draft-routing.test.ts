@@ -27,6 +27,7 @@ test('both manual actions use one reviewed generation and never replay uncertain
   let outcome = '';
   let attempts = 0;
   let checks = 0;
+  let expired = 0;
   let suggestions = 0;
   const generate = (realm: string, instruction: string, model: string) => {
     attempts++;
@@ -34,6 +35,8 @@ test('both manual actions use one reviewed generation and never replay uncertain
     assert.equal(instruction, 'Revise with guidance');
     assert.equal(model, 'chosen');
     if (outcome === 'throw') throw new Error('uncertain execution');
+    if (outcome === 'unavailable') return { draft: '', unavailable: true };
+    if (outcome === 'truncated') return { draft: 'incomplete', truncated: true };
     return { draft: outcome === 'empty' ? '  ' : 'reply', agentExecutionId: 'generation' };
   };
   stub('@/lib/db', { __esModule: true, default: {
@@ -46,6 +49,13 @@ test('both manual actions use one reviewed generation and never replay uncertain
       assert.equal(data.body, 'reply');
       assert.equal(data.metadata.requiresHumanApproval, true);
       if (outcome === 'save failed') throw new Error('uncertain save');
+      return { id: 'pending' };
+    }, updateMany: async ({ where, data }: any) => {
+      assert.equal(where.id, 'pending');
+      assert.equal(where.locationId, 'loc');
+      assert.equal(where.status, 'pending');
+      assert.equal(data.status, 'expired');
+      expired++;
     } },
   } });
   stub('@/lib/location', {});
@@ -59,7 +69,8 @@ test('both manual actions use one reviewed generation and never replay uncertain
       assert.equal(conversation, 'thread');
       assert.equal(contact, 'person');
       if (outcome === 'denied' || (outcome === 'reassigned' && attempts)) return null;
-      return { ...target, realm: location.authRealm };
+      const changed = (outcome === 'changed' && attempts) || (outcome === 'changed during save' && suggestions);
+      return { ...target, realm: location.authRealm, lastMessageAt: new Date(changed ? 20 : 10) };
     },
     generateSubstoComposerDraft: async (_target: unknown, instruction: string, model: string) =>
       generate('substo', instruction, model),
@@ -85,10 +96,10 @@ test('both manual actions use one reviewed generation and never replay uncertain
   for (const name of names) for (const realm of ['estio', 'substo']) {
     location.authRealm = realm;
     const quickAction = name === 'generateAIDraft';
-    const outcomes = ['draft', 'empty', 'throw', 'denied', 'reassigned'];
-    if (quickAction) outcomes.push('save failed', 'revoked during save');
+    const outcomes = ['draft', 'empty', 'throw', 'denied', 'reassigned', 'changed', 'truncated', 'unavailable'];
+    if (quickAction) outcomes.push('save failed', 'revoked during save', 'changed during save');
     for (outcome of outcomes) {
-      attempts = checks = suggestions = 0;
+      attempts = checks = suggestions = expired = 0;
       const request = exports[name]('thread', 'person', 'Revise', ' chosen ', { baseDraft: 'original' });
       if (outcome === 'draft') {
         const result = await request;
@@ -100,10 +111,14 @@ test('both manual actions use one reviewed generation and never replay uncertain
       } else {
         await assert.rejects(request, outcome === 'save failed' ? /uncertain save/ :
           outcome === 'throw' ? /uncertain execution/ :
+          outcome.startsWith('changed') ? /conversation changed/ :
+          outcome === 'truncated' ? /incomplete/ :
+          outcome === 'unavailable' ? /No AI connection/ :
           outcome === 'empty' ? /empty draft/ : /Unauthorized/);
       }
       assert.equal(attempts, outcome === 'denied' ? 0 : 1);
-      assert.equal(suggestions, quickAction && ['draft', 'save failed', 'revoked during save'].includes(outcome) ? 1 : 0);
+      assert.equal(expired, outcome.endsWith('during save') ? 1 : 0);
+      assert.equal(suggestions, quickAction && ['draft', 'save failed', 'revoked during save', 'changed during save'].includes(outcome) ? 1 : 0);
     }
   }
 });

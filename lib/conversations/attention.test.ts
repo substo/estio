@@ -3,6 +3,11 @@ import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import { attentionQuery, attentionPageSize, type AttentionView } from "./attention";
 
+// SQLite fixture dates are already UTC milliseconds.
+function sqliteText(query: ReturnType<typeof attentionQuery>) {
+    return query.sql.replaceAll("::timestamptz AT TIME ZONE 'UTC'", "");
+}
+
 function fixture(t: TestContext) {
     const db = new DatabaseSync(":memory:");
     t.after(() => db.close());
@@ -21,7 +26,7 @@ function fixture(t: TestContext) {
     function results(view: AttentionView, assigned: string | undefined, offset = 0) {
         const query = attentionQuery("here", assigned, view, offset, new Date(100));
         const values = query.values.map(value => value instanceof Date ? value.getTime() : value as string | number);
-        return db.prepare(query.sql).all(...values).map(row => [row.id, row.reasonAt]);
+        return db.prepare(sqliteText(query)).all(...values).map(row => [row.id, row.reasonAt]);
     }
     return { db, results };
 }
@@ -84,7 +89,7 @@ test("an optional waiting reminder disappears on a reply and never hides an expl
     const results = (days: number, now: number) => {
         const query = attentionQuery("here", "me", "due", 0, new Date(now), days);
         const values = query.values.map(value => value instanceof Date ? value.getTime() : value as string | number);
-        return db.prepare(query.sql).all(...values).map(row => [row.id, row.reasonAt, row.waitingReminder]);
+        return db.prepare(sqliteText(query)).all(...values).map(row => [row.id, row.reasonAt, row.waitingReminder]);
     };
     const due = 86_400_000 + 20;
     db.exec("INSERT INTO Message VALUES ('sent','chat','TYPE_SMS','outbound','sent',20,NULL)");

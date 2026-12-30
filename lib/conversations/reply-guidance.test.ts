@@ -4,6 +4,9 @@ import { chooseReplySkill, defaultReplyRules as defaults, replySkills } from "./
 
 test("the two catalogs match specific intent and respect refusals and disabled rules", () => {
     const choose = (text: string) => chooseReplySkill("estio", defaults, text)?.id;
+    assert.equal(chooseReplySkill("substo", defaults, "Remove me from your list", "Arrange a call"), null);
+    assert.equal(choose("Prepare reservation paperwork"), "closer");
+    assert.equal(choose("Reply to the counter offer"), "negotiator");
     assert.equal(choose("Cancel my viewing tomorrow"), "cancellation");
     assert.equal(choose("Can I book a viewing?"), "viewing_management");
     assert.equal(choose("Can you find similar homes?"), "property_search");
@@ -49,7 +52,7 @@ test("saved workspace rules reach the next draft without changing operator text 
     const args = { realm: "estio", conversationId: "thread", locationId: "team", instruction: "Reply" };
     const result = await resolveReplyGuidance(args);
     assert.equal(result.instruction, "Reply");
-    assert.match(result.teamGuidance, /Existing preference.*Short sentences.*Use local times/s);
+    assert.match(result.teamGuidance.replaceAll("\n", " "), /Existing preference.*Short sentences.*Use local times/);
     enabled = false;
     assert.equal((await resolveReplyGuidance(args)).selectedSkillId, null);
     assert.equal((await resolveReplyGuidance({ ...args, baseDraft: "Already typed" })).selectedSkillId, null);
