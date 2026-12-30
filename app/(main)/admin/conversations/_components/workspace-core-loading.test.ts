@@ -108,6 +108,7 @@ test('deferred activity workspace refresh does not await transcript eligibility'
         messageMetadataMode: 'full',
         dependencies: {
             loadTimeline: async options => {
+                assert.ok(options.mode === 'chat', 'Activity refresh must use the chat timeline');
                 assert.equal(options.conversationId, 'conv-1');
                 assert.equal(options.includeActivities, true);
                 return { mode: options.mode, events: [], conversations: [] };
