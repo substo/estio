@@ -32,6 +32,9 @@ function fixture(orchestrate?: (input: any) => Promise<any>) {
     require: (name: string) => (<Record<string, unknown>>{
       crypto,
       '@/lib/db': db,
+      '@/lib/conversations/reply-guidance': { resolveReplyGuidance: async ({ planned }: any) => ({
+          hold: planned.latestInbound === 'STOP', teamGuidance: 'Respect team style', version: 4,
+      }) },
       '@/lib/conversations/internal-message-visibility': visibility,
       '@/lib/ai/orchestrator': { orchestrate },
       '@/lib/ai/skills/loader': { SkillLoader: { loadSkill: () => ({}) } },
@@ -173,7 +176,17 @@ test('dispatch and publication require current ownership and no new visible mess
     assert.deepEqual(query.where, { conversationId: 'conversation', status: { notIn: ['failed', 'draft'] }, ...visibility.buildVisibleMessageSourceWhere() });
     if (calls.length) {
       assert.match(calls[0].message, /Additional instruction:\nUse plain English/);
+      assert.match(calls[0].message, /Respect team style/);
       assert.equal(calls[0].conversationHistory, Array.from({ length: 40 }, (_, i) => 'User: ' + (6 + i)).join('\n'));
     }
   }
+});
+
+test('a stopped follow-up cannot dispatch a model request', async () => {
+  let dispatches = 0;
+  const f = fixture(async () => { dispatches++; });
+  f.db.message.findMany = async () => [{ direction: 'inbound', body: 'STOP' }];
+  f.db.aiRuntimeJob.updateMany = async () => ({ count: 1 });
+  assert.equal(await f.processClaimedRuntimeJob(backgroundJob(), now), 'skipped');
+  assert.equal(dispatches, 0);
 });

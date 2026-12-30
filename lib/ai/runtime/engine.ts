@@ -1,3 +1,4 @@
+import { resolveReplyGuidance } from "@/lib/conversations/reply-guidance";
 import { buildVisibleMessageSourceWhere } from "@/lib/conversations/internal-message-visibility";
 import crypto from "crypto";
 import type { TextExecutionContext } from "./text-execution";
@@ -1204,6 +1205,11 @@ async function processClaimedRuntimeJob(job: Awaited<ReturnType<typeof claimNext
         body: true,
       },
     });
+    const guidance = await resolveReplyGuidance({
+      locationId: job.locationId, realm: "estio", conversationId: conversation.id,
+      planned: { skillId: selectedSkillId, latestInbound: messages.find(row => row.direction === "inbound")?.body || "" },
+    });
+    if (guidance.hold) return skipInvalid("queued", "reply_rule_hold");
     const conversationHistory = messages.reverse()
       .filter(message => message.body?.trim())
       .map((message) => `${message.direction === "inbound" ? "User" : "Agent"}: ${String(message.body || "").trim()}`)
@@ -1257,7 +1263,7 @@ async function processClaimedRuntimeJob(job: Awaited<ReturnType<typeof claimNext
     const orchestration = await orchestrate({
       conversationId: conversation.id,
       contactId: conversation.contactId,
-      message: templatePrompt,
+      message: [templatePrompt, guidance.teamGuidance].filter(Boolean).join("\n\n"),
       conversationHistory: [
         conversationHistory,
         scheduledMessageContext ? `Scheduled future outbound messages:\n${scheduledMessageContext}` : null,
@@ -1323,6 +1329,8 @@ async function processClaimedRuntimeJob(job: Awaited<ReturnType<typeof claimNext
             policyResult: orchestration.policyResult || null,
             requiresHumanApproval: true,
             runtimeSource: decision.source,
+            replyRulesVersion: guidance.version,
+            model: orchestration.model || null,
           } as any,
           traceId: orchestration.traceId || null,
           idempotencyKey: suggestionIdempotency,

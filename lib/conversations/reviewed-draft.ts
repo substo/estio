@@ -103,6 +103,7 @@ export async function prepareReviewedDraft(
                     body: result.draft, status: "pending", source: "manual",
                     idempotencyKey: `reviewed-draft:${result.agentExecutionId ?? randomUUID()}`,
                     metadata: {
+                        model: result.model || null, replyRulesVersion: guidance.version,
                         skillId: guidance.selectedSkillId, routeReason: guidance.routeReason,
                         requiresHumanApproval: true, agentExecutionId: result.agentExecutionId,
                     },

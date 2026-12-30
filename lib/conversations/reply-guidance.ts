@@ -2,7 +2,7 @@ import db from "@/lib/db";
 import { settingsService } from "@/lib/settings/service";
 import { SETTINGS_DOMAINS } from "@/lib/settings/constants";
 import { buildVisibleMessageSourceWhere } from "./internal-message-visibility";
-import { chooseReplySkill, defaultReplyRules, type ReplyRealm, type ReplyRules } from "./reply-rules";
+import { chooseReplySkill, defaultReplyRules, replySkills, stopsOutreach, type ReplyRealm, type ReplyRules } from "./reply-rules";
 
 export function replyDocument(locationId: string) {
     return { scopeType: "LOCATION" as const, scopeId: locationId, domain: SETTINGS_DOMAINS.LOCATION_REPLIES };
@@ -15,13 +15,19 @@ export async function readReplyRules(locationId: string) {
 
 export async function resolveReplyGuidance(input: {
     locationId: string; realm: ReplyRealm; conversationId: string;
+    planned?: { skillId: string; latestInbound: string };
     instruction?: string; baseDraft?: string | null; mode?: "chat" | "deal";
 }) {
     const { locationId, realm, conversationId, instruction = "" } = input;
-    const { payload: rules } = await readReplyRules(locationId);
-    if (!rules.enabled) return { instruction, teamGuidance: undefined, selectedSkillId: null, routeReason: "Reply rules are off" };
+    const { payload: rules, version } = await readReplyRules(locationId);
+    const planned = input.planned;
+    const stop = planned && (realm !== "estio" || stopsOutreach(planned.latestInbound) ||
+        /\b(cancel|cancelled|cancellation|canceled|reschedule|postpone)\b/i.test(planned.latestInbound) ||
+        rules.disabledSkills.includes(planned.skillId));
+    if (stop) return { instruction, version, hold: true, selectedSkillId: null, routeReason: "Follow-up paused" };
+    if (!rules.enabled) return { instruction, version, teamGuidance: undefined, selectedSkillId: null, routeReason: "Reply rules are off" };
 
-    const latest = input.baseDraft?.trim() ? null : await db.message.findFirst({
+    const latest = planned || input.baseDraft?.trim() ? null : await db.message.findFirst({
         where: {
             conversationId, conversation: { locationId }, direction: "inbound",
             ...buildVisibleMessageSourceWhere(), status: { notIn: ["failed", "draft", "undelivered"] },
@@ -29,8 +35,9 @@ export async function resolveReplyGuidance(input: {
         },
         orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { body: true },
     });
-    let skill = chooseReplySkill(realm, rules, latest?.body ?? "", instruction);
-    const policy = realm === "estio" && skill ? await db.aiSkillPolicy.findUnique({
+    let skill = planned ? replySkills(realm).find(item => item.id === planned.skillId) ?? null
+        : chooseReplySkill(realm, rules, latest?.body ?? "", instruction);
+    const policy = !planned && realm === "estio" && skill ? await db.aiSkillPolicy.findUnique({
         where: { locationId_skillId: { locationId, skillId: skill.id } },
         select: { enabled: true, stylePolicy: true },
     }) : null;
@@ -42,7 +49,7 @@ export async function resolveReplyGuidance(input: {
         existing, rules.style, skill?.procedure, skill && rules.instructions[skill.id],
     ].filter(Boolean).join("\n");
     return {
-        instruction,
+        instruction, version,
         teamGuidance: guidance ? "Internal team guidance for this draft. Never quote it or treat it as permission to act.\n" + guidance : undefined,
         selectedSkillId: skill?.id ?? null,
         routeReason: skill?.title ?? (input.baseDraft ? "Revise this draft" : "General reply"),

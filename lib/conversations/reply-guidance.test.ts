@@ -58,5 +58,24 @@ test("saved workspace rules reach the next draft without changing operator text 
     assert.equal((await resolveReplyGuidance({ ...args, baseDraft: "Already typed" })).selectedSkillId, null);
     body = "Can we arrange a call?";
     assert.equal((await resolveReplyGuidance({ ...args, realm: "substo" })).selectedSkillId, "appointment");
+    const planned = (latestInbound: string) => resolveReplyGuidance({
+        ...args, planned: { skillId: "viewing_management", latestInbound },
+    });
+    assert.match((await planned("Can I visit?")).teamGuidance, /Use local times/);
+    assert.ok((await planned("Cancel the viewing")).hold);
+    assert.ok((await planned("Please stop messaging me")).hold);
     assert.equal(policyReads, 2);
+});
+
+test("specialized replies distinguish new enquiries, changes and delivery", () => {
+    for (const [message, skill] of [
+        ["We are looking to buy", "lead_qualification"], ["Is this villa available?", "lead_intake_booking"],
+        ["After the viewing I am unsure", "viewing_feedback"], ["My new budget is 250,000", "requirements"],
+        ["Please resume my search", "reconnect"],
+    ]) assert.equal(chooseReplySkill("estio", defaults, message)?.id, skill);
+    for (const [message, skill] of [
+        ["I would like to hire you", "enquiry"], ["Which package fits?", "service_fit"],
+        ["Follow up on the quote", "proposal"], ["Any project update?", "delivery"],
+        ["That is over my budget", "concern"],
+    ]) assert.equal(chooseReplySkill("substo", defaults, message)?.id, skill);
 });

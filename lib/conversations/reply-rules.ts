@@ -41,6 +41,26 @@ const estio: Skill[] = [
       example: "Would you prefer a lower price or a different area?",
       procedure: "Reflect the specific concern. Respect a refusal. Offer an alternative only if requested.",
       match: /\b(too expensive|over (?:my|our) budget|concerned about|worried about)\b/i },
+    { id: "lead_intake_booking", title: "First property enquiry", summary: "Answer an enquiry about a specific listing.",
+      example: "Which listing would you like to check?",
+      procedure: "Check the listing reference and the customer's exact question. Ask for the link if unclear. Never imply availability without confirmation.",
+      match: /\b(?:interested in|is|enquiring about)\s+(?:this|the|your)\s+(?:listing|apartment|villa|property|house)\b/i },
+    { id: "lead_qualification", title: "Buyer and tenant needs", summary: "Identify the next missing search constraint.",
+      example: "When would you like to move in?",
+      procedure: "Use stated location, budget, timing and buy or rent intent. Ask for only one missing criterion. Never infer financial eligibility.",
+      match: /\b(?:looking to|want to|planning to|need to)\s+(?:buy|rent|lease)\b/i },
+    { id: "viewing_feedback", title: "After a viewing", summary: "Understand feedback and clarify the next step.",
+      example: "What did you think of the layout?",
+      procedure: "Acknowledge the visit. Reflect positive and negative feedback accurately. Do not book a second visit or make an offer.",
+      match: /\b(?:after (?:our|the|my) viewing|thanks for showing|viewing feedback|follow up after (?:the |a )?viewing)\b/i },
+    { id: "requirements", title: "Change search criteria", summary: "Separate a new requirement from an earlier preference.",
+      example: "Should I keep the same areas with the new budget?",
+      procedure: "Repeat the changed criterion with exact amounts and exclusions. Ask about any ambiguity. Leave the record update for team approval.",
+      match: /\b(?:new budget|change (?:my|our) (?:criteria|budget|requirements)|(?:increase|raise|lower) (?:my|our) budget|no longer considering)\b/i },
+    { id: "reconnect", title: "Resume a search", summary: "Check whether a previous search is still relevant.",
+      example: "Are you still looking in the same area?",
+      procedure: "Refer to the last verified search. Ask whether plans changed without pressure. Respect opt-outs and avoid artificial urgency.",
+      match: /\b(?:restart|resume|reopen) (?:my |our |the )?(?:property )?search\b|\breconnect with (?:the )?(?:buyer|tenant|lead)\b/i },
 ];
 
 const substo: Skill[] = [
@@ -60,19 +80,45 @@ const substo: Skill[] = [
       example: "How many people should the quote cover?",
       procedure: "Use only confirmed prices and terms. Ask one question about scope if needed. Do not promise discounts.",
       match: /\b(how much|pricing|price list|quote|estimate|your rates|cost of)\b/i },
+    { id: "enquiry", title: "New business enquiry", summary: "Clarify the goal before recommending a service.",
+      example: "What outcome would make this project a success?",
+      procedure: "Identify the desired result, scope and timing. Ask one question about a missing constraint. Do not invent capabilities.",
+      match: /\b(?:work with you|hire you|taking (?:on )?new clients|help (?:me|us) with (?:my |our )?project)\b/i },
+    { id: "service_fit", title: "Recommend a service", summary: "Match needs to confirmed services.",
+      example: "Would you prefer a one-off session or ongoing support?",
+      procedure: "Compare only confirmed services against the stated need. If the service details are missing, ask for clarification instead of inventing a package.",
+      match: /\b(?:which|what|recommend|choose)\b.{0,40}\b(?:packages?|plans?|services?)\b/i },
+    { id: "proposal", title: "Follow up on a proposal", summary: "Clarify outstanding decisions without pressuring the customer.",
+      example: "Is there anything in the proposal you would like to go through together?",
+      procedure: "Refer to the proposal only if available. Ask about open questions. Never assume agreement or offer an unapproved discount.",
+      match: /\b(?:sent (?:you )?(?:a |the )?proposal|follow up (?:on|about) (?:my |the |our )?(?:proposal|quote)|proposal feedback)\b/i },
+    { id: "delivery", title: "Project delivery", summary: "Check agreed deliverables, owners and deadlines.",
+      example: "Which milestone would you like an update on?",
+      procedure: "Distinguish confirmed milestones from estimates. Identify one missing detail. Never claim completion or agree to a new deadline.",
+      match: /\b(?:project (?:update|deadline|status)|delivery date|when will (?:it|this) be ready|milestones?|final files)\b/i },
+    { id: "concern", title: "Customer concerns", summary: "Acknowledge a concern and agree on a useful next step.",
+      example: "Which part of the scope would you like to revisit?",
+      procedure: "Acknowledge the concern without pressure. Clarify trade-offs without changing terms or promising concessions.",
+      match: /\b(?:too expensive|over (?:my|our) budget|worried about|concerned about)\b/i },
 ];
 
 export function replySkills(realm: ReplyRealm) {
     return [...(realm === "estio" ? estio : substo), cancellation];
 }
 
+export function stopsOutreach(message: string) {
+    return /^\s*stop[.!]?\s*$/i.test(message) ||
+        /\b(?:unsubscribe|stop (?:contacting|calling|messaging|texting)|(?:do not|don['’]t) (?:contact|call|message|text)|remove me|no longer interested|not interested|leave me alone)\b/i.test(message);
+}
+
 export function chooseReplySkill(realm: ReplyRealm, rules: ReplyRules, latestMessage: string, request = "") {
-    if (!rules.enabled || /\b(?:unsubscribe|stop contacting|do not contact|do not call|remove me|no longer interested)\b/i.test(latestMessage)) return null;
+    if (!rules.enabled || stopsOutreach(latestMessage)) return null;
     const skills = replySkills(realm);
     for (const text of [request, latestMessage]) {
         if (!text.trim()) continue;
         if (/\b(don't|do not|avoid|never|unsubscribe|stop contacting|no longer interested)\b/i.test(text)) return null;
-        const match = cancellation.match.test(text) ? cancellation : skills.find(skill => skill.match.test(text));
+        const contextual = skills.find(skill => ["viewing_feedback", "proposal", "requirements"].includes(skill.id) && skill.match.test(text));
+        const match = cancellation.match.test(text) ? cancellation : contextual ?? skills.find(skill => skill.match.test(text));
         if (match) return rules.disabledSkills.includes(match.id) ? null : match;
     }
     return null;

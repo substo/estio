@@ -29,6 +29,7 @@ interface OrchestratorInput {
 }
 
 export interface OrchestratorResult {
+    model?: string;
     traceId: string;
     intent: string;
     sentiment: any;
@@ -271,6 +272,7 @@ export async function orchestrate(input: OrchestratorInput): Promise<Orchestrato
         intent: resolvedIntent,
         sentiment,
         skillUsed: resolvedSkill,
+        model: skillResult?.modelUsed,
         actions: skillResult?.toolCalls ?? [],
         draftReply: skillResult?.draftReply ?? null,
         requiresHumanApproval: shouldRequireHumanApproval(classification.risk, policyResult),

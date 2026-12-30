@@ -139,7 +139,7 @@ test("customer drafts still consume existing CRM learning and exclude the staff 
       contact: { findFirst: async () => null },
       conversation: { findUnique: async () => ({ messages: [...existingThread] }), findFirst: async () => null },
       message: { findMany: async () => existingThread },
-      aiDecision: { update: async () => {} },
+      aiDecision: { update: async () => {}, updateMany: async () => ({ count: 1 }), findFirst: async () => ({ id: "decision" }) },
       aiSuggestedResponse: { create: async ({ data }: any) => assert.equal(data.body, cannedDraft) },
     },
     GEMINI_DRAFT_FAST_DEFAULT: "fixture-model",
@@ -172,6 +172,8 @@ test("customer drafts still consume existing CRM learning and exclude the staff 
       prompts.push(system + prompt);
       throw stop;
     },
+    resolveReplyGuidance: async () => ({ version: 1, teamGuidance: "Team reply guidance" }),
+    buildVisibleMessageSourceWhere: () => ({}),
     parsePolicyFromRow: () => ({ stylePolicy: {}, researchPolicy: {}, skillId: "fixture" }),
     SkillLoader: { loadSkill: () => ({}) },
     mapSkillToIntent: () => "DRAFT_REPLY",
@@ -183,13 +185,17 @@ test("customer drafts still consume existing CRM learning and exclude the staff 
     finalizeRuntimeJobSuccess: async () => {},
     finalizeRuntimeJobFailure: ({ error }: { error: unknown }) => { throw error; },
   });
-  await assert.rejects(exports.generateDraft({ locationId: "location-a", conversationId: "conv", contactId: "contact", latencyMode: "fast" }),
+  await assert.rejects(exports.generateDraft({ locationId: "location-a", conversationId: "conv", contactId: "contact", teamGuidance: "Team reply guidance", latencyMode: "fast" }),
     (error: Error) => error.cause === stop);
   assert.equal(await exports.processClaimedRuntimeJob({
-    id: "job", decision: { locationId: "location-a", policy: { enabled: true }, conversation: { id: "conv" } },
+    id: "job", locationId: "location-a", decision: {
+      id: "decision", contactId: "contact", locationId: "location-a", status: "queued", dueAt: new Date(),
+      policy: { enabled: true, locationId: "location-a" }, conversation: { id: "conv", contactId: "contact" },
+    },
   }, new Date()), "completed");
   assert.equal(prompts.length, 2);
   for (const prompt of prompts) {
+    assert.match(prompt, /Team reply guidance/);
     assert.match(prompt, new RegExp(oldMarker));
     assert.match(prompt, /Can I book a transfer/);
     assert.doesNotMatch(prompt, new RegExp(marker));
