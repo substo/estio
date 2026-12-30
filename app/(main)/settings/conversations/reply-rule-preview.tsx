@@ -5,21 +5,20 @@ import { formButtonClass } from "@/components/form/button";
 import { chooseReplySkill, defaultReplyRules, replySkills, type ReplyRealm, type ReplyRules } from "@/lib/conversations/reply-rules";
 import { testReplySample, getReplyPreviewMessage, listReplyPreviewConversations } from "./actions";
 
-const sampleMessages = {
-    estio: "Hi, can I book a viewing for Friday?",
-    substo: "Hi, can we schedule a call for Friday?",
-};
-
 const recentDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 const secondaryButton = formButtonClass({ variant: "secondary" });
 
-type Props = { realm: ReplyRealm; locationId: string; rules: ReplyRules; blockedSkills: string[] };
+type Props = { realm: ReplyRealm; locationId: string; rules: ReplyRules; editedSkill: { id: string; sample: string }; blockedSkills: string[] };
 type Conversations = Awaited<ReturnType<typeof listReplyPreviewConversations>>;
 type MessageCheck = Awaited<ReturnType<typeof getReplyPreviewMessage>>;
 
-export function ReplyRulePreview({ realm, locationId, rules, blockedSkills }: Props) {
+export function ReplyRulePreview({ realm, locationId, rules, editedSkill, blockedSkills }: Props) {
     const id = useId();
-    const [sample, setSample] = useState(sampleMessages[realm]);
+    const [samples, setSamples] = useState<Record<string, string>>({});
+    const sample = samples[editedSkill.id] ?? editedSkill.sample;
+    function setSample(value: string) {
+        setSamples(previous => ({ ...previous, [editedSkill.id]: value }));
+    }
     const [useConversation, setUseConversation] = useState(false);
     const [conversations, setConversations] = useState<Conversations | null>(null);
     const [selectedId, setSelectedId] = useState("");
@@ -57,8 +56,8 @@ export function ReplyRulePreview({ realm, locationId, rules, blockedSkills }: Pr
 
     const hasText = useConversation ? check?.success === true : !!sample.trim();
     const selectedSkillId = useConversation ? check?.success && check.skillId : chooseReplySkill(realm, defaultReplyRules, sample)?.id;
-    const candidate = rules.enabled && selectedSkillId && !rules.disabledSkills.includes(selectedSkillId)
-        ? replySkills(realm).find(skill => skill.id === selectedSkillId) : null;
+    const detected = rules.enabled && selectedSkillId ? replySkills(realm).find(skill => skill.id === selectedSkillId) : null;
+    const candidate = detected && !rules.disabledSkills.includes(detected.id) ? detected : null;
     const blocked = candidate && blockedSkills.includes(candidate.id);
     const matched = blocked ? null : candidate;
     const instructions = matched ? rules.instructions[matched.id]?.trim() : undefined;
@@ -82,6 +81,8 @@ export function ReplyRulePreview({ realm, locationId, rules, blockedSkills }: Pr
                     aria-describedby={`${id}-help`} value={sample} onChange={event => setSample(event.target.value)} />
             </>}
             <div className="flex flex-wrap gap-2">
+                {!useConversation && sample !== editedSkill.sample && <button type="button" className={secondaryButton}
+                    onClick={() => setSample(editedSkill.sample)}>Reset sample</button>}
                 <button type="button" className={secondaryButton} onClick={() => changeSource(!useConversation)}>
                     {useConversation ? "Use a sample message" : "Use a recent conversation"}
                 </button>
@@ -110,6 +111,13 @@ export function ReplyRulePreview({ realm, locationId, rules, blockedSkills }: Pr
                 }}>Check again</button>}
             </>}
             <p className={matched ? "fm-h4" : "fm-meta"} role="status">{previewStatus}</p>
+            {matched && matched.id !== editedSkill.id && <p className="fm-meta">
+                This message matches a different skill. Choose {matched.title} in Reply skill to edit its guidance.
+            </p>}
+            {detected && !candidate && <p className="fm-meta">
+                {detected.title} is off. {detected.id !== editedSkill.id && "Choose it in Reply skill. "}
+                Select <strong>Use this skill</strong> to test it before saving.
+            </p>}
             {(matched || style) && <dl className="grid min-w-0 gap-2 text-sm [overflow-wrap:anywhere]">
                 {matched && <>
                     <div><dt className="fm-h4">Procedure</dt><dd className="whitespace-pre-wrap">{matched.procedure}</dd></div>

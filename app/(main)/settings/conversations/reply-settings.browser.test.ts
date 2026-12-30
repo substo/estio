@@ -372,3 +372,35 @@ test("the optional AI rehearsal only runs on a sample and expires after an edit"
     assert.equal(await run.count(), 0);
     assert.deepEqual(await calls(page), []);
 });
+
+for (const realm of ["estio", "substo"] as const) {
+    test(realm + " previews each skill with its own example and preserves typed samples", async t => {
+        const page = await open(t, realm, 390);
+        const picker = page.getByLabel("Reply skill");
+        const sample = page.getByRole("textbox", { name: "Sample customer message" });
+        await page.getByText("Preview reply rules", { exact: true }).click();
+        const skills = replySkills(realm);
+        for (const skill of skills) {
+            await picker.selectOption(skill.id);
+            assert.equal(chooseReplySkill(realm, initial, await sample.inputValue())?.id, skill.id);
+            assert.ok(await page.getByText(skill.example, { exact: true }).isVisible());
+        }
+        await sample.fill(skills[0].sample);
+        await page.getByText(/This message matches a different skill/).waitFor();
+        await picker.selectOption(skills[0].id);
+        await page.getByRole("checkbox", { name: "Use this skill" }).uncheck();
+        await picker.selectOption("cancellation");
+        await page.getByText(/is off. Choose it in Reply skill/).waitFor();
+        assert.equal(await page.getByRole("button", { name: "Test with AI" }).count(), 0);
+        const custom = "Can we change the booking to Thursday?";
+        await sample.fill(custom);
+        await picker.selectOption(skills[0].id);
+        assert.notEqual(await sample.inputValue(), custom);
+        await picker.selectOption("cancellation");
+        assert.equal(await sample.inputValue(), custom);
+        await page.getByRole("button", { name: "Reset sample" }).click();
+        assert.notEqual(await sample.inputValue(), custom);
+        assert.equal(chooseReplySkill(realm, initial, await sample.inputValue())?.id, "cancellation");
+        assert.deepEqual(await calls(page), []);
+    });
+}

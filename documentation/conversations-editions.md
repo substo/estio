@@ -53,6 +53,8 @@ Open **What shaped this reply?** on a new suggestion to see the model and availa
 
 ### Rehearsal and changes
 
+Each skill starts with a fictional enquiry that matches its procedure. Switching skills preserves any samples you type until the page reloads. **Reset sample** restores the selected example. The preview identifies a different match and tells you when a skill is off. You can enable a skill locally for a test before saving it.
+
 **Test with AI** is optional for fictional samples that match an enabled skill. The configured CRM route receives the sample and unsaved guidance. Standard usage charges can apply. The test records usage without saving a draft, opening a customer thread or contacting anyone. An edit clears the result. Losing admin access during generation prevents display.
 
 Admins can also select one of up to 25 recent chats. Only the matching skill ID comes back from the text check. This mode never calls a model. The browser applies unsaved toggles and shows the example and guidance. Review the most recent 20 saved configurations or the defaults before restoring one. Restoring writes a new version. A concurrent edit stops the restore.
@@ -103,6 +105,8 @@ The [DearBuild](https://estio.co/dearbuild) project is `estio-pilot`. Open the C
 | Substo | AI rehearsal and cancellations | `direct-rule-9a95c0d3-3dfd-4cc8-b26a-f8d01f012e68` v2 | `direct-original-9a95c0d3-3dfd-4cc8-b26a-f8d01f012e68` v1 |
 | Estio | Review context, history and owner confirmation | `direct-rule-15a3aa83-027a-4760-a3a2-e9c22ffd8455` v2 | `direct-original-15a3aa83-027a-4760-a3a2-e9c22ffd8455` v1 |
 | Substo | Review context, history and owner confirmation | `direct-rule-2cdd7c88-74f0-4ebd-910c-e682acf73199` v2 | `direct-original-2cdd7c88-74f0-4ebd-910c-e682acf73199` v1 |
+| Estio | Per-skill examples and unsaved sample text | `direct-rule-296be9c3-bc12-4b6d-9a98-ffb4b2ece4c0` v2 | `direct-original-296be9c3-bc12-4b6d-9a98-ffb4b2ece4c0` v1 |
+| Substo | Per-skill examples and unsaved sample text | `direct-rule-e50a5b91-340d-47d2-94c6-cc7a3456d6ab` v2 | `direct-original-e50a5b91-340d-47d2-94c6-cc7a3456d6ab` v1 |
 
 The AI briefing may omit records when space runs out. Use Decisions and feedback to see the full history for each edition.
 
