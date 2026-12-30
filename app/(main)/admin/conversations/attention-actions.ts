@@ -1,5 +1,6 @@
 "use server";
 
+import { readReplyRules } from "@/lib/conversations/reply-guidance";
 import db from "@/lib/db";
 import { assertCrmActionAllowed } from "@/lib/auth/crm-action-guard";
 import { getActiveContactsAccess } from "@/lib/contacts/active-location-access";
@@ -20,15 +21,16 @@ export async function fetchConversationAttention(input: {
     const location = await db.location.findUniqueOrThrow({
         where: { id: access.locationId }, select: { id: true, authRealm: true, ghlLocationId: true },
     });
-    const matches = await db.$queryRaw<{ id: string; reasonAt: Date }[]>(
-        attentionQuery(location.id, assignedUserId, input.view, input.offset, new Date()),
+    const followUpDays = input.view === "due" ? (await readReplyRules(location.id)).payload.followUpDays : 0;
+    const matches = await db.$queryRaw<{ id: string; reasonAt: Date; waitingReminder?: boolean }[]>(
+        attentionQuery(location.id, assignedUserId, input.view, input.offset, new Date(), followUpDays),
     );
-    const dates = new Map(matches.slice(0, attentionPageSize).map(row => [row.id, row.reasonAt.getTime()]));
+    const dates = new Map(matches.slice(0, attentionPageSize).map(row => [row.id, { reasonAt: row.reasonAt.getTime(), waitingReminder: !!row.waitingReminder }]));
     const conversations = dates.size ? await hydrateRankedConversationRows({
         location, assignedUserId, rankedConversationIds: [...dates.keys()],
     }) : [];
     return {
-        rows: conversations.map(conversation => ({ conversation, reasonAt: dates.get(conversation.id)! })),
+        rows: conversations.map(conversation => ({ conversation, ...dates.get(conversation.id)! })),
         hasMore: matches.length > attentionPageSize,
         nextOffset: input.offset + attentionPageSize,
     };

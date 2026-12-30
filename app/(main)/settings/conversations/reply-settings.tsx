@@ -117,7 +117,7 @@ function ReplySettingsForm({ realm, locationId, initial, version }: ReplySetting
                 <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="grid min-w-0 gap-1">
                         <label className="fm-h4" htmlFor={`${id}-follow-up`}>Follow-up reminder (days)</label>
-                        <p id={`${id}-follow-up-help`} className="fm-meta">Use 0 for off, or 1 to 30 days for a team reminder.</p>
+                        <p id={`${id}-follow-up-help`} className="fm-meta">Show open chats in Follow up due after 1 to 30 days without a reply to a recorded outgoing message. Use 0 for off. No messages are sent.</p>
                     </div>
                     <input id={`${id}-follow-up`} className="fm-field max-w-24" type="number" inputMode="numeric" min={0} max={30} step={1} required
                         aria-describedby={`${id}-follow-up-help`} value={followUpDays} onChange={event => {

@@ -8,7 +8,7 @@ const views = {
     reply: { label: "Needs reply", empty: "Chats appear here when the contact sent the last message.", reason: "Received" },
     ready: { label: "AI ready", empty: "New AI suggestions appear here for your review.", reason: "Draft ready" },
     waiting: { label: "Waiting", empty: "Chats appear here when you sent the last message.", reason: "You sent" },
-    due: { label: "Follow up due", empty: "Open tasks appear here when they reach their due time.", reason: "Task due" },
+    due: { label: "Follow up due", empty: "Due tasks and any waiting reminders appear here.", reason: "Task due" },
 };
 
 type View = AttentionView | "all";

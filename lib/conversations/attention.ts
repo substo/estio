@@ -5,10 +5,23 @@ export type AttentionView = "reply" | "ready" | "waiting" | "due";
 export const attentionPageSize = 40;
 
 export function attentionQuery(
-    locationId: string, assignedUserId: string | undefined, view: AttentionView, offset: number, now: Date,
+    locationId: string, assignedUserId: string | undefined, view: AttentionView, offset: number, now: Date, followUpDays = 0,
 ) {
     // Limit the event lookup to one indexed row per chat before filtering direction.
     // A failed send or an internal note cannot answer an incoming message.
+    const reminders = view === "due" && Number.isInteger(followUpDays) && followUpDays > 0 && followUpDays <= 30;
+    const cutoff = new Date(now.getTime() - followUpDays * 86_400_000);
+    const latest = Prisma.sql`
+        SELECT CASE WHEN m.direction = ${view === "reply" ? "inbound" : "outbound"}
+            ${reminders ? Prisma.sql`AND LOWER(c.status) <> 'closed' AND m."createdAt" <= ${cutoff}` : Prisma.empty}
+            THEN m."createdAt" END
+        FROM "Message" m WHERE m."conversationId" = c.id
+          AND (m.source IS NULL OR m.source <> ${AI_PROPERTY_EVIDENCE_MESSAGE_SOURCE})
+          AND m.direction IN ('inbound', 'outbound')
+          AND UPPER(m.type) NOT IN ('NOTE', 'TYPE_NOTE', 'TYPE_ACTIVITY', 'TYPE_CALL')
+          AND LOWER(m.status) NOT IN ('failed', 'undelivered', 'error', 'draft', 'pending', 'queued', 'sending', 'scheduled', 'cancelled', 'canceled')
+        ORDER BY m."createdAt" DESC, m.id DESC LIMIT 1
+    `;
     const event = view === "due" ? Prisma.sql`
         SELECT MIN(t."dueAt") FROM "ContactTask" t
         WHERE t."locationId" = c."locationId" AND t."contactId" = c."contactId"
@@ -22,24 +35,23 @@ export function attentionQuery(
           AND s.status = 'pending' AND (s."expiresAt" IS NULL OR s."expiresAt" > ${now})
           AND s."createdAt" >= c."lastMessageAt"
           AND TRIM(s.body) <> ''
-    ` : Prisma.sql`
-        SELECT CASE WHEN m.direction = ${view === "reply" ? "inbound" : "outbound"} THEN m."createdAt" END
-        FROM "Message" m WHERE m."conversationId" = c.id
-          AND (m.source IS NULL OR m.source <> ${AI_PROPERTY_EVIDENCE_MESSAGE_SOURCE})
-          AND m.direction IN ('inbound', 'outbound')
-          AND UPPER(m.type) NOT IN ('NOTE', 'TYPE_NOTE', 'TYPE_ACTIVITY', 'TYPE_CALL')
-          AND LOWER(m.status) NOT IN ('failed', 'undelivered', 'error', 'draft', 'pending', 'queued', 'sending', 'scheduled', 'cancelled', 'canceled')
-        ORDER BY m."createdAt" DESC, m.id DESC LIMIT 1
-    `;
+    ` : latest;
+    // Keep an explicit task date when both reasons apply. Test the cutoff after
+    // ordering messages so an old outbound cannot outrank a newer reply.
+    const extra = reminders ? Prisma.sql`, (${latest}) AS "waitingAt"` : Prisma.empty;
+    const result = reminders ? Prisma.sql`
+        SELECT id, COALESCE("reasonAt", "waitingAt") AS "reasonAt", ("reasonAt" IS NULL) AS "waitingReminder"
+        FROM candidates WHERE "reasonAt" IS NOT NULL OR "waitingAt" IS NOT NULL
+    ` : Prisma.sql`SELECT id, "reasonAt" FROM candidates WHERE "reasonAt" IS NOT NULL`;
     return Prisma.sql`
         WITH candidates AS MATERIALIZED (
-            SELECT c.id, (${event}) AS "reasonAt"
+            SELECT c.id, (${event}) AS "reasonAt"${extra}
             FROM "Conversation" c
             JOIN "Contact" k ON k.id = c."contactId" AND k."locationId" = c."locationId"
             WHERE c."locationId" = ${locationId} AND c."deletedAt" IS NULL AND c."archivedAt" IS NULL
             ${assignedUserId === undefined ? Prisma.empty : Prisma.sql`AND k."assignedUserId" = ${assignedUserId}`}
         )
-        SELECT id, "reasonAt" FROM candidates WHERE "reasonAt" IS NOT NULL
+        ${result}
         ORDER BY "reasonAt" ASC, id ASC LIMIT ${attentionPageSize + 1} OFFSET ${offset}
     `;
 }

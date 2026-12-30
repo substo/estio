@@ -8,7 +8,7 @@ function fixture(t: TestContext) {
     t.after(() => db.close());
     db.exec(`
         CREATE TABLE Contact(id TEXT PRIMARY KEY, locationId, assignedUserId);
-        CREATE TABLE Conversation(id TEXT PRIMARY KEY, locationId, contactId, archivedAt, deletedAt, unreadCount, lastMessageAt DEFAULT 0);
+        CREATE TABLE Conversation(id TEXT PRIMARY KEY, locationId, contactId, archivedAt, deletedAt, unreadCount, lastMessageAt DEFAULT 0, status DEFAULT 'open');
         CREATE TABLE Message(id TEXT PRIMARY KEY, conversationId, type, direction, status, createdAt, source);
         CREATE TABLE AiSuggestedResponse(locationId, contactId, conversationId, status, body, expiresAt, createdAt);
         CREATE TABLE ContactTask(locationId, contactId, conversationId, status, dueAt, completedAt, deletedAt);
@@ -77,4 +77,27 @@ test("equal dates use stable ID order across page boundaries", t => {
     }
     assert.equal(results("reply", "me").length, attentionPageSize + 1);
     assert.deepEqual(results("reply", "me", attentionPageSize), [["chat", 10]]);
+});
+
+test("an optional waiting reminder disappears on a reply and never hides an explicit due task", t => {
+    const { db } = fixture(t);
+    const results = (days: number, now: number) => {
+        const query = attentionQuery("here", "me", "due", 0, new Date(now), days);
+        const values = query.values.map(value => value instanceof Date ? value.getTime() : value as string | number);
+        return db.prepare(query.sql).all(...values).map(row => [row.id, row.reasonAt, row.waitingReminder]);
+    };
+    const due = 86_400_000 + 20;
+    db.exec("INSERT INTO Message VALUES ('sent','chat','TYPE_SMS','outbound','sent',20,NULL)");
+    assert.deepEqual(results(0, due), []);
+    assert.deepEqual(results(1, due - 1), []);
+    assert.deepEqual(results(1, due), [["chat", 20, 1]]);
+    db.exec("UPDATE Conversation SET status='closed'");
+    assert.deepEqual(results(1, due), []);
+    db.exec("UPDATE Conversation SET status='open'");
+    db.exec("INSERT INTO ContactTask VALUES ('here','a','chat','open',40,NULL,NULL)");
+    assert.deepEqual(results(1, due), [["chat", 40, 0]]);
+    db.exec("INSERT INTO Message VALUES ('answer','chat','TYPE_SMS','inbound','read',50,NULL)");
+    assert.deepEqual(results(1, due), [["chat", 40, 0]]);
+    db.exec("UPDATE ContactTask SET status='completed'");
+    assert.deepEqual(results(1, due), []);
 });

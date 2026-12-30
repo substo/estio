@@ -273,7 +273,7 @@ export function ConversationList({
                             <ConversationListItem
                                 conversation={c}
                                 attentionReason={attention.active
-                                    ? attention.reason + " " + formatDistanceToNow(attention.rows[index].reasonAt, { addSuffix: true })
+                                    ? (attention.rows[index].waitingReminder ? "Last sent" : attention.reason) + " " + formatDistanceToNow(attention.rows[index].reasonAt, { addSuffix: true })
                                     : undefined}
                                 selectedId={selectedId}
                                 isSelectionMode={isSelectionMode}
