@@ -1674,6 +1674,7 @@ export function ConversationInterface({ locationId, accountId, scope, initialCon
         setMobilePane('window');
     };
 
+    const [reviewRequest, setReviewRequest] = useState<{ id: string; kind: "viewing" | "requirements" } | null>(null);
     const handleOpenMissionControl = () => {
         if (!isMobileViewport) return;
         setMobilePane('mission');
@@ -3197,6 +3198,11 @@ export function ConversationInterface({ locationId, accountId, scope, initialCon
 
     const conversationMainPane = viewMode === 'chats' ? (
         <ChatWorkspacePane
+            accountId={accountId}
+            onReviewProposal={realm === "estio" && activeConversation ? kind => {
+                setReviewRequest({ id: activeConversation.id, kind });
+                handleOpenMissionControl();
+            } : undefined}
             activeConversation={activeConversation}
             messages={messages}
             activityLog={activityLog}
@@ -3286,6 +3292,8 @@ export function ConversationInterface({ locationId, accountId, scope, initialCon
     const missionControlPane = viewMode === 'chats' ? (
         activeConversation ? (
             <CoordinatorPanel
+                reviewRequest={reviewRequest}
+                onReviewOpened={() => setReviewRequest(null)}
                 locationId={locationId}
                 accountId={accountId}
                 conversation={activeConversation}

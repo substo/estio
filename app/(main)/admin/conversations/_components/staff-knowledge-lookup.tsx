@@ -151,7 +151,7 @@ function ScopedLookup({ scope }: { scope: KnowledgeLookupScope }) {
       onOpenAutoFocus={event => { event.preventDefault(); inputRef.current?.focus(); }}>
       <DialogHeader>
         <DialogTitle>Knowledge lookup</DialogTitle>
-        <DialogDescription>Search current, approved Knowledge for staff reference.</DialogDescription>
+        <DialogDescription>Search current, approved Knowledge for staff reference. Open a result to check its source. Results stay out of reply drafts.</DialogDescription>
       </DialogHeader>
       {evidence ? <div ref={evidenceRef} tabIndex={-1} className="min-w-0 space-y-4 focus:outline-none">
         <Button type="button" variant="outline" size="sm" onClick={() => {

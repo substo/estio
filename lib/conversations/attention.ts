@@ -1,7 +1,7 @@
 import { AI_PROPERTY_EVIDENCE_MESSAGE_SOURCE } from "./internal-message-visibility";
 import { Prisma } from "@prisma/client";
 
-export type AttentionView = "reply" | "ready" | "waiting" | "due";
+export type AttentionView = "reply" | "ready" | "waiting" | "due" | "snoozed";
 export const attentionPageSize = 40;
 
 // Prisma binds JS dates as timestamptz. These CRM columns store UTC without
@@ -11,7 +11,7 @@ function utcTimestamp(date: Date) {
 }
 
 export function attentionQuery(
-    locationId: string, assignedUserId: string | undefined, view: AttentionView, offset: number, now: Date, followUpDays = 0,
+    locationId: string, assignedUserId: string | undefined, view: AttentionView, offset: number, now: Date, followUpDays = 0, snoozed: string[] = [],
 ) {
     // Limit the event lookup to one indexed row per chat before filtering direction.
     // A failed send or an internal note cannot answer an incoming message.
@@ -28,7 +28,7 @@ export function attentionQuery(
           AND LOWER(m.status) NOT IN ('failed', 'undelivered', 'error', 'draft', 'pending', 'queued', 'sending', 'scheduled', 'cancelled', 'canceled')
         ORDER BY m."createdAt" DESC, m.id DESC LIMIT 1
     `;
-    const event = view === "due" ? Prisma.sql`
+    const event = view === "snoozed" ? Prisma.sql`SELECT ${utcTimestamp(now)}` : view === "due" ? Prisma.sql`
         SELECT MIN(t."dueAt") FROM "ContactTask" t
         WHERE t."locationId" = c."locationId" AND t."contactId" = c."contactId"
           AND (t."conversationId" IS NULL OR t."conversationId" = c.id)
@@ -55,6 +55,10 @@ export function attentionQuery(
             FROM "Conversation" c
             JOIN "Contact" k ON k.id = c."contactId" AND k."locationId" = c."locationId"
             WHERE c."locationId" = ${locationId} AND c."deletedAt" IS NULL AND c."archivedAt" IS NULL
+            ${view === "snoozed"
+                ? snoozed.length ? Prisma.sql`AND c.id IN (${Prisma.join(snoozed)})` : Prisma.sql`AND FALSE`
+                : snoozed.length && (view === "reply" || view === "due")
+                    ? Prisma.sql`AND c.id NOT IN (${Prisma.join(snoozed)})` : Prisma.empty}
             ${assignedUserId === undefined ? Prisma.empty : Prisma.sql`AND k."assignedUserId" = ${assignedUserId}`}
         )
         ${result}

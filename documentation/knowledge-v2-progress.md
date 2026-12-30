@@ -540,3 +540,7 @@ The clean canonical checkout matched the remote tip. Both standalone checks and 
 | 2026-12-12 | Codex gpt-6.2-sol medium | Claude Sonnet 5.5 medium | Codex usage limit at the start of slice 1.5b (resets 20:00). |
 | 2026-12-13 | Codex gpt-6.2-sol medium | Claude Sonnet 5.5 medium | Codex usage limit at the start of slice 1.12 (r2 did no work; resets 12:27). Same tier, other provider (task kv2-p1-1.12-r3). |
 | 2026-12-13 | Codex gpt-6.2-sol medium | Claude Sonnet 5.5 medium | Codex usage limit (resets 17:32) during batch B after its 3 commits (9cd872cc, a742d61d, 8c7436c0) and the prod migration rehearsal, before the build and push. Sonnet finishes in the same worktree (task kv2-p2-B-r2). |
+
+### 2026-12-31 · Conversations review
+
+Staff can open the same approved Knowledge search from Next steps in both editions. The lookup retains its account, workspace and reference checks. Expanding the summary reads only visible chat messages. Search results stay separate from the reply and the model. Estio can also open the relevant viewing or requirements panel. The shortcut makes no changes.

@@ -7,17 +7,28 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { taskProposal } from "./inbound-next-step";
+import { useCrmRealm } from "../../_components/crm-realm";
+import { StaffKnowledgeLookup } from "./staff-knowledge-lookup";
+import type { Conversation, Message } from "@/lib/ghl/conversations";
+import { conversationBrief, taskProposal } from "./inbound-next-step";
 
 type Props = {
     conversationId: string;
     contactId: string;
     body: string;
+    conversation?: Conversation;
+    messages?: readonly Message[];
+    accountId?: string;
+    onReviewProposal?: (kind: "viewing" | "requirements") => void;
     useDraft?: (text: string) => void;
     requestDraft?: () => Promise<string | null>;
 };
 
-export function InboundNextSteps({ conversationId, contactId, body, requestDraft, useDraft: insertReply }: Props) {
+export function InboundNextSteps({ conversationId, contactId, body, conversation, messages, accountId, onReviewProposal, requestDraft, useDraft: insertReply }: Props) {
+    const realm = useCrmRealm();
+    const [expanded, setExpanded] = useState(false);
+    const brief = conversation && messages && conversation.id === conversationId && conversation.contactId === contactId
+        ? conversationBrief(conversation, messages, realm) : null;
     const trigger = useRef<HTMLElement | null>(null);
     const [mode, setMode] = useState<"reply" | "task" | null>(null);
     const [title, setTitle] = useState("");
@@ -27,6 +38,8 @@ export function InboundNextSteps({ conversationId, contactId, body, requestDraft
     const [error, setError] = useState("");
     const [done, setDone] = useState(false);
     const task = mode === "task";
+
+    if ((conversation || messages) && (!brief || brief.request !== body.trim())) return null;
 
     async function draft() {
         if (!requestDraft || busy) return;
@@ -46,7 +59,7 @@ export function InboundNextSteps({ conversationId, contactId, body, requestDraft
     }
 
     async function confirm() {
-        if (busy || !text.trim()) return;
+        if (busy || !(task ? title : text).trim()) return;
         setBusy(true);
         setError("");
         try {
@@ -71,6 +84,8 @@ export function InboundNextSteps({ conversationId, contactId, body, requestDraft
 
     return (
         <div className="flex flex-wrap items-center gap-1 px-2 text-xs">
+            {brief && <Button type="button" variant="ghost" size="sm" aria-expanded={expanded}
+                onClick={() => setExpanded(value => !value)}>{expanded ? "Hide next steps" : "Next steps"}</Button>}
             {requestDraft && <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={event => { trigger.current = event.currentTarget; void draft(); }}>Draft a reply</Button>}
             {done ? <span role="status" tabIndex={-1} ref={node => { if (node && !trigger.current?.isConnected) trigger.current = node; }}>Task created</span> : <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={event => {
                 trigger.current = event.currentTarget;
@@ -81,6 +96,25 @@ export function InboundNextSteps({ conversationId, contactId, body, requestDraft
                 setError("");
                 setMode("task");
             }}>Create task</Button>}
+            {expanded && brief && <section aria-label="Next steps" className="min-w-0 basis-full space-y-2 rounded-lg border p-3 text-sm [overflow-wrap:anywhere]">
+                <p className="line-clamp-3"><strong>Latest request</strong> · {brief.request}</p>
+                <p><strong>Prior agreements</strong> · {brief.earlier
+                    ? "Check this earlier message and any later changes."
+                    : "Check the visible messages for any promises or changes."}</p>
+                {brief.earlier && <blockquote className="max-h-28 overflow-y-auto whitespace-pre-wrap border-l-2 pl-2" tabIndex={0}>
+                    {brief.earlier.direction === "inbound" ? "Contact" : "Team"} · {new Date(brief.earlier.dateAdded).toLocaleString()}
+                    {"\n"}{brief.earlier.body.trim()}
+                </blockquote>}
+                <p><strong>Details to verify</strong> · {brief.missing}</p>
+                <p><strong>Next step</strong> · {brief.next}</p>
+                <div className="flex flex-wrap gap-2">
+                    {brief.proposal && onReviewProposal && <Button type="button" variant="outline" size="sm"
+                        onClick={() => { if (brief.proposal) onReviewProposal(brief.proposal); }}>
+                        {brief.proposal === "viewing" ? "Review viewings" : "Review requirements"}
+                    </Button>}
+                    {accountId && conversation?.locationId && <StaffKnowledgeLookup locationId={conversation.locationId} accountId={accountId} />}
+                </div>
+            </section>}
             <Dialog open={!!mode} onOpenChange={open => { if (!open) setMode(null); }}>
                 <DialogContent className="max-h-[85dvh] overflow-y-auto" onCloseAutoFocus={event => {
                     event.preventDefault();

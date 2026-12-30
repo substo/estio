@@ -1,7 +1,10 @@
+import { stopsOutreach } from "@/lib/conversations/reply-rules";
 import type { Conversation, Message } from "@/lib/ghl/conversations";
 
 type Thread = Pick<Conversation, "id" | "contactId" | "providerContactId" | "legacyContactId" | "status">;
 type Source = Pick<Message, "id" | "conversationId" | "contactId" | "direction" | "body" | "type" | "dateAdded">;
+
+const customerChannel = /^(TYPE_)?(SMS(_RELAY)?|WHATSAPP|EMAIL|WEBCHAT|LIVE_CHAT)$/i;
 
 export function inboundSource(thread: Thread, messages: readonly Source[]) {
     if (!thread.id || !thread.contactId || thread.status === "closed") return null;
@@ -22,11 +25,61 @@ export function inboundSource(thread: Thread, messages: readonly Source[]) {
     if (!latest?.id || tied || latest.direction !== "inbound" || latest.conversationId !== thread.id) return null;
     // Local contacts without a provider ID have an empty ID in message-loading.ts.
     if (latest.contactId && ![thread.contactId, thread.providerContactId, thread.legacyContactId].includes(latest.contactId)) return null;
-    if (!/^(TYPE_)?(SMS(_RELAY)?|WHATSAPP|EMAIL|WEBCHAT|LIVE_CHAT)$/i.test(latest.type)) return null;
+    if (!customerChannel.test(latest.type)) return null;
     return latest.body?.trim() ? latest : null;
 }
 
 export function taskProposal(body: string) {
     const text = body.trim();
     return { title: "Follow up: " + text.replace(/\s+/g, " ").slice(0, 180), description: text };
+}
+
+type VisibleMessage = Source & Partial<Pick<Message, "status" | "sendState" | "outboxState">>;
+
+function isSent(message: VisibleMessage) {
+    const states = [message.status, message.sendState, message.outboxState?.status]
+        .filter((state): state is string => Boolean(state));
+    return states.length > 0 && states.every(state => /^(sent|delivered|read|completed)$/i.test(state));
+}
+
+export function conversationBrief(thread: Thread, messages: readonly VisibleMessage[], realm: "estio" | "substo") {
+    const latest = inboundSource(thread, messages);
+    if (!latest) return null;
+    const request = latest.body.trim();
+    if (stopsOutreach(request)) return {
+        request, proposal: null, earlier: undefined,
+        missing: "Check what the contact wants to stop.",
+        next: "Review any planned contact or booking before taking action.",
+    };
+    const proposal = realm !== "estio" ? null
+        : /\b(viewing|viewings|tour|see the property|view the)\b/i.test(request) ? "viewing" as const
+        : /\b(bedrooms?|apartment|villa|property|rent|buy|house|flat)\b/i.test(request) ? "requirements" as const : null;
+    const appointment = proposal === "viewing" || /\b(call|meeting|appointment|book|schedule|available|availability)\b/i.test(request);
+    const pricing = /\b(price|cost|quote|pricing|estimate|how much)\b/i.test(request);
+    const missing = appointment
+        ? proposal ? "Check the property, preferred time and access." : "Check the date, time zone and availability."
+        : proposal ? "Check the area, budget and must-have features."
+        : pricing ? "Check the scope, quantity and current price."
+        : "Check which details still need an answer.";
+    const next = appointment ? "Verify availability before offering a time."
+        : proposal ? "Compare the request with the saved requirements."
+        : pricing ? "Verify the price before sending a quote."
+        : "Answer the request or ask a follow-up question.";
+
+    // Quote the exchange for staff review. A phrase match cannot establish an active agreement.
+    const contacts = [thread.contactId, thread.providerContactId, thread.legacyContactId];
+    const agreementLanguage = /\b(agreed|confirmed|i’ll|we’ll|i'll|we'll|i will|we will|cancelled|canceled|reschedule|instead)\b/i;
+    let earlier: VisibleMessage | undefined;
+    let time = -Infinity;
+    for (const message of messages) {
+        if (!message.id || message.id === latest.id || message.conversationId !== thread.id) continue;
+        if (message.contactId && !contacts.includes(message.contactId)) continue;
+        if (!customerChannel.test(message.type) || !agreementLanguage.test(message.body)) continue;
+        if (message.direction !== "inbound" && !(message.direction === "outbound" && isSent(message))) continue;
+        const date = Date.parse(message.dateAdded);
+        if (date < time) continue;
+        earlier = date === time ? undefined : message;
+        time = date;
+    }
+    return { request, proposal, missing, next, earlier };
 }

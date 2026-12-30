@@ -1,6 +1,6 @@
 import { useCrmRealm } from "../../_components/crm-realm";
 import dynamic from "next/dynamic";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Conversation } from "@/lib/ghl/conversations";
 import { Button } from "@/components/ui/button";
 import { Users, ListTodo, History, ArrowLeft } from "lucide-react";
@@ -35,6 +35,8 @@ const ContactViewingManager = dynamic(
 );
 
 interface CoordinatorPanelProps {
+    reviewRequest?: { id: string; kind: "viewing" | "requirements" } | null;
+    onReviewOpened?: () => void;
     locationId: string;
     accountId: string;
     conversation: Conversation;
@@ -70,6 +72,7 @@ interface DealContactOption {
 }
 
 export function CoordinatorPanel({
+    reviewRequest, onReviewOpened,
     locationId,
     accountId,
     conversation,
@@ -138,6 +141,17 @@ export function CoordinatorPanel({
         lazySidebarDataEnabled,
         onContactSaved,
     });
+    const overviewButton = useRef<HTMLButtonElement>(null);
+    const viewingButton = useRef<HTMLButtonElement>(null);
+    useEffect(() => {
+        if (!reviewRequest) return;
+        if (isEstio && reviewRequest.id === conversation.id) {
+            const viewing = reviewRequest.kind === "viewing";
+            setSidebarTab(viewing ? "viewings" : "overview");
+            (viewing ? viewingButton : overviewButton).current?.focus();
+        }
+        onReviewOpened?.();
+    }, [isEstio, reviewRequest, conversation.id, setSidebarTab, onReviewOpened]);
     const taskOpenCount = Number(initialTaskSummary?.open || 0);
     const upcomingViewingCount = Number(initialViewingSummary?.upcoming || 0);
     const sidebarContactId = contactContext?.contact?.id || conversation.contactId || '';
@@ -248,6 +262,7 @@ export function CoordinatorPanel({
                 <div className={cn("grid gap-1.5 mb-1 shrink-0", isEstio ? "grid-cols-3" : "grid-cols-2")}>
                     <Button
                         type="button"
+                        ref={overviewButton}
                         variant={sidebarTab === "overview" ? "default" : "outline"}
                         size="sm"
                         className="h-7 text-xs"
@@ -266,6 +281,7 @@ export function CoordinatorPanel({
                     </Button>
                     {isEstio ? <Button
                         type="button"
+                        ref={viewingButton}
                         variant={sidebarTab === "viewings" ? "default" : "outline"}
                         size="sm"
                         className="h-7 text-xs"

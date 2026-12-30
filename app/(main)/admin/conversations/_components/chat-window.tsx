@@ -1,3 +1,4 @@
+import { ChatOwnership } from "./chat-ownership";
 import { useCrmRealm } from "../../_components/crm-realm";
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { StudioTime } from "@/app/(main)/studio/_components/studio-time";
@@ -44,6 +45,8 @@ import {
 } from "./use-persistent-ai-suggestions-collapsed";
 
 interface ChatWindowProps {
+    accountId: string;
+    onReviewProposal?: (kind: "viewing" | "requirements") => void;
     conversation: Conversation;
     messages: Message[];
     activityLog?: ActivityLogItem[];
@@ -194,6 +197,7 @@ function getInitialSurfaceChannel(conversation: Conversation): ConversationSurfa
 }
 
 export function ChatWindow({
+    accountId, onReviewProposal,
     conversation,
     messages,
     activityLog = [],
@@ -528,6 +532,7 @@ export function ChatWindow({
                     </div>
                 </div>
                 <div className="flex items-center gap-1 sm:gap-2 shrink-0 min-w-0">
+                    <ChatOwnership key={JSON.stringify([accountId, conversation.locationId, conversation.id])} accountId={accountId} conversation={conversation} />
                     {onOpenMissionControl && (
                         <Button
                             variant="ghost"
@@ -1028,6 +1033,8 @@ export function ChatWindow({
                                 />
                                 {nextSource && nextSource.id === m.id && (
                                     <InboundNextSteps
+                                        onReviewProposal={canDeliver ? onReviewProposal : undefined}
+                                        messages={messages} conversation={conversation} accountId={accountId}
                                         key={JSON.stringify([conversation.locationId, conversation.id, conversation.contactId, m.id, activeSurfaceChannel])}
                                         conversationId={conversation.id}
                                         contactId={conversation.contactId}

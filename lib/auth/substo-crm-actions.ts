@@ -101,7 +101,7 @@ const ALLOWED: Record<string, readonly string[]> = {
     "removeConversationFromDeal",
     "fetchDealTimeline"
   ],
-  "conversations/attention-actions.ts": ["fetchConversationAttention"],
+  "conversations/attention-actions.ts": ["fetchConversationAttention", "fetchChatOwnership", "transferChatOwnership"],
   "conversations/actions.ts": [
     "fetchConversations",
     "fetchMessages",

@@ -1,3 +1,4 @@
+import { activeSnoozes, resolveSnoozes, snoozeKey } from "./attention-snooze";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
@@ -23,8 +24,8 @@ function fixture(t: TestContext) {
             ('archive','here','a',1,NULL,1), ('trash','here','a',NULL,1,1);
         INSERT INTO Message(id,conversationId,type,direction,status,createdAt) SELECT id,id,'TYPE_SMS','inbound','read',10 FROM Conversation;
     `);
-    function results(view: AttentionView, assigned: string | undefined, offset = 0) {
-        const query = attentionQuery("here", assigned, view, offset, new Date(100));
+    function results(view: AttentionView, assigned: string | undefined, offset = 0, snoozed: string[] = []) {
+        const query = attentionQuery("here", assigned, view, offset, new Date(100), 0, snoozed);
         const values = query.values.map(value => value instanceof Date ? value.getTime() : value as string | number);
         return db.prepare(sqliteText(query)).all(...values).map(row => [row.id, row.reasonAt]);
     }
@@ -105,4 +106,28 @@ test("an optional waiting reminder disappears on a reply and never hides an expl
     assert.deepEqual(results(1, due), [["chat", 40, 0]]);
     db.exec("UPDATE ContactTask SET status='completed'");
     assert.deepEqual(results(1, due), []);
+});
+
+test("personal snooze hides both queues until expiry or a new inbound with the same timestamp", t => {
+    const { db, results } = fixture(t);
+    db.exec("INSERT INTO ContactTask VALUES ('here','a','chat','open',40,NULL,NULL)");
+    const saved = { id: "chat", inbound: 1, until: 150 };
+    assert.notEqual(snoozeKey("me", "here"), snoozeKey("other", "here"));
+    assert.notEqual(snoozeKey("me", "here"), snoozeKey("me", "away"));
+    assert.deepEqual(activeSnoozes([saved, null, { ...saved, inbound: -1 }], 150), []);
+    const entries = activeSnoozes([saved], 100);
+    const read = () => resolveSnoozes(entries, new Map([["chat", Number(db.prepare(
+        "SELECT COUNT(*) AS n FROM Message WHERE conversationId='chat' AND direction='inbound'"
+    ).get()?.n)]]));
+    const ids = [...read().asleep.keys()];
+    assert.deepEqual(results("reply", "me", 0, ids), []);
+    assert.deepEqual(results("due", "me", 0, ids), []);
+    assert.deepEqual(results("snoozed", "me", 0, [...ids, "other", "away"]), [["chat", 100]]);
+    assert.deepEqual(resolveSnoozes(entries, new Map()).woke, []);
+    db.exec("INSERT INTO Message VALUES ('z','chat','TYPE_SMS','inbound','read',10,NULL)");
+    const after = read();
+    assert.deepEqual(after.woke, [saved]);
+    assert.deepEqual(results("reply", "me", 0, [...after.asleep.keys()]), [["chat", 10]]);
+    assert.deepEqual(results("due", "me", 0, [...after.asleep.keys()]), [["chat", 40]]);
+    assert.deepEqual(results("snoozed", "me", 0, [...after.asleep.keys()]), []);
 });

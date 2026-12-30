@@ -1,3 +1,4 @@
+import { readSnoozes, saveSnoozes, snoozeEvent, snoozeKey } from "@/lib/conversations/attention-snooze";
 import { useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { fetchConversationAttention } from "../attention-actions";
@@ -9,6 +10,7 @@ const views = {
     ready: { label: "AI ready", empty: "New AI suggestions appear here for your review.", reason: "Draft ready" },
     waiting: { label: "Waiting", empty: "Chats appear here when you sent the last message.", reason: "You sent" },
     due: { label: "Follow up due", empty: "Due tasks and any waiting reminders appear here.", reason: "Task due" },
+    snoozed: { label: "Snoozed", empty: "Chats you snooze on this browser appear here.", reason: "Returns" },
 };
 
 type View = AttentionView | "all";
@@ -45,7 +47,16 @@ export function useConversationAttention(
             return;
         }
         let ignore = false;
-        fetchConversationAttention({ locationId, accountId, scope, view, offset }).then(result => {
+        const storage = snoozeKey(accountId, locationId);
+        const snoozes = readSnoozes(storage);
+        fetchConversationAttention({ locationId, accountId, scope, view, offset, snoozes }).then(result => {
+            if (!ignore && result.woke?.length) {
+                const saved = readSnoozes(storage);
+                const remaining = saved.filter(s => !result.woke.some(w => w.id === s.id && w.inbound === s.inbound && w.until === s.until));
+                if (remaining.length !== saved.length) {
+                    try { saveSnoozes(storage, remaining); } catch { /* Server still ignores changed counts. */ }
+                }
+            }
             if (ignore) return;
             setPage(previous => {
                 const prior = offset && previous?.key === key ? previous.rows : [];
@@ -59,6 +70,22 @@ export function useConversationAttention(
         });
         return () => { ignore = true; };
     }, [locationId, accountId, scope, view, key, offset, revision, request]);
+
+    useEffect(() => {
+        if (!accountId || !locationId || selecting || view === "all") return;
+        const storage = snoozeKey(accountId, locationId);
+        function reset(event: Event) {
+            if (event instanceof StorageEvent && event.key && event.key !== storage) return;
+            setOffset(0);
+            setRevision(value => value + 1);
+        }
+        window.addEventListener(snoozeEvent, reset);
+        window.addEventListener("storage", reset);
+        return () => {
+            window.removeEventListener(snoozeEvent, reset);
+            window.removeEventListener("storage", reset);
+        };
+    }, [accountId, locationId, selecting, view]);
 
     // Recheck the first page when the operator returns. Leave bulk selection
     // and deeper pages stable until an explicit refresh.

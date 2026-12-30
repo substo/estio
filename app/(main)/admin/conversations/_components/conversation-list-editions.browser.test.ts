@@ -15,6 +15,7 @@ import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { CrmRealmProvider } from "../../_components/crm-realm";
 import { ConversationList } from "./conversation-list";
+import { ChatOwnership } from "./chat-ownership";
 import { InboundNextSteps } from "./inbound-next-steps";
 import { CoordinatorPanel } from "./coordinator-panel";
 
@@ -40,8 +41,12 @@ function Fixture() {
     const [selectedId, setSelectedId] = useState(null);
     const [selection, setSelection] = useState(false);
     const [selectedIds, setSelectedIds] = useState(new Set());
+    const body = params.has("brief") ? "Can we arrange a viewing?" : "Which days are free?";
     return <CrmRealmProvider value={realm}>
-        {params.has("inbound") ? <InboundNextSteps conversationId="chat" contactId="contact" body="Which days are free?"
+        {params.has("ownership") ? <ChatOwnership conversation={conversation} accountId="account"/> :
+        params.has("inbound") ? <InboundNextSteps conversationId="thread" contactId="contact" body={body}
+            accountId="account" conversation={conversation} onReviewProposal={kind => window.fixtureCalls.push(kind)}
+            messages={[{id:"request", dateAdded:new Date().toISOString(), conversationId:"thread",contactId:"contact",direction:"inbound",type:"TYPE_EMAIL",body}]}
             requestDraft={async () => { window.fixtureCalls.push("draft"); return "Wednesday"; }}
             useDraft={params.has("typed") ? undefined : text => window.fixtureCalls.push(text)}
         /> : params.has("sidebar") ? <CoordinatorPanel
@@ -74,6 +79,8 @@ createRoot(document.getElementById("root")).render(<Fixture />);
 `;
 
 const actions: Record<string, unknown> = {
+    fetchChatOwnership: {inbound: 1, owner: "me", label: "Owner", choices: []},
+    transferChatOwnership: null,
     createContactTask: { success: true },
     fetchConversationAttention: { rows: [{ conversation: {
         id: "off-page", contactId: "other", locationId: "brand", contactName: "Outside Page",
@@ -343,4 +350,32 @@ test("inbound preview protects a previously typed reply", async t => {
     await page.getByRole("button", { name: "Copy reply" }).waitFor();
     assert.equal(await page.getByRole("button", { name: "Use in composer" }).count(), 0);
     assert.deepEqual(await calls(page), ["draft"]);
+});
+
+test("owner disclosure keeps personal snooze across refresh and allows undo", async t => {
+    const { page } = await open(t, "ownership");
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    await button("Owner and snooze").focus();
+    await page.keyboard.press("Enter");
+    await button("Tomorrow").click();
+    await button("Undo snooze").waitFor();
+    await page.reload();
+    await button("Owner and snooze").click();
+    await button("Undo snooze").click();
+    await button("Tomorrow").waitFor();
+    assert.deepEqual(await calls(page), ["fetchChatOwnership"]);
+});
+
+for (const realm of ["estio", "substo"]) test(realm + " shows the right review actions without side effects", async t => {
+    const { page } = await open(t, "inbound&brief&realm=" + realm, realm === "estio" ? 1440 : 390);
+    await page.getByRole("button", { name: "Next steps" }).focus();
+    await page.keyboard.press("Enter");
+    const panel = page.getByRole("region", { name: "Next steps" });
+    await panel.getByRole("button", { name: "Knowledge" }).waitFor();
+    assert.deepEqual(await calls(page), []);
+    const review = panel.getByRole("button", { name: "Review viewings" });
+    if (realm === "estio") {
+        await review.click();
+        assert.deepEqual(await calls(page), ["viewing"]);
+    } else assert.equal(await review.count(), 0);
 });
