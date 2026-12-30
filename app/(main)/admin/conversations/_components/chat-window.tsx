@@ -1040,7 +1040,6 @@ export function ChatWindow({
                     if (!onRejectSuggestedResponse) return;
                     await onRejectSuggestedResponse(id, reason);
                 }}
-                allowSendNow={canDeliver}
                 surfaceTheme={surfaceTheme}
                 collapsed={suggestedResponsesCollapsed}
                 onCollapsedChange={setSuggestedResponsesCollapsed}

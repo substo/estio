@@ -1,3 +1,4 @@
+import { buildVisibleMessageSourceWhere } from "@/lib/conversations/internal-message-visibility";
 import crypto from "crypto";
 import type { TextExecutionContext } from "./text-execution";
 import { Prisma } from "@prisma/client";
@@ -225,7 +226,7 @@ function parsePolicyFromRow(row: {
 
 export async function ensureDefaultSkillPolicies(locationId?: string): Promise<void> {
   const locations = await db.location.findMany({
-    where: locationId ? { id: locationId } : undefined,
+    where: { id: locationId, authRealm: "estio" },
     select: { id: true },
   });
 
@@ -268,7 +269,8 @@ async function getPolicies(locationId?: string): Promise<PolicyWithParsedConfig[
   const rows = await db.aiSkillPolicy.findMany({
     where: {
       enabled: true,
-      ...(locationId ? { locationId } : {}),
+      locationId,
+      location: { authRealm: "estio" },
     },
     select: {
       id: true,
@@ -958,12 +960,14 @@ export async function planDecisions(args?: {
   return stats;
 }
 
-async function claimNextPendingRuntimeJob(now: Date, workerId: string) {
+async function claimNextPendingRuntimeJob(now: Date, workerId: string, locationId?: string) {
   const staleLock = new Date(now.getTime() - 5 * 60 * 1000);
 
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const candidate = await db.aiRuntimeJob.findFirst({
       where: {
+        locationId,
+        location: { authRealm: "estio" },
         status: "pending",
         scheduledAt: { lte: now },
         OR: [
@@ -980,6 +984,9 @@ async function claimNextPendingRuntimeJob(now: Date, workerId: string) {
     const updated = await db.aiRuntimeJob.updateMany({
       where: {
         id: candidate.id,
+        locationId,
+        location: { authRealm: "estio" },
+        scheduledAt: { lte: now },
         status: "pending",
         OR: [
           { lockedAt: null },
@@ -995,7 +1002,7 @@ async function claimNextPendingRuntimeJob(now: Date, workerId: string) {
 
     if (updated.count > 0) {
       return db.aiRuntimeJob.findUnique({
-        where: { id: candidate.id },
+        where: { id: candidate.id, locationId, status: "processing", lockedBy: workerId, lockedAt: now },
         include: {
           decision: {
             include: {
@@ -1126,18 +1133,25 @@ async function processClaimedRuntimeJob(job: Awaited<ReturnType<typeof claimNext
       throw new Error("Runtime job has no decision payload.");
     }
 
-    const policyRow = decision.policy;
-    if (!policyRow?.enabled) {
-      await db.aiDecision.update({
-        where: { id: decision.id },
-        data: {
-          status: "skipped",
-          holdReason: "policy_disabled",
-        },
+    const runtimeJobs = { some: {
+        id: job.id, locationId: job.locationId, status: "processing",
+        lockedBy: job.lockedBy, lockedAt: job.lockedAt,
+      } };
+    const skipInvalid = async (status: string, holdReason = "runtime_context_changed") => {
+      await db.aiDecision.updateMany({
+        where: { id: decision.id, locationId: job.locationId, status, runtimeJobs },
+        data: { status: "skipped", holdReason },
       });
-      await finalizeRuntimeJobSuccess(job.id, now, null);
-      return "skipped";
-    }
+      await db.aiRuntimeJob.updateMany({
+        where: runtimeJobs.some,
+        data: { status: "completed", processedAt: now, lockedAt: null, lockedBy: null },
+      });
+      return "skipped" as const;
+    };
+    const policyRow = decision.policy;
+    if (decision.locationId !== job.locationId || decision.status !== "queued"
+      || (policyRow && policyRow.locationId !== job.locationId)) return skipInvalid("queued");
+    if (!policyRow?.enabled) return skipInvalid("queued", "policy_disabled");
 
     const policy = {
       id: policyRow.id,
@@ -1171,46 +1185,27 @@ async function processClaimedRuntimeJob(job: Awaited<ReturnType<typeof claimNext
       throw new Error(`Skill not found: ${selectedSkillId}`);
     }
 
-    let conversation = decision.conversation;
-    if (!conversation && decision.contactId) {
-      conversation = await db.conversation.findFirst({
-        where: {
-          locationId: decision.locationId,
-          contactId: decision.contactId,
-          deletedAt: null,
-          archivedAt: null,
-        },
-        select: {
-          id: true,
-          contactId: true,
-        },
-        orderBy: { lastMessageAt: "desc" },
-      });
+    const conversation = decision.conversation;
+    if (!conversation || conversation.contactId !== decision.contactId) {
+      return skipInvalid("queued");
     }
 
-    if (!conversation?.id) {
-      await db.aiDecision.update({
-        where: { id: decision.id },
-        data: {
-          status: "failed",
-          rejectedReason: "conversation_missing",
-        },
-      });
-      throw new Error("No active conversation available for runtime decision.");
-    }
-
+    const visible = {
+      status: { notIn: ["failed", "draft"] },
+      ...buildVisibleMessageSourceWhere(),
+    };
     const messages = await db.message.findMany({
-      where: { conversationId: conversation.id },
-      orderBy: { createdAt: "asc" },
+      where: { conversationId: conversation.id, ...visible },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: 40,
       select: {
         direction: true,
         body: true,
       },
     });
-    const conversationHistory = messages
+    const conversationHistory = messages.reverse()
+      .filter(message => message.body?.trim())
       .map((message) => `${message.direction === "inbound" ? "User" : "Agent"}: ${String(message.body || "").trim()}`)
-      .filter((line) => line.trim().length > 0)
       .join("\n");
     const scheduledMessageContext = await getScheduledMessageAiContext({
       locationId: decision.locationId,
@@ -1233,14 +1228,29 @@ async function processClaimedRuntimeJob(job: Awaited<ReturnType<typeof claimNext
         scheduledMessageContext ? `Scheduled future outbound messages:\n${scheduledMessageContext}` : null,
       ].filter(Boolean).join("\n\n"),
       locationKnowledge,
+      extraInstruction: typeof payload.extraInstruction === "string" ? payload.extraInstruction.trim() : undefined,
     });
 
-    await db.aiDecision.update({
-      where: { id: decision.id },
-      data: {
-        status: "running",
+    // Check the lease, tenant and visible timeline together at dispatch and publication.
+    const authority = {
+      id: decision.id,
+      locationId: job.locationId,
+      location: { authRealm: "estio" },
+      policy: { id: policy.id, locationId: job.locationId, enabled: true, skillId: selectedSkillId },
+      contact: { id: conversation.contactId, locationId: job.locationId },
+      ...(decision.dealId ? { deal: { locationId: job.locationId } } : {}),
+      runtimeJobs,
+      conversation: {
+        id: conversation.id, locationId: job.locationId, contactId: conversation.contactId,
+        deletedAt: null, archivedAt: null,
+        messages: { none: { ...visible, createdAt: { gt: decision.dueAt } } },
       },
+    } satisfies Prisma.AiDecisionWhereInput;
+    const started = await db.aiDecision.updateMany({
+      where: { ...authority, status: "queued" },
+      data: { status: "running" },
     });
+    if (!started.count) return skipInvalid("queued");
 
     generationDispatched = true;
     const orchestration = await orchestrate({
@@ -1286,6 +1296,10 @@ async function processClaimedRuntimeJob(job: Awaited<ReturnType<typeof claimNext
       await finalizeRuntimeJobSuccess(job.id, now, orchestration.traceId || null);
       return "skipped";
     }
+
+    if (!await db.aiDecision.findFirst({
+      where: { ...authority, status: "running" }, select: { id: true },
+    })) return skipInvalid("running");
 
     const suggestionIdempotency = sha256(`${job.idempotencyKey}|suggested_response`);
     try {
@@ -1353,6 +1367,7 @@ async function processClaimedRuntimeJob(job: Awaited<ReturnType<typeof claimNext
 }
 
 export async function processRuntimeJobs(args?: {
+  locationId?: string;
   now?: Date;
   workerId?: string;
   batchSize?: number;
@@ -1371,7 +1386,7 @@ export async function processRuntimeJobs(args?: {
   };
 
   for (let i = 0; i < batchSize; i += 1) {
-    const job = await claimNextPendingRuntimeJob(now, workerId);
+    const job = await claimNextPendingRuntimeJob(now, workerId, args?.locationId);
     if (!job) break;
     stats.claimed += 1;
 
@@ -1424,6 +1439,7 @@ export async function runAiRuntimeCron(args?: {
   }
 
   const worker = await processRuntimeJobs({
+    locationId: args?.locationId,
     now,
     workerId: args?.workerId,
     batchSize: args?.batchSize,
@@ -1661,7 +1677,7 @@ export async function runAiSkillDecision(args: {
     getPolicies(locationId),
     db.location.findUnique({ where: { id: locationId }, select: { timeZone: true } }),
     db.conversation.findUnique({
-      where: { id: conversationId },
+      where: { id: conversationId, locationId, contactId, deletedAt: null, archivedAt: null },
       select: {
         id: true,
         lastMessageType: true,
@@ -1748,6 +1764,8 @@ export async function runAiSkillDecision(args: {
   const claimed = await db.aiRuntimeJob.updateMany({
     where: {
       id: queued.jobId,
+      locationId,
+      location: { authRealm: "estio" },
       status: "pending",
     },
     data: {
@@ -1759,7 +1777,7 @@ export async function runAiSkillDecision(args: {
 
   if (claimed.count > 0) {
     const claimedJob = await db.aiRuntimeJob.findUnique({
-      where: { id: queued.jobId },
+      where: { id: queued.jobId, locationId, status: "processing", lockedBy: workerId, lockedAt: immediateNow },
       include: {
         decision: {
           include: {

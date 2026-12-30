@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { ChevronDown, Loader2, Send, Check, X } from "lucide-react";
+import { ChevronDown, Loader2, Check, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { getConversationSurfaceTheme, type ConversationSurfaceTheme } from "./message-bubble-theme";
 
@@ -38,37 +38,14 @@ interface SuggestedResponseQueueProps {
     onAccept: (id: string, mode: "insertOnly" | "sendNow") => Promise<void> | void;
     onReject: (id: string, reason?: string | null) => Promise<void> | void;
     className?: string;
-    allowSendNow?: boolean;
     surfaceTheme?: ConversationSurfaceTheme;
     collapsed?: boolean;
     onCollapsedChange?: (collapsed: boolean) => void;
 }
 
 function formatSourceLabel(source: string): string {
-    const normalized = String(source || "").trim();
-    if (!normalized) return "AI";
-
-    if (normalized.startsWith("automation:")) {
-        const key = normalized.slice("automation:".length).replace(/_/g, " ");
-        return `Automation · ${key}`;
-    }
-
-    if (normalized.startsWith("semi_auto:")) {
-        const key = normalized.slice("semi_auto:".length).replace(/_/g, " ");
-        return `Semi Auto · ${key}`;
-    }
-
-    if (normalized.startsWith("manual:")) {
-        const key = normalized.slice("manual:".length).replace(/_/g, " ");
-        return `Manual · ${key}`;
-    }
-
-    if (normalized.startsWith("mission:")) {
-        const key = normalized.slice("mission:".length).replace(/_/g, " ");
-        return `Coordinator · ${key}`;
-    }
-
-    return normalized.replace(/_/g, " ");
+    const skill = source?.split("skill:")[1]?.replace(/[_-]/g, " ");
+    return skill ? "Suggested reply · " + skill : "Suggested reply";
 }
 
 function formatCreatedLabel(createdAt: string): string {
@@ -86,7 +63,6 @@ export function SuggestedResponseQueue({
     onAccept,
     onReject,
     className,
-    allowSendNow = true,
     surfaceTheme,
     collapsed = false,
     onCollapsedChange,
@@ -145,24 +121,6 @@ export function SuggestedResponseQueue({
                         <div className="text-xs text-form-muted truncate">{formatSourceLabel(item.source)}</div>
                         <div className="text-xs text-form-muted shrink-0">{formatCreatedLabel(item.createdAt)}</div>
                     </div>
-                    <div className="text-xs text-form-muted flex flex-wrap gap-2">
-                        {(item.decision?.selectedSkillId || item.metadata?.skillId) && (
-                            <span>Skill: {item.decision?.selectedSkillId || item.metadata?.skillId}</span>
-                        )}
-                        {(item.decision?.selectedObjective || item.metadata?.objective) && (
-                            <span>Objective: {item.decision?.selectedObjective || item.metadata?.objective}</span>
-                        )}
-                        {(item.decision?.selectedScore != null || item.metadata?.scoreBreakdown) && (
-                            <span>
-                                Score: {item.decision?.selectedScore != null
-                                    ? Number(item.decision?.selectedScore).toFixed(2)
-                                    : "-"}
-                            </span>
-                        )}
-                        {item.traceId && (
-                            <span className="font-mono">Trace: {item.traceId.slice(0, 10)}...</span>
-                        )}
-                    </div>
                     <p className="text-xs text-form-ink whitespace-pre-wrap break-words">{item.body}</p>
                     <div className="flex items-center justify-end gap-1.5">
                         <Button
@@ -171,18 +129,10 @@ export function SuggestedResponseQueue({
                             size="sm"
                             className="h-7 px-2 text-xs text-form-body hover:text-form-danger hover:bg-form-removed-bg"
                             disabled={busyId === item.id}
-                            onClick={() =>
-                                run(item.id, async () => {
-                                    const reason = typeof window === "undefined"
-                                        ? "Not a fit"
-                                        : window.prompt("Reason for rejecting this suggestion", "Not a fit");
-                                    if (reason === null) return;
-                                    await onReject(item.id, reason);
-                                })
-                            }
+                            onClick={() => run(item.id, () => onReject(item.id, "Dismissed during review"))}
                         >
                             {busyId === item.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <X className="h-3.5 w-3.5" />}
-                            Reject
+                            Dismiss
                         </Button>
                         <Button
                             type="button"
@@ -193,20 +143,8 @@ export function SuggestedResponseQueue({
                             onClick={() => run(item.id, () => onAccept(item.id, "insertOnly"))}
                         >
                             {busyId === item.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
-                            Accept
+                            Use and edit
                         </Button>
-                        {allowSendNow && (
-                            <Button
-                                type="button"
-                                size="sm"
-                                className={cn("h-7 px-2 text-xs", resolvedSurfaceTheme.suggestedQueuePrimaryButtonClassName)}
-                                disabled={busyId === item.id}
-                                onClick={() => run(item.id, () => onAccept(item.id, "sendNow"))}
-                            >
-                                {busyId === item.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
-                                Accept + Send
-                            </Button>
-                        )}
                     </div>
                 </div>
             ))}

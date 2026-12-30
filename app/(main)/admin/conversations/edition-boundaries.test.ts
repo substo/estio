@@ -257,3 +257,44 @@ test("Substo note editing does not fall back to a foreign contact or a property 
     assert.equal((await api.improveInternalNoteText(input)).improvedText, "Confirm the brief.");
     assert.equal(calls, 1);
 });
+
+test("suggestions require a fresh pending thread and never dispatch a message", async () => {
+    const row = {
+        id: "s", body: "A possible answer", status: "pending", createdAt: new Date(200), updatedAt: new Date(200),
+        conversation: { id: "chat", contactId: "person", lastMessageAt: new Date(100), archivedAt: null, deletedAt: null },
+        contactId: "person",
+    };
+    let claims = 0;
+    let sends = 0;
+    const api = actions(moduleFile, ["acceptSuggestedResponse", "rejectSuggestedResponse", "isCurrentSuggestion", "suggestionVisibility"], {
+        ...ports, getRequestAuthRealm: async () => "estio",
+        sendReply: async () => { sends++; },
+        invalidateConversationReadCaches() {}, emitConversationRealtimeEvent() {},
+        db: { aiSuggestedResponse: {
+            findFirst: async () => row,
+            updateMany: async ({ where }: any) => {
+                assert.equal(where.status, "pending");
+                assert.equal(where.updatedAt, row.updatedAt);
+                assert.equal(where.conversation.is.lastMessageAt.lte, row.createdAt);
+                assert.equal(where.conversation.is.contact.is.assignedUserId, "member");
+                return { count: ++claims === 1 ? 1 : 0 };
+            },
+        } },
+    });
+    const insert = () => api.acceptSuggestedResponse("s", { mode: "insertOnly" });
+    for (const status of ["sent", "accepted", "expired", "rejected", "pending"]) {
+        row.status = status;
+        assert.equal((await api.acceptSuggestedResponse("s", { mode: "sendNow" })).success, false);
+        if (status !== "pending") assert.equal((await insert()).success, false);
+    }
+    row.contactId = "other";
+    assert.equal((await insert()).success, false);
+    row.contactId = "person";
+    row.conversation.lastMessageAt = new Date(300);
+    assert.equal((await insert()).success, false);
+    assert.equal(claims, 0);
+    row.conversation.lastMessageAt = new Date(100);
+    assert.equal((await insert()).body, row.body);
+    assert.equal((await insert()).success, false);
+    assert.equal(sends, 0);
+});

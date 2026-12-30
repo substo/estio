@@ -157,22 +157,10 @@ export function useSuggestedResponseQueue({
                 description: String(result?.error || "Could not accept suggested response."),
                 variant: "destructive",
             });
-            return;
-        }
-
-        if (mode === "insertOnly") {
-            insertIntoComposer(String(result.body || ""), result.id);
-            toast({
-                title: "Added to Composer",
-                description: "Suggested response inserted for review.",
-            });
         } else {
-            toast({
-                title: "Message Sent",
-                description: "Suggested response was accepted and sent.",
-            });
+            insertIntoComposer(String(result.body || ""), result.id);
+            toast({ title: "Added to composer", description: "Review the reply before sharing it." });
         }
-
         await refreshSuggestedResponseQueue({ trigger: "accept" });
     }, [insertIntoComposer, refreshSuggestedResponseQueue]);
 

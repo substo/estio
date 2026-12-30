@@ -15004,11 +15004,15 @@ type ListSuggestedResponsesInput = {
     limit?: number;
 };
 
-function getComposerChannelFromMessageType(lastMessageType?: string | null): 'SMS' | 'Email' | 'WhatsApp' {
-    const normalized = String(lastMessageType || "").toUpperCase();
-    if (normalized.includes("EMAIL")) return "Email";
-    if (normalized.includes("WHATSAPP")) return "WhatsApp";
-    return "SMS";
+function isCurrentSuggestion(row: {
+    contactId: string | null;
+    createdAt: Date;
+    conversation: { contactId: string; lastMessageAt: Date; deletedAt: Date | null; archivedAt: Date | null } | null;
+}) {
+    const thread = row.conversation;
+    return !!thread && !thread.deletedAt && !thread.archivedAt
+        && (!row.contactId || row.contactId === thread.contactId)
+        && thread.lastMessageAt <= row.createdAt;
 }
 
 // All current suggestion producers link the thread. Never expose an orphaned draft.
@@ -15113,6 +15117,10 @@ export async function listSuggestedResponses(input: ListSuggestedResponsesInput)
                     id: true,
                     ghlConversationId: true,
                     lastMessageType: true,
+                    contactId: true,
+                    lastMessageAt: true,
+                    deletedAt: true,
+                    archivedAt: true,
                 },
             },
             contact: {
@@ -15139,7 +15147,7 @@ export async function listSuggestedResponses(input: ListSuggestedResponsesInput)
         take: limit,
     });
 
-    return rows.map((row) => ({
+    return rows.filter(row => row.status !== "pending" || isCurrentSuggestion(row)).map((row) => ({
         id: row.id,
         body: row.body,
         source: row.source,
@@ -15185,8 +15193,8 @@ export async function acceptSuggestedResponse(
     const mode = (options?.mode === "sendNow" || options?.sendNow === true)
         ? "sendNow"
         : "insertOnly";
-    if (mode === "sendNow" && await getRequestAuthRealm() !== "estio") {
-        return { success: false as const, error: "Insert the reply into the composer and copy it to your messaging app." };
+    if (mode === "sendNow") {
+        return { success: false as const, error: "Review this suggestion in the composer before you send or copy it." };
     }
     const trimmedId = String(id || "").trim();
     if (!trimmedId) {
@@ -15205,6 +15213,10 @@ export async function acceptSuggestedResponse(
                     ghlConversationId: true,
                     contactId: true,
                     lastMessageType: true,
+                    contactId: true,
+                    lastMessageAt: true,
+                    deletedAt: true,
+                    archivedAt: true,
                 },
             },
         },
@@ -15214,53 +15226,26 @@ export async function acceptSuggestedResponse(
         return { success: false as const, error: "Suggested response not found." };
     }
 
-    if (suggestion.status === "rejected" || suggestion.status === "expired") {
-        return { success: false as const, error: `Cannot accept a ${suggestion.status} suggestion.` };
-    }
-
-    const acceptedAt = new Date();
-    if (mode === "insertOnly" && suggestion.status !== "accepted" && suggestion.status !== "sent") {
-        await db.aiSuggestedResponse.update({
-            where: { id: suggestion.id },
-            data: {
-                status: "accepted",
-                acceptedAt,
-                acceptedByUserId: actor.userId || null,
-            },
-        });
-    }
-
-    if (mode === "sendNow") {
-        if (!suggestion.conversation?.id) {
-            return { success: false as const, error: "Suggestion is not linked to an active conversation." };
-        }
-
-        const sendType = getComposerChannelFromMessageType(suggestion.conversation.lastMessageType);
-        const targetContactId = suggestion.contactId || suggestion.conversation.contactId;
-        const sendResult = await sendReply(
-            suggestion.conversation.id,
-            targetContactId,
-            suggestion.body,
-            sendType
-        );
-
-        if (!sendResult?.success) {
-            return {
-                success: false as const,
-                error: String((sendResult as any)?.error || "Failed to send accepted suggestion."),
-            };
-        }
-
-        await db.aiSuggestedResponse.update({
-            where: { id: suggestion.id },
-            data: {
-                status: "sent",
-                sentAt: new Date(),
-                acceptedAt: suggestion.acceptedAt || acceptedAt,
-                acceptedByUserId: suggestion.acceptedByUserId || actor.userId || null,
-            },
-        });
-    }
+    const expired = { success: false as const, error: "This suggestion is out of date. Review the latest message and draft again." };
+    if (suggestion.status !== "pending" || !isCurrentSuggestion(suggestion) || !suggestion.conversation) return expired;
+    // A competing accept, assignment change or new message must win over a stale browser.
+    const claimed = await db.aiSuggestedResponse.updateMany({
+        where: {
+            ...suggestionVisibility(access),
+            id: suggestion.id,
+            updatedAt: suggestion.updatedAt,
+            status: "pending",
+            conversation: { is: {
+                ...buildConversationVisibilityWhere(access, "location"),
+                id: suggestion.conversation.id,
+                contactId: suggestion.conversation.contactId,
+                deletedAt: null, archivedAt: null,
+                lastMessageAt: { lte: suggestion.createdAt },
+            } },
+        },
+        data: { status: "accepted", acceptedAt: new Date(), acceptedByUserId: actor.userId || null },
+    });
+    if (claimed.count !== 1) return expired;
 
     if (suggestion.conversation?.id) {
         invalidateConversationReadCaches(suggestion.conversation.id);
@@ -15277,7 +15262,7 @@ export async function acceptSuggestedResponse(
         mode,
         body: suggestion.body,
         id: suggestion.id,
-        status: mode === "sendNow" ? "sent" : "accepted",
+        status: "accepted" as const,
     };
 }
 
@@ -15315,8 +15300,8 @@ export async function rejectSuggestedResponse(id: string, reason?: string | null
 
     const normalizedReason = String(reason || "").trim().slice(0, 500) || "Not a fit";
 
-    await db.aiSuggestedResponse.update({
-        where: { id: suggestion.id },
+    const rejected = await db.aiSuggestedResponse.updateMany({
+        where: { ...suggestionVisibility(access), id: suggestion.id, updatedAt: suggestion.updatedAt, status: "pending" },
         data: {
             status: "rejected",
             rejectedAt: new Date(),
@@ -15324,6 +15309,8 @@ export async function rejectSuggestedResponse(id: string, reason?: string | null
             rejectedReason: normalizedReason,
         },
     });
+
+    if (!rejected.count) return { success: false as const, error: "This suggestion has already changed." };
 
     if (suggestion.conversation?.id) {
         invalidateConversationReadCaches(suggestion.conversation.id);
