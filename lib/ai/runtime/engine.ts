@@ -1,5 +1,5 @@
 import { resolveReplyGuidance } from "@/lib/conversations/reply-guidance";
-import { buildVisibleMessageSourceWhere } from "@/lib/conversations/internal-message-visibility";
+import { buildVisibleMessageSourceWhere, draftMessageWhere } from "@/lib/conversations/internal-message-visibility";
 import crypto from "crypto";
 import type { TextExecutionContext } from "./text-execution";
 import { Prisma } from "@prisma/client";
@@ -1197,7 +1197,7 @@ async function processClaimedRuntimeJob(job: Awaited<ReturnType<typeof claimNext
       ...buildVisibleMessageSourceWhere(),
     };
     const messages = await db.message.findMany({
-      where: { conversationId: conversation.id, ...visible },
+      where: { conversationId: conversation.id, ...draftMessageWhere() },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: 40,
       select: {

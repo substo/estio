@@ -1,4 +1,4 @@
-import { stopsOutreach } from "@/lib/conversations/reply-rules";
+import { changesBooking, stopsOutreach } from "@/lib/conversations/reply-rules";
 import type { Conversation, Message } from "@/lib/ghl/conversations";
 
 type Thread = Pick<Conversation, "id" | "contactId" | "providerContactId" | "legacyContactId" | "status">;
@@ -31,7 +31,8 @@ export function inboundSource(thread: Thread, messages: readonly Source[]) {
 
 export function taskProposal(body: string) {
     const text = body.trim();
-    return { title: "Follow up: " + text.replace(/\s+/g, " ").slice(0, 180), description: text };
+    const action = stopsOutreach(text) ? "Review stop request" : changesBooking(text) ? "Review change" : "Follow up";
+    return { title: (action + ": " + text.replace(/\s+/g, " ")).slice(0, 200), description: text };
 }
 
 type VisibleMessage = Source & Partial<Pick<Message, "status" | "sendState" | "outboxState">>;
@@ -56,12 +57,13 @@ export function conversationBrief(thread: Thread, messages: readonly VisibleMess
         : /\b(bedrooms?|apartment|villa|property|rent|buy|house|flat)\b/i.test(request) ? "requirements" as const : null;
     const appointment = proposal === "viewing" || /\b(call|meeting|appointment|book|schedule|available|availability)\b/i.test(request);
     const pricing = /\b(price|cost|quote|pricing|estimate|how much)\b/i.test(request);
-    const missing = appointment
+    const change = changesBooking(request);
+    const missing = change ? "Check the original arrangement and what needs to change." : appointment
         ? proposal ? "Check the property, preferred time and access." : "Check the date, time zone and availability."
         : proposal ? "Check the area, budget and must-have features."
         : pricing ? "Check the scope, quantity and current price."
         : "Check which details still need an answer.";
-    const next = appointment ? "Verify availability before offering a time."
+    const next = change ? "Verify the change before confirming anything." : appointment ? "Verify availability before offering a time."
         : proposal ? "Compare the request with the saved requirements."
         : pricing ? "Verify the price before sending a quote."
         : "Answer the request or ask a follow-up question.";

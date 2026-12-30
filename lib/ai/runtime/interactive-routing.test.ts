@@ -173,7 +173,7 @@ test('dispatch and publication require current ownership and no new visible mess
     }
     const query = JSON.parse(JSON.stringify(queries[0]));
     assert.deepEqual(query.orderBy, [{ createdAt: 'desc' }, { id: 'desc' }]);
-    assert.deepEqual(query.where, { conversationId: 'conversation', status: { notIn: ['failed', 'draft'] }, ...visibility.buildVisibleMessageSourceWhere() });
+    assert.deepEqual(query.where, { conversationId: 'conversation', ...visibility.draftMessageWhere() });
     if (calls.length) {
       assert.match(calls[0].message, /Additional instruction:\nUse plain English/);
       assert.match(calls[0].message, /Respect team style/);

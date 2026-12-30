@@ -49,7 +49,7 @@ let role="ADMIN",actor=false;
 stub("@clerk/nextjs/server",{auth:async()=>({actor})});
 stub("@/lib/auth/crm-action-guard",{assertCrmActionAllowed:async()=>{}});
 stub("@/lib/auth/active-location",{resolveActiveLocation:async()=>({user:{id:"operator"},role,location:{id:"brand",authRealm:"substo"}})});
-stub("next/cache",{revalidatePath:()=>{}});
+stub("next/cache",{revalidatePath:()=>{},unstable_cache:fn=>fn});
 stub("@/app/(main)/settings/_components/context",{requireSettingsContext:async()=>({app:"substo",access:{role,locationId:"brand"}})});
 stub("@/lib/contacts/active-location-access",{getActiveContactsAccess:async()=>({internalUserId:"operator",locationId:"brand",role}),buildContactManageWhere:()=>({locationId:"brand",assignedUserId:"operator"})});
 const actions=require("@/app/(main)/settings/conversations/actions");

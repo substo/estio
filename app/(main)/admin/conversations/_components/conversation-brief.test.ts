@@ -33,3 +33,11 @@ test("a stop request takes priority over arranging a viewing", () => {
     assert.equal(brief?.proposal, null);
     assert.match(brief!.next, /before taking action/);
 });
+
+test("cancellation takes precedence over suggesting another booking", () => {
+    for (const realm of ["substo", "estio"] as const) {
+        const brief = conversationBrief(thread, [{ ...incoming, body: "Cancel my viewing appointment." }], realm);
+        assert.match(brief!.next, /Verify the change/);
+        assert.doesNotMatch(brief!.next, /offering a time/);
+    }
+});

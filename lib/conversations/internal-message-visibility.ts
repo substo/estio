@@ -16,3 +16,13 @@ export function buildVisibleMessageSourceWhere() {
         ],
     };
 }
+
+// A staff note or an undelivered message is not customer correspondence.
+export function draftMessageWhere() {
+    return {
+        ...buildVisibleMessageSourceWhere(),
+        direction: { in: ["inbound", "outbound"] },
+        status: { notIn: ["failed", "draft", "undelivered", "scheduled", "queued", "pending", "sending", "error", "cancelled", "canceled"] },
+        type: { notIn: ["NOTE", "TYPE_NOTE", "TYPE_ACTIVITY", "TYPE_CALL"] },
+    };
+}

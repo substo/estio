@@ -3,7 +3,7 @@
 import { useEffect, useId, useState } from "react";
 import { formButtonClass } from "@/components/form/button";
 import { chooseReplySkill, defaultReplyRules, replySkills, type ReplyRealm, type ReplyRules } from "@/lib/conversations/reply-rules";
-import { getReplyPreviewMessage, listReplyPreviewConversations } from "./actions";
+import { testReplySample, getReplyPreviewMessage, listReplyPreviewConversations } from "./actions";
 
 const sampleMessages = {
     estio: "Hi, can I book a viewing for Friday?",
@@ -75,7 +75,7 @@ export function ReplyRulePreview({ realm, locationId, rules, blockedSkills }: Pr
             Preview reply rules
         </summary>
         <div className="grid min-w-0 gap-2 pb-3">
-            <p id={`${id}-help`} className="fm-meta">Check which skill matches English phrases. The preview uses your unsaved rules and shows a fixed example. It runs without a model.</p>
+            <p id={`${id}-help`} className="fm-meta">Check which skill matches English phrases. This check uses your unsaved rules and a fixed example. It runs without a model.</p>
             {!useConversation && <>
                 <label className="fm-h4" htmlFor={`${id}-sample`}>Sample customer message</label>
                 <textarea id={`${id}-sample`} className="fm-field border border-[var(--form-line)]" rows={2} maxLength={2000}
@@ -118,6 +118,33 @@ export function ReplyRulePreview({ realm, locationId, rules, blockedSkills }: Pr
                 {style && <div><dt className="fm-h4">Writing style</dt><dd className="whitespace-pre-wrap">{style}</dd></div>}
                 {instructions && <div><dt className="fm-h4">Extra instructions</dt><dd className="whitespace-pre-wrap">{instructions}</dd></div>}
             </dl>}
+            {!useConversation && matched && <SampleReply key={JSON.stringify([locationId, rules, sample])}
+                sample={sample} locationId={locationId} rules={rules} />}
         </div>
     </details>;
+}
+
+function SampleReply({ locationId, rules, sample }: { locationId: string; rules: ReplyRules; sample: string }) {
+    const [busy, setBusy] = useState(false);
+    const [result, setResult] = useState<Awaited<ReturnType<typeof testReplySample>>>();
+    const help = useId();
+    async function run() {
+        if (busy) return;
+        setBusy(true);
+        setResult(undefined);
+        try { setResult(await testReplySample(locationId, rules, sample)); }
+        catch { setResult({ success: false, error: "Could not confirm the test. Check usage before retrying." }); }
+        finally { setBusy(false); }
+    }
+    return <div className="space-y-2 border-t pt-3">
+        <p id={help} className="fm-meta">Use fictional text only. This sends your sample and unsaved guidance to your configured AI. Usage charges may apply. It never contacts a customer.</p>
+        <button type="button" className={secondaryButton} aria-describedby={help} onClick={run} disabled={busy}>
+            {busy ? "Generating example…" : "Test with AI"}
+        </button>
+        {result?.success && <div role="status" className="space-y-1">
+            <p className="fm-h4">Test reply · {result.model}</p>
+            <p className="whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{result.text}</p>
+        </div>}
+        {result?.success === false && <p role="alert">{result.error}</p>}
+    </div>;
 }

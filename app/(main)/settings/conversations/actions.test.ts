@@ -9,7 +9,7 @@ import { visibleSettingsSections } from "../_components/sections";
 test("Conversations settings and their actions are available to admins in both apps", () => {
     assert.equal(isSubstoSettingsPage("/settings/conversations"), true);
     for (const action of ["saveReplyRules", "listReplyRuleHistory", "previewReplyRuleVersion", "restoreReplyRuleVersion",
-        "listReplyPreviewConversations", "getReplyPreviewMessage", "listReplyProposals", "reviewReplyProposal"]) {
+        "listReplyPreviewConversations", "getReplyPreviewMessage", "listReplyProposals", "reviewReplyProposal", "testReplySample"]) {
         assert.equal(isSubstoCrmAction("settings/conversations/actions.ts", action), true, action);
     }
     assert.equal(isSubstoCrmAction("settings/conversations/actions.ts", "runAiRuntimeNowAction"), false);
@@ -79,7 +79,7 @@ test("workspace admins can preview and restore rules without overwriting a newer
                 checkConversationWhere(where.conversation.is);
                 assert.equal(where.direction, "inbound");
                 assert.deepEqual(where.body, { not: null, notIn: [""] });
-                assert.deepEqual(where.status.notIn, ["failed", "draft", "undelivered", "scheduled"]);
+                assert.ok(where.status.notIn.includes("scheduled") && where.status.notIn.includes("queued"));
                 assert.ok(where.type.notIn.includes("NOTE"));
                 assert.deepEqual(where.OR, [{ source: null }, { source: { notIn: ["ai_property_evidence"] } }]);
                 assert.deepEqual(orderBy, [{ createdAt: "desc" }, { id: "desc" }]);
@@ -110,10 +110,45 @@ test("workspace admins can preview and restore rules without overwriting a newer
         },
         getDocument: async ({ scopeId, domain }: any) => stored?.scopeId === scopeId && stored?.domain === domain ? stored : null,
     } });
-    const { saveReplyRules, listReplyRuleHistory, previewReplyRuleVersion, restoreReplyRuleVersion,
+    let runs = 0;
+    let reports = 0;
+    let withdraw = false;
+    stub("@/lib/ai/llm", { routeUsageMetadata: () => ({}), callLLMWithMetadata: async (_: unknown, system: string, input: string, options: any) => {
+        runs++;
+        assert.match(system, /Ask about time zones/);
+        assert.match(system, /Warm/);
+        assert.deepEqual(JSON.parse(input), { sample: "Can we schedule a call?" });
+        assert.equal(options.operation, "crm_text");
+        assert.equal(options.locationId, "team");
+        assert.equal(options.executionMode, "interactive");
+        assert.equal(options.store, false);
+        if (withdraw) active.role = "MEMBER";
+        return { text: "Which time zone?", model: "fixture", usage: { promptTokens: 10, completionTokens: 4 } };
+    } });
+    stub("@/lib/ai/usage-metering", { securelyRecordAiUsage: async (record: any) => {
+        reports++;
+        assert.equal(record.userId, "local");
+        assert.equal(record.action, "reply_skill_sample");
+        assert.equal(record.metadata.skillId, "appointment");
+        assert.doesNotMatch(JSON.stringify(record), /schedule a call|time zones/);
+    } });
+    const { testReplySample, saveReplyRules, listReplyRuleHistory, previewReplyRuleVersion, restoreReplyRuleVersion,
         listReplyPreviewConversations, getReplyPreviewMessage } = require("./actions") as typeof import("./actions");
     const { readReplyRules } = require("@/lib/conversations/reply-guidance");
     const rules = { ...defaultReplyRules, style: "Warm", instructions: { appointment: "Ask about time zones" } };
+    const sample = "Can we schedule a call?";
+    assert.equal((await testReplySample("other", rules, sample)).success, false);
+    assert.equal((await testReplySample("team", rules, "Please stop contacting me. " + sample)).success, false);
+    assert.equal((await testReplySample("team", { ...rules, disabledSkills: ["appointment"] }, sample)).success, false);
+    assert.equal(runs, 0);
+    assert.deepEqual(await testReplySample("team", rules, sample), { success: true, text: "Which time zone?", model: "fixture" });
+    withdraw = true;
+    assert.equal((await testReplySample("team", rules, sample)).success, false);
+    assert.equal(runs, 2);
+    assert.equal(reports, 2);
+    assert.equal(conversationReads, 0);
+    assert.equal(version, 0);
+    active.role = "ADMIN";
     assert.deepEqual(await saveReplyRules("team", 0, rules), { success: true, version: 1 });
     assert.equal((await readReplyRules("team")).payload.style, "Warm");
     assert.equal((await readReplyRules("other")).payload.style, "");

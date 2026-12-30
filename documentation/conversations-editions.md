@@ -36,7 +36,7 @@ Use **Draft a reply** under the latest incoming text message to review an altern
 
 **Owner and snooze** shows the current owner. An administrator can transfer all chats for that contact to another current member. A changed owner stops the transfer. Each user can snooze up to 100 chats per workspace on this browser until 9 am tomorrow or in a week. Needs reply and Follow up due hide these chats. All still shows them. Undo a snooze in the same dialog. The next attention refresh wakes chats when the incoming message count changes.
 
-**Next steps** quotes the latest request and flags earlier statements to check. It cannot confirm an agreement. Staff can check approved Knowledge and its references without adding them to a customer draft. Estio links to viewing and requirements review. Substo keeps the review focused on the business request. Opening the panel makes no CRM changes.
+**Next steps** quotes the latest request and flags earlier statements to check. It cannot confirm an agreement. Staff can check approved Knowledge and its references without adding them to a customer draft. Estio links to viewing and requirements review. Substo keeps the review focused on the business request. Opening the panel makes no CRM changes. Cancellations prompt review of the original arrangement. Contact stop requests take priority over new bookings.
 
 ## How teams guide AI replies
 
@@ -49,7 +49,9 @@ Administrators open **Conversation settings** from the inbox. Set a writing styl
 
 ### Rehearsal and changes
 
-Admins can also select one of up to 25 recent chats. Only the matching skill ID comes back from the text check. The browser applies unsaved toggles and shows the example and guidance. Review the most recent 20 saved configurations or the defaults before restoring one. Restoring writes a new version. A concurrent edit stops the restore.
+**Test with AI** is optional for fictional samples that match an enabled skill. The configured CRM route receives the sample and unsaved guidance. Standard usage charges can apply. The test records usage without saving a draft, opening a customer thread or contacting anyone. An edit clears the result. Losing admin access during generation prevents display.
+
+Admins can also select one of up to 25 recent chats. Only the matching skill ID comes back from the text check. This mode never calls a model. The browser applies unsaved toggles and shows the example and guidance. Review the most recent 20 saved configurations or the defaults before restoring one. Restoring writes a new version. A concurrent edit stops the restore.
 
 Estio checks team guidance when preparing a background suggestion. Disabled skills, stop requests and cancellation language pause those drafts. An inbox reminder never enables sending. Substo does not run the Estio scheduler.
 
@@ -93,6 +95,8 @@ The [DearBuild](https://estio.co/dearbuild) project is `estio-pilot`. Open the C
 | Substo | Ownership, snooze and staff review | `direct-rule-0007e446-6a88-410c-b3f7-bbab07c47caa` v2 | `direct-original-0007e446-6a88-410c-b3f7-bbab07c47caa` v1 |
 | Substo | Skill preview and version history | `direct-rule-1a38e6e3-0a3c-42e7-94d3-b26039542f89` v2 | `direct-original-1a38e6e3-0a3c-42e7-94d3-b26039542f89` v1 |
 | Substo | Contact preferences and team approval | `direct-rule-3ee6a036-21ea-4da3-9dc7-c7336b43170b` v2 | `direct-original-3ee6a036-21ea-4da3-9dc7-c7336b43170b` v1 |
+| Estio | AI rehearsal and cancellations | `direct-rule-6bc4225e-c96b-477e-a25b-e399169fa6ad` v2 | `direct-original-6bc4225e-c96b-477e-a25b-e399169fa6ad` v1 |
+| Substo | AI rehearsal and cancellations | `direct-rule-9a95c0d3-3dfd-4cc8-b26a-f8d01f012e68` v2 | `direct-original-9a95c0d3-3dfd-4cc8-b26a-f8d01f012e68` v1 |
 
 The AI briefing may omit records when space runs out. Use Decisions and feedback to see the full history for each edition.
 

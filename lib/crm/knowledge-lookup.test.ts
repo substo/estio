@@ -173,6 +173,7 @@ test("customer drafts still consume existing CRM learning and exclude the staff 
       throw stop;
     },
     resolveReplyGuidance: async () => ({ version: 1, teamGuidance: "Team reply guidance" }),
+    draftMessageWhere: () => ({}),
     buildVisibleMessageSourceWhere: () => ({}),
     parsePolicyFromRow: () => ({ stylePolicy: {}, researchPolicy: {}, skillId: "fixture" }),
     SkillLoader: { loadSkill: () => ({}) },

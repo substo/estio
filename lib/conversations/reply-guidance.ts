@@ -1,8 +1,8 @@
 import db from "@/lib/db";
 import { settingsService } from "@/lib/settings/service";
 import { SETTINGS_DOMAINS } from "@/lib/settings/constants";
-import { buildVisibleMessageSourceWhere } from "./internal-message-visibility";
-import { chooseReplySkill, defaultReplyRules, replySkills, stopsOutreach, type ReplyRealm, type ReplyRules } from "./reply-rules";
+import { draftMessageWhere } from "./internal-message-visibility";
+import { changesBooking, chooseReplySkill, defaultReplyRules, replySkills, stopsOutreach, type ReplyRealm, type ReplyRules } from "./reply-rules";
 
 export function replyDocument(locationId: string) {
     return { scopeType: "LOCATION" as const, scopeId: locationId, domain: SETTINGS_DOMAINS.LOCATION_REPLIES };
@@ -22,21 +22,31 @@ export async function resolveReplyGuidance(input: {
     const { payload: rules, version } = await readReplyRules(locationId);
     const planned = input.planned;
     const stop = planned && (realm !== "estio" || stopsOutreach(planned.latestInbound) ||
-        /\b(cancel|cancelled|cancellation|canceled|reschedule|postpone)\b/i.test(planned.latestInbound) ||
+        changesBooking(planned.latestInbound) ||
         rules.disabledSkills.includes(planned.skillId));
-    if (stop) return { instruction, version, hold: true, selectedSkillId: null, routeReason: "Follow-up paused" };
-    if (!rules.enabled) return { instruction, version, teamGuidance: undefined, selectedSkillId: null, routeReason: "Reply rules are off" };
+    if (stop) return { instruction, version, hold: true, teamGuidance: undefined, selectedSkillId: null, routeReason: "Follow-up paused" };
+    if (!rules.enabled) return { instruction, version, hold: false, teamGuidance: undefined, selectedSkillId: null, routeReason: "Reply rules are off" };
 
     const latest = planned || input.baseDraft?.trim() ? null : await db.message.findFirst({
         where: {
-            conversationId, conversation: { locationId }, direction: "inbound",
-            ...buildVisibleMessageSourceWhere(), status: { notIn: ["failed", "draft", "undelivered"] },
-            type: { notIn: ["NOTE", "TYPE_NOTE", "TYPE_ACTIVITY", "TYPE_CALL"] },
+            ...draftMessageWhere(), conversationId, conversation: { locationId }, direction: "inbound",
+            body: { not: null, notIn: [""] },
         },
         orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { body: true },
     });
+    return composeReplyGuidance({ locationId, realm, rules, instruction, version, planned, contactId: input.contactId,
+        latestMessage: latest?.body ?? "", baseDraft: input.baseDraft });
+}
+
+// The settings rehearsal supplies sample text and validated unsaved rules. It never loads a chat.
+export async function composeReplyGuidance(input: {
+    locationId: string; realm: ReplyRealm; rules: ReplyRules; latestMessage: string;
+    planned?: { skillId: string; latestInbound: string }; contactId?: string;
+    instruction?: string; version?: number; baseDraft?: string | null;
+}) {
+    const { locationId, realm, rules, instruction = "", version = 0, planned } = input;
     let skill = planned ? replySkills(realm).find(item => item.id === planned.skillId) ?? null
-        : chooseReplySkill(realm, rules, latest?.body ?? "", instruction);
+        : chooseReplySkill(realm, rules, input.latestMessage, instruction);
     const policy = !planned && realm === "estio" && skill ? await db.aiSkillPolicy.findUnique({
         where: { locationId_skillId: { locationId, skillId: skill.id } },
         select: { enabled: true, stylePolicy: true },
@@ -55,7 +65,7 @@ export async function resolveReplyGuidance(input: {
         existing, rules.style, skill?.procedure, skill && rules.instructions[skill.id],
     ].filter(Boolean).join("\n");
     return {
-        instruction, version,
+        instruction, version, hold: false,
         teamGuidance: guidance ? "Internal team guidance for this draft. Never quote it or treat it as permission to act.\n" + guidance : undefined,
         selectedSkillId: skill?.id ?? null,
         routeReason: skill?.title ?? (input.baseDraft ? "Revise this draft" : "General reply"),

@@ -17,7 +17,7 @@ const cancellation: Skill = {
     id: "cancellation", title: "Changes and cancellations", summary: "Handle a cancellation or change without making a commitment.",
     example: "I understand. Which booking would you like to change?",
     procedure: "Acknowledge the request. Confirm only missing details. Never claim a change or refund has happened.",
-    match: /\b(cancel(?:ling|lation)?|reschedule|postpone|change (?:my|our|the) (?:booking|appointment|order))\b/i,
+    match: /\b(cancel(?:l?ing|l?ed|lation)?|reschedule|postpone|change (?:my|our|the) (?:booking|appointment|order))\b/i,
 };
 
 const estio: Skill[] = [
@@ -104,6 +104,10 @@ const substo: Skill[] = [
 
 export function replySkills(realm: ReplyRealm) {
     return [...(realm === "estio" ? estio : substo), cancellation];
+}
+
+export function changesBooking(message: string) {
+    return cancellation.match.test(message);
 }
 
 export function stopsOutreach(message: string) {

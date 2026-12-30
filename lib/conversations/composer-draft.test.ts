@@ -48,7 +48,8 @@ test("composer authorization precedes provider work and Substo only drafts for r
             assert.equal(where.contactId, "local");
             if (!select.messages) return { id: "canonical" };
             assert.deepEqual(select.messages.where.OR[1].source.notIn, ["ai_property_evidence"]);
-            assert.deepEqual(select.messages.where.status.notIn, ["failed", "draft"]);
+            assert.ok(select.messages.where.status.notIn.includes("scheduled"));
+            assert.ok(select.messages.where.type.notIn.includes("TYPE_NOTE"));
             return { contact: { firstName: "Jo" }, replyLanguageOverride: "en", messages: [{ direction: "inbound", body: "Can I order bread?" }] };
         } },
         dealContext: { findFirst: async ({ where }: any) => {

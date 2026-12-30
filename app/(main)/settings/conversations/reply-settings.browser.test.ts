@@ -36,6 +36,7 @@ createRoot(document.getElementById("root")).render(<main className="form-scope m
 `;
 
 const actionFixture = `
+export async function testReplySample() { return { success: true, model: "fixture", text: "Which time zone?" }; }
 window.saveCalls = [];
 window.restoreCalls = [];
 const savedRules = { ...${JSON.stringify(initial)}, style: "Use the saved style.", followUpDays: 7 };
@@ -355,4 +356,19 @@ test("review protects unsaved style, then applies the explicit team rule", async
     await page.getByText("1 approved · 0 dismissed").waitFor();
     assert.equal(await style.inputValue(), "Use local times.");
     assert.equal(await approve.count(), 0);
+});
+
+test("the optional AI rehearsal only runs on a sample and expires after an edit", async t => {
+    const page = await open(t, "estio", 390);
+    await page.getByText("Preview reply rules", { exact: true }).click();
+    const run = page.getByRole("button", { name: "Test with AI" });
+    await run.waitFor();
+    assert.equal(await page.getByText("Which time zone?").count(), 0);
+    await run.click();
+    await page.getByText("Which time zone?").waitFor();
+    await page.getByLabel("Writing style").fill("Warm");
+    assert.equal(await page.getByText("Which time zone?").count(), 0);
+    await page.getByRole("button", { name: "Use a recent conversation" }).click();
+    assert.equal(await run.count(), 0);
+    assert.deepEqual(await calls(page), []);
 });

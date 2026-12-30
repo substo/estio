@@ -3,7 +3,7 @@ import { calculateRunCost } from "@/lib/ai/pricing";
 import db from "@/lib/db";
 import { getActiveContactsAccess, buildContactManageWhere } from "@/lib/contacts/active-location-access";
 import { buildDealManageWhere } from "@/lib/deals/assignment-access";
-import { buildVisibleMessageSourceWhere } from "./internal-message-visibility";
+import { draftMessageWhere } from "./internal-message-visibility";
 import { buildConversationReferenceWhere } from "./identity";
 import { callLLMWithMetadata, routeUsageMetadata } from "@/lib/ai/llm";
 import { securelyRecordConversationAiUsage } from "@/lib/ai/usage-metering";
@@ -88,11 +88,7 @@ export async function generateSubstoComposerDraft(
             contact: { select: { firstName: true, preferredLang: true } },
             messages: {
                 orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 20,
-                where: {
-                    ...buildVisibleMessageSourceWhere(),
-                    direction: { in: ["inbound", "outbound"] },
-                    status: { notIn: ["failed", "draft"] },
-                },
+                where: draftMessageWhere(),
                 select: { direction: true, body: true },
             },
         },
