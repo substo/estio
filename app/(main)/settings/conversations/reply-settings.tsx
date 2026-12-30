@@ -2,9 +2,11 @@
 
 import { useId, useRef, useState, type FormEvent } from "react";
 import { formButtonClass } from "@/components/form/button";
-import { chooseReplySkill, replySkills, type ReplyRules } from "@/lib/conversations/reply-rules";
+import { replySkills, type ReplyRules } from "@/lib/conversations/reply-rules";
 import { SettingsCard } from "../_components/settings-ui";
-import { saveReplyRules } from "./actions";
+import { restoreReplyRuleVersion, saveReplyRules } from "./actions";
+import { ReplyRuleHistory } from "./reply-rule-history";
+import { ReplyRulePreview } from "./reply-rule-preview";
 
 type ReplySettingsProps = {
     realm: "estio" | "substo";
@@ -12,11 +14,6 @@ type ReplySettingsProps = {
     initial: ReplyRules;
     version: number;
     blockedSkills?: string[];
-};
-
-const sampleMessages = {
-    estio: "Hi, can I book a viewing for Friday?",
-    substo: "Hi, can we schedule a call for Friday?",
 };
 
 const focusRing = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--form-focus)]";
@@ -33,22 +30,10 @@ function ReplySettingsForm({ realm, locationId, initial, version, blockedSkills 
     const [savedVersion, setSavedVersion] = useState(version);
     const [followUpDays, setFollowUpDays] = useState(String(initial.followUpDays));
     const [selectedId, setSelectedId] = useState(skills[0]?.id ?? "");
-    const [sample, setSample] = useState(sampleMessages[realm]);
     const [saving, setSaving] = useState(false);
     const [notice, setNotice] = useState<{ error: boolean; message: string } | null>(null);
     const inFlight = useRef(false);
     const selectedSkill = skills.find(skill => skill.id === selectedId);
-    const sampleMessage = sample.trim();
-    const candidate = sampleMessage && rules.enabled ? chooseReplySkill(realm, rules, sampleMessage) : null;
-    const blocked = candidate && blockedSkills.includes(candidate.id);
-    const matchedSkill = blocked ? null : candidate;
-    const previewInstructions = matchedSkill ? rules.instructions[matchedSkill.id]?.trim() : undefined;
-    const previewStyle = rules.enabled && sampleMessage ? rules.style.trim() : "";
-    let previewStatus = "No reply skill applies to this message.";
-    if (!rules.enabled) previewStatus = "Reply rules are off.";
-    else if (!sampleMessage) previewStatus = "Enter a sample message to see which skill applies.";
-    else if (blocked) previewStatus = "An advanced policy disables this skill.";
-    else if (matchedSkill) previewStatus = `Selected skill · ${matchedSkill.title}`;
 
     function updateRules(changes: Partial<ReplyRules>) {
         setRules(previous => ({ ...previous, ...changes }));
@@ -77,7 +62,28 @@ function ReplySettingsForm({ realm, locationId, initial, version, blockedSkills 
         }
     }
 
-    return <SettingsCard id={`${id}-reply-settings`} title="Reply settings" help="Help your team draft clear replies and agree on the next step.">
+    async function restore(historyId: string) {
+        if (inFlight.current) return "Wait for the current save to finish.";
+        inFlight.current = true;
+        setSaving(true);
+        setNotice(null);
+        try {
+            const result = await restoreReplyRuleVersion(locationId, savedVersion, historyId);
+            if (!result.success) return result.error;
+            setRules(result.rules);
+            setFollowUpDays(String(result.rules.followUpDays));
+            setSavedVersion(result.version);
+            setNotice({ error: false, message: "Reply rules restored as a new version." });
+            return null;
+        } catch {
+            return "Could not confirm the restore. Your edits are still here.";
+        } finally {
+            inFlight.current = false;
+            setSaving(false);
+        }
+    }
+
+    return <SettingsCard id={`${id}-reply-settings`} title="Reply settings" help="Guide drafts with reusable instructions. Keep customer details and message text out of these rules.">
         <form className="min-w-0 space-y-3" onSubmit={save}>
             <fieldset disabled={saving} className="min-w-0 space-y-3">
                 <legend className="sr-only">Reply rules</legend>
@@ -131,30 +137,7 @@ function ReplySettingsForm({ realm, locationId, initial, version, blockedSkills 
                         }} />
                 </div>
 
-                <div className="space-y-1 border-t border-[var(--form-line)] pt-3">
-                    <h3 className="fm-h4">When to stop</h3>
-                    <p className="fm-meta">Respect requests to stop contact. Ask for missing details. Leave sensitive decisions and commitments for your team.</p>
-                    <p className="fm-meta"><strong>Review every draft.</strong> Your team decides what to share and when.</p>
-                </div>
-
-                <details className="min-w-0 rounded-lg bg-[var(--form-surface)] px-3">
-                    <summary className={`fm-h4 cursor-pointer rounded-lg py-3 ${focusRing}`}>Preview reply rules</summary>
-                    <div className="grid min-w-0 gap-2 pb-3">
-                        <p id={`${id}-sample-help`} className="fm-meta">Use a made-up message. This check runs here without an AI request.</p>
-                        <label className="fm-h4" htmlFor={`${id}-sample`}>Sample customer message</label>
-                        <textarea id={`${id}-sample`} className="fm-field border border-[var(--form-line)]" rows={2} maxLength={2000}
-                            aria-describedby={`${id}-sample-help`} value={sample} onChange={event => setSample(event.target.value)} />
-                        <p className={matchedSkill ? "fm-h4" : "fm-meta"} role="status">{previewStatus}</p>
-                        {(matchedSkill || previewStyle) && <dl className="grid min-w-0 gap-2 text-sm [overflow-wrap:anywhere]">
-                            {matchedSkill && <>
-                                <div><dt className="fm-h4">Procedure</dt><dd className="whitespace-pre-wrap">{matchedSkill.procedure}</dd></div>
-                                <div><dt className="fm-h4">Example reply</dt><dd className="whitespace-pre-wrap">{matchedSkill.example}</dd></div>
-                            </>}
-                            {previewStyle && <div><dt className="fm-h4">Writing style</dt><dd className="whitespace-pre-wrap">{previewStyle}</dd></div>}
-                            {previewInstructions && <div><dt className="fm-h4">Extra instructions</dt><dd className="whitespace-pre-wrap">{previewInstructions}</dd></div>}
-                        </dl>}
-                    </div>
-                </details>
+                <ReplyRulePreview realm={realm} locationId={locationId} rules={rules} blockedSkills={blockedSkills} />
             </fieldset>
 
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -166,5 +149,24 @@ function ReplySettingsForm({ realm, locationId, initial, version, blockedSkills 
             {notice?.error && <p className="fm-set-status fm-set-status--error [overflow-wrap:anywhere]" role="alert">{notice.message}</p>}
             <p className={notice && !notice.error ? "fm-set-status" : "sr-only"} role="status">{notice && !notice.error ? notice.message : ""}</p>
         </form>
+        <ReplyRuleHistory realm={realm} locationId={locationId} version={savedVersion} saving={saving} restore={restore} />
+        <div className="grid gap-3 border-t border-[var(--form-line)] pt-3">
+            <div className="grid gap-1">
+                <h3 className="fm-h4">What to check</h3>
+                <p className="fm-meta">The assistant prepares drafts for review. Your team controls what to send and when. Check the recipient, the request and the facts.</p>
+                <p className="fm-meta">{realm === "estio"
+                    ? "Confirm property details, availability and viewing times with your team."
+                    : "Confirm prices, scope and delivery dates with your team."}</p>
+            </div>
+            <div className="grid gap-1">
+                <h3 className="fm-h4">When to stop</h3>
+                <p className="fm-meta">Ask for an essential detail if it is missing. Respect requests to stop contact. Leave sensitive decisions and commitments to your team.</p>
+            </div>
+            <div className="grid gap-1">
+                <h3 className="fm-h4">Approved Knowledge</h3>
+                <p className="fm-meta">Use Knowledge in the inbox to find approved guidance for this workspace. Check the source before you share a fact.</p>
+                <p className="fm-meta">Approve new Knowledge separately before your team relies on it.</p>
+            </div>
+        </div>
     </SettingsCard>;
 }

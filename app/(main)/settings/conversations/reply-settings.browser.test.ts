@@ -15,7 +15,12 @@ const initial: ReplyRules = { enabled: true, style: "", disabledSkills: [], inst
 
 type SaveCall = { locationId: string; version: number; rules: ReplyRules };
 type SaveOutcome = { success: true; version: number } | { success: false; error: string } | "lost";
-type FixtureWindow = Window & { saveCalls: SaveCall[]; finishSave: (result: SaveOutcome) => void };
+type FixtureWindow = Window & {
+    saveCalls: SaveCall[];
+    finishSave: (result: SaveOutcome) => void;
+    restoreCalls: Array<{ locationId: string; version: number; historyId: string }>;
+    finishCheck: (id: string, skillId: string | null) => void;
+};
 
 const entry = `
 import { createRoot } from "react-dom/client";
@@ -32,6 +37,37 @@ createRoot(document.getElementById("root")).render(<main className="form-scope m
 
 const actionFixture = `
 window.saveCalls = [];
+window.restoreCalls = [];
+const savedRules = { ...${JSON.stringify(initial)}, style: "Use the saved style.", followUpDays: 7 };
+const checks = new Map();
+window.finishCheck = (id, skillId) => checks.get(id)({ success: true, skillId });
+export async function listReplyPreviewConversations(locationId) {
+    if (location.search.includes("empty")) return { success: true, conversations: [] };
+    return { success: true, conversations: [
+        { id: "first", label: "First fixture", lastMessageAt: "2026-12-30T12:15:00Z" },
+        { id: "second", label: "Second fixture", lastMessageAt: "2026-12-30T09:00:00Z" },
+    ] };
+}
+export async function getReplyPreviewMessage(locationId, id) {
+    return new Promise(resolve => checks.set(id, resolve));
+}
+export async function listReplyRuleHistory(locationId) {
+    const saved = JSON.parse(sessionStorage.getItem(locationId) ?? "null");
+    const entries = [{ id: "saved", savedAt: "2026-12-30T12:00:00Z" }];
+    if (saved?.version > 5) entries.unshift({ id: "restored", savedAt: "2026-12-30T12:15:00Z" });
+    return { success: true, entries: location.search.includes("empty") ? [] : entries };
+}
+export async function previewReplyRuleVersion(locationId, historyId) {
+    return { success: true, rules: historyId === "defaults" ? ${JSON.stringify(initial)} : savedRules };
+}
+export async function restoreReplyRuleVersion(locationId, version, historyId) {
+    window.restoreCalls.push({ locationId, version, historyId });
+    const saved = JSON.parse(sessionStorage.getItem(locationId) ?? "null");
+    if ((saved?.version ?? 5) !== version) return { success: false, error: "Settings changed. Reload to review the latest version." };
+    const { rules } = await previewReplyRuleVersion(locationId, historyId);
+    sessionStorage.setItem(locationId, JSON.stringify({ rules, version: version + 1 }));
+    return { success: true, rules, version: version + 1 };
+}
 export async function saveReplyRules(locationId, version, rules) {
     window.saveCalls.push({ locationId, version, rules });
     return new Promise((resolve, reject) => {
@@ -68,7 +104,7 @@ before(async () => {
         } }],
     });
     script = bundle.outputFiles[0].text;
-    const config = { ...tailwindConfig, content: [resolve(directory, "reply-settings.tsx"), { raw: entry, extension: "tsx" }] };
+    const config = { ...tailwindConfig, content: [resolve(directory, "*.tsx"), resolve("components/ui/alert-dialog.tsx"), { raw: entry, extension: "tsx" }] };
     const globals = await postcss([tailwindcss(config)]).process(await readFile("app/globals.css", "utf8"), { from: "app/globals.css" });
     css = [globals.css, await readFile("components/form/tokens.css", "utf8"), await readFile("components/form/form.css", "utf8")].join("\n");
     browser = await chromium.launch({ channel: "chrome", args: ["--disable-background-networking"] });
@@ -76,7 +112,7 @@ before(async () => {
 
 after(async () => { await browser?.close(); });
 
-async function open(t: TestContext, realm: "estio" | "substo", width: number, blocked = false) {
+async function open(t: TestContext, realm: "estio" | "substo", width: number, flags = "") {
     const context = await browser.newContext({ viewport: { width, height: 844 }, isMobile: width < 500, serviceWorkers: "block" });
     const errors: string[] = [];
     t.after(async () => {
@@ -98,7 +134,7 @@ async function open(t: TestContext, realm: "estio" | "substo", width: number, bl
     const page = await context.newPage();
     page.setDefaultTimeout(5000);
     page.on("pageerror", error => errors.push(error.message));
-    await page.goto(`${origin}/?realm=${realm}${blocked ? "&blocked" : ""}`);
+    await page.goto(`${origin}/?realm=${realm}${flags ? `&${flags}` : ""}`);
     await page.getByRole("heading", { name: "Reply settings", exact: true }).waitFor().catch(error => {
         assert.fail(errors.length ? errors.join("\n") : error.message);
     });
@@ -130,7 +166,7 @@ for (const [realm, width] of [["substo", 320], ["estio", 1280]] as const) {
         await preview.focus();
         await page.keyboard.press("Enter");
         await page.keyboard.press("Tab");
-        const previewContents = page.locator("details");
+        const previewContents = page.locator("details").filter({ has: preview });
         const sample = page.getByRole("textbox", { name: "Sample customer message" });
         assert.equal(await sample.evaluate(element => element === document.activeElement), true);
         const sampleText = await sample.inputValue();
@@ -205,9 +241,93 @@ test("save blocks duplicate submissions and preserves edits when a saved respons
 });
 
 test("an Estio policy blocks the skill in the offline preview without rewriting team settings", async t => {
-    const page = await open(t, "estio", 390, true);
+    const page = await open(t, "estio", 390, "blocked");
     await page.getByText("Preview reply rules", { exact: true }).click();
     await page.getByText("An advanced policy disables this skill.", { exact: true }).waitFor();
     assert.equal(await page.getByText("Example reply", { exact: true }).count(), 0);
     assert.deepEqual(await calls(page), []);
+});
+
+
+test("conversation preview uses unsaved rules and ignores a response for a previous selection", async t => {
+    const page = await open(t, "substo", 390);
+    await page.getByText("Preview reply rules", { exact: true }).click();
+    await page.getByRole("button", { name: "Use a recent conversation" }).click();
+    const picker = page.getByLabel("Recent conversation");
+    await picker.locator('option[value="first"]').waitFor({ state: "attached" });
+    await page.keyboard.press("Tab");
+    assert.equal(await picker.evaluate(element => element === document.activeElement), true);
+    const skill = replySkills("substo")[0];
+    await page.getByLabel("Reply skill").selectOption(skill.id);
+    await page.getByRole("textbox", { name: /Extra instructions for/ }).fill("Only offer one time.");
+    await picker.selectOption("first");
+    await page.getByText("Checking the latest incoming text…").waitFor();
+    await picker.selectOption("second");
+    const finish = (id: string, skillId: string | null) => page.evaluate(({ id, skillId }) => {
+        (window as unknown as FixtureWindow).finishCheck(id, skillId);
+    }, { id, skillId });
+    await finish("second", skill.id);
+    await page.getByRole("definition").filter({ hasText: "Only offer one time." }).waitFor();
+    await finish("first", null);
+    await page.getByRole("definition").filter({ hasText: "Only offer one time." }).waitFor();
+    await page.getByRole("checkbox", { name: "Use this skill" }).uncheck();
+    await page.getByText("No reply skill applies to this message.").waitFor();
+    assert.equal(await page.getByRole("textbox", { name: "Sample customer message" }).count(), 0);
+    assert.deepEqual(await calls(page), []);
+});
+
+test("history previews without replacing edits, restores after confirmation and preserves newer saves", async t => {
+    const page = await open(t, "estio", 390);
+    const style = page.getByRole("textbox", { name: "Writing style" });
+    await style.fill("Unsaved style");
+    const history = page.getByText("Reply rule history", { exact: true });
+    await history.focus();
+    await page.keyboard.press("Enter");
+    await page.getByLabel("Version to preview").selectOption("saved");
+    await page.getByText("Use the saved style.", { exact: true }).waitFor();
+    assert.equal(await style.inputValue(), "Unsaved style");
+    const restore = page.getByRole("button", { name: "Restore this version" });
+    await restore.click();
+    const dialog = page.getByRole("alertdialog");
+    assert.equal(await dialog.getByRole("button", { name: "Cancel" }).evaluate(element => element === document.activeElement), true);
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+    assert.equal(await restore.evaluate(element => element === document.activeElement), true);
+    assert.deepEqual(await page.evaluate(() => (window as unknown as FixtureWindow).restoreCalls), []);
+
+    await page.evaluate(rules => sessionStorage.setItem("estio-workspace", JSON.stringify({ rules, version: 6 })), {
+        ...initial, style: "Newer style",
+    });
+    await restore.click();
+    await dialog.getByRole("button", { name: "Restore reply rules" }).click();
+    await dialog.getByRole("alert").filter({ hasText: "Settings changed." }).waitFor();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    assert.equal(await style.inputValue(), "Unsaved style");
+
+    await page.reload();
+    assert.equal(await style.inputValue(), "Newer style");
+    await history.click();
+    await page.getByLabel("Version to preview").selectOption("saved");
+    await restore.click();
+    await dialog.getByRole("button", { name: "Restore reply rules" }).click();
+    await page.getByRole("status").filter({ hasText: "Reply rules restored as a new version." }).waitFor();
+    assert.equal(await style.inputValue(), "Use the saved style.");
+    assert.equal(await page.getByRole("spinbutton", { name: "Follow-up reminder (days)" }).inputValue(), "7");
+    assert.deepEqual(await page.evaluate(() => (window as unknown as FixtureWindow).restoreCalls), [
+        { locationId: "estio-workspace", version: 6, historyId: "saved" },
+    ]);
+    await page.reload();
+    assert.equal(await style.inputValue(), "Use the saved style.");
+});
+
+test("empty conversations and history stay usable on mobile", async t => {
+    const page = await open(t, "substo", 320, "empty");
+    await page.getByText("Preview reply rules", { exact: true }).click();
+    await page.getByRole("button", { name: "Use a recent conversation" }).click();
+    await page.getByText("No recent conversations have incoming text.").waitFor();
+    await page.getByRole("button", { name: "Use a sample message" }).click();
+    await page.getByRole("textbox", { name: "Sample customer message" }).waitFor();
+    await page.getByText("Reply rule history", { exact: true }).click();
+    await page.getByText("No reply rules have been saved yet.").waitFor();
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
 });
