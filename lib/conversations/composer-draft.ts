@@ -11,10 +11,11 @@ import { getLocationDefaultReplyLanguage } from "@/lib/ai/location-reply-languag
 import { detectLanguageFromText, resolveCommunicationLanguage } from "@/lib/ai/prompts/communication-policy";
 import { getDraftOutputLengthInstruction, MAX_DRAFT_OUTPUT_TOKENS, resolveDraftOutputTokenBudget } from "@/lib/ai/draft-output-length";
 
-type DraftOptions = {
+export type DraftOptions = {
     mode?: "chat" | "deal";
     dealId?: string;
-    channel?: string | null;
+    channel?: "SMS" | "Email" | "WhatsApp" | "SMS_RELAY" | null;
+    ignorePendingPropertyImport?: boolean;
     draftLanguage?: string | null;
     baseDraft?: string | null;
     outputLength?: string;
@@ -72,7 +73,7 @@ export async function authorizeComposerDraft(
 type DraftTarget = NonNullable<Awaited<ReturnType<typeof authorizeComposerDraft>>>;
 
 export async function generateSubstoComposerDraft(
-    target: DraftTarget, instruction?: string, model?: string, options?: DraftOptions,
+    target: DraftTarget, instruction?: string, model?: string, options?: DraftOptions, teamGuidance?: string,
 ) {
     if (target.realm !== "substo") throw new Error("Unauthorized");
     const { conversationId, locationId, contactId, userId } = target;
@@ -116,6 +117,7 @@ export async function generateSubstoComposerDraft(
         "Do not invent facts, promises or completed actions. Ask for clarification when needed. Never send or use tools.",
         `Write in ${expectedLanguage} for ${isEmail ? "email" : "chat"}. Only use customer-facing information.`,
         getDraftOutputLengthInstruction(options?.outputLength, isEmail),
+        teamGuidance ?? "",
     ].join("\n"), JSON.stringify({
         business: target.businessName, customer: thread.contact.firstName,
         messages: messages.reverse(), currentDraft: options?.baseDraft, operatorRequest: instruction,

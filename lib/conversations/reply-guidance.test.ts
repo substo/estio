@@ -1,0 +1,59 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { chooseReplySkill, defaultReplyRules as defaults, replySkills } from "./reply-rules";
+
+test("the two catalogs match specific intent and respect refusals and disabled rules", () => {
+    const choose = (text: string) => chooseReplySkill("estio", defaults, text)?.id;
+    assert.equal(choose("Cancel my viewing tomorrow"), "cancellation");
+    assert.equal(choose("Can I book a viewing?"), "viewing_management");
+    assert.equal(choose("Can you find similar homes?"), "property_search");
+    assert.equal(choose("Please send the brochure today"), undefined);
+    assert.equal(choose("Don't mention a viewing"), undefined);
+    assert.equal(chooseReplySkill("substo", defaults, "Can we schedule a call?")?.id, "appointment");
+    assert.equal(chooseReplySkill("substo", defaults, "Do you have a media kit?")?.id, "partnership");
+    assert.equal(chooseReplySkill("substo", defaults, "Can I book a viewing?"), null);
+    assert.equal(chooseReplySkill("estio", { ...defaults, disabledSkills: ["cancellation"] }, "Cancel my viewing"), null);
+    assert.equal(chooseReplySkill("estio", defaults, "Can we book a viewing?", "Do not discuss price"), null);
+    assert.doesNotMatch(JSON.stringify(replySkills("substo")), /property|viewing|listing/i);
+});
+
+test("saved workspace rules reach the next draft without changing operator text or granting actions", async t => {
+    function stub(path: string, exports: object) {
+        const key = require.resolve(path);
+        const previous = require.cache[key];
+        require.cache[key] = { exports, loaded: true } as NodeModule;
+        t.after(() => { if (previous) require.cache[key] = previous; else delete require.cache[key]; });
+    }
+    let enabled = true;
+    let policyReads = 0;
+    let body = "Book a viewing";
+    stub("@/lib/db", { __esModule: true, default: {
+        message: { findFirst: async ({ where }: any) => {
+            assert.equal(where.conversation.locationId, "team");
+            assert.equal(where.conversationId, "thread");
+            assert.equal(where.direction, "inbound");
+            return { body };
+        } },
+        aiSkillPolicy: { findUnique: async ({ where }: any) => {
+            assert.equal(where.locationId_skillId.locationId, "team");
+            policyReads++;
+            return { enabled, stylePolicy: { customInstructions: "Existing preference" } };
+        } },
+    } });
+    stub("@/lib/settings/service", { settingsService: { getDocument: async ({scopeId, domain}: any) => {
+        assert.equal(scopeId, "team");
+        assert.equal(domain, "location.replies");
+        return { version: 2, payload: { ...defaults, style: "Short sentences", instructions: { viewing_management: "Use local times" } } };
+    } } });
+    const { resolveReplyGuidance } = require("./reply-guidance");
+    const args = { realm: "estio", conversationId: "thread", locationId: "team", instruction: "Reply" };
+    const result = await resolveReplyGuidance(args);
+    assert.equal(result.instruction, "Reply");
+    assert.match(result.teamGuidance, /Existing preference.*Short sentences.*Use local times/s);
+    enabled = false;
+    assert.equal((await resolveReplyGuidance(args)).selectedSkillId, null);
+    assert.equal((await resolveReplyGuidance({ ...args, baseDraft: "Already typed" })).selectedSkillId, null);
+    body = "Can we arrange a call?";
+    assert.equal((await resolveReplyGuidance({ ...args, realm: "substo" })).selectedSkillId, "appointment");
+    assert.equal(policyReads, 2);
+});

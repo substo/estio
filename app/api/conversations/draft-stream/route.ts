@@ -1,11 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import db from "@/lib/db";
 import { getLocationContext } from "@/lib/auth/location-context";
-import { refreshGhlAccessToken } from "@/lib/location";
-import { ensureLocalContactSynced } from "@/lib/crm/contact-sync";
-import { generateDraft } from "@/lib/ai/coordinator";
-import { authorizeComposerDraft, generateSubstoComposerDraft } from "@/lib/conversations/composer-draft";
-import { getPendingPasteLeadPropertyImports } from "@/lib/queue/paste-lead-property-import";
+import { prepareReviewedDraft } from "@/lib/conversations/reviewed-draft";
 import {
     normalizeDraftOutputLength,
     type DraftOutputLength,
@@ -79,55 +74,14 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ success: false, error: "conversationId and contactId are required" }, { status: 400 });
     }
 
-    const options = { mode, dealId, draftLanguage, channel, outputLength, baseDraft } as const;
-    const target = await authorizeComposerDraft(locationBase, conversationId, contactId, options);
-    if (!target) return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 403 });
-    const substo = target.realm === "substo";
-
-    let location = locationBase;
-    const tokenRefreshStartedAt = Date.now();
-    if (!substo && locationBase.ghlRefreshToken) {
-        try {
-            location = await refreshGhlAccessToken(locationBase);
-        } catch (error) {
-            console.warn("[AI Draft Stream] Failed to refresh token; using existing location token", error);
-        }
-    }
-    logDraftStreamTiming("route_stream_token_refresh_end", {
-        elapsedMs: Date.now() - tokenRefreshStartedAt,
-        hasToken: !!location.ghlAccessToken,
+    const prepared = await prepareReviewedDraft(locationBase, conversationId, contactId, instruction, model, {
+        mode, dealId, draftLanguage, channel, outputLength, baseDraft, ignorePendingPropertyImport,
     });
-
-    if (!substo && location.ghlAccessToken && !location.ghlLocationId) {
-        return NextResponse.json({ success: false, error: "Misconfigured: Location has no GHL Location ID" }, { status: 400 });
-    }
-
-    if (!substo && !ignorePendingPropertyImport) {
-        const pendingImports = await getPendingPasteLeadPropertyImports({
-            locationId: location.id,
-            conversationId: target.conversationId,
-        });
-        if (pendingImports.length > 0) {
-            return NextResponse.json({
-                success: false,
-                code: "PROPERTY_IMPORT_PENDING",
-                message: "The contact's property is still importing in the background.",
-                pendingPropertyReferences: pendingImports.map((item) => item.publicReference),
-            }, { status: 409 });
-        }
-    }
-
-    if (!substo && location.ghlAccessToken && target.ghlContactId) {
-        await ensureLocalContactSynced(target.ghlContactId, location.id, location.ghlAccessToken);
-    }
-    let agentName: string | undefined;
-    if (!substo) {
-        const agent = await db.user.findUnique({
-            where: { id: target.userId },
-            select: { name: true, firstName: true, lastName: true, email: true },
-        });
-        if (agent) agentName = agent.name || [agent.firstName, agent.lastName].filter(Boolean).join(" ") || agent.email || undefined;
-    }
+    if (prepared.error) return NextResponse.json({ success: false, error: prepared.error }, { status: prepared.status });
+    if (prepared.blocked) return NextResponse.json({
+        success: false, code: "PROPERTY_IMPORT_PENDING", message: prepared.blocked.reasoning,
+        pendingPropertyReferences: prepared.blocked.pendingPropertyReferences,
+    }, { status: 409 });
 
     const encoder = new TextEncoder();
     const stream = new ReadableStream({
@@ -153,41 +107,10 @@ export async function POST(req: NextRequest) {
                     ts: new Date().toISOString(),
                 });
 
-                const result = substo
-                    ? await generateSubstoComposerDraft(target, instruction, model, options)
-                    : await generateDraft({
-                        conversationId: target.conversationId,
-                        contactId: target.contactId,
-                        locationId: location.id,
-                        accessToken: location.ghlAccessToken || "",
-                        agentName,
-                        businessName: location.name || undefined,
-                        instruction,
-                        baseDraft,
-                        model,
-                        mode,
-                        dealId,
-                        draftLanguage,
-                        channel,
-                        outputLength,
-                        stream: true,
-                        latencyMode: "fast",
-                        executionMode: "interactive",
-                        onToken: (chunk) => {
-                            if (!chunk) return;
-                            if (firstChunkMs === null) {
-                                firstChunkMs = Date.now() - generationStartedAt;
-                                logDraftStreamTiming("route_stream_first_chunk", {
-                                    conversationId,
-                                    firstChunkMs,
-                                    requestElapsedMs: Date.now() - requestStartedAt,
-                                });
-                            }
-                            push({ type: "chunk", text: chunk });
-                        },
-                    });
-
-                if (substo) push({ type: "chunk", text: result.draft });
+                // Only expose the final reviewed text after assignment has been checked again.
+                const result = await prepared.run(true);
+                firstChunkMs = Date.now() - generationStartedAt;
+                push({ type: "chunk", text: result.draft });
                 logDraftStreamTiming("route_stream_complete", {
                     conversationId,
                     elapsedMs: Date.now() - generationStartedAt,

@@ -121,21 +121,22 @@ test("both draft actions enforce assignment before preparation and share Substo'
     let allowed = false;
     const api = actions(moduleFile, ["generateAIDraft", "generateComposerAIDraft", "generateMultiContextDraftAction"], {
         ...ports,
-        authorizeComposerDraft: async (loc: unknown, thread: string, person: string) => {
+        generateReviewedDraft: async (loc: unknown, thread: string, person: string,
+            instruction: string, model: string, options: any, destination = "composer") => {
             assert.equal(loc, location);
             assert.equal(thread, "chat");
             assert.equal(person, "contact");
-            return allowed ? { realm: "substo", conversationId: "canonical" } : null;
-        },
-        generateSubstoComposerDraft: async (target: any, instruction: string, model: string, options: any) => {
-            assert.equal(target.conversationId, "canonical");
+            if (!allowed) throw new Error("Unauthorized");
+            assert.equal(destination, expected);
             assert.equal(instruction, "reply");
             assert.equal(model, "model");
             assert.equal(options.baseDraft, "hi");
             return { draft: "Review" };
         },
     });
+    let expected: string;
     for (const action of [api.generateAIDraft, api.generateComposerAIDraft]) {
+        expected = action === api.generateAIDraft ? "suggestion" : "composer";
         allowed = false;
         await assert.rejects(action("chat", "contact"), /Unauthorized/);
         allowed = true;

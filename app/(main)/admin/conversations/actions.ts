@@ -7,7 +7,7 @@ import { getRequestAuthRealm } from "@/lib/auth/request-realm";
 import { assertCrmActionAllowed } from "@/lib/auth/crm-action-guard";
 
 import { getConversations, getMessages, getConversation, sendMessage, getMessage, Conversation, Message } from "@/lib/ghl/conversations";
-import { generateDraft } from "@/lib/ai/coordinator";
+import { generateReviewedDraft } from "@/lib/conversations/reviewed-draft";
 import { refreshGhlAccessToken } from "@/lib/location";
 import db from "@/lib/db";
 import { hasGoogleTokens } from "@/lib/google/credentials";
@@ -54,7 +54,6 @@ import {
 import { recordConversationLanguageEvidence } from "@/lib/conversations/language-profile";
 import {
     getDraftOutputLengthInstruction,
-    normalizeDraftOutputLength,
     type DraftOutputLength,
 } from "@/lib/ai/draft-output-length";
 import {
@@ -118,7 +117,6 @@ import {
 } from "@/lib/ai/runtime/engine";
 import { recordAgentFeedback } from "@/lib/ai/agent-feedback";
 import { createLearningSessionFromAgentFeedback } from "@/lib/ai/agent-learning";
-import { resolveManualDraftSkillRouting } from "@/lib/ai/manual-draft-routing";
 import {
     approveLearningProposal,
     createCurrentPromptVersion,
@@ -149,7 +147,6 @@ import {
 } from "@/lib/property-match-campaigns/feedback-service";
 import { clearContactPropertyInteractionsForSource } from "@/lib/property-match-campaigns/profile-service";
 import { withProfileVerificationInvalidation } from "@/lib/contacts/profile-verification";
-import { authorizeComposerDraft, generateSubstoComposerDraft } from "@/lib/conversations/composer-draft";
 import { buildDealManageWhere } from "@/lib/deals/assignment-access";
 import { buildContactVisibilityWhere, buildContactManageWhere, getActiveContactsAccess, type ActiveContactsAccess } from "@/lib/contacts/active-location-access";
 import {
@@ -281,7 +278,7 @@ import {
     matchesNewConversationRecord,
 } from "./_components/new-conversation-dialog-helpers";
 import { applyPropertyInterestToContact } from "@/lib/leads/contact-property-interest";
-import { enqueuePasteLeadPropertyImport, getPendingPasteLeadPropertyImports } from "@/lib/queue/paste-lead-property-import";
+import { enqueuePasteLeadPropertyImport } from "@/lib/queue/paste-lead-property-import";
 import { mapToRequirementPriceOption } from "@/lib/contacts/requirement-price-options";
 import {
     extractLegacyCrmRefCandidates,
@@ -5673,106 +5670,6 @@ type GenerateAIDraftOptions = {
     ignorePendingPropertyImport?: boolean;
 };
 
-function logAIDraftTiming(event: string, fields: Record<string, unknown> = {}) {
-    console.info("[AI Draft Timing]", JSON.stringify({
-        event,
-        ts: new Date().toISOString(),
-        ...fields,
-    }));
-}
-
-function getElapsedMs(startedAt: number) {
-    return Date.now() - startedAt;
-}
-
-async function prepareAIDraftRequest(args: {
-    eventPrefix: "generateAIDraft" | "generateComposerAIDraft";
-    conversationId: string;
-    contactId: string;
-    model?: string;
-}) {
-    const { eventPrefix, conversationId, contactId, model } = args;
-    const authStartedAt = Date.now();
-    const location = await getAuthenticatedLocationReadOnly({ requireGhlToken: false });
-    logAIDraftTiming(`${eventPrefix}_auth_end`, {
-        conversationId,
-        elapsedMs: getElapsedMs(authStartedAt),
-    });
-
-    const explicitModel = typeof model === "string" && model.trim() ? model.trim() : undefined;
-
-    const contactSyncStartedAt = Date.now();
-    const existingContact = await db.contact.findFirst({
-        where: { OR: [{ id: contactId }, { ghlContactId: contactId }], locationId: location.id },
-        select: { id: true, ghlContactId: true }
-    });
-
-    if (location.ghlAccessToken && existingContact?.ghlContactId) {
-        await ensureLocalContactSynced(existingContact.ghlContactId, location.id, location.ghlAccessToken);
-    } else if (location.ghlAccessToken && !existingContact) {
-        await ensureLocalContactSynced(contactId, location.id, location.ghlAccessToken);
-    }
-    logAIDraftTiming(`${eventPrefix}_contact_sync_end`, {
-        conversationId,
-        elapsedMs: getElapsedMs(contactSyncStartedAt),
-        hadExistingContact: !!existingContact,
-        synced: !!location.ghlAccessToken && (!!existingContact?.ghlContactId || !existingContact),
-    });
-
-    const userLookupStartedAt = Date.now();
-    const { userId } = await auth();
-    let agentName: string | undefined;
-    if (userId) {
-        const agentUser = await db.user.findUnique({
-            where: { clerkId: userId },
-            select: { name: true, firstName: true, lastName: true, email: true }
-        });
-        if (agentUser) {
-            const fullName = [agentUser.firstName, agentUser.lastName].filter(Boolean).join(" ").trim();
-            agentName = agentUser.name || fullName || agentUser.email || undefined;
-        }
-    }
-    logAIDraftTiming(`${eventPrefix}_user_lookup_end`, {
-        conversationId,
-        elapsedMs: getElapsedMs(userLookupStartedAt),
-        hasAgentName: !!agentName,
-    });
-
-    const lookupStartedAt = Date.now();
-    const conversationRecord = await db.conversation.findFirst({
-        where: {
-            ...await buildAuthorizedConversationReferenceWhere(location.id, conversationId),
-        },
-        select: {
-            id: true,
-            contactId: true,
-        },
-    });
-    const contactRecord = existingContact?.id
-        ? { id: existingContact.id }
-        : await db.contact.findFirst({
-            where: {
-                locationId: location.id,
-                OR: [{ id: contactId }, { ghlContactId: contactId }],
-            },
-            select: { id: true },
-        });
-    logAIDraftTiming(`${eventPrefix}_record_lookup_end`, {
-        conversationId,
-        elapsedMs: getElapsedMs(lookupStartedAt),
-        hasConversationRecord: !!conversationRecord?.id,
-        hasContactRecord: !!contactRecord?.id,
-    });
-
-    return {
-        location,
-        explicitModel,
-        agentName,
-        conversationRecord,
-        contactRecord,
-    };
-}
-
 export async function generateAIDraft(
     conversationId: string,
     contactId: string,
@@ -5781,135 +5678,9 @@ export async function generateAIDraft(
     options?: GenerateAIDraftOptions
 ) {
     await assertCrmActionAllowed("conversations/actions.ts", "generateAIDraft");
-    const target = await authorizeComposerDraft(
-        await getAuthenticatedLocationReadOnly(), conversationId, contactId, options,
+    return generateReviewedDraft(
+        await getAuthenticatedLocationReadOnly(), conversationId, contactId, instruction, model, options, "suggestion",
     );
-    if (!target) throw new Error("Unauthorized");
-    if (target.realm === "substo") return generateSubstoComposerDraft(target, instruction, model, options);
-    conversationId = target.conversationId;
-    contactId = target.contactId;
-    const overallStartedAt = Date.now();
-    logAIDraftTiming("generateAIDraft_start", {
-        conversationId,
-        mode: options?.mode || "chat",
-        backend: "skill_runtime_then_legacy",
-    });
-
-    const {
-        location,
-        explicitModel,
-        agentName,
-        conversationRecord,
-        contactRecord,
-    } = await prepareAIDraftRequest({
-        eventPrefix: "generateAIDraft",
-        conversationId,
-        contactId,
-        model,
-    });
-
-    if (conversationRecord?.id && contactRecord?.id) {
-        try {
-            const runtimeStartedAt = Date.now();
-            const skillRouting = resolveManualDraftSkillRouting(instruction, options);
-            const runtimeResult = await runAiSkillDecision({
-                locationId: location.id,
-                conversationId: conversationRecord.id,
-                contactId: contactRecord.id,
-                source: "manual",
-                forceSkillId: skillRouting.forceSkillId,
-                objectiveHint: skillRouting.objectiveHint,
-                contextSummary: [
-                    `Mode: ${options?.mode || "chat"}`,
-                    options?.dealId ? `Deal: ${options.dealId}` : null,
-                    options?.draftLanguage ? `Draft language for agent review: ${options.draftLanguage}` : null,
-                    options?.baseDraft ? "Mode: revise current composer draft" : null,
-                    `Requested output length: ${normalizeDraftOutputLength(options?.outputLength)}`,
-                    `Manual draft skill route: ${skillRouting.forceSkillId} (${skillRouting.reason})`,
-                ].filter(Boolean).join("\n"),
-                extraInstruction: [
-                    buildConversationalMessagingContract({ channel: "WhatsApp/SMS/chat" }),
-                    options?.baseDraft
-                        ? `Current composer draft to revise:\n${options.baseDraft}`
-                        : null,
-                    instruction || "Draft the best next response based on current conversation context.",
-                    getDraftOutputLengthInstruction(options?.outputLength, options?.channel === "Email"),
-                    options?.draftLanguage
-                        ? `Write the draft in ${options.draftLanguage} for internal agent review. Do not translate it to the client's send language yet.`
-                        : null,
-                ].filter(Boolean).join("\n\n"),
-                executeImmediately: true,
-                textExecution: { model: explicitModel, executionMode: "interactive" },
-            });
-            logAIDraftTiming("generateAIDraft_runtime_end", {
-                conversationId,
-                elapsedMs: getElapsedMs(runtimeStartedAt),
-                success: runtimeResult.success,
-                hasDraft: !!runtimeResult.draftBody,
-                traceId: runtimeResult.traceId || null,
-                selectedSkillId: runtimeResult.selectedSkillId || skillRouting.forceSkillId,
-                routeReason: skillRouting.reason,
-            });
-
-            if (runtimeResult.success && runtimeResult.draftBody) {
-                logAIDraftTiming("generateAIDraft_end", {
-                    conversationId,
-                    elapsedMs: getElapsedMs(overallStartedAt),
-                    path: "skill_runtime",
-                });
-                return {
-                    draft: runtimeResult.draftBody,
-                    reasoning: `Generated via unified skill runtime (${runtimeResult.selectedSkillId || skillRouting.forceSkillId || "skill"}; ${skillRouting.reason}).`,
-                    requiresHumanApproval: true,
-                    generationId: runtimeResult.agentExecutionId || null,
-                    agentExecutionId: runtimeResult.agentExecutionId || null,
-                    decisionId: runtimeResult.decisionId || null,
-                    selectedSkillId: runtimeResult.selectedSkillId || skillRouting.forceSkillId || null,
-                    routeReason: skillRouting.reason,
-                    traceId: runtimeResult.traceId || null,
-                };
-            }
-            throw new Error(runtimeResult.error || "The selected skill produced no draft. Review its job before starting a new request.");
-        } catch (skillError: any) {
-            logAIDraftTiming("generateAIDraft_runtime_failed", {
-                conversationId,
-                elapsedMs: getElapsedMs(overallStartedAt),
-                reason: skillError?.message || String(skillError),
-            });
-            // An attempted skill may have generated or used tools. Never replay
-            // it through a different engine/provider after failure or uncertainty.
-            throw new Error(skillError?.message || "Skill draft stopped. Review its job before starting a new request.");
-        }
-    }
-
-    // Use internal location.id (for SiteConfig lookup), not ghlLocationId (external GHL ID)
-    const legacyStartedAt = Date.now();
-    const result = await generateDraft({
-        conversationId: conversationRecord?.id || conversationId,
-        contactId,
-        locationId: location.id, // CRITICAL: SiteConfig uses internal Location.id
-        accessToken: location.ghlAccessToken || "",
-        agentName,
-        businessName: location.name || undefined,
-        instruction,
-        baseDraft: options?.baseDraft || undefined,
-        model: explicitModel,
-        mode: options?.mode || "chat",
-        dealId: options?.dealId || undefined,
-        draftLanguage: options?.draftLanguage || undefined,
-        channel: options?.channel || undefined,
-        outputLength: normalizeDraftOutputLength(options?.outputLength),
-        executionMode: "interactive",
-    });
-    logAIDraftTiming("generateAIDraft_legacy_end", {
-        conversationId,
-        elapsedMs: getElapsedMs(legacyStartedAt),
-        totalMs: getElapsedMs(overallStartedAt),
-        hasDraft: !!result?.draft,
-        generateDraftTelemetry: result?.telemetry?.stageMs || null,
-    });
-
-    return result;
 }
 
 export async function generateComposerAIDraft(
@@ -5920,150 +5691,9 @@ export async function generateComposerAIDraft(
     options?: GenerateAIDraftOptions
 ) {
     await assertCrmActionAllowed("conversations/actions.ts", "generateComposerAIDraft");
-    const target = await authorizeComposerDraft(
-        await getAuthenticatedLocationReadOnly(), conversationId, contactId, options,
+    return generateReviewedDraft(
+        await getAuthenticatedLocationReadOnly(), conversationId, contactId, instruction, model, options,
     );
-    if (!target) throw new Error("Unauthorized");
-    if (target.realm === "substo") return generateSubstoComposerDraft(target, instruction, model, options);
-    conversationId = target.conversationId;
-    contactId = target.contactId;
-    const overallStartedAt = Date.now();
-    logAIDraftTiming("generateComposerAIDraft_start", {
-        conversationId,
-        mode: options?.mode || "chat",
-        backend: "skill_runtime_then_legacy",
-    });
-
-    const {
-        location,
-        explicitModel,
-        agentName,
-        conversationRecord,
-        contactRecord,
-    } = await prepareAIDraftRequest({
-        eventPrefix: "generateComposerAIDraft",
-        conversationId,
-        contactId,
-        model,
-    });
-
-    if (!options?.ignorePendingPropertyImport && conversationRecord?.id) {
-        const pendingImports = await getPendingPasteLeadPropertyImports({
-            locationId: location.id,
-            conversationId: conversationRecord.id,
-        });
-        if (pendingImports.length > 0) {
-            return {
-                draft: null,
-                blockedReason: "property_import_pending" as const,
-                pendingPropertyReferences: pendingImports.map((item) => item.publicReference),
-                reasoning: "The contact's property is still importing in the background.",
-            };
-        }
-    }
-
-    if (conversationRecord?.id && contactRecord?.id) {
-        try {
-            const runtimeStartedAt = Date.now();
-            const skillRouting = resolveManualDraftSkillRouting(instruction, options);
-            const runtimeResult = await runAiSkillDecision({
-                locationId: location.id,
-                conversationId: conversationRecord.id,
-                contactId: contactRecord.id,
-                source: "manual",
-                forceSkillId: skillRouting.forceSkillId,
-                objectiveHint: skillRouting.objectiveHint,
-                contextSummary: [
-                    `Mode: ${options?.mode || "chat"}`,
-                    options?.dealId ? `Deal: ${options.dealId}` : null,
-                    options?.draftLanguage ? `Draft language for agent review: ${options.draftLanguage}` : null,
-                    options?.baseDraft ? "Mode: revise current composer draft" : null,
-                    `Requested output length: ${normalizeDraftOutputLength(options?.outputLength)}`,
-                    "Entry point: composer AI draft",
-                    `Manual draft skill route: ${skillRouting.forceSkillId} (${skillRouting.reason})`,
-                ].filter(Boolean).join("\n"),
-                extraInstruction: [
-                    buildConversationalMessagingContract({ channel: options?.channel || "WhatsApp/SMS/chat" }),
-                    options?.baseDraft
-                        ? `Current composer draft to revise:\n${options.baseDraft}`
-                        : null,
-                    instruction || "Draft the best next response based on current conversation context.",
-                    getDraftOutputLengthInstruction(options?.outputLength, options?.channel === "Email"),
-                    options?.draftLanguage
-                        ? `Write the draft in ${options.draftLanguage} for internal agent review. Do not translate it to the client's send language yet.`
-                        : null,
-                ].filter(Boolean).join("\n\n"),
-                executeImmediately: true,
-                textExecution: { model: explicitModel, executionMode: "interactive" },
-            });
-            logAIDraftTiming("generateComposerAIDraft_runtime_end", {
-                conversationId,
-                elapsedMs: getElapsedMs(runtimeStartedAt),
-                success: runtimeResult.success,
-                hasDraft: !!runtimeResult.draftBody,
-                traceId: runtimeResult.traceId || null,
-                selectedSkillId: runtimeResult.selectedSkillId || skillRouting.forceSkillId,
-                routeReason: skillRouting.reason,
-            });
-
-            if (runtimeResult.success && runtimeResult.draftBody) {
-                logAIDraftTiming("generateComposerAIDraft_end", {
-                    conversationId,
-                    elapsedMs: getElapsedMs(overallStartedAt),
-                    path: "skill_runtime",
-                });
-                return {
-                    draft: runtimeResult.draftBody,
-                    reasoning: `Generated via unified skill runtime (${runtimeResult.selectedSkillId || skillRouting.forceSkillId || "skill"}; ${skillRouting.reason}).`,
-                    requiresHumanApproval: true,
-                    generationId: runtimeResult.agentExecutionId || null,
-                    agentExecutionId: runtimeResult.agentExecutionId || null,
-                    decisionId: runtimeResult.decisionId || null,
-                    selectedSkillId: runtimeResult.selectedSkillId || skillRouting.forceSkillId || null,
-                    routeReason: skillRouting.reason,
-                    traceId: runtimeResult.traceId || null,
-                };
-            }
-            throw new Error(runtimeResult.error || "The selected skill produced no draft. Review its job before starting a new request.");
-        } catch (skillError: any) {
-            logAIDraftTiming("generateComposerAIDraft_runtime_failed", {
-                conversationId,
-                elapsedMs: getElapsedMs(overallStartedAt),
-                reason: skillError?.message || String(skillError),
-            });
-            // An attempted skill may have generated or used tools. Never replay
-            // it through a different engine/provider after failure or uncertainty.
-            throw new Error(skillError?.message || "Skill draft stopped. Review its job before starting a new request.");
-        }
-    }
-
-    const legacyStartedAt = Date.now();
-    const result = await generateDraft({
-        conversationId: conversationRecord?.id || conversationId,
-        contactId,
-        locationId: location.id,
-        accessToken: location.ghlAccessToken || "",
-        agentName,
-        businessName: location.name || undefined,
-        instruction,
-        baseDraft: options?.baseDraft || undefined,
-        model: explicitModel,
-        mode: options?.mode || "chat",
-        dealId: options?.dealId || undefined,
-        draftLanguage: options?.draftLanguage || undefined,
-        channel: options?.channel || undefined,
-        outputLength: normalizeDraftOutputLength(options?.outputLength),
-        executionMode: "interactive",
-    });
-    logAIDraftTiming("generateComposerAIDraft_legacy_end", {
-        conversationId,
-        elapsedMs: getElapsedMs(legacyStartedAt),
-        totalMs: getElapsedMs(overallStartedAt),
-        hasDraft: !!result?.draft,
-        generateDraftTelemetry: result?.telemetry?.stageMs || null,
-    });
-
-    return result;
 }
 
 export async function setConversationReplyLanguageOverride(

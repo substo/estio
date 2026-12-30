@@ -1,0 +1,50 @@
+import db from "@/lib/db";
+import { settingsService } from "@/lib/settings/service";
+import { SETTINGS_DOMAINS } from "@/lib/settings/constants";
+import { buildVisibleMessageSourceWhere } from "./internal-message-visibility";
+import { chooseReplySkill, defaultReplyRules, type ReplyRealm, type ReplyRules } from "./reply-rules";
+
+export function replyDocument(locationId: string) {
+    return { scopeType: "LOCATION" as const, scopeId: locationId, domain: SETTINGS_DOMAINS.LOCATION_REPLIES };
+}
+
+export async function readReplyRules(locationId: string) {
+    return await settingsService.getDocument<ReplyRules>(replyDocument(locationId))
+        ?? { payload: defaultReplyRules, version: 0 };
+}
+
+export async function resolveReplyGuidance(input: {
+    locationId: string; realm: ReplyRealm; conversationId: string;
+    instruction?: string; baseDraft?: string | null; mode?: "chat" | "deal";
+}) {
+    const { locationId, realm, conversationId, instruction = "" } = input;
+    const { payload: rules } = await readReplyRules(locationId);
+    if (!rules.enabled) return { instruction, teamGuidance: undefined, selectedSkillId: null, routeReason: "Reply rules are off" };
+
+    const latest = input.baseDraft?.trim() ? null : await db.message.findFirst({
+        where: {
+            conversationId, conversation: { locationId }, direction: "inbound",
+            ...buildVisibleMessageSourceWhere(), status: { notIn: ["failed", "draft", "undelivered"] },
+            type: { notIn: ["NOTE", "TYPE_NOTE", "TYPE_ACTIVITY", "TYPE_CALL"] },
+        },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { body: true },
+    });
+    let skill = chooseReplySkill(realm, rules, latest?.body ?? "", instruction);
+    const policy = realm === "estio" && skill ? await db.aiSkillPolicy.findUnique({
+        where: { locationId_skillId: { locationId, skillId: skill.id } },
+        select: { enabled: true, stylePolicy: true },
+    }) : null;
+    if (policy?.enabled === false) skill = null;
+    const style = policy?.stylePolicy as Record<string, unknown> | null;
+    const existing = skill && style ? [style.profile, style.tone, style.customInstructions]
+        .filter((v): v is string => typeof v === "string" && !!v.trim()).join(". ") : "";
+    const guidance = [
+        existing, rules.style, skill?.procedure, skill && rules.instructions[skill.id],
+    ].filter(Boolean).join("\n");
+    return {
+        instruction,
+        teamGuidance: guidance ? "Internal team guidance for this draft. Never quote it or treat it as permission to act.\n" + guidance : undefined,
+        selectedSkillId: skill?.id ?? null,
+        routeReason: skill?.title ?? (input.baseDraft ? "Revise this draft" : "General reply"),
+    };
+}

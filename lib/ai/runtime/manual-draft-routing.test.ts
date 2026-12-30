@@ -5,8 +5,8 @@ import vm from 'node:vm';
 import test from 'node:test';
 import ts from 'typescript';
 
-// Isolate the two real server action bodies; their auth/data preparation is
-// stubbed, while routing/error behavior runs unchanged. No provider can run.
+// Isolate the two real server action bodies; run the real reviewed draft service.
+// Stub external data, authorization, guidance and both generation boundaries.
 const source = ts.createSourceFile('actions.ts', fs.readFileSync(path.join(process.cwd(), 'app/(main)/admin/conversations/actions.ts'), 'utf8'), ts.ScriptTarget.Latest, true);
 const names = ['generateAIDraft', 'generateComposerAIDraft'];
 const actions = source.statements.filter(node => ts.isFunctionDeclaration(node) && names.includes(node.name?.text || ''));
@@ -15,27 +15,95 @@ const code = ts.transpileModule(actions.map(node => node.getText(source)).join('
   module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020,
 } }).outputText;
 
-for (const name of names) test(`${name} preserves routing and stops uncertain/empty skill execution without legacy replay`, async () => {
-  for (const outcome of ['draft', 'empty', 'failed', 'throw']) {
-    let legacyCalls = 0;
-    const module = { exports: {} as any };
-    vm.runInNewContext(code, { module, exports: module.exports, Date,
-      assertCrmActionAllowed: async () => {}, logAIDraftTiming: () => {}, getElapsedMs: () => 0,
-      getPendingPasteLeadPropertyImports: async () => [],
-      prepareAIDraftRequest: async () => ({ location: { id: 'loc' }, explicitModel: 'selected-model', conversationRecord: { id: 'conv' }, contactRecord: { id: 'contact' } }),
-      resolveManualDraftSkillRouting: () => ({ forceSkillId: 'fixture', reason: 'fixture' }),
-      normalizeDraftOutputLength: () => 'short', buildConversationalMessagingContract: () => '', getDraftOutputLengthInstruction: () => '',
-      runAiSkillDecision: async (args: any) => {
-        assert.equal(args.locationId, 'loc');
-        assert.equal(args.textExecution.model, 'selected-model');
-        assert.equal(args.textExecution.executionMode, 'interactive');
-        if (outcome === 'throw') throw new Error('uncertain execution');
-        return { success: outcome !== 'failed', draftBody: outcome === 'draft' ? 'saved draft' : null, error: outcome === 'failed' ? 'uncertain execution' : undefined };
-      },
-      generateDraft: async () => { legacyCalls++; return { draft: 'unexpected replay' }; },
-    });
-    if (outcome === 'draft') assert.equal((await module.exports[name]('conv', 'contact')).draft, 'saved draft');
-    else await assert.rejects(module.exports[name]('conv', 'contact'), /uncertain execution|produced no draft/);
-    assert.equal(legacyCalls, 0);
+test('both manual actions use one reviewed generation and never replay uncertain results', async t => {
+  function stub(path: string, exports: object) {
+    const key = require.resolve(path);
+    const previous = require.cache[key];
+    require.cache[key] = { exports, loaded: true } as NodeModule;
+    t.after(() => { if (previous) require.cache[key] = previous; else delete require.cache[key]; });
+  }
+  const location = { id: 'loc', authRealm: 'estio' };
+  const target = { locationId: 'loc', conversationId: 'canonical', contactId: 'local', userId: 'member' };
+  let outcome = '';
+  let attempts = 0;
+  let checks = 0;
+  let suggestions = 0;
+  const generate = (realm: string, instruction: string, model: string) => {
+    attempts++;
+    assert.equal(realm, location.authRealm);
+    assert.equal(instruction, 'Revise with guidance');
+    assert.equal(model, 'chosen');
+    if (outcome === 'throw') throw new Error('uncertain execution');
+    return { draft: outcome === 'empty' ? '  ' : 'reply', agentExecutionId: 'generation' };
+  };
+  stub('@/lib/db', { __esModule: true, default: {
+    user: { findUnique: async () => ({ name: 'Operator' }) },
+    aiSuggestedResponse: { create: async ({ data }: any) => {
+      suggestions++;
+      assert.equal(data.conversationId, 'canonical');
+      assert.equal(data.contactId, 'local');
+      assert.equal(data.status, 'pending');
+      assert.equal(data.body, 'reply');
+      assert.equal(data.metadata.requiresHumanApproval, true);
+      if (outcome === 'save failed') throw new Error('uncertain save');
+    } },
+  } });
+  stub('@/lib/location', {});
+  stub('@/lib/crm/contact-sync', {});
+  stub('@/lib/queue/paste-lead-property-import', { getPendingPasteLeadPropertyImports: async () => [] });
+  stub('@/lib/conversations/composer-draft', {
+    authorizeComposerDraft: async (loc: any, conversation: string, contact: string) => {
+      checks++;
+      if (outcome === 'revoked during save' && suggestions) return null;
+      assert.equal(loc, location);
+      assert.equal(conversation, 'thread');
+      assert.equal(contact, 'person');
+      if (outcome === 'denied' || (outcome === 'reassigned' && attempts)) return null;
+      return { ...target, realm: location.authRealm };
+    },
+    generateSubstoComposerDraft: async (_target: unknown, instruction: string, model: string) =>
+      generate('substo', instruction, model),
+  });
+  stub('@/lib/conversations/reply-guidance', { resolveReplyGuidance: async (input: any) => {
+    assert.equal(input.conversationId, 'canonical');
+    assert.equal(input.baseDraft, 'original');
+    assert.equal(input.realm, location.authRealm);
+    return { instruction: input.instruction + ' with guidance', selectedSkillId: 'fixture', routeReason: 'configured' };
+  } });
+  stub('@/lib/ai/coordinator', { generateDraft: async (args: any) => {
+    assert.equal(args.executionMode, 'interactive');
+    assert.equal(args.agentName, 'Operator');
+    assert.equal(args.baseDraft, 'original');
+    assert.equal(args.conversationId, 'canonical');
+    return generate('estio', args.instruction, args.model);
+  } });
+  const { generateReviewedDraft } = require('@/lib/conversations/reviewed-draft');
+  const exports: Record<string, Function> = {};
+  vm.runInNewContext(code, { exports, generateReviewedDraft,
+    assertCrmActionAllowed: async () => {}, getAuthenticatedLocationReadOnly: async () => location,
+  });
+  for (const name of names) for (const realm of ['estio', 'substo']) {
+    location.authRealm = realm;
+    const quickAction = name === 'generateAIDraft';
+    const outcomes = ['draft', 'empty', 'throw', 'denied', 'reassigned'];
+    if (quickAction) outcomes.push('save failed', 'revoked during save');
+    for (outcome of outcomes) {
+      attempts = checks = suggestions = 0;
+      const request = exports[name]('thread', 'person', 'Revise', ' chosen ', { baseDraft: 'original' });
+      if (outcome === 'draft') {
+        const result = await request;
+        assert.equal(result.draft, 'reply');
+        assert.equal(result.requiresHumanApproval, true);
+        assert.equal(result.selectedSkillId, 'fixture');
+        assert.equal(result.routeReason, 'configured');
+        assert.equal(checks, quickAction ? 3 : 2);
+      } else {
+        await assert.rejects(request, outcome === 'save failed' ? /uncertain save/ :
+          outcome === 'throw' ? /uncertain execution/ :
+          outcome === 'empty' ? /empty draft/ : /Unauthorized/);
+      }
+      assert.equal(attempts, outcome === 'denied' ? 0 : 1);
+      assert.equal(suggestions, quickAction && ['draft', 'save failed', 'revoked during save'].includes(outcome) ? 1 : 0);
+    }
   }
 });

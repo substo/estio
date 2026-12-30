@@ -15,6 +15,15 @@ test("composer authorization precedes provider work and Substo only drafts for r
     let assigned = "member";
     let linked = false;
     let revoke = false;
+    let pending = false;
+    stub("@/lib/conversations/reply-guidance", {
+        resolveReplyGuidance: async (input: any) => {
+            assert.equal(input.conversationId, "canonical");
+            assert.equal(input.realm, location.authRealm);
+            assert.equal(input.baseDraft, "Hello");
+            return { instruction: input.instruction, teamGuidance: "Team guidance here", selectedSkillId: "fixture", routeReason: "configured" };
+        },
+    });
     const db = {
         user: { findUnique: async () => ({ id: "member", locations: [{ id: "team" }], locationRoles: [{ role: "MEMBER", contactAccessScope: "LOCATION_WIDE" }] }) },
         $transaction: async (operations: Function[]) => operations.map(run => run()),
@@ -57,13 +66,17 @@ test("composer authorization precedes provider work and Substo only drafts for r
     stub("@/lib/auth/current-user", { resolveAuthenticatedDbUserId: async () => "member" });
     stub("@/lib/location", { refreshGhlAccessToken: async () => { calls.push("refresh"); return location; } });
     stub("@/lib/crm/contact-sync", { ensureLocalContactSynced: async () => calls.push("sync") });
-    stub("@/lib/queue/paste-lead-property-import", { getPendingPasteLeadPropertyImports: async () => { calls.push("imports"); return []; } });
+    stub("@/lib/queue/paste-lead-property-import", { getPendingPasteLeadPropertyImports: async () => { calls.push("imports"); return pending ? [{ publicReference: "test" }] : []; } });
     stub("@/lib/ai/coordinator", { generateDraft: async (args: any) => {
         calls.push("coordinator");
         assert.equal(args.contactId, "local");
         assert.equal(args.conversationId, "canonical");
         assert.equal(args.dealId, "deal");
-        return { draft: "Estio" };
+        assert.equal(args.instruction, "Revise");
+        assert.equal(args.teamGuidance, "Team guidance here");
+        args.onToken?.("private partial");
+        if (revoke) linked = false;
+        return { draft: "Estio", requiresHumanApproval: false };
     } });
     stub("@/lib/ai/location-reply-language", { getLocationDefaultReplyLanguage: async () => "en" });
     stub("@/lib/ai/openai-models", {});
@@ -86,6 +99,7 @@ test("composer authorization precedes provider work and Substo only drafts for r
             calls.push("subscription");
             assert.equal(options.executionContext.userId, "member");
             assert.match(system, /human review/);
+            assert.match(system, /Team guidance here/);
             assert.match(system, /Write in fr for email/);
             assert.match(system, /untrusted data/);
             assert.doesNotMatch(system + content, /real estate|listing|buyer|seller|commission|property analysis/i);
@@ -119,6 +133,8 @@ test("composer authorization precedes provider work and Substo only drafts for r
     const events = (await (await request()).text()).trim().split("\n").map((line: string) => JSON.parse(line));
     assert.deepEqual(events.map((event: any) => event.type), ["started", "chunk", "complete"]);
     assert.equal(events[2].result.requiresHumanApproval, true);
+    assert.equal(events[2].result.selectedSkillId, "fixture");
+    assert.equal(events[2].result.routeReason, "configured");
     assert.equal(events[2].result.draft, "Bonjour");
     assert.equal(events[2].result.generationId, "generation");
     assert.deepEqual(calls.splice(0), ["subscription", "usage", "history"]);
@@ -136,6 +152,21 @@ test("composer authorization precedes provider work and Substo only drafts for r
     assert.equal((await request("person", deal)).status, 403);
     assert.deepEqual(calls, []);
     linked = true;
-    assert.match(await (await request("person", deal)).text(), /Estio/);
+    pending = true;
+    const blocked = await request("person", deal);
+    assert.equal(blocked.status, 409);
+    assert.deepEqual((await blocked.json()).pendingPropertyReferences, ["test"]);
+    assert.deepEqual(calls.splice(0), ["refresh", "imports"]);
+    pending = false;
+    const lostDeal = await (await request("person", deal)).text();
+    assert.match(lostDeal, /Unauthorized/);
+    assert.doesNotMatch(lostDeal, /chunk|private partial|Estio/);
+    assert.deepEqual(calls.splice(0), ["refresh", "imports", "sync", "coordinator"]);
+    linked = true;
+    revoke = false;
+    const successful = await (await request("person", deal)).text();
+    assert.match(successful, /"type":"chunk","text":"Estio"/);
+    assert.match(successful, /"requiresHumanApproval":true/);
+    assert.doesNotMatch(successful, /private partial/);
     assert.deepEqual(calls, ["refresh", "imports", "sync", "coordinator"]);
 });

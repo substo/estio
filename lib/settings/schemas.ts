@@ -189,6 +189,14 @@ const userAiPreferencesSchema = z.object({
     propertyMatchCampaignModel: nullableTrimmedString,
 }).passthrough();
 
+export const replyRulesSchema = z.object({
+    enabled: z.boolean(),
+    style: z.string().max(2000),
+    disabledSkills: z.array(z.string().max(64)).max(32),
+    instructions: z.record(z.string().max(64), z.string().max(2000)),
+    followUpDays: z.number().int().min(0).max(30),
+}).strict();
+
 export const SETTINGS_DOMAIN_SCHEMAS: Record<SettingsDomain, z.ZodTypeAny> = {
     [SETTINGS_DOMAINS.LOCATION_BUSINESS]: businessProfileSchema,
     [SETTINGS_DOMAINS.LOCATION_ONBOARDING]: onboardingStateSchema,
@@ -196,6 +204,7 @@ export const SETTINGS_DOMAIN_SCHEMAS: Record<SettingsDomain, z.ZodTypeAny> = {
     [SETTINGS_DOMAINS.LOCATION_AUTOMATION]: storedAutomationSettingsSchema,
     [SETTINGS_DOMAINS.LOCATION_AI]: aiSchema,
     [SETTINGS_DOMAINS.LOCATION_INTEGRATIONS]: locationIntegrationsSchema,
+    [SETTINGS_DOMAINS.LOCATION_REPLIES]: replyRulesSchema,
     [SETTINGS_DOMAINS.LOCATION_CRM]: locationCrmSchema,
     [SETTINGS_DOMAINS.USER_CRM]: userCrmSchema,
     [SETTINGS_DOMAINS.USER_GOOGLE_INTEGRATIONS]: userGoogleSchema,
