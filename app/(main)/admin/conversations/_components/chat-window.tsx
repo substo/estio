@@ -1,3 +1,4 @@
+import { useCrmRealm } from "../../_components/crm-realm";
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { StudioTime } from "@/app/(main)/studio/_components/studio-time";
 import { Conversation, Message } from "@/lib/ghl/conversations";
@@ -234,6 +235,7 @@ export function ChatWindow({
     onSendSmsFallback,
     smsRelayEnabled,
 }: ChatWindowProps & { suggestions?: string[] }) {
+    const canDeliver = useCrmRealm() === "estio";
     const {
         scrollRef,
         timelineContentRef,
@@ -343,7 +345,7 @@ export function ChatWindow({
     }, [conversation.id]);
 
     const loadScheduledMessages = useCallback(async () => {
-        if (!conversation.id) return;
+        if (!canDeliver || !conversation.id) return;
         setScheduledMessagesLoading(true);
         try {
             const params = new URLSearchParams({ conversationId: conversation.id, limit: "30" });
@@ -357,7 +359,7 @@ export function ChatWindow({
         } finally {
             setScheduledMessagesLoading(false);
         }
-    }, [conversation.id]);
+    }, [canDeliver, conversation.id]);
 
     useEffect(() => {
         void loadScheduledMessages();
@@ -405,6 +407,7 @@ export function ChatWindow({
     }, [loadScheduledMessages]);
 
     const handleSendScheduledMessageNow = useCallback(async (id: string) => {
+        if (!canDeliver) return;
         const response = await fetch(`/api/admin/conversations/scheduled-messages/${encodeURIComponent(id)}`, {
             method: "POST",
         });
@@ -414,7 +417,7 @@ export function ChatWindow({
             return;
         }
         await loadScheduledMessages();
-    }, [loadScheduledMessages]);
+    }, [canDeliver, loadScheduledMessages]);
 
     const startEditingScheduledMessage = useCallback((item: ScheduledMessageItem) => {
         setEditingScheduledId(item.id);
@@ -462,12 +465,12 @@ export function ChatWindow({
     }, [handleTranscriptSearch]);
 
     const conversationType = String(conversation.lastMessageType || conversation.type || "").toUpperCase();
-    const isWhatsAppConversation = conversationType.includes("WHATSAPP");
-    const isEmailConversation = conversation.type === 'Email' || conversation.lastMessageType === 'TYPE_EMAIL' || conversationType.includes("EMAIL");
+    const isWhatsAppConversation = canDeliver && conversationType.includes("WHATSAPP");
+    const isEmailConversation = canDeliver && (conversation.type === 'Email' || conversation.lastMessageType === 'TYPE_EMAIL' || conversationType.includes("EMAIL"));
     const conversationChannelInfo = getConversationChannelInfo(conversation);
     const conversationChannelLabel = conversationChannelInfo.name;
     const conversationLifecycle = getConversationLifecycleUi(conversation.status);
-    const surfaceTheme = getConversationSurfaceTheme(activeSurfaceChannel);
+    const surfaceTheme = getConversationSurfaceTheme(canDeliver ? activeSurfaceChannel : "default");
     const pendingSuggestedResponseCount = useMemo(
         () => getPendingSuggestedResponseCount(suggestedResponseQueue),
         [suggestedResponseQueue]
@@ -528,7 +531,7 @@ export function ChatWindow({
                             size="icon"
                             className="h-8 w-8 shrink-0"
                             onClick={onOpenMissionControl}
-                            title="Open AI Coordinator"
+                            title={canDeliver ? "Open AI Coordinator" : "Open conversation details"}
                         >
                             <ListTodo className="h-4 w-4 text-form-muted" />
                         </Button>
@@ -1002,19 +1005,19 @@ export function ChatWindow({
                                     contactPhone={conversation.contactPhone}
                                     contactEmail={conversation.contactEmail}
                                     contactName={conversation.contactName}
-                                    onRefetchMedia={onRefetchMedia}
-                                    onRequestTranscript={onRequestTranscript}
-                                    onExtractViewingNotes={onExtractViewingNotes}
-                                    onRetryTranscript={onRetryTranscript}
+                                    onRefetchMedia={canDeliver ? onRefetchMedia : undefined}
+                                    onRequestTranscript={canDeliver ? onRequestTranscript : undefined}
+                                    onExtractViewingNotes={canDeliver ? onExtractViewingNotes : undefined}
+                                    onRetryTranscript={canDeliver ? onRetryTranscript : undefined}
                                     aiModel={selectedModel}
                                     selectionBatch={selectionBatch}
                                     onAddSelectionToBatch={handleAddSelectionToBatch}
                                     onRemoveSelectionBatchItem={handleRemoveSelectionBatchItem}
                                     onClearSelectionBatch={handleClearSelectionBatch}
                                     enableMountAnimation={enableMountAnimation}
-                                    onResendMessage={onResendMessage}
-                                    onSendSmsFallback={onSendSmsFallback}
-                                    smsRelayEnabled={smsRelayEnabled}
+                                    onResendMessage={canDeliver ? onResendMessage : undefined}
+                                    onSendSmsFallback={canDeliver ? onSendSmsFallback : undefined}
+                                    smsRelayEnabled={canDeliver && smsRelayEnabled}
                                     translationReadEnabled={translationReadEnabled}
                                     threadTranslationMode={threadTranslationMode}
                                     preferredDisplayLanguage={resolvedTranslationTargetLanguage}
@@ -1030,20 +1033,20 @@ export function ChatWindow({
                 items={suggestedResponseQueue}
                 loading={suggestedResponseQueueLoading}
                 onAccept={async (id, mode) => {
-                    if (!onAcceptSuggestedResponse) return;
+                    if (!onAcceptSuggestedResponse || (!canDeliver && mode !== "insertOnly")) return;
                     await onAcceptSuggestedResponse(id, mode);
                 }}
                 onReject={async (id, reason) => {
                     if (!onRejectSuggestedResponse) return;
                     await onRejectSuggestedResponse(id, reason);
                 }}
-                allowSendNow={true}
+                allowSendNow={canDeliver}
                 surfaceTheme={surfaceTheme}
                 collapsed={suggestedResponsesCollapsed}
                 onCollapsedChange={setSuggestedResponsesCollapsed}
             />
 
-            {activeScheduledMessages.length > 0 && (
+            {canDeliver && activeScheduledMessages.length > 0 && (
                 <div className="border-t border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] bg-[color:color-mix(in_srgb,var(--form-soft)_70%,var(--form-surface))] px-3 py-2">
                     <button
                         type="button"
@@ -1173,13 +1176,14 @@ export function ChatWindow({
             )}
 
             <ConversationComposer
+                key={conversation.id}
                 conversation={conversation}
                 draft={composerDraft}
                 onDraftChange={onComposerDraftChange}
                 onDraftClear={onComposerDraftClear}
                 onSendMessage={onSendMessage}
-                onScheduleMessage={handleScheduleMessage}
-                onSendMedia={onSendMedia}
+                onScheduleMessage={canDeliver ? handleScheduleMessage : undefined}
+                onSendMedia={canDeliver ? onSendMedia : undefined}
                 onGenerateDraft={onGenerateDraft}
                 onSetReplyLanguageOverride={onSetReplyLanguageOverride}
                 onPreviewTranslatedReply={onPreviewTranslatedReply}
@@ -1188,7 +1192,7 @@ export function ChatWindow({
                 onModelChange={setSelectedModel}
                 insertDraftSeed={composerInsertSeed}
                 viewingLanguageLabel={resolvedTranslationTargetLanguage}
-                smsRelayEnabled={smsRelayEnabled}
+                smsRelayEnabled={canDeliver && smsRelayEnabled}
                 surfaceTheme={surfaceTheme}
                 onSelectedChannelChange={(channel) => setActiveSurfaceChannel(channel)}
                 onAddActivityEntry={onAddActivityEntry}

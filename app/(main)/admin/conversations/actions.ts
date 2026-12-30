@@ -149,7 +149,8 @@ import {
 } from "@/lib/property-match-campaigns/feedback-service";
 import { clearContactPropertyInteractionsForSource } from "@/lib/property-match-campaigns/profile-service";
 import { withProfileVerificationInvalidation } from "@/lib/contacts/profile-verification";
-import { buildContactManageWhere, getActiveContactsAccess } from "@/lib/contacts/active-location-access";
+import { buildDealManageWhere } from "@/lib/deals/assignment-access";
+import { buildContactVisibilityWhere, buildContactManageWhere, getActiveContactsAccess, type ActiveContactsAccess } from "@/lib/contacts/active-location-access";
 import {
     buildConversationVisibilityWhere,
     getConversationAssignmentUserId,
@@ -1490,7 +1491,7 @@ async function findRecentDuplicateManualEntry(contactId: string, candidateBody: 
 
 async function resolveConversationForCrmLog(locationId: string, conversationId: string) {
     return db.conversation.findFirst({
-        where: buildConversationReferenceWhere(locationId, conversationId),
+        where: await buildAuthorizedConversationReferenceWhere(locationId, conversationId),
         select: {
             id: true,
             ghlConversationId: true,
@@ -1516,7 +1517,7 @@ async function persistSelectionLogEntry(args: {
         return { success: false, error: "Unauthorized" as const };
     }
 
-    const location = await getAuthenticatedLocation();
+    const location = await getAuthenticatedLocationReadOnly();
     const user = await db.user.findUnique({
         where: { clerkId: clerkUserId },
         select: { id: true, firstName: true, name: true, email: true },
@@ -2344,8 +2345,9 @@ export async function getConversationWorkspaceSidebar(conversationId: string) {
             workspaceV2: flags.workspaceV2,
         }, async () => {
             const metadata = flags.workspaceV2
-                ? await getCachedConversationWorkspaceSidebarMetadata(location.id, location.ghlLocationId || null, trimmedConversationId)
+                ? await getCachedConversationWorkspaceSidebarMetadata(location.id, location.ghlLocationId || null, trimmedConversationId, location.authRealm === "estio")
                 : await queryConversationWorkspaceMetadata({
+                    propertyContext: location.authRealm === "estio",
                     locationId: location.id,
                     locationGhlId: location.ghlLocationId || null,
                     conversationId: trimmedConversationId,
@@ -2515,6 +2517,9 @@ export async function refreshConversationOnDemand(
     mode: "metadata_only" | "full_sync" = "metadata_only"
 ) {
     await assertCrmActionAllowed("conversations/actions.ts", "refreshConversationOnDemand");
+    if (mode !== "metadata_only" && await getRequestAuthRealm() !== "estio") {
+        return { success: false as const, traceId: createTraceId(), mode, error: "External sync is unavailable." };
+    }
     const traceId = createTraceId();
     const trimmedConversationId = String(conversationId || "").trim();
     if (!trimmedConversationId) {
@@ -7033,7 +7038,7 @@ export async function createDealContext(title: string, conversationIds: string[]
             },
             include: {
                 syncRecords: { select: { providerConversationId: true, providerThreadId: true } },
-                contact: {
+                contact: location.authRealm === "estio" && {
                     include: {
                         propertyRoles: {
                             select: { propertyId: true },
@@ -7099,16 +7104,20 @@ export async function getContactContext(contactId: string, options?: { refreshEx
 
     if (!contactId || contactId === 'unknown') return null;
 
-    // 1. Try to resolve locally first (as ID or GHL ID)
+    const access = await getActiveContactsAccess(location.id);
+    if (!access) return null;
+    const visibility = buildContactVisibilityWhere(access, "location");
+    const propertyContext = location.authRealm === "estio";
+    // Resolve only within the current assignment boundary.
     let contact = await db.contact.findFirst({
         where: {
             OR: [
                 { id: contactId },
                 { ghlContactId: contactId }
             ],
-            locationId: location.id
+            ...visibility,
         },
-        include: getContactContextInclude()
+        include: getContactContextInclude(propertyContext)
     });
 
     // Optional external refresh when explicitly requested.
@@ -7121,14 +7130,14 @@ export async function getContactContext(contactId: string, options?: { refreshEx
     }
 
     // 3. If NOT found locally, assume it's a GHL ID and try to import it
-    if (!contact && refreshExternal && location.ghlAccessToken) {
+    if (!contact && refreshExternal && access.role === "ADMIN" && location.ghlAccessToken) {
         try {
             const synced = await ensureLocalContactSynced(contactId, location.id, location.ghlAccessToken!);
             if (synced) {
                 // Re-fetch with full includes
-                contact = await db.contact.findUnique({
-                    where: { id: synced.id },
-                    include: getContactContextInclude()
+                contact = await db.contact.findFirst({
+                    where: { id: synced.id, ...visibility },
+                    include: getContactContextInclude(propertyContext)
                 });
             }
         } catch (e) {
@@ -7138,14 +7147,14 @@ export async function getContactContext(contactId: string, options?: { refreshEx
 
     const [leadSources, requirementProposalRows, verificationProposalRows] = await Promise.all([
         getCachedActiveLeadSourceNames(location.id),
-        contact?.id
+        propertyContext && contact?.id
             ? listPendingRequirementProposals({
                 locationId: location.id,
                 contactId: contact.id,
                 limit: 5,
             })
             : Promise.resolve([]),
-        contact?.id
+        propertyContext && contact?.id
             ? listPendingContactVerificationProposals({
                 locationId: location.id,
                 contactId: contact.id,
@@ -7154,7 +7163,7 @@ export async function getContactContext(contactId: string, options?: { refreshEx
             : Promise.resolve([]),
     ]);
 
-    const hydratedContact = await enrichContactContextContact(contact, location.id);
+    const hydratedContact = await enrichContactContextContact(contact, location.id, propertyContext);
 
     return {
         contact: hydratedContact,
@@ -8627,6 +8636,9 @@ export async function getConversationChannelCapabilities(conversationId: string)
 
 export async function getSmsChannelEligibility(conversationId: string) {
     await assertCrmActionAllowed("conversations/actions.ts", "getSmsChannelEligibility");
+    if (await getRequestAuthRealm() !== "estio") {
+        return { success: true, eligible: false, status: "unknown" as const, reason: "Messaging is not configured for this app." };
+    }
     try {
         const location = await getBasicLocationContext();
 
@@ -11923,7 +11935,7 @@ export async function summarizeSelectionToCrmLog(conversationId: string, selecte
     }
 
     try {
-        const location = await getAuthenticatedLocation();
+        const location = await getAuthenticatedLocationReadOnly();
         const conversation = await resolveConversationForCrmLog(location.id, sanitizedConversationId);
         if (!conversation) {
             return { success: false, error: "Conversation not found" };
@@ -12034,7 +12046,7 @@ export async function suggestTasksFromSelection(conversationId: string, selected
     let modelForTelemetry: string | null = null;
 
     try {
-        const location = await getAuthenticatedLocation();
+        const location = await getAuthenticatedLocationReadOnly();
         const conversation = await resolveConversationForCrmLog(location.id, sanitizedConversationId);
         if (!conversation) {
             return { success: false, error: "Conversation not found" };
@@ -12260,7 +12272,7 @@ export async function applySuggestedTasksFromSelection(
     let conversationForTelemetry: { id: string; contactId: string } | null = null;
 
     try {
-        const location = await getAuthenticatedLocation();
+        const location = await getAuthenticatedLocationReadOnly();
         const actor = await resolveLocationActorContext(location.id);
         if (!actor.hasAccess) {
             return { success: false as const, error: "Unauthorized" };
@@ -12364,7 +12376,7 @@ export async function getTaskSuggestionFunnelMetrics(input?: z.input<typeof Task
         return { success: false as const, error: "Invalid metrics query" };
     }
 
-    const location = await getAuthenticatedLocation();
+    const location = await getAuthenticatedLocationReadOnly();
     const config = parsedInput.data;
     const days = config?.days || 30;
     const scope: "location" | "conversation" = config?.scope || "location";
@@ -12624,7 +12636,7 @@ export async function runCustomSelectionPrompt(
     }
 
     try {
-        const location = await getAuthenticatedLocation();
+        const location = await getAuthenticatedLocationReadOnly();
         const modelId = typeof modelOverride === "string" && modelOverride.trim()
             ? modelOverride.trim()
             : null; // Location chain: text task model
@@ -14695,7 +14707,11 @@ export async function fetchConversationActivityLog(
 ) {
     await assertCrmActionAllowed("conversations/actions.ts", "fetchConversationActivityLog");
     const location = await getAuthenticatedLocationReadOnly();
-    if (!location?.id) return [];
+    const visible = await db.conversation.findFirst({
+        where: await buildAuthorizedConversationReferenceWhere(location.id, conversationId),
+        select: { id: true },
+    });
+    if (!visible) return [];
 
     const limit = Math.min(
         Math.max(Number(options?.limit || DEFAULT_WORKSPACE_ACTIVITY_LIMIT), 1),
@@ -14705,7 +14721,7 @@ export async function fetchConversationActivityLog(
     const timeline = await assembleTimelineEvents({
         mode: "chat",
         locationId: location.id,
-        conversationId,
+        conversationId: visible.id,
         includeMessages: false,
         includeActivities: true,
         take: limit,
@@ -14769,25 +14785,27 @@ export async function addConversationActivityEntry(
         },
     });
 
-    await processActivityNotePropertyFeedback({
-        locationId: location.id,
-        contactId: conversation.contactId,
-        conversationId: conversation.id,
-        historyId: createdHistory.id,
-    }).catch((error) => {
-        console.error(`[Property Match Feedback] Activity note ${createdHistory.id} failed:`, error);
-    });
-
-    runDetachedTask(`requirements_activity_note:${createdHistory.id}`, async () => {
-        queueRequirementProposalForNewActivity({
+    if (await getRequestAuthRealm() === "estio") {
+        await processActivityNotePropertyFeedback({
             locationId: location.id,
             contactId: conversation.contactId,
             conversationId: conversation.id,
-            sourceType: "activity_note",
-            sourceIds: [createdHistory.id],
-            actorUserId: user.id,
+            historyId: createdHistory.id,
+        }).catch((error) => {
+            console.error(`[Property Match Feedback] Activity note ${createdHistory.id} failed:`, error);
         });
-    });
+
+        runDetachedTask(`requirements_activity_note:${createdHistory.id}`, async () => {
+            queueRequirementProposalForNewActivity({
+                locationId: location.id,
+                contactId: conversation.contactId,
+                conversationId: conversation.id,
+                sourceType: "activity_note",
+                sourceIds: [createdHistory.id],
+                actorUserId: user.id,
+            });
+        });
+    }
 
     revalidatePath(`/admin/contacts/${conversation.contactId}/view`);
     invalidateConversationReadCaches(conversation.id, { skipPath: true });
@@ -14828,14 +14846,14 @@ async function resolveManualActivityMutationActor() {
     const { userId: clerkUserId } = await auth();
     if (!clerkUserId) throw new Error("Unauthorized");
 
-    const location = await getAuthenticatedLocationReadOnly({ requireGhlToken: false });
+    const { access, location } = await getAuthenticatedConversationContext("location");
     const user = await db.user.findUnique({
         where: { clerkId: clerkUserId },
         select: { id: true, name: true, email: true },
     });
 
     if (!user) throw new Error("User not found");
-    return { location, user };
+    return { location, user, access };
 }
 
 export async function updateConversationActivityEntry(
@@ -14844,24 +14862,27 @@ export async function updateConversationActivityEntry(
     dateIso: string
 ) {
     await assertCrmActionAllowed("conversations/actions.ts", "updateConversationActivityEntry");
-    const { location, user } = await resolveManualActivityMutationActor();
+    const { location, user, access } = await resolveManualActivityMutationActor();
     const result = await updateManualActivityEntryRow({
         db,
         historyId,
         locationId: location.id,
+        contactFilter: buildContactVisibilityWhere(access, "location"),
         actor: user,
         entry: entryText,
         dateIso,
     });
 
-    await processActivityNotePropertyFeedback({
-        locationId: location.id,
-        contactId: result.history.contactId,
-        conversationId: result.conversationIds[0] || null,
-        historyId: result.history.id,
-    }).catch((error) => {
-        console.error(`[Property Match Feedback] Activity note ${result.history.id} update failed:`, error);
-    });
+    if (await getRequestAuthRealm() === "estio") {
+        await processActivityNotePropertyFeedback({
+            locationId: location.id,
+            contactId: result.history.contactId,
+            conversationId: result.conversationIds[0] || null,
+            historyId: result.history.id,
+        }).catch((error) => {
+            console.error(`[Property Match Feedback] Activity note ${result.history.id} update failed:`, error);
+        });
+    }
 
     revalidatePath(`/admin/contacts/${result.history.contactId}/view`);
     for (const conversationId of result.conversationIds) {
@@ -14873,16 +14894,18 @@ export async function updateConversationActivityEntry(
             payload: { activityEntry: result.activityEntry },
         });
     }
-    runDetachedTask(`requirements_activity_note_edit:${result.history.id}`, async () => {
-        queueRequirementProposalForNewActivity({
-            locationId: location.id,
-            contactId: result.history.contactId,
-            conversationId: result.conversationIds[0] || null,
-            sourceType: "activity_note",
-            sourceIds: [result.history.id],
-            actorUserId: user.id,
+    if (await getRequestAuthRealm() === "estio") {
+        runDetachedTask(`requirements_activity_note_edit:${result.history.id}`, async () => {
+            queueRequirementProposalForNewActivity({
+                locationId: location.id,
+                contactId: result.history.contactId,
+                conversationId: result.conversationIds[0] || null,
+                sourceType: "activity_note",
+                sourceIds: [result.history.id],
+                actorUserId: user.id,
+            });
         });
-    });
+    }
 
     return {
         success: true,
@@ -14892,23 +14915,26 @@ export async function updateConversationActivityEntry(
 
 export async function deleteConversationActivityEntry(historyId: string, reason?: string) {
     await assertCrmActionAllowed("conversations/actions.ts", "deleteConversationActivityEntry");
-    const { location, user } = await resolveManualActivityMutationActor();
+    const { location, user, access } = await resolveManualActivityMutationActor();
     const result = await deleteManualActivityEntryRow({
         db,
         historyId,
         locationId: location.id,
+        contactFilter: buildContactVisibilityWhere(access, "location"),
         actor: user,
         reason,
     });
 
-    await clearContactPropertyInteractionsForSource({
-        locationId: location.id,
-        contactId: result.contactId,
-        sourceType: "note",
-        sourceId: result.historyId,
-    }).catch((error) => {
-        console.error(`[Property Match Feedback] Activity note ${result.historyId} deletion cleanup failed:`, error);
-    });
+    if (await getRequestAuthRealm() === "estio") {
+        await clearContactPropertyInteractionsForSource({
+            locationId: location.id,
+            contactId: result.contactId,
+            sourceType: "note",
+            sourceId: result.historyId,
+        }).catch((error) => {
+            console.error(`[Property Match Feedback] Activity note ${result.historyId} deletion cleanup failed:`, error);
+        });
+    }
 
     revalidatePath(`/admin/contacts/${result.contactId}/view`);
     for (const conversationId of result.conversationIds) {
@@ -14941,9 +14967,21 @@ function getComposerChannelFromMessageType(lastMessageType?: string | null): 'SM
     return "SMS";
 }
 
+// All current suggestion producers link the thread. Never expose an orphaned draft.
+function suggestionVisibility(access: ActiveContactsAccess): Prisma.AiSuggestedResponseWhereInput {
+    return {
+        locationId: access.locationId,
+        conversation: { is: buildConversationVisibilityWhere(access, "location") },
+        AND: [{ OR: [
+            { contactId: null },
+            { contact: { is: buildContactVisibilityWhere(access, "location") } },
+        ] }],
+    };
+}
+
 export async function listSuggestedResponses(input: ListSuggestedResponsesInput) {
     await assertCrmActionAllowed("conversations/actions.ts", "listSuggestedResponses");
-    const location = await getAuthenticatedLocationReadOnly({ requireGhlToken: false });
+    const { access, location } = await getAuthenticatedConversationContext("location");
 
     const requestedConversationId = String(input?.conversationId || "").trim();
     const requestedDealId = String(input?.dealId || "").trim();
@@ -14954,7 +14992,7 @@ export async function listSuggestedResponses(input: ListSuggestedResponsesInput)
     if (requestedConversationId) {
         const conversation = await db.conversation.findFirst({
             where: {
-                locationId: location.id,
+                ...buildConversationVisibilityWhere(access, "location"),
                 OR: [
                     { id: requestedConversationId },
                     { ghlConversationId: requestedConversationId },
@@ -14971,7 +15009,7 @@ export async function listSuggestedResponses(input: ListSuggestedResponsesInput)
         const deal = await db.dealContext.findFirst({
             where: {
                 id: requestedDealId,
-                locationId: location.id,
+                ...buildDealManageWhere(access),
             },
             select: {
                 id: true,
@@ -14990,7 +15028,7 @@ export async function listSuggestedResponses(input: ListSuggestedResponsesInput)
 
         const dealConversations = await db.conversation.findMany({
             where: {
-                locationId: location.id,
+                ...buildConversationVisibilityWhere(access, "location"),
                 OR: [
                     { id: { in: refs.linkedConversationIds } },
                     { id: { in: refs.legacyConversationRefs } },
@@ -15021,7 +15059,7 @@ export async function listSuggestedResponses(input: ListSuggestedResponsesInput)
 
     const rows = await db.aiSuggestedResponse.findMany({
         where: {
-            locationId: location.id,
+            ...suggestionVisibility(access),
             ...(status === "all" ? {} : { status }),
             OR: filterBlocks,
         },
@@ -15094,7 +15132,7 @@ export async function acceptSuggestedResponse(
     }
 ) {
     await assertCrmActionAllowed("conversations/actions.ts", "acceptSuggestedResponse");
-    const location = await getAuthenticatedLocationReadOnly({ requireGhlToken: false });
+    const { access, location } = await getAuthenticatedConversationContext("location");
     const actor = await resolveLocationActorContext(location.id);
     if (!actor.hasAccess) {
         return { success: false as const, error: "Unauthorized" };
@@ -15103,6 +15141,9 @@ export async function acceptSuggestedResponse(
     const mode = (options?.mode === "sendNow" || options?.sendNow === true)
         ? "sendNow"
         : "insertOnly";
+    if (mode === "sendNow" && await getRequestAuthRealm() !== "estio") {
+        return { success: false as const, error: "Insert the reply into the composer and copy it to your messaging app." };
+    }
     const trimmedId = String(id || "").trim();
     if (!trimmedId) {
         return { success: false as const, error: "Missing suggested response ID." };
@@ -15111,7 +15152,7 @@ export async function acceptSuggestedResponse(
     const suggestion = await db.aiSuggestedResponse.findFirst({
         where: {
             id: trimmedId,
-            locationId: location.id,
+            ...suggestionVisibility(access),
         },
         include: {
             conversation: {
@@ -15198,7 +15239,7 @@ export async function acceptSuggestedResponse(
 
 export async function rejectSuggestedResponse(id: string, reason?: string | null) {
     await assertCrmActionAllowed("conversations/actions.ts", "rejectSuggestedResponse");
-    const location = await getAuthenticatedLocationReadOnly({ requireGhlToken: false });
+    const { access, location } = await getAuthenticatedConversationContext("location");
     const actor = await resolveLocationActorContext(location.id);
     if (!actor.hasAccess) {
         return { success: false as const, error: "Unauthorized" };
@@ -15212,7 +15253,7 @@ export async function rejectSuggestedResponse(id: string, reason?: string | null
     const suggestion = await db.aiSuggestedResponse.findFirst({
         where: {
             id: trimmedId,
-            locationId: location.id,
+            ...suggestionVisibility(access),
         },
         include: {
             conversation: {

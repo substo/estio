@@ -1,5 +1,6 @@
 "use client";
 
+import { useCrmRealm } from "../../_components/crm-realm";
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { Clipboard, FileText, Home, Languages, ListPlus, ListTodo, MoreHorizontal, Search, Sparkles, Wand2 } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -221,13 +222,14 @@ export function MessageBubbleActionsMenu({
     contextMenuButtonRef,
     onContextMenuAction,
 }: MessageBubbleActionsMenuProps) {
+    const realm = useCrmRealm();
     if (!canShow) return null;
 
     return (
         <div className={cn(
             "absolute top-1.5 z-10 transition-opacity duration-150",
             isOutbound ? "left-1.5" : "right-1.5",
-            "opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
+            "opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100"
         )}>
             <DropdownMenu>
                 <DropdownMenuTrigger asChild>
@@ -247,10 +249,10 @@ export function MessageBubbleActionsMenu({
                     </button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align={isOutbound ? "start" : "end"} className="w-44">
-                    <DropdownMenuItem onClick={() => onContextMenuAction("pasteLead")} className="gap-2 text-xs">
+                    {realm === "estio" && <DropdownMenuItem onClick={() => onContextMenuAction("pasteLead")} className="gap-2 text-xs">
                         <Clipboard className="h-3.5 w-3.5" />
                         Paste Lead
-                    </DropdownMenuItem>
+                    </DropdownMenuItem>}
                     <DropdownMenuItem onClick={() => onContextMenuAction("findContact")} className="gap-2 text-xs">
                         <Search className="h-3.5 w-3.5" />
                         Find Contact
@@ -298,14 +300,14 @@ export function MessageBubbleActionsMenu({
                         <Sparkles className="h-3.5 w-3.5" />
                         AI Tasks
                     </DropdownMenuItem>
-                    <DropdownMenuItem
+                    {realm === "estio" && <DropdownMenuItem
                         onClick={() => onContextMenuAction("suggestViewings")}
                         className="gap-2 text-xs"
                         disabled={!hasConversation}
                     >
                         <Home className="h-3.5 w-3.5" />
                         Suggest Viewings
-                    </DropdownMenuItem>
+                    </DropdownMenuItem>}
                     {canAddSelectionToBatch && (
                         <>
                             <DropdownMenuSeparator />

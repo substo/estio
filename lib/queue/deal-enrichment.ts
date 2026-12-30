@@ -77,7 +77,7 @@ export async function processDealEnrichment(dealId: string): Promise<void> {
     if (!normalizedDealId) return;
 
     const deal = await db.dealContext.findFirst({
-        where: { id: normalizedDealId },
+        where: { id: normalizedDealId, location: { authRealm: "estio" } },
         include: {
             location: {
                 select: {

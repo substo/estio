@@ -337,8 +337,8 @@ export function useConversationComposerAiDraft({
         fallbackLanguage: DEFAULT_REPLY_LANGUAGE,
     });
     const selectedReplyLanguageLabel = selectedReplyLanguage === REPLY_LANGUAGE_AUTO_VALUE
-        ? "Send replies in: Auto"
-        : `Send replies in: ${getReplyLanguageLabel(selectedReplyLanguage) || selectedReplyLanguage}`;
+        ? "Auto"
+        : getReplyLanguageLabel(selectedReplyLanguage) || selectedReplyLanguage;
     const resolvedDraftLanguageLabel = getReplyLanguageLabel(agentDraftLanguage) || agentDraftLanguage || DEFAULT_REPLY_LANGUAGE;
     const autoTranslateTargetLabel = languageContext.sendLanguageLabel;
     const resolvedSendLanguageLabel = languageContext.sendLanguageLabel || translationTargetLanguageLabel || DEFAULT_REPLY_LANGUAGE;

@@ -286,7 +286,7 @@ export function MessageAudioAttachment({
                         </div>
                     )}
 
-                    {attachment.transcript.status === "completed" && attachment.transcript.extraction && (
+                    {onExtractViewingNotes && attachment.transcript.status === "completed" && attachment.transcript.extraction && (
                         <div
                             className={cn(
                                 "mt-2 rounded-md border px-2 py-1.5 text-xs",
@@ -324,7 +324,7 @@ export function MessageAudioAttachment({
                                             ? "Viewing notes details are hidden by policy."
                                             : (attachment.transcript.extraction.error || "Viewing notes extraction failed.")}
                                     </p>
-                                    {!attachment.transcript.extraction?.restricted && onExtractViewingNotes && attachment.id && (
+                                    {!attachment.transcript.extraction?.restricted && attachment.id && (
                                         <button
                                             type="button"
                                             onClick={(e) => handleExtractViewingNotes(e, attachment.id, { force: true })}

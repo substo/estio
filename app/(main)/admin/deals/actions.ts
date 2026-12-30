@@ -210,8 +210,8 @@ export async function createPersistentDeal(title: string, conversationIds: strin
     }
 
     const resolved = await resolveDealConversationRefs(db as any, location.id, normalizedConversationIds);
-    if (resolved.length === 0) {
-        throw new Error("No valid conversations were found for this deal.");
+    if (resolved.length !== normalizedConversationIds.length) {
+        throw new Error("One or more conversations are unavailable.");
     }
 
     const canonicalConversationIds = resolved.map((item) => item.conversationId);
@@ -234,10 +234,10 @@ export async function createPersistentDeal(title: string, conversationIds: strin
             propertyIds: [],
             stage: 'ACTIVE',
             lastActivityAt: new Date(),
-            metadata: mergeDealEnrichmentMetadata(null, {
+            metadata: location.authRealm === "estio" ? mergeDealEnrichmentMetadata(null, {
                 status: "pending",
                 queuedAt,
-            }),
+            }) : undefined,
         },
     });
     await syncDealConversationLinks(db as any, {
@@ -245,6 +245,8 @@ export async function createPersistentDeal(title: string, conversationIds: strin
         locationId: location.id,
         conversationRefs: normalizedConversationIds,
     });
+
+    if (location.authRealm !== "estio") return dealContext;
 
     void initDealEnrichmentWorker().catch((error) => {
         console.warn("[Deal Enrichment] Worker init failed, continuing with enqueue fallback:", error);

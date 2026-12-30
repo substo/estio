@@ -1,4 +1,4 @@
-import type { PrismaClient } from "@prisma/client";
+import type { Prisma, PrismaClient } from "@prisma/client";
 
 type DbClient = Pick<PrismaClient, "contactHistory">;
 
@@ -81,6 +81,7 @@ export async function updateManualActivityEntry(args: {
     db: DbClient;
     historyId: string;
     locationId: string;
+    contactFilter?: Prisma.ContactWhereInput;
     actor: ManualActivityEntryUser;
     entry: string;
     dateIso: string;
@@ -98,7 +99,7 @@ export async function updateManualActivityEntry(args: {
             id: historyId,
             action: "MANUAL_ENTRY",
             deletedAt: null,
-            contact: { locationId: args.locationId },
+            contact: { ...args.contactFilter, locationId: args.locationId },
         },
         select: { id: true },
     });
@@ -107,7 +108,7 @@ export async function updateManualActivityEntry(args: {
     }
 
     const updated = await args.db.contactHistory.update({
-        where: { id: historyId },
+        where: { id: historyId, action: "MANUAL_ENTRY", deletedAt: null, contact: { ...args.contactFilter, locationId: args.locationId } },
         data: {
             changes,
             updatedById: args.actor.id,
@@ -138,6 +139,7 @@ export async function deleteManualActivityEntry(args: {
     db: DbClient;
     historyId: string;
     locationId: string;
+    contactFilter?: Prisma.ContactWhereInput;
     actor: ManualActivityEntryUser;
     reason?: string | null;
 }) {
@@ -147,7 +149,7 @@ export async function deleteManualActivityEntry(args: {
             id: historyId,
             action: "MANUAL_ENTRY",
             deletedAt: null,
-            contact: { locationId: args.locationId },
+            contact: { ...args.contactFilter, locationId: args.locationId },
         },
         select: { id: true },
     });
@@ -156,7 +158,7 @@ export async function deleteManualActivityEntry(args: {
     }
 
     const deleted = await args.db.contactHistory.update({
-        where: { id: historyId },
+        where: { id: historyId, action: "MANUAL_ENTRY", deletedAt: null, contact: { ...args.contactFilter, locationId: args.locationId } },
         data: {
             deletedAt: new Date(),
             deletedById: args.actor.id,

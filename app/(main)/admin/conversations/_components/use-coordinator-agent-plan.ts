@@ -28,6 +28,7 @@ interface ConversationUsage {
 }
 
 interface UseCoordinatorAgentPlanOptions {
+    enabled: boolean;
     conversationId: string;
     contactId: string;
     onSuggestionsGenerated?: (suggestions: string[]) => void;
@@ -39,6 +40,7 @@ interface UseCoordinatorAgentPlanOptions {
 }
 
 export function useCoordinatorAgentPlan({
+    enabled,
     conversationId,
     contactId,
     onSuggestionsGenerated,
@@ -71,7 +73,7 @@ export function useCoordinatorAgentPlan({
         setTraceTree(null);
         setGoal("Qualify the lead and book a viewing");
 
-        if (!conversationId) return;
+        if (!enabled || !conversationId) return;
 
         let cancelled = false;
         const fetchTimer = setTimeout(() => {
@@ -100,9 +102,10 @@ export function useCoordinatorAgentPlan({
             cancelled = true;
             clearTimeout(fetchTimer);
         };
-    }, [conversationId]);
+    }, [conversationId, enabled]);
 
     const handleGeneratePlan = async () => {
+        if (!enabled) return;
         setPlanning(true);
         setError(null);
         try {
@@ -121,6 +124,7 @@ export function useCoordinatorAgentPlan({
     };
 
     const handleExecuteNext = async () => {
+        if (!enabled) return;
         setExecuting(true);
         setAgentActions([]);
         setThoughtSteps([]);

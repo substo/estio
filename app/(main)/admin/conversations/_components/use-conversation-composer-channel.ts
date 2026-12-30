@@ -179,12 +179,14 @@ function writeCachedCapabilities(cacheKey: string | null, capabilities: Conversa
 }
 
 interface UseConversationComposerChannelArgs {
+    checkDelivery?: boolean;
     conversation: Conversation | null;
     isUnavailable: boolean;
     smsRelayEnabled?: boolean;
 }
 
 export function useConversationComposerChannel({
+    checkDelivery = true,
     conversation,
     isUnavailable,
     smsRelayEnabled = false,
@@ -205,6 +207,7 @@ export function useConversationComposerChannel({
     }, [conversation?.id, smsRelayEnabled]);
 
     useEffect(() => {
+        if (!checkDelivery) return;
         if (!conversation?.id) {
             setSmsEligibility({ status: "unknown", reason: "No conversation selected." });
             setWhatsAppEligibility({ status: "unknown", reason: "No conversation selected." });
@@ -291,7 +294,7 @@ export function useConversationComposerChannel({
         return () => {
             cancelled = true;
         };
-    }, [conversation?.id, conversation?.contactEmail, conversation?.contactPhone, smsRelayEnabled]);
+    }, [checkDelivery, conversation?.id, conversation?.contactEmail, conversation?.contactPhone, smsRelayEnabled]);
 
     const isWhatsAppDisabled = !capabilities.WhatsApp.available;
     const isSmsDisabled = !capabilities.SMS.available;

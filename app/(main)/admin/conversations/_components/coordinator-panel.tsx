@@ -1,6 +1,6 @@
 import { useCrmRealm } from "../../_components/crm-realm";
 import dynamic from "next/dynamic";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Conversation } from "@/lib/ghl/conversations";
 import { Button } from "@/components/ui/button";
 import { Users, ListTodo, History, ArrowLeft } from "lucide-react";
@@ -92,7 +92,8 @@ export function CoordinatorPanel({
     onContactMerged,
     onOpenPropertyCampaign,
 }: CoordinatorPanelProps) {
-    const realm = useCrmRealm();
+    const isEstio = useCrmRealm() === "estio";
+    const historyTriggerRef = useRef<HTMLButtonElement>(null);
     const [reasoning, setReasoning] = useState("");
     const [error, setError] = useState<string | null>(null);
 
@@ -110,6 +111,7 @@ export function CoordinatorPanel({
         loadingHistory,
         loadingMoreHistory,
         loadingTraceDetails,
+        traceDetailsLoaded,
         handleSelectTrace,
         loadTraceDetails,
         loadMoreExecutionHistory,
@@ -117,6 +119,8 @@ export function CoordinatorPanel({
     } = useCoordinatorTraceModal({
         conversationId: conversation.id,
         contactId: conversation.contactId,
+        prefetchHistory: isEstio,
+        includeTraceTree: isEstio,
     });
 
     const {
@@ -137,11 +141,11 @@ export function CoordinatorPanel({
     const taskOpenCount = Number(initialTaskSummary?.open || 0);
     const upcomingViewingCount = Number(initialViewingSummary?.upcoming || 0);
     const sidebarContactId = contactContext?.contact?.id || conversation.contactId || '';
-    const planProgressLabel = initialAgentSummary?.hasPlan
+    const planProgressLabel = isEstio && initialAgentSummary?.hasPlan
         ? `${Number(initialAgentSummary?.completedPlanSteps || 0)}/${Number(initialAgentSummary?.totalPlanSteps || 0)}`
         : null;
 
-    const transcriptUsage = useCoordinatorTranscriptUsage(conversation.id);
+    const transcriptUsage = useCoordinatorTranscriptUsage(isEstio || traceModalOpen ? conversation.id : null);
 
     const {
         goal,
@@ -155,6 +159,7 @@ export function CoordinatorPanel({
         handleGeneratePlan,
         handleExecuteNext,
     } = useCoordinatorAgentPlan({
+        enabled: isEstio,
         conversationId: conversation.id,
         contactId: conversation.contactId,
         onSuggestionsGenerated,
@@ -169,7 +174,7 @@ export function CoordinatorPanel({
         isContextMode,
         ensureDealContext,
     } = useCoordinatorDealContext({
-        selectedConversations,
+        selectedConversations: isEstio ? selectedConversations : undefined,
         existingDealContextId,
         existingDealTitle,
         onDeselect,
@@ -201,19 +206,20 @@ export function CoordinatorPanel({
                             size="icon"
                             className="h-7 w-7 text-muted-foreground hover:text-primary"
                             onClick={onBackToConversation}
+                            aria-label="Back to conversation"
                             title="Back to conversation"
                         >
                             <ArrowLeft className="h-4 w-4" />
                         </Button>
                     )}
                     <div className="flex items-center gap-2">
-                    <ListTodo className="h-4 w-4 text-primary" />
-                    <h3 className="font-semibold text-sm text-foreground">AI Coordinator</h3>
-                    {planProgressLabel && (
-                        <Badge variant="secondary" className="text-xs h-4 px-1">
-                            {planProgressLabel}
-                        </Badge>
-                    )}
+                        <ListTodo className="h-4 w-4 text-primary" />
+                        <h3 className="font-semibold text-sm text-foreground">{isEstio ? "AI Coordinator" : "Conversation details"}</h3>
+                        {planProgressLabel && (
+                            <Badge variant="secondary" className="text-xs h-4 px-1">
+                                {planProgressLabel}
+                            </Badge>
+                        )}
                     </div>
                 </div>
                 <div className="flex flex-wrap items-center justify-end gap-1">
@@ -225,6 +231,8 @@ export function CoordinatorPanel({
                                     variant="ghost"
                                     size="icon"
                                     className="h-7 w-7 text-muted-foreground hover:text-primary"
+                                    ref={historyTriggerRef}
+                                    aria-label="AI execution history"
                                     onClick={() => setTraceModalOpen(true)}
                                 >
                                     <History className="h-4 w-4" />
@@ -237,7 +245,7 @@ export function CoordinatorPanel({
             </div>
 
             {lazySidebarDataEnabled && (
-                <div className="grid grid-cols-3 gap-1.5 mb-1 shrink-0">
+                <div className={cn("grid gap-1.5 mb-1 shrink-0", isEstio ? "grid-cols-3" : "grid-cols-2")}>
                     <Button
                         type="button"
                         variant={sidebarTab === "overview" ? "default" : "outline"}
@@ -256,7 +264,7 @@ export function CoordinatorPanel({
                     >
                         Tasks{taskOpenCount > 0 ? ` (${taskOpenCount})` : ''}
                     </Button>
-                    {realm === "estio" ? <Button
+                    {isEstio ? <Button
                         type="button"
                         variant={sidebarTab === "viewings" ? "default" : "outline"}
                         size="sm"
@@ -340,7 +348,7 @@ export function CoordinatorPanel({
                 </div>
             )}
 
-            {realm === "estio" && (!lazySidebarDataEnabled || loadedSidebarTabs.viewings) && (
+            {isEstio && (!lazySidebarDataEnabled || loadedSidebarTabs.viewings) && (
                 <div className={cn(lazySidebarDataEnabled && sidebarTab !== 'viewings' ? 'hidden' : 'block')}>
                     <Card className="shadow-none border-border/50">
                         <CardContent className="p-3">
@@ -357,7 +365,7 @@ export function CoordinatorPanel({
             )}
 
             <div className={cn("flex-1 min-h-0 flex flex-col space-y-3", lazySidebarDataEnabled && sidebarTab !== 'overview' ? 'hidden' : '')}>
-                {realm === "estio" ? <CoordinatorMissionControl
+                {isEstio ? <CoordinatorMissionControl
                     goal={goal}
                     setGoal={setGoal}
                     plan={plan}
@@ -392,6 +400,12 @@ export function CoordinatorPanel({
                     loadingHistory={loadingHistory}
                     loadingMoreHistory={loadingMoreHistory}
                     loadingTraceDetails={loadingTraceDetails}
+                    traceDetailsLoaded={traceDetailsLoaded}
+                    includeTraceTree={isEstio}
+                    onCloseAutoFocus={isEstio ? undefined : (event) => {
+                        event.preventDefault();
+                        historyTriggerRef.current?.focus();
+                    }}
                     handleSelectTrace={handleSelectTrace}
                     loadTraceDetails={loadTraceDetails}
                     loadMoreExecutionHistory={loadMoreExecutionHistory}

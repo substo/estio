@@ -1,0 +1,294 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { after, before, test, type TestContext } from "node:test";
+import { build } from "esbuild";
+import { chromium, type Browser, type Page } from "playwright";
+import postcss from "postcss";
+import tailwindcss from "tailwindcss";
+
+const directory = resolve("app/(main)/admin/conversations/_components");
+const origin = "https://conversations.fixture.invalid";
+
+const fixture = `
+import { useState } from "react";
+import { createRoot } from "react-dom/client";
+import { CrmRealmProvider } from "../../_components/crm-realm";
+import { ConversationList } from "./conversation-list";
+import { CoordinatorPanel } from "./coordinator-panel";
+
+const params = new URLSearchParams(location.search);
+const realm = params.get("realm") || "substo";
+const conversation = {
+    id: "thread", contactId: "contact", locationId: "brand", contactName: "Sample Contact",
+    contactType: "Owner", status: "open", type: "TYPE_EMAIL", unreadCount: 0,
+    lastMessageDate: Date.now(), lastMessageBody: "Synthetic message",
+    propertyRecommendation: { label: "Property 123", campaignId: "campaign", candidateId: "candidate", count: 1 },
+};
+const context = { contact: {
+    id: "contact", name: "Sample Contact", contactType: "Owner", leadStage: "Viewing",
+    companyRoles: [{ id: "role", role: "member", company: { id: "company", name: "Sample Company" } }],
+    propertyRoles: [{ id: "property-role", property: { id: "property", title: "Property 123" } }],
+} };
+window.fixtureCalls = [];
+
+function Fixture() {
+    const [mode, setMode] = useState("chats");
+    const [filter, setFilter] = useState("active");
+    const [query, setQuery] = useState("");
+    const [selectedId, setSelectedId] = useState(null);
+    const [selection, setSelection] = useState(false);
+    const [selectedIds, setSelectedIds] = useState(new Set());
+    return <CrmRealmProvider value={realm}>
+        {params.has("sidebar") ? <CoordinatorPanel
+            locationId="brand" accountId="account" conversation={conversation} selectedConversations={[conversation]}
+            initialContactContext={context} initialAgentSummary={{ hasPlan: true, completedPlanSteps: 1, totalPlanSteps: 2 }}
+            onDraftApproved={() => {}} onOpenPropertyCampaign={() => window.fixtureCalls.push("property campaign")}
+        /> : <ConversationList
+            conversations={!params.has("empty") && !query && filter === "active" ? [conversation] : []}
+            selectedId={selectedId} onSelect={setSelectedId}
+            onOpenPropertyCampaign={() => window.fixtureCalls.push("property campaign")}
+            deals={params.has("deal") ? [{ id: "deal", title: "Sample deal", stage: "ACTIVE", updatedAt: new Date() }] : []}
+            onSelectDeal={setSelectedId}
+            viewMode={mode} onViewModeChange={setMode} viewFilter={filter} onViewFilterChange={setFilter}
+            searchQuery={query} onSearchChange={setQuery}
+            isSelectionMode={selection} selectedIds={selectedIds} onToggleSelectionMode={setSelection}
+            onToggleSelect={(id, checked) => setSelectedIds(new Set(checked ? [id] : []))}
+            onSelectAll={() => window.fixtureCalls.push("select all")}
+            onNewConversationClick={() => window.fixtureCalls.push("new conversation")}
+            onBind={() => window.fixtureCalls.push("bind deal")}
+            onSyncAllClick={() => window.fixtureCalls.push("sync")}
+            onCampaignsClick={() => window.fixtureCalls.push("campaigns")}
+            disablePreviewCard
+        />}
+    </CrmRealmProvider>;
+}
+
+createRoot(document.getElementById("root")).render(<Fixture />);
+`;
+
+const actions: Record<string, unknown> = {
+    getEmailSyncProvidersStatus: { providers: [] },
+    getAgentPlan: { plan: [] },
+    getAgentExecutions: [],
+    getAgentExecutionHistoryPage: { items: [
+        { id: "execution", traceId: "trace", taskTitle: "Draft reply", createdAt: "2026-12-30T12:00:00Z" },
+    ], nextCursor: null, hasMore: false },
+    getAgentExecutionDetail: { id: "execution", traceId: "trace", taskTitle: "Draft reply", createdAt: "2026-12-30T12:00:00Z", draftReply: "Saved draft" },
+    getContactInsightsAction: [],
+    getTraceTreeAction: { name: "Synthetic trace tree", startTime: "2026-12-30T12:00:00Z", latency: 1 },
+    getConversationTranscriptUsage: { totalTokens: 0, totalCost: 0, transcriptCount: 0, extractionCount: 0 },
+    getContactContext: null,
+    findExistingDeal: [],
+    generatePlanAction: null,
+    executeNextTaskAction: null,
+    generateAIDraft: null,
+    orchestrateAction: null,
+    generateMultiContextDraftAction: null,
+    triggerWhatsAppWebBridgeConnection: null,
+    createPersistentDeal: null,
+    removeConversationFromDeal: null,
+    listContactPropertyRecommendationsAction: [],
+    generatePropertyMatchCandidateDraftAction: null,
+    savePropertyMatchCandidateDraftAction: null,
+    sendPropertyMatchCandidateAction: null,
+};
+
+const components: Record<string, string> = {
+    "./staff-knowledge-lookup": 'export const StaffKnowledgeLookup = () => <button>Knowledge</button>;',
+    "./global-task-list": 'export const GlobalTaskList = () => <div>Brand task list</div>;',
+    "@/components/tasks/contact-task-manager": 'export const ContactTaskManager = () => <div>Contact Tasks</div>;',
+    "@/components/tasks/contact-viewing-manager": 'export const ContactViewingManager = () => <div>Property Viewings</div>;',
+    "../../contacts/_components/edit-contact-dialog": 'export const EditContactDialog = () => <button>Edit contact</button>;',
+    "./group-members-list": 'export const GroupMembersList = () => null;',
+    "./contact-verification-proposals": 'export const ContactVerificationProposals = () => null;',
+    "./contact-requirement-proposals": 'export const ContactRequirementProposals = () => null;',
+    "next/link": 'export default function Link(props) { return <a {...props}/>; }',
+    "next/dynamic": 'import { lazy, Suspense } from "react"; export default function dynamic(load) { const Component = lazy(async () => ({ default: await load() })); return props => <Suspense><Component {...props}/></Suspense>; }',
+};
+
+let browser: Browser;
+let js: string;
+let css: string;
+before(async () => {
+    const bundle = await build({
+        stdin: { contents: fixture, resolveDir: directory, loader: "tsx" },
+        bundle: true, write: false, platform: "browser", jsx: "automatic", format: "esm",
+        define: { "process.env.NODE_ENV": JSON.stringify("production") },
+        plugins: [{
+            name: "isolate-conversations",
+            setup(build) {
+                build.onResolve({ filter: /./ }, ({ path }) => {
+                    if (path === "../actions" || path === "../../deals/actions") return { path: "actions", namespace: "fixture" };
+                    if (Object.hasOwn(components, path)) return { path, namespace: "fixture" };
+                });
+                build.onLoad({ filter: /.*/, namespace: "fixture" }, ({ path }) => ({
+                    contents: path === "actions" ? Object.entries(actions).map(([name, value]) =>
+                        `export async function ${name}() { window.fixtureCalls.push(${JSON.stringify(name)}); return ${JSON.stringify(value)}; }`,
+                    ).join("\n") : components[path],
+                    loader: "tsx",
+                    resolveDir: directory,
+                }));
+            },
+        }],
+    });
+    js = bundle.outputFiles[0].text;
+    const globals = await postcss([tailwindcss]).process(await readFile("app/globals.css", "utf8"), { from: "app/globals.css" });
+    css = [globals.css, await readFile("components/form/tokens.css", "utf8"), await readFile("components/form/form.css", "utf8")].join("\n");
+    browser = await chromium.launch({ channel: "chrome", args: ["--disable-background-networking"] });
+});
+after(async () => { await browser?.close(); });
+
+async function open(t: TestContext, query: string, width = 390) {
+    const context = await browser.newContext({
+        viewport: { width, height: 844 }, isMobile: width === 390, reducedMotion: "reduce", serviceWorkers: "block",
+    });
+    const providerReads: string[] = [];
+    const errors: string[] = [];
+    t.after(async () => {
+        await context.close();
+        assert.deepEqual(errors, []);
+    });
+    await context.route("**/*", route => {
+        const url = new URL(route.request().url());
+        if (url.origin === origin) {
+            switch (url.pathname) {
+                case "/": return route.fulfill({ contentType: "text/html", body:
+                    '<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">' +
+                    '<link rel="stylesheet" href="/fixture.css"><div id="root"></div><script type="module" src="/fixture.js"></script>',
+                });
+                case "/fixture.js": return route.fulfill({ contentType: "text/javascript", body: js });
+                case "/fixture.css": return route.fulfill({ contentType: "text/css", body: css });
+                case "/api/admin/conversations/whatsapp-web-bridge-status":
+                    providerReads.push(url.pathname);
+                    return route.fulfill({ json: { status: "ready" } });
+            }
+        }
+        errors.push(`Unexpected request ${url.href}`);
+        return route.abort();
+    });
+    const page = await context.newPage();
+    page.setDefaultTimeout(5000);
+    page.on("pageerror", error => errors.push(error.message));
+    await page.goto(origin + "/?" + query);
+    return { page, providerReads };
+}
+
+const calls = (page: Page) => page.evaluate(() => (window as unknown as Window & { fixtureCalls: string[] }).fixtureCalls);
+
+test("Substo list preserves generic controls and filters on a phone", async t => {
+    const { page, providerReads } = await open(t, "deal");
+    const row = page.getByRole("option", { name: /Sample Contact/ });
+    await row.waitFor();
+    assert.equal(await row.getByText("Lead", { exact: true }).count(), 1);
+    assert.equal(await page.getByRole("button", { name: /recommended property/i }).count(), 0);
+
+    const actionsMenu = page.getByRole("button", { name: "Conversation actions" });
+    await actionsMenu.press("Enter");
+    await page.getByRole("menuitem", { name: "Bind to Deal" }).waitFor();
+    assert.equal(await page.getByRole("menuitem", { name: /Sync WhatsApp|Campaigns/ }).count(), 0);
+    await page.keyboard.press("Escape");
+    await actionsMenu.press("Enter");
+    await page.getByRole("menuitem", { name: "Select" }).press("Enter");
+    const selectionSearch = page.getByRole("searchbox", { name: "Search contacts to add" });
+    await selectionSearch.fill("missing");
+    assert.ok(await page.getByRole("checkbox", { name: "Select all visible conversations" }).isDisabled());
+    await selectionSearch.press("Escape");
+    await page.getByRole("button", { name: "Cancel" }).press("Enter");
+
+    const opener = page.getByRole("button", { name: "Search contacts", exact: true });
+    await opener.press("Enter");
+    const search = page.getByRole("searchbox", { name: "Search contacts" });
+    await search.and(page.locator(":focus")).waitFor();
+    await search.fill("missing");
+    await page.getByText("No matching conversations").waitFor();
+    await search.press("Escape");
+    await opener.and(page.locator(":focus")).waitFor();
+    await row.waitFor();
+
+    await page.getByRole("button", { name: "Inbox mailbox" }).press("Enter");
+    await page.getByRole("menuitem", { name: "Archived" }).press("Enter");
+    await page.getByText("No archived conversations").waitFor();
+
+    await page.getByRole("tab", { name: "Deals" }).press("Enter");
+    const deal = page.getByRole("button", { name: /Sample deal/ });
+    await deal.press("Space");
+    assert.equal(await deal.getAttribute("aria-pressed"), "true");
+    await page.getByRole("tab", { name: "Tasks" }).press("Enter");
+    await page.getByText("Brand task list").waitFor();
+
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+    assert.deepEqual(await calls(page), []);
+    assert.deepEqual(providerReads, []);
+});
+
+test("Substo sidebar fetches authorized history only when opened", async t => {
+    const { page, providerReads } = await open(t, "sidebar");
+    await page.getByRole("heading", { name: "Conversation details" }).waitFor();
+    await page.getByRole("link", { name: "Sample Company" }).waitFor();
+    await page.getByRole("button", { name: "Edit contact" }).waitFor();
+    await page.getByRole("button", { name: "Knowledge" }).waitFor();
+    assert.equal(await page.getByRole("button", { name: "Viewings" }).count(), 0);
+    assert.equal(await page.getByText("1/2", { exact: true }).count(), 0);
+    assert.equal(await page.getByRole("link", { name: "Property 123" }).count(), 0);
+
+    await page.getByRole("button", { name: "Tasks" }).press("Enter");
+    await page.getByText("Contact Tasks").waitFor();
+    assert.deepEqual(await calls(page), []);
+
+    const history = page.getByRole("button", { name: "AI execution history" });
+    await history.press("Enter");
+    const dialog = page.getByRole("dialog", { name: "AI Usage Trace" });
+    await dialog.getByRole("button", { name: "Load execution details" }).press("Enter");
+    await dialog.getByText("Saved draft", { exact: true }).waitFor();
+    await dialog.getByRole("button", { name: "Details loaded", exact: true }).waitFor();
+    await page.keyboard.press("Escape");
+    await history.and(page.locator(":focus")).waitFor();
+    assert.deepEqual((await calls(page)).filter(call => call !== "getConversationTranscriptUsage").sort(), [
+        "getAgentExecutionDetail", "getAgentExecutionHistoryPage", "getContactInsightsAction",
+    ]);
+    assert.deepEqual(providerReads, []);
+});
+
+test("Empty Deals stays separate from the inbox, and Estio keeps its provider and property controls", async t => {
+    const { page, providerReads } = await open(t, "realm=estio", 1440);
+    await page.getByText("Online", { exact: true }).waitFor();
+    assert.ok(providerReads.length);
+    await page.getByRole("button", { name: "Open recommended property Property 123" }).press("Enter");
+    assert.ok((await calls(page)).includes("property campaign"));
+    assert.equal(await page.getByRole("option", { name: /Sample Contact/ }).getAttribute("aria-selected"), "false");
+    await page.getByRole("button", { name: "New conversation" }).press("Enter");
+    assert.ok((await calls(page)).includes("new conversation"));
+    await page.getByRole("button", { name: "Conversation actions" }).press("Enter");
+    await page.getByRole("menuitem", { name: "Sync WhatsApp" }).waitFor();
+    await page.getByRole("menuitem", { name: "Campaigns" }).waitFor();
+    await page.keyboard.press("Escape");
+    await page.getByRole("tab", { name: "Deals" }).press("Enter");
+    await page.getByText("No deals yet").waitFor();
+    assert.equal(await page.getByRole("option", { name: /Sample Contact/ }).count(), 0);
+});
+
+test("Substo offers New conversation in an empty inbox", async t => {
+    const { page, providerReads } = await open(t, "empty");
+    await page.getByText("No conversations yet").waitFor();
+    assert.equal(await page.getByRole("button", { name: "Conversation actions" }).count(), 0);
+    await page.getByRole("button", { name: "New conversation" }).press("Enter");
+    assert.deepEqual(await calls(page), ["new conversation"]);
+    assert.deepEqual(providerReads, []);
+});
+
+test("Estio retains the plan, viewing controls and full execution trace", async t => {
+    const { page } = await open(t, "realm=estio&sidebar", 1440);
+    await page.getByRole("heading", { name: "AI Coordinator" }).waitFor();
+    await page.getByText("1/2", { exact: true }).waitFor();
+    await page.getByRole("link", { name: "Property 123" }).waitFor();
+    await page.getByRole("button", { name: "Viewings" }).press("Enter");
+    await page.getByText("Property Viewings").waitFor();
+    await page.getByRole("button", { name: "AI execution history" }).press("Enter");
+    await page.getByRole("button", { name: "Load full trace" }).press("Enter");
+    await page.getByText("Synthetic trace tree").waitFor();
+    await page.waitForFunction(() => {
+        const recorded = (window as unknown as Window & { fixtureCalls: string[] }).fixtureCalls;
+        return ["getAgentPlan", "getAgentExecutions", "getTraceTreeAction"].every(action => recorded.includes(action));
+    });
+});

@@ -431,8 +431,8 @@ export function CoordinatorContactOverviewCard({
                         {contactContext?.contact ? (
                             <>
                                 <div className="flex flex-col gap-0.5">
-                                    <div className="font-medium text-sm text-primary hover:underline cursor-pointer">
-                                        {canEditContact ? (
+                                    <div className={cn("font-medium text-sm text-primary", realm === "estio" && canEditContact && "hover:underline cursor-pointer")}>
+                                        {canEditContact && realm === "estio" ? (
                                             <EditContactDialog
                                                 contact={contactContext.contact}
                                                 leadSources={contactContext.leadSources || []}
@@ -468,12 +468,14 @@ export function CoordinatorContactOverviewCard({
                                     </div>
                                     <div className="bg-secondary/50 p-1.5 rounded border border-secondary">
                                         <span className="text-muted-foreground block text-xs mb-0.5">Type</span>
-                                        <span className="font-medium">{contactContext.contact.contactType ? crmContactTypeLabel(realm, contactContext.contact.contactType) : (isShellContact ? "Loading..." : "Lead")}</span>
+                                        <span className="font-medium">{contactContext.contact.contactType ? crmContactTypeLabel(realm, contactContext.contact.contactType) : (isShellContact ? "Loading..." : realm === "estio" ? "Lead" : "Contact")}</span>
                                     </div>
                                 </div>
                                 {isShellContact && loadingContext && (
                                     <div className="rounded border border-dashed border-form-line bg-form-soft px-2 py-1.5 text-xs leading-snug text-form-muted">
-                                        Loading full contact details from the CRM database. Property associations and search criteria appear after this finishes.
+                                        {realm === "estio"
+                                            ? "Loading full contact details from the CRM database. Property associations and search criteria appear after this finishes."
+                                            : "Loading contact details…"}
                                     </div>
                                 )}
 
@@ -519,7 +521,7 @@ export function CoordinatorContactOverviewCard({
                                     let showInspected = false;
                                     let showSearchCriteria = false;
 
-                                    if (isAgentPartnerAssociate) {
+                                    if (realm === "substo" || isAgentPartnerAssociate) {
                                         showCompanyRelations = companyRoles.length > 0;
                                     } else if (isMaintenance) {
                                         showCompanyRelations = companyRoles.length > 0;

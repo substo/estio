@@ -31,7 +31,8 @@ interface DealWorkspacePaneProps {
     onResendMessage: UnifiedTimelineProps['onResendMessage'];
     onSendSmsFallback: UnifiedTimelineProps['onSendSmsFallback'];
     smsRelayEnabled?: boolean;
-    onSendMedia: NonNullable<UnifiedTimelineProps['onSendMedia']>;
+    onSendMedia: UnifiedTimelineProps['onSendMedia'];
+    onAddActivityEntry?: UnifiedTimelineProps['onAddActivityEntry'];
     onPreviewTranslatedReply: NonNullable<UnifiedTimelineProps['onPreviewTranslatedReply']>;
     onGenerateDraft: NonNullable<UnifiedTimelineProps['onGenerateDraft']>;
     onSetReplyLanguageOverride: NonNullable<UnifiedTimelineProps['onSetReplyLanguageOverride']>;
@@ -64,6 +65,7 @@ export function DealWorkspacePane({
     onSendSmsFallback,
     smsRelayEnabled,
     onSendMedia,
+    onAddActivityEntry,
     onPreviewTranslatedReply,
     onGenerateDraft,
     onSetReplyLanguageOverride,
@@ -97,6 +99,7 @@ export function DealWorkspacePane({
             onSendSmsFallback={onSendSmsFallback}
             smsRelayEnabled={smsRelayEnabled}
             onSendMedia={onSendMedia}
+            onAddActivityEntry={onAddActivityEntry}
             onPreviewTranslatedReply={onPreviewTranslatedReply}
             translationWriteEnabled={translationWriteEnabled}
             onGenerateDraft={onGenerateDraft}
@@ -111,7 +114,7 @@ export function DealWorkspacePane({
             composerDisabledReason={
                 loadingDealContext
                     ? "Loading recent deal timeline..."
-                    : "Select a contact in AI Coordinator to reply."
+                    : "Select a contact to prepare a reply."
             }
             replyingToLabel={selectedDealConversation?.contactName || undefined}
         />

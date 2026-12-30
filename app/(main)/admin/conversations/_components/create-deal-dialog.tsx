@@ -1,5 +1,6 @@
 'use client';
 
+import { useCrmRealm } from "../../_components/crm-realm";
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
@@ -22,6 +23,7 @@ interface CreateDealDialogProps {
 }
 
 export function CreateDealDialog({ open, onOpenChange, onConfirm, loading }: CreateDealDialogProps) {
+    const realm = useCrmRealm();
     const [title, setTitle] = useState('');
 
     const handleSubmit = (e: React.FormEvent) => {
@@ -38,7 +40,7 @@ export function CreateDealDialog({ open, onOpenChange, onConfirm, loading }: Cre
                 <DialogHeader>
                     <DialogTitle>Create New Deal</DialogTitle>
                     <DialogDescription>
-                        Create a deal context for the selected conversations. This allows the AI agent to manage them as a single entity.
+                        Link the selected conversations to see messages and notes in one timeline.
                     </DialogDescription>
                 </DialogHeader>
                 <form onSubmit={handleSubmit}>
@@ -53,7 +55,7 @@ export function CreateDealDialog({ open, onOpenChange, onConfirm, loading }: Cre
                                 value={title}
                                 onChange={(e) => setTitle(e.target.value)}
                                 className="col-span-3"
-                                placeholder="e.g. Villa Purchase - Smith"
+                                placeholder={realm === "estio" ? "e.g. Villa purchase" : "e.g. Spring sponsorship"}
                                 autoFocus
                             />
                         </div>

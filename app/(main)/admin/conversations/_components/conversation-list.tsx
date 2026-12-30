@@ -1,3 +1,4 @@
+import { useCrmRealm } from "../../_components/crm-realm";
 import { Conversation } from "@/lib/ghl/conversations";
 import { cn } from "@/lib/utils";
 import { formatDistanceToNow } from "date-fns";
@@ -6,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { WhatsAppStatus } from './whatsapp-status';
 import { GlobalTaskList } from './global-task-list';
 import { useConversationListControls } from './use-conversation-list-controls';
+import { resolveConversationListWorkflowView } from './conversation-list-header-state';
 import { ConversationListHeader } from './conversation-list-header';
 import { ConversationListItem } from './conversation-list-item';
 
@@ -74,7 +76,6 @@ export function ConversationList({
     deals,
     onSelectDeal,
     onHoverDeal,
-    onImportClick,
     onBind,
     onArchive,
     onUnarchive,
@@ -90,7 +91,12 @@ export function ConversationList({
     isSearching = false,
     disablePreviewCard = false
 }: ConversationListProps) {
+    const isEstio = useCrmRealm() === "estio";
     const effectiveViewMode = viewMode || 'chats';
+    const workflowView = resolveConversationListWorkflowView(effectiveViewMode, viewFilter);
+    const status = isEstio ? <WhatsAppStatus /> : null;
+    const hasSearch = Boolean(searchQuery.trim());
+    const showPagination = !hasSearch && (hasMore || isLoadingMore);
     const {
         isMenuOpen,
         setIsMenuOpen,
@@ -106,7 +112,7 @@ export function ConversationList({
         conversations,
         searchQuery,
         onSearchChange,
-        effectiveViewMode,
+        workflowView,
         hasMore,
         isLoadingMore,
         onLoadMore,
@@ -140,33 +146,40 @@ export function ConversationList({
             onViewFilterChange={onViewFilterChange}
             onEmptyTrash={onEmptyTrash}
             onNewConversationClick={onNewConversationClick}
-            onSyncAllClick={onSyncAllClick}
-            onCampaignsClick={onCampaignsClick}
+            onSyncAllClick={isEstio ? onSyncAllClick : undefined}
+            onCampaignsClick={isEstio ? onCampaignsClick : undefined}
             onSearchChange={onSearchChange}
         />
     );
 
-    if (effectiveViewMode === 'deals' && deals && deals.length > 0) {
+    if (workflowView === 'deals') {
         // RENDER DEALS LIST
         return (
             <div className="h-full min-h-0 flex flex-col border-r min-w-0 w-full max-w-full overflow-x-hidden">
                 {/* Status Bar */}
-                <WhatsAppStatus />
+                {status}
 
                 {/* Unified Header */}
                 {header}
 
 
                 <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden sm:pr-1 [scrollbar-gutter:stable] min-w-0">
-                    {deals.map(d => (
-                        <div
+                    {!deals?.length && (
+                        <div className="grid gap-1 p-6 text-center">
+                            <p className="fm-h3">No deals yet</p>
+                            {onBind && <p className="fm-meta">Select conversations in Chats to link them to a deal.</p>}
+                        </div>
+                    )}
+                    {deals?.map(d => (
+                        <button
+                            type="button"
                             key={d.id}
                             data-deal-id={d.id}
                             className={cn(
-                                "border-b transition-colors p-2 cursor-pointer hover:bg-form-soft",
-                                "bg-form-soft", // Placeholder for logic
+                                "block w-full border-b bg-form-soft p-2 text-left transition-colors hover:bg-form-soft focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-form-accent",
                                 selectedId === d.id ? "bg-form-soft border-l-4 border-l-form-accent" : "border-l-4 border-l-transparent"
                             )}
+                            aria-pressed={selectedId === d.id}
                             onClick={() => onSelectDeal?.(d.id)}
                             onMouseEnter={() => onHoverDeal?.(d.id)}
                         >
@@ -182,7 +195,7 @@ export function ConversationList({
                                 <span className="mx-1">•</span>
                                 <span>{formatDistanceToNow(new Date(d.lastActivityAt || d.updatedAt), { addSuffix: true })}</span>
                             </div>
-                        </div>
+                        </button>
                     ))}
                 </div>
             </div>
@@ -191,10 +204,10 @@ export function ConversationList({
 
 
 
-    if (viewFilter === 'tasks') {
+    if (workflowView === 'tasks') {
         return (
             <div className="h-full min-h-0 flex flex-col border-r min-w-0 w-full max-w-full overflow-x-hidden">
-                <WhatsAppStatus />
+                {status}
                 {header}
                 <GlobalTaskList
                     selectedConversationId={selectedId}
@@ -206,26 +219,20 @@ export function ConversationList({
         );
     }
 
-    if (conversations.length === 0 && effectiveViewMode === 'chats') {
-        return (
-            <div className="h-full min-h-0 flex flex-col border-r min-w-0 w-full max-w-full overflow-x-hidden">
-                <WhatsAppStatus />
-                {header}
-                <div className="grid gap-1 p-6 text-center" role={isSearching ? "status" : undefined}>
-                    <p className="fm-h3">{isSearching ? "Searching all contacts…" : searchQuery.trim() ? "No matching conversations" : viewFilter === 'archived' ? "No archived conversations" : viewFilter === 'trash' ? "Trash is empty" : "No conversations yet"}</p>
-                    {!isSearching && <p className="fm-meta">{searchQuery.trim() ? "Try a different name, phone number or word." : viewFilter === 'archived' ? "Archived conversations appear here." : viewFilter === 'trash' ? "Deleted conversations wait here before they are removed." : "New messages appear here when a contact writes to you. Use New to start one."}</p>}
-                </div>
-            </div>
-        );
-    }
-
     return (
         <div className="h-full min-h-0 flex flex-col border-r min-w-0 w-full max-w-full overflow-x-hidden">
             {/* Status Bar */}
-            <WhatsAppStatus />
+            {status}
 
             {/* Unified Header with Mode Toggle + Action Buttons */}
             {header}
+
+            {conversations.length === 0 && !showPagination && (
+                <div className="grid gap-1 p-6 text-center" role="status">
+                    <p className="fm-h3">{isSearching ? "Searching all contacts…" : hasSearch ? "No matching conversations" : viewFilter === 'archived' ? "No archived conversations" : viewFilter === 'trash' ? "Trash is empty" : "No conversations yet"}</p>
+                    {!isSearching && <p className="fm-meta">{hasSearch ? "Try a different name, phone number or word." : viewFilter === 'archived' ? "Archived conversations appear here." : viewFilter === 'trash' ? "Deleted conversations wait here before they are removed." : onNewConversationClick ? "Use New conversation to start one." : "New messages appear here when a contact writes to you."}</p>}
+                </div>
+            )}
 
             <div
                 ref={listScrollRef}
@@ -248,13 +255,13 @@ export function ConversationList({
                                 onSelect={onSelect}
                                 onToggleSelect={onToggleSelect}
                                 onHoverConversation={onHoverConversation}
-                                onOpenPropertyCampaign={onOpenPropertyCampaign}
+                                onOpenPropertyCampaign={isEstio ? onOpenPropertyCampaign : undefined}
                             />
                         </div>
                     );
                 })}
 
-                {(hasMore || isLoadingMore) && !searchQuery.trim() && (
+                {showPagination && (
                     <div className="px-3 py-3 border-t bg-form-surface">
                         <div ref={loadMoreSentinelRef} className="h-1 w-full" aria-hidden="true" />
                         <div className="mt-2 flex items-center justify-center">

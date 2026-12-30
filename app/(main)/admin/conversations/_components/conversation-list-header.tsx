@@ -1,3 +1,4 @@
+import { useCallback, useRef } from "react";
 import { Conversation } from "@/lib/ghl/conversations";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -70,6 +71,20 @@ export function ConversationListHeader({
     onCampaignsClick,
     onSearchChange,
 }: ConversationListHeaderProps) {
+    const searchInputRef = useRef<HTMLInputElement>(null);
+    const restoreSearchFocusRef = useRef(false);
+    const restoreSearchFocus = useCallback((button: HTMLButtonElement | null) => {
+        if (button && restoreSearchFocusRef.current) {
+            restoreSearchFocusRef.current = false;
+            button.focus();
+        }
+    }, []);
+
+    const closeSearch = () => {
+        restoreSearchFocusRef.current = true;
+        setIsSearchExpanded(false);
+    };
+
     const visibleSelectedCount = conversations.filter((conversation) => selectedIds?.has(conversation.id)).length;
     const isAllSelected = conversations.length > 0 && visibleSelectedCount === conversations.length;
     const isPartiallySelected = visibleSelectedCount > 0 && visibleSelectedCount < conversations.length;
@@ -79,6 +94,7 @@ export function ConversationListHeader({
     const showChatMailboxControls = workflowView === 'chats' && onViewFilterChange;
     const showChatActions = workflowView === 'chats' && onToggleSelectionMode;
     const showActiveInboxActions = workflowView === 'chats' && viewFilter === 'active';
+    const showActiveMenu = Boolean(onCampaignsClick || onSyncAllClick || conversations.length);
 
     if (isSelectionMode && workflowView === 'chats') {
         const visibleConversationIds = conversations.map((conversation) => conversation.id);
@@ -91,6 +107,7 @@ export function ConversationListHeader({
                         <Checkbox
                             id="select-all"
                             aria-label="Select all visible conversations"
+                            disabled={!onSelectAll || visibleConversationIds.length === 0}
                             checked={isAllSelected || (isPartiallySelected ? "indeterminate" : false)}
                             onCheckedChange={(checked) => onSelectAll?.(checked === true, visibleConversationIds)}
                         />
@@ -117,6 +134,7 @@ export function ConversationListHeader({
                                                 size="icon"
                                                 className="h-8 w-8 text-form-accent hover:text-form-accent hover:bg-form-soft"
                                                 data-bind-deal-action="true"
+                                                aria-label="Bind selected conversations to a deal"
                                                 onClick={() => onBind(selectedIdsList)}
                                             >
                                                 <Layers className="w-4 h-4" />
@@ -240,7 +258,10 @@ export function ConversationListHeader({
                             </DropdownMenuContent>
                         </DropdownMenu>
 
-                        <Button variant="ghost" size="sm" className="h-8 px-2 text-xs" onClick={() => onToggleSelectionMode?.(false)}>
+                        <Button variant="ghost" size="sm" className="h-8 px-2 text-xs" onClick={() => {
+                            setIsSearchExpanded(Boolean(localQuery.trim()));
+                            onToggleSelectionMode?.(false);
+                        }}>
                             Cancel
                         </Button>
                     </div>
@@ -257,11 +278,15 @@ export function ConversationListHeader({
                         </div>
                         <input
                             type="text"
+                            inputMode="search"
+                            role="searchbox"
+                            aria-label="Search contacts to add"
                             placeholder="Search contacts to add..."
-                            className="block w-full pl-7 pr-8 py-1.5 text-xs border border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] rounded-md leading-5 bg-form-surface text-form-ink placeholder-form-muted focus:outline-none focus:ring-1 focus:ring-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] focus:border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] transition-colors"
+                            className="block w-full pl-7 pr-8 py-1.5 text-base sm:text-xs border border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] rounded-md leading-5 bg-form-surface text-form-ink placeholder-form-muted focus:outline-none focus:ring-1 focus:ring-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] focus:border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] transition-colors"
                             value={localQuery}
                             onChange={(e) => setLocalQuery(e.target.value)}
                             onKeyDown={(e) => {
+                                if (e.nativeEvent.isComposing) return;
                                 if (e.key === 'Enter') {
                                     commitSearch(localQuery);
                                 } else if (e.key === 'Escape') {
@@ -314,7 +339,7 @@ export function ConversationListHeader({
                         <TabsList className="grid h-8 w-full grid-cols-3">
                             <Tooltip>
                                 <TooltipTrigger asChild>
-                                    <TabsTrigger value="chats" className="h-7 min-w-0 gap-1 px-1.5 text-xs">
+                                    <TabsTrigger value="chats" aria-label="Chats" className="h-7 min-w-0 gap-1 px-1.5 text-xs">
                                         <MessageSquare className="h-3.5 w-3.5 shrink-0" />
                                         <span className="hidden truncate sm:inline">Chats</span>
                                     </TabsTrigger>
@@ -323,7 +348,7 @@ export function ConversationListHeader({
                             </Tooltip>
                             <Tooltip>
                                 <TooltipTrigger asChild>
-                                    <TabsTrigger value="deals" className="h-7 min-w-0 gap-1 px-1.5 text-xs">
+                                    <TabsTrigger value="deals" aria-label="Deals" className="h-7 min-w-0 gap-1 px-1.5 text-xs">
                                         <Layers className="h-3.5 w-3.5 shrink-0" />
                                         <span className="hidden truncate sm:inline">Deals</span>
                                     </TabsTrigger>
@@ -332,7 +357,7 @@ export function ConversationListHeader({
                             </Tooltip>
                             <Tooltip>
                                 <TooltipTrigger asChild>
-                                    <TabsTrigger value="tasks" className="h-7 min-w-0 gap-1 px-1.5 text-xs">
+                                    <TabsTrigger value="tasks" aria-label="Tasks" className="h-7 min-w-0 gap-1 px-1.5 text-xs">
                                         <CheckSquare className="h-3.5 w-3.5 shrink-0" />
                                         <span className="hidden truncate sm:inline">Tasks</span>
                                     </TabsTrigger>
@@ -360,16 +385,18 @@ export function ConversationListHeader({
                                     role="searchbox"
                                     placeholder="Search contacts"
                                     autoFocus
+                                    ref={searchInputRef}
                                     aria-label="Search contacts"
-                                    className="block h-8 w-full rounded-md border border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] bg-form-surface py-1 pl-7 pr-8 text-xs leading-5 text-form-ink placeholder-form-muted transition-colors focus:border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] focus:outline-none focus:ring-1 focus:ring-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)]"
+                                    className="block h-8 w-full rounded-md border border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] bg-form-surface py-1 pl-7 pr-8 text-base leading-5 sm:text-xs text-form-ink placeholder-form-muted transition-colors focus:border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] focus:outline-none focus:ring-1 focus:ring-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)]"
                                     value={localQuery}
                                     onChange={(event) => setLocalQuery(event.target.value)}
                                     onKeyDown={(event) => {
+                                        if (event.nativeEvent.isComposing) return;
                                         if (event.key === 'Enter') {
                                             commitSearch(localQuery);
                                         } else if (event.key === 'Escape') {
                                             clearSearch();
-                                            setIsSearchExpanded(false);
+                                            closeSearch();
                                         }
                                     }}
                                 />
@@ -379,8 +406,9 @@ export function ConversationListHeader({
                                     onClick={() => {
                                         if (localQuery || searchQuery) {
                                             clearSearch();
+                                            searchInputRef.current?.focus();
                                         } else {
-                                            setIsSearchExpanded(false);
+                                            closeSearch();
                                         }
                                     }}
                                     aria-label={localQuery || searchQuery ? "Clear contact search" : "Close contact search"}
@@ -395,6 +423,7 @@ export function ConversationListHeader({
                                         variant="ghost"
                                         size="icon"
                                         className="h-8 w-8 shrink-0 p-0 text-form-body hover:text-form-ink"
+                                        ref={restoreSearchFocus}
                                         onClick={() => setIsSearchExpanded(true)}
                                         aria-label="Search contacts"
                                     >
@@ -468,46 +497,52 @@ export function ConversationListHeader({
 
                             {showActiveInboxActions && (
                                 <>
-                                    <Tooltip>
-                                        <TooltipTrigger asChild>
-                                            <Button
-                                                variant="default"
-                                                size="icon"
-                                                className="h-8 w-8 shrink-0"
-                                                onClick={onNewConversationClick}
-                                                disabled={!onNewConversationClick}
-                                            >
-                                                <Plus className="w-4 h-4" />
-                                            </Button>
-                                        </TooltipTrigger>
-                                        <TooltipContent side="bottom">New Conversation</TooltipContent>
-                                    </Tooltip>
+                                    {onNewConversationClick ? (
+                                        <Tooltip>
+                                            <TooltipTrigger asChild>
+                                                <Button
+                                                    variant="default"
+                                                    size="icon"
+                                                    className="h-8 w-8 shrink-0"
+                                                    aria-label="New conversation"
+                                                    onClick={onNewConversationClick}
+                                                >
+                                                    <Plus className="w-4 h-4" />
+                                                </Button>
+                                            </TooltipTrigger>
+                                            <TooltipContent side="bottom">New Conversation</TooltipContent>
+                                        </Tooltip>
+                                    ) : null}
 
-                                    <DropdownMenu>
-                                        <DropdownMenuTrigger asChild>
-                                            <Button variant="ghost" size="icon" className="h-8 w-8">
-                                                <MoreHorizontal className="w-4 h-4" />
-                                            </Button>
-                                        </DropdownMenuTrigger>
-                                        <DropdownMenuContent align="end" className="w-44">
-                                            {onCampaignsClick ? <DropdownMenuItem onClick={onCampaignsClick} className="gap-2">
-                                                <Megaphone className="w-4 h-4" />
-                                                Campaigns
-                                            </DropdownMenuItem> : null}
-                                            {onSyncAllClick ? <DropdownMenuItem onClick={onSyncAllClick} className="gap-2">
-                                                <CloudDownload className="w-4 h-4" />
-                                                Sync WhatsApp
-                                            </DropdownMenuItem> : null}
-                                            <DropdownMenuItem onClick={() => onToggleSelectionMode(true)} className="gap-2">
-                                                <Layers className="w-4 h-4" />
-                                                Bind to Deal
-                                            </DropdownMenuItem>
-                                            <DropdownMenuItem onClick={() => onToggleSelectionMode(true)} className="gap-2">
-                                                <CheckSquare className="w-4 h-4" />
-                                                Select
-                                            </DropdownMenuItem>
-                                        </DropdownMenuContent>
-                                    </DropdownMenu>
+                                    {showActiveMenu && (
+                                        <DropdownMenu>
+                                            <DropdownMenuTrigger asChild>
+                                                <Button variant="ghost" size="icon" className="h-8 w-8" aria-label="Conversation actions">
+                                                    <MoreHorizontal className="w-4 h-4" />
+                                                </Button>
+                                            </DropdownMenuTrigger>
+                                            <DropdownMenuContent align="end" className="w-44">
+                                                {onCampaignsClick ? <DropdownMenuItem onClick={onCampaignsClick} className="gap-2">
+                                                    <Megaphone className="w-4 h-4" />
+                                                    Campaigns
+                                                </DropdownMenuItem> : null}
+                                                {onSyncAllClick ? <DropdownMenuItem onClick={onSyncAllClick} className="gap-2">
+                                                    <CloudDownload className="w-4 h-4" />
+                                                    Sync WhatsApp
+                                                </DropdownMenuItem> : null}
+                                                {onBind && conversations.length > 0 && (
+                                                    <DropdownMenuItem onClick={() => onToggleSelectionMode(true)} className="gap-2">
+                                                        <Layers className="w-4 h-4" />
+                                                        Bind to Deal
+                                                    </DropdownMenuItem>
+                                                )}
+                                                <DropdownMenuItem disabled={conversations.length === 0} onClick={() => onToggleSelectionMode(true)} className="gap-2">
+                                                    <CheckSquare className="w-4 h-4" />
+                                                    Select
+                                                </DropdownMenuItem>
+                                            </DropdownMenuContent>
+                                        </DropdownMenu>
+                                    )}
 
                                     <Tooltip>
                                         <TooltipTrigger asChild>
@@ -516,6 +551,8 @@ export function ConversationListHeader({
                                                 size="icon"
                                                 className="hidden h-8 w-8 xl:inline-flex"
                                                 data-selection-mode-toggle="true"
+                                                aria-label="Select conversations"
+                                                disabled={conversations.length === 0}
                                                 onClick={() => onToggleSelectionMode(true)}
                                             >
                                                 <CheckSquare className="w-3.5 h-3.5" />
@@ -534,6 +571,8 @@ export function ConversationListHeader({
                                             size="icon"
                                             className="h-8 w-8"
                                             data-selection-mode-toggle="true"
+                                            aria-label="Select conversations"
+                                            disabled={conversations.length === 0}
                                             onClick={() => onToggleSelectionMode(true)}
                                         >
                                             <CheckSquare className="w-3.5 h-3.5" />

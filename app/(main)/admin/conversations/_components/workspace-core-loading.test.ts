@@ -107,6 +107,11 @@ test('deferred activity workspace refresh does not await transcript eligibility'
         refreshMode: 'deferred_activity',
         messageMetadataMode: 'full',
         dependencies: {
+            loadTimeline: async options => {
+                assert.equal(options.conversationId, 'conv-1');
+                assert.equal(options.includeActivities, true);
+                return { mode: options.mode, events: [], conversations: [] };
+            },
             resolveTranscriptVisibilityAccess: async () => ({ restrictContent: false }),
             parseLegacyCrmLeadNotificationEmail: () => null,
             getTranscriptEligibility: async () => {

@@ -1,5 +1,6 @@
 'use client';
 
+import { useCrmRealm } from "../../_components/crm-realm";
 import { format } from 'date-fns';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -160,7 +161,7 @@ function ActivityLogEntryComponent({ item, contactName, surfaceTheme, onActivity
 
     const userLabel = item.user?.name || item.user?.email || 'System';
     const sessionThreadId = typeof changeMap.sessionThreadId === "string" ? changeMap.sessionThreadId : null;
-    const hasSessionPreview = (
+    const hasSessionPreview = useCrmRealm() === "estio" && (
         (item.action === 'VIEWING_SESSION_SAVED' || item.action === 'VIEWING_SESSION_ATTACHED')
         && !!sessionThreadId
     );

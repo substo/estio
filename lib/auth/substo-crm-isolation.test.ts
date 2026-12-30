@@ -52,6 +52,7 @@ function resolver(options: { cookie?: string; realm?: string; userRealm?: string
   ];
   return load("lib/auth/active-location.ts", {
     "server-only": {},
+    "@/lib/access/store": { allowed: async () => true },
     "@clerk/nextjs/server": { auth: async () => ({ userId: "substo-clerk", actor: options.actor }) },
     "next/headers": { cookies: async () => ({ get: () => ({ value: options.cookie }) }) },
     "@/lib/auth/active-location-policy": locationPolicy,

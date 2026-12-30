@@ -2,12 +2,13 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Conversation } from "@/lib/ghl/conversations";
+import type { ConversationListWorkflowView } from "./conversation-list-header-state";
 
 type UseConversationListControlsArgs = {
     conversations: Conversation[];
     searchQuery: string;
     onSearchChange?: (q: string) => void;
-    effectiveViewMode: 'chats' | 'deals';
+    workflowView: ConversationListWorkflowView;
     hasMore: boolean;
     isLoadingMore: boolean;
     onLoadMore?: () => void;
@@ -17,7 +18,7 @@ export function useConversationListControls({
     conversations,
     searchQuery,
     onSearchChange,
-    effectiveViewMode,
+    workflowView,
     hasMore,
     isLoadingMore,
     onLoadMore,
@@ -47,8 +48,9 @@ export function useConversationListControls({
         if (searchQuery) setIsSearchExpanded(true);
     }, [searchQuery]);
 
+    const hasSearch = Boolean(searchQuery.trim());
     useEffect(() => {
-        if (effectiveViewMode !== 'chats') return;
+        if (workflowView !== 'chats' || hasSearch) return;
         if (!hasMore || isLoadingMore || !onLoadMore) return;
         if (!listScrollRef.current || !loadMoreSentinelRef.current) return;
 
@@ -67,7 +69,7 @@ export function useConversationListControls({
 
         observer.observe(loadMoreSentinelRef.current);
         return () => observer.disconnect();
-    }, [effectiveViewMode, hasMore, isLoadingMore, onLoadMore, conversations.length]);
+    }, [workflowView, hasSearch, hasMore, isLoadingMore, onLoadMore, conversations.length]);
 
     return {
         isMenuOpen,

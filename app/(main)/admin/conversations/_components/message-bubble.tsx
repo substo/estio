@@ -1,5 +1,6 @@
 "use client";
 
+import { useCrmRealm } from "../../_components/crm-realm";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -269,6 +270,7 @@ export function MessageBubble({
         attachments,
     });
     const hasRenderableMediaAttachment = imageAttachments.length > 0 || audioAttachments.length > 0 || videoAttachments.length > 0 || contactAttachments.length > 0 || fileAttachments.length > 0;
+    const realm = useCrmRealm();
     const linkPreviewCandidate = useMemo(() => getMessageLinkPreviewCandidate({
         body: displayBody,
         isEmail,
@@ -475,7 +477,7 @@ export function MessageBubble({
                     </div>
                 )}
 
-                {linkPreviewCandidate && (
+                {realm === "estio" && linkPreviewCandidate && (
                     <MessageLinkPreviewCard
                         url={linkPreviewCandidate.url}
                         overflowCount={linkPreviewCandidate.overflowCount}

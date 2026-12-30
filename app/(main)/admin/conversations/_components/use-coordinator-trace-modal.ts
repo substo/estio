@@ -4,11 +4,15 @@ import { getAgentExecutionDetail, getAgentExecutionHistoryPage, getContactInsigh
 interface UseCoordinatorTraceModalOptions {
     conversationId?: string | null;
     contactId?: string | null;
+    prefetchHistory: boolean;
+    includeTraceTree: boolean;
 }
 
 export function useCoordinatorTraceModal({
     conversationId,
     contactId,
+    prefetchHistory,
+    includeTraceTree,
 }: UseCoordinatorTraceModalOptions) {
     const [rawTrace, setRawTrace] = useState<any>(null);
     const [traceTree, setTraceTree] = useState<any>(null);
@@ -20,6 +24,8 @@ export function useCoordinatorTraceModal({
     const [loadingHistory, setLoadingHistory] = useState(false);
     const [loadingMoreHistory, setLoadingMoreHistory] = useState(false);
     const [loadingTraceDetails, setLoadingTraceDetails] = useState(false);
+    const [traceDetailsLoaded, setTraceDetailsLoaded] = useState(false);
+    const detailRequestSeqRef = useRef(0);
     const rawTraceRef = useRef<any>(null);
     const historyLoadedRef = useRef(false);
     const historyLoadingRef = useRef(false);
@@ -29,8 +35,11 @@ export function useCoordinatorTraceModal({
         rawTraceRef.current = rawTrace;
     }, [rawTrace]);
 
-    const handleSelectTrace = useCallback(async (trace: any) => {
+    const handleSelectTrace = useCallback((trace: any) => {
+        detailRequestSeqRef.current += 1;
+        rawTraceRef.current = trace;
         setRawTrace(trace);
+        setTraceDetailsLoaded(false);
         setTraceTree(null);
         setInsights([]);
         setLoadingTraceDetails(false);
@@ -40,25 +49,26 @@ export function useCoordinatorTraceModal({
         const selectedTrace = rawTraceRef.current;
         if (!conversationId || !selectedTrace?.id || loadingTraceDetails) return;
 
+        const requestSeq = ++detailRequestSeqRef.current;
         setLoadingTraceDetails(true);
         try {
             const [detail, tree, recentInsights] = await Promise.all([
                 getAgentExecutionDetail(conversationId, selectedTrace.id),
-                selectedTrace.traceId ? getTraceTreeAction(selectedTrace.traceId) : Promise.resolve(null),
+                includeTraceTree && selectedTrace.traceId ? getTraceTreeAction(selectedTrace.traceId) : Promise.resolve(null),
                 contactId ? getContactInsightsAction(contactId) : Promise.resolve([]),
             ]);
 
-            if (detail && rawTraceRef.current?.id === selectedTrace.id) setRawTrace(detail);
-            if (rawTraceRef.current?.id === selectedTrace.id) {
-                setTraceTree(tree);
-                setInsights(recentInsights);
-            }
+            if (detailRequestSeqRef.current !== requestSeq || rawTraceRef.current?.id !== selectedTrace.id) return;
+            if (detail) setRawTrace(detail);
+            setTraceTree(tree);
+            setInsights(recentInsights);
+            setTraceDetailsLoaded(Boolean(detail || tree || recentInsights.length));
         } catch (e) {
             console.error("Failed to load trace details", e);
         } finally {
-            setLoadingTraceDetails(false);
+            if (detailRequestSeqRef.current === requestSeq) setLoadingTraceDetails(false);
         }
-    }, [contactId, conversationId, loadingTraceDetails]);
+    }, [contactId, conversationId, includeTraceTree, loadingTraceDetails]);
 
     const refreshExecutionHistory = useCallback((autoSelectLatest = false, options?: { silent?: boolean }) => {
         if (!conversationId || historyLoadingRef.current) return;
@@ -91,24 +101,20 @@ export function useCoordinatorTraceModal({
     const loadMoreExecutionHistory = useCallback(async () => {
         if (!conversationId || !historyCursor || loadingMoreHistory) return;
 
+        const requestSeq = historyRequestSeqRef.current;
         setLoadingMoreHistory(true);
         try {
             const page = await getAgentExecutionHistoryPage(conversationId, { cursor: historyCursor, limit: 10 });
+            if (historyRequestSeqRef.current !== requestSeq) return;
             setExecutionHistory((current) => [...current, ...page.items]);
             setHistoryCursor(page.nextCursor);
             setHasMoreHistory(page.hasMore);
         } catch (e) {
             console.error("Failed to load more trace history", e);
         } finally {
-            setLoadingMoreHistory(false);
+            if (historyRequestSeqRef.current === requestSeq) setLoadingMoreHistory(false);
         }
     }, [conversationId, historyCursor, loadingMoreHistory]);
-
-    useEffect(() => {
-        if (traceModalOpen && conversationId && !historyLoadedRef.current && !historyLoadingRef.current && !loadingHistory) {
-            refreshExecutionHistory(true);
-        }
-    }, [traceModalOpen, conversationId, loadingHistory, refreshExecutionHistory]);
 
     useEffect(() => {
         historyLoadedRef.current = false;
@@ -117,20 +123,26 @@ export function useCoordinatorTraceModal({
         setExecutionHistory([]);
         setHistoryCursor(null);
         setHasMoreHistory(false);
-        setRawTrace(null);
-        setTraceTree(null);
-        setInsights([]);
+        setLoadingHistory(false);
+        setLoadingMoreHistory(false);
+        handleSelectTrace(null);
 
-        if (!conversationId) return;
-
-        const prefetchTimer = window.setTimeout(() => {
-            refreshExecutionHistory(true, { silent: true });
-        }, 150);
+        const prefetchTimer = prefetchHistory && conversationId
+            ? window.setTimeout(() => refreshExecutionHistory(true, { silent: true }), 150)
+            : null;
 
         return () => {
-            window.clearTimeout(prefetchTimer);
+            historyRequestSeqRef.current += 1;
+            detailRequestSeqRef.current += 1;
+            if (prefetchTimer !== null) window.clearTimeout(prefetchTimer);
         };
-    }, [conversationId, refreshExecutionHistory]);
+    }, [contactId, conversationId, handleSelectTrace, includeTraceTree, prefetchHistory, refreshExecutionHistory]);
+
+    useEffect(() => {
+        if (traceModalOpen && !historyLoadedRef.current) {
+            refreshExecutionHistory(true);
+        }
+    }, [contactId, traceModalOpen, includeTraceTree, prefetchHistory, refreshExecutionHistory]);
 
     return {
         rawTrace,
@@ -145,6 +157,7 @@ export function useCoordinatorTraceModal({
         loadingHistory,
         loadingMoreHistory,
         loadingTraceDetails,
+        traceDetailsLoaded,
         handleSelectTrace,
         loadTraceDetails,
         loadMoreExecutionHistory,

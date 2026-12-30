@@ -1,3 +1,5 @@
+import { toast } from "sonner";
+import { useCrmRealm } from "../../_components/crm-realm";
 import { useEffect, useRef, useState } from "react";
 import { Conversation } from "@/lib/ghl/conversations";
 import {
@@ -328,6 +330,7 @@ export function ConversationComposer({
     suggestedResponsesCollapsed = false,
     onToggleSuggestedResponses,
 }: ConversationComposerProps) {
+    const canDeliver = useCrmRealm() === "estio";
     const isUnavailable = disabled || !conversation;
     const isRecordingRef = useRef(false);
     const composerTextareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -356,6 +359,7 @@ export function ConversationComposer({
         noAvailableChannelReason,
     } = useConversationComposerChannel({
         conversation,
+        checkDelivery: canDeliver,
         isUnavailable,
         smsRelayEnabled,
     });
@@ -390,7 +394,7 @@ export function ConversationComposer({
         insertDraftSeed,
         onDraftChange,
         onGenerateDraft,
-        selectedChannel,
+        selectedChannel: canDeliver ? selectedChannel : null,
         onAiDraftFeedbackChange: setLatestAiDraftFeedback,
         onSetReplyLanguageOverride,
         onModelChange,
@@ -411,14 +415,14 @@ export function ConversationComposer({
         contactId: conversation?.contactId,
         onAddActivityEntry,
     });
-    const sendUnavailableReason = disabledReason || noAvailableChannelReason || channelSelectorTitle;
-    const whatsAppVerificationNotice = selectedChannel === "WhatsApp"
+    const sendUnavailableReason = isUnavailable ? disabledReason : canDeliver ? noAvailableChannelReason || channelSelectorTitle : null;
+    const whatsAppVerificationNotice = canDeliver && selectedChannel === "WhatsApp"
         && capabilities.WhatsApp.available
         && capabilities.WhatsApp.status === "unknown"
         ? capabilities.WhatsApp.label
         : null;
-    const isSendUnavailable = isUnavailable || !!noAvailableChannelReason || !!channelSelectorTitle;
-    const canScheduleChannel = selectedChannel === "WhatsApp" || selectedChannel === "SMS_RELAY";
+    const isSendUnavailable = !canDeliver || isUnavailable || !!noAvailableChannelReason || !!channelSelectorTitle;
+    const canScheduleChannel = canDeliver && (selectedChannel === "WhatsApp" || selectedChannel === "SMS_RELAY");
     const {
         previewingTranslation,
         translationPreviewText,
@@ -429,7 +433,7 @@ export function ConversationComposer({
         handlePreviewTranslation,
     } = useConversationComposerTranslationPreview({
         draft,
-        isUnavailable: isSendUnavailable,
+        isUnavailable: canDeliver ? isSendUnavailable : isUnavailable,
         selectedChannel,
         selectedReplyLanguage,
         selectedModel,
@@ -464,6 +468,15 @@ export function ConversationComposer({
         },
         clearTranslationPreview,
     });
+    const copyReply = async (text: string) => {
+        if (isUnavailable || !text.trim()) return;
+        try {
+            await navigator.clipboard.writeText(text);
+            toast.success("Copied to clipboard.");
+        } catch {
+            toast.error("Clipboard unavailable. Select the text and copy it manually.");
+        }
+    };
     const getBlockedSendReason = () => {
         if (!draft.trim()) return "Write a message before sending.";
         if (isRecordingRef.current) return "Stop recording before sending a text message.";
@@ -472,6 +485,7 @@ export function ConversationComposer({
         return null;
     };
     const handleSendButtonPress = (mode: "original" | "translated") => {
+        if (!canDeliver) return;
         const reason = getBlockedSendReason();
         if (reason) {
             setBlockedSendReason(reason);
@@ -495,7 +509,7 @@ export function ConversationComposer({
         selectedChannel,
         sending,
         setSending,
-        onSendMedia,
+        onSendMedia: canDeliver ? onSendMedia : undefined,
         onDraftClear: () => {
             onDraftClear();
             clearAiDraftState();
@@ -533,7 +547,7 @@ export function ConversationComposer({
         && !languagesMatch(agentWorkingLanguage, resolvedSendLanguage);
 
     const smsSegmentInfo = getSmsSegmentInfo(draft);
-    const showSmsRelaySegmentInfo = selectedChannel === "SMS_RELAY" && draft.length > 0;
+    const showSmsRelaySegmentInfo = canDeliver && selectedChannel === "SMS_RELAY" && draft.length > 0;
     const smsRelaySegmentLabel = `${smsSegmentInfo.segments || 1} SMS part${(smsSegmentInfo.segments || 1) === 1 ? "" : "s"} · ${smsSegmentInfo.remaining} left`;
     const smsRelaySegmentTone = smsSegmentInfo.encoding === "unicode"
         ? "text-form-notice"
@@ -546,13 +560,15 @@ export function ConversationComposer({
             ? "This Android SMS will be sent as multipart SMS."
             : "Android SMS segment estimate.";
     const composerContentClassName = getConversationComposerContentClassName();
-    const resolvedSurfaceTheme = surfaceTheme || getConversationSurfaceTheme(selectedChannel);
+    const resolvedSurfaceTheme = surfaceTheme || getConversationSurfaceTheme(canDeliver ? selectedChannel : "default");
     const aiActionLabel = composerHasDraft ? "Refine" : "Draft";
     const aiCustomPlaceholder = composerHasDraft
         ? "Tell AI how to change this draft..."
         : "Tell AI what to write...";
-    const aiQuickActions = composerHasDraft ? REFINE_DRAFT_ACTIONS : CREATE_DRAFT_ACTIONS;
-    const visibleSuggestionBubbles = buildComposerSuggestionBubbles(suggestions, aiQuickActions);
+    const aiQuickActions = composerHasDraft
+        ? REFINE_DRAFT_ACTIONS
+        : canDeliver ? CREATE_DRAFT_ACTIONS : ["Best next reply", "Short and direct", "Ask a follow-up question", "Confirm next steps"];
+    const visibleSuggestionBubbles = buildComposerSuggestionBubbles(canDeliver ? suggestions : [], aiQuickActions);
     const showSuggestedResponseToggle = suggestedResponseCount > 0 && !!onToggleSuggestedResponses;
     const scheduleTimingWarning = getScheduleTimingWarning(scheduleLocal);
     const scheduleDeviceTimeZone = getBrowserTimeZone();
@@ -605,7 +621,7 @@ export function ConversationComposer({
     };
 
     const handleRequestWhatsAppCall = async () => {
-        if (!conversation || requestingWhatsAppCall) return;
+        if (!canDeliver || !conversation || requestingWhatsAppCall) return;
         setRequestingWhatsAppCall(true);
         setWhatsAppCallRequestError(null);
         setWhatsAppCallState({
@@ -648,7 +664,7 @@ export function ConversationComposer({
 
     const handleSendWhatsAppCallLink = async () => {
         const link = String(whatsAppCallState?.fallbackCallLink || "").trim();
-        if (!link || sending || isUnavailable) return;
+        if (!canDeliver || !link || sending || isUnavailable) return;
         try {
             setSending(true);
             await onSendMessage(`WhatsApp call link: ${link}`, "WhatsApp");
@@ -730,7 +746,7 @@ export function ConversationComposer({
 
     return (
         <div className={cn("w-full min-w-0 max-w-full overflow-x-hidden pb-[env(safe-area-inset-bottom)]", resolvedSurfaceTheme.composerContainerClassName)}>
-            {!isNoteMode && (
+            {!isNoteMode && onGenerateDraft && !isUnavailable && (
                 <SuggestionBubbles
                     suggestions={visibleSuggestionBubbles}
                     onSelect={(text) => handleAiDraft(text === "Best next reply" ? undefined : text)}
@@ -796,6 +812,11 @@ export function ConversationComposer({
                     </div>
                 ) : null}
 
+                {!canDeliver && !isNoteMode && !isUnavailable && (
+                    <p className="px-1 pb-1 text-xs text-form-muted">
+                        Substo cannot send messages. Copy your reply and share it in another app.
+                    </p>
+                )}
                 {(isUnavailable || sendUnavailableReason || blockedSendReason) && (
                     <div className="px-1 pb-1 text-xs text-form-notice">
                         {blockedSendReason || sendUnavailableReason || "Composer unavailable until a contact is selected."}
@@ -877,13 +898,13 @@ export function ConversationComposer({
                     </div>
                 )}
 
-                <input
+                {canDeliver && <input
                     ref={fileInputRef}
                     type="file"
                     accept="image/*,audio/*"
                     className="hidden"
                     onChange={handleMediaSelected}
-                />
+                />}
 
                 <div className={cn("relative rounded-xl transition-all min-w-0", isNoteMode ? noteModeShellClassName : resolvedSurfaceTheme.composerShellClassName)}>
                     <Textarea
@@ -893,7 +914,7 @@ export function ConversationComposer({
                             if (isNoteMode) setAddNoteText(e.target.value);
                             else onDraftChange(e.target.value);
                         }}
-                        placeholder={isNoteMode ? "Add an internal activity note..." : getPlaceholderText(selectedChannel)}
+                        placeholder={isNoteMode ? "Add an internal activity note..." : canDeliver ? getPlaceholderText(selectedChannel) : "Write a reply to copy..."}
                         rows={DRAFT_COMPOSER_MIN_ROWS}
                         className={cn(
                             "max-h-[188px] min-h-[36px] w-full resize-none overflow-hidden border-0 bg-transparent px-3 py-2.5 text-base focus-visible:ring-0 sm:max-h-[320px] sm:text-sm"
@@ -902,9 +923,10 @@ export function ConversationComposer({
                         disabled={isNoteMode ? addingNote || improvingNote : isUnavailable || sending || isRecording}
                         onKeyDown={(e) => {
                             if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+                                e.preventDefault();
                                 if (isNoteMode) {
                                     handleAddNote();
-                                } else {
+                                } else if (canDeliver) {
                                     handleSendButtonPress("original");
                                 }
                             }
@@ -915,7 +937,7 @@ export function ConversationComposer({
                         <div className="mx-3 mb-2 rounded-md border border-form-line bg-form-soft px-2.5 py-2 text-xs">
                             <div className="mb-1 flex items-center justify-between gap-2 text-xs text-form-muted">
                                 <span>
-                                    Will send to customer
+                                    {canDeliver ? "Will send to customer" : "Translation preview"}
                                     {translationPreviewLanguage ? ` (${translationPreviewLanguage})` : ""}
                                 </span>
                                 <button
@@ -993,6 +1015,7 @@ export function ConversationComposer({
                         ) : (
                             <>
                         <div className="flex min-w-0 w-full flex-wrap items-center gap-1">
+                            {canDeliver && <>
                             <Select
                                 value={selectedChannel}
                                 onValueChange={(v: ComposerChannel) => selectChannel(v)}
@@ -1014,6 +1037,7 @@ export function ConversationComposer({
                                 </SelectContent>
                             </Select>
                             <StoSecureDeliveryIndicator active={selectedChannel === "WhatsApp"} />
+                            </>}
 
                             {onGenerateDraft && (
                                 <>
@@ -1059,7 +1083,7 @@ export function ConversationComposer({
                                                 className={cn("h-7 w-[min(100%,184px)] min-w-[160px] justify-between text-xs border-0 px-2 sm:w-[156px] sm:min-w-0", resolvedSurfaceTheme.composerControlClassName)}
                                                 disabled={isUnavailable || !onSetReplyLanguageOverride || savingReplyLanguage}
                                             >
-                                                <span className="truncate">{selectedReplyLanguageLabel}</span>
+                                                <span className="truncate">{canDeliver ? "Send replies in" : "Reply language"}: {selectedReplyLanguageLabel}</span>
                                                 {savingReplyLanguage ? (
                                                     <Loader2 className="ml-1 h-3 w-3 animate-spin shrink-0" />
                                                 ) : (
@@ -1099,12 +1123,14 @@ export function ConversationComposer({
                             )}
                         </div>
 
-                        {onGenerateDraft && (
+                        {(onGenerateDraft || canUseWriteTranslation) && (
                             <div className="flex min-w-0 w-full flex-wrap items-center gap-1">
                                 {canUseWriteTranslation && (
                                     <Button
                                         variant="ghost"
                                         size="sm"
+                                        type="button"
+                                        aria-label="Preview translation"
                                         onClick={() => void handlePreviewTranslation()}
                                         disabled={isUnavailable || previewingTranslation || !draft.trim()}
                                         className={cn("h-7 text-xs font-medium gap-1 px-1.5 sm:px-2", resolvedSurfaceTheme.composerIconButtonClassName)}
@@ -1113,12 +1139,12 @@ export function ConversationComposer({
                                         {previewingTranslation ? "..." : "Preview"}
                                     </Button>
                                 )}
-                                <PropertyMessageAssist
+                                {canDeliver && onGenerateDraft && <PropertyMessageAssist
                                     disabled={isUnavailable}
                                     generatingDraft={generatingDraft}
                                     onGenerateInstruction={(instruction) => void handleAiDraft(instruction)}
-                                />
-                                <Popover open={aiDraftOpen} onOpenChange={setAiDraftOpen}>
+                                />}
+                                {onGenerateDraft && <Popover open={aiDraftOpen} onOpenChange={setAiDraftOpen}>
                                     <PopoverTrigger asChild>
                                         <Button
                                             variant="ghost"
@@ -1174,17 +1200,17 @@ export function ConversationComposer({
                                                 disabled={generatingDraft || (!composerHasDraft && !aiInstruction.trim())}
                                                 title={composerHasDraft ? "Apply AI instruction to current draft" : "Generate AI draft"}
                                             >
-                                                <Send className="h-3.5 w-3.5" />
+                                                <Sparkles className="h-3.5 w-3.5" />
                                             </Button>
                                         </div>
                                     </PopoverContent>
-                                </Popover>
+                                </Popover>}
                             </div>
                         )}
 
                         <div className="ml-auto flex w-full min-w-0 flex-wrap items-center justify-end gap-2 pt-1 sm:gap-1.5 sm:pt-0">
-                            <span className="text-xs text-form-muted hidden sm:inline">⌘↵</span>
-                            {selectedChannel === "WhatsApp" && (
+                            {canDeliver && <span className="text-xs text-form-muted hidden sm:inline">⌘↵</span>}
+                            {canDeliver && selectedChannel === "WhatsApp" && (
                                 <>
                                     <Button
                                         type="button"
@@ -1237,7 +1263,7 @@ export function ConversationComposer({
                                     )}
                                 </>
                             )}
-                            {selectedChannel === "SMS" && draft.length > 0 && (
+                            {canDeliver && selectedChannel === "SMS" && draft.length > 0 && (
                                 <span className="text-xs text-form-muted">{draft.length}</span>
                             )}
                             {showSmsRelaySegmentInfo && (
@@ -1360,7 +1386,20 @@ export function ConversationComposer({
                                     </PopoverContent>
                                 </Popover>
                             )}
-                            {canUseWriteTranslation && hasTranslationPreview ? (
+                            {!canDeliver ? (
+                                <>
+                                    {canUseWriteTranslation && hasTranslationPreview && (
+                                        <Button type="button" size="sm" variant="outline" disabled={isUnavailable}
+                                            onClick={() => void copyReply(translationPreviewText)}>
+                                            Copy translation
+                                        </Button>
+                                    )}
+                                    <Button type="button" size="sm" disabled={isUnavailable || !composerHasDraft || generatingDraft}
+                                        onClick={() => void copyReply(draft)}>
+                                        Copy reply
+                                    </Button>
+                                </>
+                            ) : canUseWriteTranslation && hasTranslationPreview ? (
                                 <Button
                                     type="button"
                                     size="sm"
@@ -1435,7 +1474,7 @@ export function ConversationComposer({
                 )}
                 {!isNoteMode && onGenerateDraft && (
                     <div className="px-1 pt-1 text-xs text-form-muted">
-                        {willAutoTranslate
+                        {!canDeliver ? `Working draft: ${resolvedDraftLanguageLabel} · Reply language: ${autoTranslateTargetLabel}` : willAutoTranslate
                             ? `View messages in: ${resolvedViewingLanguageLabel} · Working draft: ${resolvedDraftLanguageLabel} · Will send in: ${autoTranslateTargetLabel} · ${replyLanguageSourceHint}`
                             : `View messages in: ${resolvedViewingLanguageLabel} · Working draft: ${resolvedDraftLanguageLabel} · Send replies in: ${autoTranslateTargetLabel} · ${replyLanguageSourceHint}`
                         }

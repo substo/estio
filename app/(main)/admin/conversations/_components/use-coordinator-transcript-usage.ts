@@ -9,7 +9,10 @@ const EMPTY_TRANSCRIPT_USAGE = {
 };
 
 export function useCoordinatorTranscriptUsage(conversationId?: string | null) {
-    const [transcriptUsage, setTranscriptUsage] = useState(EMPTY_TRANSCRIPT_USAGE);
+    const [usage, setUsage] = useState<{
+        conversationId: string;
+        value: typeof EMPTY_TRANSCRIPT_USAGE;
+    } | null>(null);
 
     useEffect(() => {
         if (!conversationId) return;
@@ -19,7 +22,7 @@ export function useCoordinatorTranscriptUsage(conversationId?: string | null) {
             if (cancelled) return;
             getConversationTranscriptUsage(conversationId)
                 .then((res) => {
-                    if (!cancelled) setTranscriptUsage(res);
+                    if (!cancelled) setUsage({ conversationId, value: res });
                 })
                 .catch(() => { });
         }, 150);
@@ -30,5 +33,5 @@ export function useCoordinatorTranscriptUsage(conversationId?: string | null) {
         };
     }, [conversationId]);
 
-    return transcriptUsage;
+    return usage && usage.conversationId === conversationId ? usage.value : EMPTY_TRANSCRIPT_USAGE;
 }

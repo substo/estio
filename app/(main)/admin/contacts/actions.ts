@@ -470,16 +470,20 @@ function buildContactIdentityPatch(contact: {
   };
 }
 
-export async function openOrStartConversationForContact(contactId: string) {
+export async function openOrStartConversationForContact(contactId: string, inbox?: {
+  locationId: string;
+  scope: 'my' | 'location';
+}) {
     await assertCrmActionAllowed("contacts/actions.ts", "openOrStartConversationForContact");
   try {
-    const access = await getActiveContactsAccess();
+    const access = await getActiveContactsAccess(inbox?.locationId);
     if (!access) return { success: false, error: 'Unauthorized' };
     const location = await db.location.findUnique({ where: { id: access.locationId } });
     if (!location) return { success: false, error: 'Unauthorized' };
 
     const contact = await db.contact.findFirst({
-      where: { id: contactId, ...buildContactManageWhere(access) },
+      where: { id: contactId, ...buildContactManageWhere(access),
+        ...(inbox ? buildContactVisibilityWhere(access, inbox.scope) : {}) },
       select: { id: true, phone: true, email: true, name: true, message: true }
     });
 
@@ -489,10 +493,11 @@ export async function openOrStartConversationForContact(contactId: string) {
 
     const existingConversation = await db.conversation.findFirst({
       where: { locationId: location.id, contactId: contact.id },
-      select: { id: true, ghlConversationId: true, lastMessageType: true, createdAt: true }
+      select: { id: true, ghlConversationId: true, lastMessageType: true, createdAt: true, archivedAt: true, deletedAt: true }
     });
 
     if (existingConversation) {
+      if (inbox && existingConversation.deletedAt) return { success: false, error: 'Conversation is in Trash' };
       const seedResult = await seedConversationFromContactLeadText({
         conversationId: existingConversation.id,
         contact,
@@ -508,7 +513,8 @@ export async function openOrStartConversationForContact(contactId: string) {
         success: true,
         conversationId: existingConversation.id,
         legacyConversationId: existingConversation.ghlConversationId || null,
-        isNew: false
+        isNew: false,
+        archived: !!existingConversation.archivedAt,
       };
     }
 
@@ -561,14 +567,18 @@ export async function openOrStartConversationForContact(contactId: string) {
   } catch (error: any) {
     // Prisma unique collision is possible on concurrent clicks; return the existing conversation.
     if (String(error?.code) === 'P2002') {
-      const access = await getActiveContactsAccess();
+      const access = await getActiveContactsAccess(inbox?.locationId);
       if (access) {
         const existingConversation = await db.conversation.findFirst({
-          where: { locationId: access.locationId, contactId, contact: buildContactManageWhere(access) },
-          select: { id: true, ghlConversationId: true }
+          where: { locationId: access.locationId, contactId, contact: {
+            ...buildContactManageWhere(access),
+            ...(inbox ? buildContactVisibilityWhere(access, inbox.scope) : {}),
+          } },
+          select: { id: true, ghlConversationId: true, archivedAt: true, deletedAt: true }
         });
         if (existingConversation) {
-          return { success: true, conversationId: existingConversation.id, legacyConversationId: existingConversation.ghlConversationId || null, isNew: false };
+          if (inbox && existingConversation.deletedAt) return { success: false, error: 'Conversation is in Trash' };
+          return { success: true, archived: !!existingConversation.archivedAt, conversationId: existingConversation.id, legacyConversationId: existingConversation.ghlConversationId || null, isNew: false };
         }
       }
     }
@@ -3421,12 +3431,12 @@ export async function verifyAndHealContact(contactId: string, error: string | nu
   }
 }
 
-export async function searchContactsAction(query: string, requestedScope?: 'my' | 'location') {
+export async function searchContactsAction(query: string, requestedScope?: 'my' | 'location', inboxLocationId?: string) {
     await assertCrmActionAllowed("contacts/actions.ts", "searchContactsAction");
   const rawQuery = String(query || '').trim();
   if (rawQuery.length < 2) return [];
 
-  const access = await getActiveContactsAccess();
+  const access = await getActiveContactsAccess(inboxLocationId);
   if (!access) return [];
 
   const queryLower = rawQuery.toLowerCase();
@@ -3481,6 +3491,7 @@ export async function searchContactsAction(query: string, requestedScope?: 'my' 
   const contacts = await db.contact.findMany({
     where: {
       ...buildContactVisibilityWhere(access, requestedScope),
+      ...(inboxLocationId ? buildContactManageWhere(access) : {}),
       OR: orClauses,
     },
     take: 20,

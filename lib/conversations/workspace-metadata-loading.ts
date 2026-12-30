@@ -129,9 +129,9 @@ export function normalizeContactContextRole(value: unknown): string {
     return String(value || "").trim().toLowerCase();
 }
 
-export function getContactContextInclude() {
+export function getContactContextInclude(propertyContext = true) {
     return {
-        propertyRoles: {
+        propertyRoles: propertyContext && {
             select: {
                 id: true,
                 role: true,
@@ -163,11 +163,11 @@ export function getContactContextInclude() {
     };
 }
 
-export async function enrichContactContextContact(contact: any, locationId: string) {
+export async function enrichContactContextContact(contact: any, locationId: string, propertyContext = true) {
     if (!contact) return null;
 
     const normalizedContactType = String(contact.contactType || "").trim().toLowerCase();
-    const shouldHydrateLeadPropertyContext = normalizedContactType === "lead" || normalizedContactType === "contact";
+    const shouldHydrateLeadPropertyContext = propertyContext && (normalizedContactType === "lead" || normalizedContactType === "contact");
     const interestedPropertyIds: string[] = Array.from(new Set<string>(
         (Array.isArray(contact.propertiesInterested) ? contact.propertiesInterested : [])
             .map((id: any) => String(id || "").trim())
@@ -263,20 +263,20 @@ export const getCachedActiveLeadSourceNames = unstable_cache(
     }
 );
 
-export async function getConversationContactContextSnapshot(locationId: string, contactId: string) {
+export async function getConversationContactContextSnapshot(locationId: string, contactId: string, propertyContext = true) {
     const [contact, leadSources, requirementProposals] = await Promise.all([
         db.contact.findFirst({
             where: {
                 id: contactId,
                 locationId,
             },
-            include: getContactContextInclude(),
+            include: getContactContextInclude(propertyContext),
         }),
         getCachedActiveLeadSourceNames(locationId),
-        getPendingRequirementProposalSeed(locationId, contactId),
+        propertyContext ? getPendingRequirementProposalSeed(locationId, contactId) : [],
     ]);
 
-    const hydratedContact = await enrichContactContextContact(contact, locationId);
+    const hydratedContact = await enrichContactContextContact(contact, locationId, propertyContext);
 
     return {
         contact: hydratedContact,
@@ -344,7 +344,7 @@ export async function queryConversationWorkspaceCoreMetadata(args: {
                 conversationId: conversation.id,
                 ...buildVisibleMessageSourceWhere(),
             },
-            select: LATEST_MESSAGE_METADATA_SELECT,
+            select: { ...LATEST_MESSAGE_METADATA_SELECT, updatedAt: true },
             orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         }),
         db.message.findFirst({
@@ -404,6 +404,7 @@ export async function queryConversationWorkspaceCoreMetadata(args: {
 }
 
 export async function queryConversationWorkspaceMetadata(args: {
+    propertyContext?: boolean;
     locationId: string;
     locationGhlId?: string | null;
     conversationId: string;
@@ -440,7 +441,7 @@ export async function queryConversationWorkspaceMetadata(args: {
             select: { id: true, title: true },
             take: 1,
         }),
-        getConversationContactContextSnapshot(args.locationId, conversation.contactId),
+        getConversationContactContextSnapshot(args.locationId, conversation.contactId, args.propertyContext),
         (async () => {
             const [total, open, completed, highPriorityOpen, nextDueTask, latestTask] = await Promise.all([
                 db.contactTask.count({
@@ -507,6 +508,7 @@ export async function queryConversationWorkspaceMetadata(args: {
             } satisfies ConversationWorkspaceTaskSummary;
         })(),
         (async () => {
+            if (args.propertyContext === false) return { total: 0, upcoming: 0, completed: 0, nextViewingAt: null, latestUpdatedAt: null };
             const [total, upcoming, completed, nextViewing, latestViewing] = await Promise.all([
                 db.viewing.count({
                     where: { contactId: conversation.contactId },
@@ -561,7 +563,7 @@ export async function queryConversationWorkspaceMetadata(args: {
                 conversationId: conversation.id,
                 ...buildVisibleMessageSourceWhere(),
             },
-            select: LATEST_MESSAGE_METADATA_SELECT,
+            select: { ...LATEST_MESSAGE_METADATA_SELECT, updatedAt: true },
             orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         }),
         db.message.findFirst({
@@ -633,8 +635,8 @@ export const getCachedConversationWorkspaceCoreMetadata = unstable_cache(
 );
 
 export const getCachedConversationWorkspaceSidebarMetadata = unstable_cache(
-    async (locationId: string, locationGhlId: string | null, conversationId: string) =>
-        queryConversationWorkspaceMetadata({ locationId, locationGhlId, conversationId }),
+    async (locationId: string, locationGhlId: string | null, conversationId: string, propertyContext: boolean) =>
+        queryConversationWorkspaceMetadata({ locationId, locationGhlId, conversationId, propertyContext }),
     ["conversations:workspace:sidebar:metadata:v1"],
     {
         revalidate: 15,

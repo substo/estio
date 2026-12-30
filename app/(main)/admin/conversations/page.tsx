@@ -25,7 +25,7 @@ export default async function ConversationsPage({ searchParams }: { searchParams
     if (!location || !access || location.id !== access.locationId) {
         return (
             <FormPage width="narrow">
-                <EmptyState title="Sign in to see conversations">Your session has ended or no Location is selected. Sign in again, or choose a Location, then come back.</EmptyState>
+                <EmptyState title="Sign in to see conversations">Your session has ended or no {vocabulary.tenant} is selected. Sign in again, or choose a {vocabulary.tenant}, then come back.</EmptyState>
             </FormPage>
         );
     }
@@ -90,6 +90,7 @@ export default async function ConversationsPage({ searchParams }: { searchParams
             <main className="flex-1 min-h-0 overflow-hidden relative">
                 <Suspense fallback={<p role="status" className="fm-meta p-4">Loading conversations…</p>}>
                     <ConversationInterface
+                        key={JSON.stringify([realm, location.id, access.userId, conversationScope])}
                         locationId={location.id}
                         accountId={access.userId}
                         initialConversations={initialConversationsData.conversations}

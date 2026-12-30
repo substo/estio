@@ -1,5 +1,6 @@
 'use client';
 
+import { useCrmRealm } from "../../_components/crm-realm";
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Conversation } from '@/lib/ghl/conversations';
 
@@ -42,6 +43,7 @@ interface UnifiedTimelineProps {
     onBack?: () => void;
     onOpenMissionControl?: () => void;
     onInitialPaintReady?: () => void;
+    onAddActivityEntry?: (entryText: string, dateIso: string) => Promise<void>;
     onSendMessage?: (
         text: string,
         type: ComposerChannel,
@@ -113,6 +115,7 @@ export function UnifiedTimeline({
     onBack,
     onOpenMissionControl,
     onInitialPaintReady,
+    onAddActivityEntry,
     onSendMessage,
     onSendMedia,
     onGenerateDraft,
@@ -135,6 +138,7 @@ export function UnifiedTimeline({
     onSendSmsFallback,
     smsRelayEnabled,
 }: UnifiedTimelineProps) {
+    const canDeliver = useCrmRealm() === "estio";
     const [selectedModel, setSelectedModel] = useState("");
     const [activeSurfaceChannel, setActiveSurfaceChannel] = useState<ConversationSurfaceChannel>(() => getInitialSurfaceChannel(composerConversation));
     const [suggestedResponsesCollapsed, setSuggestedResponsesCollapsed] = usePersistentAiSuggestionsCollapsed(
@@ -150,7 +154,7 @@ export function UnifiedTimeline({
         });
         return groupAdjacentWhatsAppImageMessages(normalizedEvents);
     }, [events]);
-    const surfaceTheme = getConversationSurfaceTheme(activeSurfaceChannel);
+    const surfaceTheme = getConversationSurfaceTheme(canDeliver ? activeSurfaceChannel : "default");
     const pendingSuggestedResponseCount = useMemo(
         () => getPendingSuggestedResponseCount(suggestedResponseQueue),
         [suggestedResponseQueue]
@@ -230,7 +234,7 @@ export function UnifiedTimeline({
                             size="icon"
                             className="h-8 w-8"
                             onClick={onOpenMissionControl}
-                            title="Open AI Coordinator"
+                            title={canDeliver ? "Open AI Coordinator" : "Open conversation details"}
                         >
                             <ListTodo className="h-4 w-4 text-form-muted" />
                         </Button>
@@ -288,9 +292,9 @@ export function UnifiedTimeline({
                                     contactName={senderInfo?.senderName || message?.contactName}
                                     contactEmail={senderInfo?.senderEmail || senderInfo?.contactEmail}
                                     aiModel={selectedModel}
-                                    onResendMessage={onResendMessage}
-                                    onSendSmsFallback={onSendSmsFallback}
-                                    smsRelayEnabled={smsRelayEnabled}
+                                    onResendMessage={canDeliver ? onResendMessage : undefined}
+                                    onSendSmsFallback={canDeliver ? onSendSmsFallback : undefined}
+                                    smsRelayEnabled={canDeliver && smsRelayEnabled}
                                 />
                             );
                         })}
@@ -302,26 +306,28 @@ export function UnifiedTimeline({
                 items={suggestedResponseQueue}
                 loading={suggestedResponseQueueLoading}
                 onAccept={async (id, mode) => {
-                    if (!onAcceptSuggestedResponse) return;
+                    if (!onAcceptSuggestedResponse || (!canDeliver && mode !== "insertOnly")) return;
                     await onAcceptSuggestedResponse(id, mode);
                 }}
                 onReject={async (id, reason) => {
                     if (!onRejectSuggestedResponse) return;
                     await onRejectSuggestedResponse(id, reason);
                 }}
-                allowSendNow={true}
+                allowSendNow={canDeliver}
                 surfaceTheme={surfaceTheme}
                 collapsed={suggestedResponsesCollapsed}
                 onCollapsedChange={setSuggestedResponsesCollapsed}
             />
 
             <ConversationComposer
+                key={composerConversation?.id}
                 conversation={composerConversation}
+                onAddActivityEntry={composerConversation && !composerDisabled ? onAddActivityEntry : undefined}
                 draft={composerDraft}
                 onDraftChange={onComposerDraftChange}
                 onDraftClear={onComposerDraftClear}
                 onSendMessage={(text, type, options) => Promise.resolve(onSendMessage?.(text, type, options))}
-                onSendMedia={onSendMedia}
+                onSendMedia={canDeliver ? onSendMedia : undefined}
                 onGenerateDraft={onGenerateDraft}
                 onSetReplyLanguageOverride={onSetReplyLanguageOverride}
                 onPreviewTranslatedReply={onPreviewTranslatedReply}
@@ -332,7 +338,7 @@ export function UnifiedTimeline({
                 replyingToLabel={replyingToLabel}
                 onModelChange={setSelectedModel}
                 insertDraftSeed={composerInsertSeed}
-                smsRelayEnabled={smsRelayEnabled}
+                smsRelayEnabled={canDeliver && smsRelayEnabled}
                 surfaceTheme={surfaceTheme}
                 onSelectedChannelChange={(channel) => setActiveSurfaceChannel(channel)}
                 suggestedResponseCount={pendingSuggestedResponseCount}

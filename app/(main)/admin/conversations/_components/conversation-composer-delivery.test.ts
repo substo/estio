@@ -1,0 +1,72 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createElement, type ComponentProps } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { Conversation } from "@/lib/ghl/conversations";
+
+// Replace the server boundary before loading the client hooks. No provider or database is needed.
+const actions = require.resolve("../actions");
+require.cache[actions] = { exports: {} } as NodeModule;
+Object.assign(globalThis, { React: require("react") });
+let textarea: ComponentProps<"textarea">;
+let copy: ComponentProps<"button">;
+const fieldPath = require.resolve("@/components/ui/textarea");
+const buttonPath = require.resolve("@/components/ui/button");
+const { Button } = require(buttonPath);
+require.cache[fieldPath] = { exports: {
+    Textarea(props: ComponentProps<"textarea">) {
+        textarea = props;
+        return createElement("textarea", props);
+    },
+} } as NodeModule;
+require.cache[buttonPath]!.exports = {
+    ...require.cache[buttonPath]!.exports,
+    Button(props: ComponentProps<"button">) {
+        if (props.children === "Copy reply") copy = props;
+        return createElement(Button, props);
+    },
+};
+const { CrmRealmProvider } = require("../../_components/crm-realm") as typeof import("../../_components/crm-realm");
+const { ConversationComposer } = require("./conversation-composer") as typeof import("./conversation-composer");
+
+test("Substo preserves a manual reply even with a reachable WhatsApp contact and delivery handlers", async () => {
+    const sent: string[] = [];
+    const copied: string[] = [];
+    let clears = 0;
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: {
+        writeText: async (text: string) => { copied.push(text); },
+    } });
+    const render = (value: "estio" | "substo", draft = "Synthetic reply") =>
+        renderToStaticMarkup(createElement(CrmRealmProvider, { value },
+            createElement(ConversationComposer, {
+                conversation: { id: "synthetic", type: "WhatsApp", lastMessageType: "TYPE_WHATSAPP",
+                    lastMessageChannel: "WhatsApp", lastMessageId: "inbound", contactPhone: "+12025550123" } as Conversation,
+                draft, onDraftChange() {}, onDraftClear() { clears++; },
+                onSendMessage: (body) => { sent.push(body); }, onAddActivityEntry: async () => {},
+                onScheduleMessage() {}, onSendMedia: async () => {}, onGenerateDraft: async () => null,
+                translationWriteEnabled: true, onPreviewTranslatedReply: async () => ({ success: true }),
+            })));
+    const shortcut = (key: "metaKey" | "ctrlKey") => textarea.onKeyDown!({
+        key: "Enter", [key]: true, preventDefault() {},
+    } as unknown as React.KeyboardEvent<HTMLTextAreaElement>);
+
+    const html = render("substo");
+    assert.match(html, /Copy reply/);
+    assert.match(html, /Synthetic reply/);
+    assert.match(html, /Note/);
+    assert.match(html, /Preview/);
+    assert.doesNotMatch(html, /Send message|type="file"|Start WhatsApp call|Send media|Send replies in|Schedule message/);
+    shortcut("metaKey");
+    shortcut("ctrlKey");
+    copy.onClick!({} as React.MouseEvent<HTMLButtonElement>);
+    await Promise.resolve();
+    assert.deepEqual(copied, ["Synthetic reply"]);
+    assert.deepEqual(sent, []);
+    assert.equal(clears, 0);
+    render("substo", " ");
+    assert.equal(copy.disabled, true);
+    assert.match(render("estio"), /Start WhatsApp call/);
+    shortcut("ctrlKey");
+    await Promise.resolve();
+    assert.deepEqual(sent, ["Synthetic reply"]);
+});

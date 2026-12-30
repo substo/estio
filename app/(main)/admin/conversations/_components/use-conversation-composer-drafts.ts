@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
 
-export const COMPOSER_DRAFTS_SESSION_KEY = "estio:conversation-composer-drafts:v1";
+// Legacy drafts have no authenticated owner. Do not claim them for the next sign-in.
+export function composerDraftStorageKey(accountId: string, locationId: string) {
+    return "conversation-composer-drafts:v2:" + JSON.stringify([accountId, locationId]);
+}
 
-type ComposerInsertSeed = { key: string; body: string } | null;
+type ComposerInsertSeed = { key: string; body: string; resetKey: string } | null;
 
 type InsertComposerDraftPayload = {
     key?: string;
@@ -17,15 +20,19 @@ type ComposerDraftsWindow = Window & {
 export function useConversationComposerDrafts(args: {
     activeConversationIdRef: MutableRefObject<string | null>;
     resetKey: string;
+    accountId: string;
+    locationId: string;
 }) {
-    const hasSkippedInitialDraftPersistRef = useRef(false);
+    const storageKey = composerDraftStorageKey(args.accountId, args.locationId);
+    const [restoredKey, setRestoredKey] = useState<string | null>(null);
     const [composerDrafts, setComposerDrafts] = useState<Record<string, string>>({});
     const [composerInsertSeed, setComposerInsertSeed] = useState<ComposerInsertSeed>(null);
 
     useEffect(() => {
         if (typeof window === 'undefined') return;
         try {
-            const rawDrafts = window.sessionStorage.getItem(COMPOSER_DRAFTS_SESSION_KEY);
+            setComposerDrafts({});
+            const rawDrafts = window.sessionStorage.getItem(storageKey);
             if (!rawDrafts) return;
             const parsed = JSON.parse(rawDrafts);
             if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return;
@@ -42,26 +49,24 @@ export function useConversationComposerDrafts(args: {
             }
         } catch (error) {
             console.warn("Failed to restore conversation drafts:", error);
+        } finally {
+            setRestoredKey(storageKey);
         }
-    }, []);
+    }, [storageKey]);
 
     useEffect(() => {
-        if (typeof window === 'undefined') return;
-        if (!hasSkippedInitialDraftPersistRef.current) {
-            hasSkippedInitialDraftPersistRef.current = true;
-            return;
-        }
+        if (typeof window === 'undefined' || restoredKey !== storageKey) return;
         try {
             const entries = Object.entries(composerDrafts).filter(([, draft]) => String(draft || "").length > 0);
             if (entries.length === 0) {
-                window.sessionStorage.removeItem(COMPOSER_DRAFTS_SESSION_KEY);
+                window.sessionStorage.removeItem(storageKey);
                 return;
             }
-            window.sessionStorage.setItem(COMPOSER_DRAFTS_SESSION_KEY, JSON.stringify(Object.fromEntries(entries)));
+            window.sessionStorage.setItem(storageKey, JSON.stringify(Object.fromEntries(entries)));
         } catch (error) {
             console.warn("Failed to persist conversation drafts:", error);
         }
-    }, [composerDrafts]);
+    }, [composerDrafts, restoredKey, storageKey]);
 
     const getComposerDraft = useCallback((conversationId?: string | null) => {
         const normalizedId = String(conversationId || "").trim();
@@ -102,11 +107,12 @@ export function useConversationComposerDrafts(args: {
 
             const targetConversationId = String(payload?.conversationId || "").trim();
             const activeConversationId = String(args.activeConversationIdRef.current || "").trim();
-            if (targetConversationId && activeConversationId && targetConversationId !== activeConversationId) {
+            if (targetConversationId && targetConversationId !== activeConversationId) {
                 return false;
             }
 
             setComposerInsertSeed({
+                resetKey: args.resetKey,
                 key: String(payload?.key || `${Date.now()}`),
                 body,
             });
@@ -118,17 +124,19 @@ export function useConversationComposerDrafts(args: {
                 delete globalWindow.__ESTIO_INSERT_COMPOSER_DRAFT__;
             }
         };
-    }, [args.activeConversationIdRef]);
+    }, [args.activeConversationIdRef, args.resetKey]);
 
     const insertSuggestedResponseIntoComposer = useCallback((body: string, id: string) => {
         setComposerInsertSeed({
+            resetKey: args.resetKey,
             key: `${id}:${Date.now()}`,
             body,
         });
-    }, []);
+    }, [args.resetKey]);
 
     return {
-        composerInsertSeed,
+        // A newly mounted composer runs its effects before the parent clears the previous seed.
+        composerInsertSeed: composerInsertSeed?.resetKey === args.resetKey ? composerInsertSeed : null,
         getComposerDraft,
         setComposerDraftForConversation,
         clearComposerDraftForConversation,

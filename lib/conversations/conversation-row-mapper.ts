@@ -8,6 +8,7 @@ import {
 } from "@/lib/conversations/latest-message-metadata";
 
 export type ConversationRowMapperLocation = {
+    authRealm?: string;
     id?: string | null;
     ghlLocationId?: string | null;
 };
@@ -17,7 +18,7 @@ export type ConversationRowActiveDealMap = Map<string, { id: string; title: stri
 const PASTE_LEAD_FIRST_OUTREACH_ACTION_PREFIX = "Draft a first outreach message for this pasted lead.";
 
 function normalizeSuggestedActions(c: any, latestMessage: ConversationLatestMessageMetadata | null): string[] {
-    const current = Array.isArray(c.suggestedActions)
+    const current: string[] = Array.isArray(c.suggestedActions)
         ? c.suggestedActions.filter((item: unknown): item is string => typeof item === "string" && item.trim().length > 0)
         : [];
     const hasOutboundMessage = Boolean(c.hasOutboundMessage) || latestMessage?.direction === "outbound";

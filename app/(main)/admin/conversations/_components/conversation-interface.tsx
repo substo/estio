@@ -72,6 +72,7 @@ import { UndoToast } from './undo-toast';
 import { WhatsAppImportModal } from './whatsapp-import-modal';
 import { CreateDealDialog } from './create-deal-dialog';
 import { SyncAllChatsDialog } from './sync-all-chats-dialog';
+import { SubstoConversationDialog } from './substo-conversation-dialog';
 import { NewConversationDialog } from './new-conversation-dialog';
 import { PropertyMatchCampaignsDialog } from './property-match-campaigns-dialog';
 import type { NewConversationCreatedResult } from './new-conversation-dialog-helpers';
@@ -552,6 +553,8 @@ export function ConversationInterface({ locationId, accountId, scope, initialCon
         clearComposerDraftForConversation,
         insertSuggestedResponseIntoComposer,
     } = useConversationComposerDrafts({
+        accountId,
+        locationId,
         activeConversationIdRef: activeIdRef,
         resetKey: `${viewMode}:${activeId || ""}:${activeDealId || ""}`,
     });
@@ -1932,6 +1935,7 @@ export function ConversationInterface({ locationId, accountId, scope, initialCon
         },
         targetConversation?: Conversation
     ) => {
+        if (realm !== "estio") throw new Error("Sending is unavailable for this brand.");
         const conversationTarget = targetConversation || activeConversation;
         if (!conversationTarget) return;
 
@@ -2331,6 +2335,7 @@ export function ConversationInterface({ locationId, accountId, scope, initialCon
         caption: string,
         targetConversation?: Conversation
     ) => {
+        if (realm !== "estio") throw new Error("Sending is unavailable for this brand.");
         const conversationTarget = targetConversation || activeConversation;
         if (!conversationTarget) return;
 
@@ -3181,10 +3186,10 @@ export function ConversationInterface({ locationId, accountId, scope, initialCon
             onUnarchive={viewFilter === 'archived' ? handleUnarchive : undefined}
             onRestore={viewFilter === 'trash' ? handleRestore : undefined}
             onEmptyTrash={viewFilter === 'trash' ? handleEmptyTrash : undefined}
-            onNewConversationClick={realm === "estio" ? () => setNewConversationOpen(true) : undefined}
+            onNewConversationClick={() => setNewConversationOpen(true)}
             onSyncAllClick={realm === "estio" ? () => setSyncAllOpen(true) : undefined}
             onCampaignsClick={realm === "estio" ? () => setPropertyCampaignsOpen(true) : undefined}
-            onOpenPropertyCampaign={openPropertyCampaignMatch}
+            onOpenPropertyCampaign={realm === "estio" ? openPropertyCampaignMatch : undefined}
             disablePreviewCard={isMobileViewport}
         />
     );
@@ -3208,22 +3213,22 @@ export function ConversationInterface({ locationId, accountId, scope, initialCon
             translationReadEnabled={featureFlags.conversationTranslationRead}
             translationWriteEnabled={featureFlags.conversationTranslationWrite}
             translationBannerEnabled={featureFlags.conversationTranslationBanner}
-            smsRelayEnabled={featureFlags.smsRelayEnabled}
-            onResendMessage={handleResendMessage}
-            onSendSmsFallback={handleSendSmsFallback}
-            onSendMedia={handleSendMedia}
-            onRefetchMedia={handleRefetchMedia}
-            onRequestTranscript={handleRequestTranscript}
+            smsRelayEnabled={realm === "estio" && featureFlags.smsRelayEnabled}
+            onResendMessage={realm === "estio" ? handleResendMessage : undefined}
+            onSendSmsFallback={realm === "estio" ? handleSendSmsFallback : undefined}
+            onSendMedia={realm === "estio" ? handleSendMedia : undefined}
+            onRefetchMedia={realm === "estio" ? handleRefetchMedia : undefined}
+            onRequestTranscript={realm === "estio" ? handleRequestTranscript : undefined}
             onExtractViewingNotes={realm === "estio" ? handleExtractViewingNotes : undefined}
-            onRetryTranscript={handleRetryTranscript}
-            onBulkTranscribeUnprocessedAudio={handleBulkTranscribeUnprocessedAudio}
-            transcriptOnDemandEnabled={transcriptOnDemandEnabled}
-            onSync={handleSync}
+            onRetryTranscript={realm === "estio" ? handleRetryTranscript : undefined}
+            onBulkTranscribeUnprocessedAudio={realm === "estio" ? handleBulkTranscribeUnprocessedAudio : undefined}
+            transcriptOnDemandEnabled={realm === "estio" && transcriptOnDemandEnabled}
+            onSync={realm === "estio" ? handleSync : undefined}
             whatsAppHistorySync={whatsAppHistorySync}
             onAddActivityEntry={handleChatAddActivityEntry}
             onActivityEntryUpdated={handleChatActivityEntryUpdated}
             onActivityEntryDeleted={handleChatActivityEntryDeleted}
-            onFetchHistory={handleChatFetchHistory}
+            onFetchHistory={realm === "estio" ? handleChatFetchHistory : undefined}
             suggestions={[...(activeConversation?.suggestedActions || []), ...suggestions]}
             suggestedResponseQueue={suggestedResponseQueue}
             suggestedResponseQueueLoading={loadingSuggestedResponseQueue}
@@ -3254,13 +3259,19 @@ export function ConversationInterface({ locationId, accountId, scope, initialCon
             onBack={handleBackToList}
             onOpenMissionControl={handleOpenMissionControl}
             onInitialPaintReady={handleDealInitialPaintReady}
+            onAddActivityEntry={selectedDealConversation && activeDealId ? async (text, dateIso) => {
+                await addConversationActivityEntry(selectedDealConversation.id, text, dateIso);
+                if (activeDealIdRef.current === activeDealId) {
+                    await refreshActiveDealWorkspace(activeDealId, { reason: "activity_created", refreshSidebar: true });
+                }
+            } : undefined}
             onSendMessage={(text, type, options) => handleSendMessage(text, type, options, selectedDealConversation || undefined)}
             onComposerDraftChange={(draft) => setComposerDraftForConversation(selectedDealConversation?.id, draft)}
             onComposerDraftClear={() => clearComposerDraftForConversation(selectedDealConversation?.id)}
-            onResendMessage={handleResendMessage}
-            onSendSmsFallback={handleSendSmsFallback}
-            smsRelayEnabled={featureFlags.smsRelayEnabled}
-            onSendMedia={(file, caption) => handleSendMedia(file, caption, selectedDealConversation || undefined)}
+            onResendMessage={realm === "estio" ? handleResendMessage : undefined}
+            onSendSmsFallback={realm === "estio" ? handleSendSmsFallback : undefined}
+            smsRelayEnabled={realm === "estio" && featureFlags.smsRelayEnabled}
+            onSendMedia={realm === "estio" ? (file, caption) => handleSendMedia(file, caption, selectedDealConversation || undefined) : undefined}
             onPreviewTranslatedReply={handleDealPreviewTranslatedReply}
             onGenerateDraft={handleDealGenerateDraft}
             onSetReplyLanguageOverride={handleDealSetReplyLanguageOverride}
@@ -3287,7 +3298,7 @@ export function ConversationInterface({ locationId, accountId, scope, initialCon
                 onSuggestionsGenerated={handleMissionSuggestionsGenerated}
                 onContactSaved={(patch) => handleConversationContactSaved(activeConversation.id, patch)}
                 onContactMerged={(targetId, targetConvId) => handleContactMerged(activeConversation.id, targetId, targetConvId)}
-                onOpenPropertyCampaign={openPropertyCampaignMatch}
+                onOpenPropertyCampaign={realm === "estio" ? openPropertyCampaignMatch : undefined}
             />
         ) : <div className="h-full bg-form-soft" />
     ) : (
@@ -3310,7 +3321,7 @@ export function ConversationInterface({ locationId, accountId, scope, initialCon
                 onSuggestionsGenerated={handleMissionSuggestionsGenerated}
                 onContactSaved={(patch) => handleConversationContactSaved(dealMissionConversation.id, patch)}
                 onContactMerged={(targetId, targetConvId) => handleContactMerged(dealMissionConversation.id, targetId, targetConvId)}
-                onOpenPropertyCampaign={openPropertyCampaignMatch}
+                onOpenPropertyCampaign={realm === "estio" ? openPropertyCampaignMatch : undefined}
                 dealContacts={dealContacts}
                 selectedDealConversationId={dealMissionConversation.id}
                 onSelectDealConversation={(conversationId) => setActiveId(conversationId)}
@@ -3625,7 +3636,21 @@ export function ConversationInterface({ locationId, accountId, scope, initialCon
                             toast({ title: "Error", description: "Failed to refresh conversations.", variant: "destructive" });
                         });
                 }}
-            /> : null}
+            /> : newConversationOpen ? (
+                <SubstoConversationDialog
+                    key={JSON.stringify([locationId, accountId, scope])}
+                    locationId={locationId}
+                    scope={scope}
+                    onClose={() => setNewConversationOpen(false)}
+                    onSelect={(conversation, view, page) => {
+                        setSearchQuery('');
+                        setViewFilter(view);
+                        selectedConversationCacheRef.current.set(conversation.id, conversation);
+                        replaceConversationListFromResponse(page);
+                        handleSelect(conversation.id);
+                    }}
+                />
+            ) : null}
         </>
     );
 }

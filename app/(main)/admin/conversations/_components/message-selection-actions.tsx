@@ -438,6 +438,7 @@ export function MessageSelectionActions({
     }, [pasteLeadOpen, leadText, parsedLead, requestLeadPreview]);
 
     const openPasteLeadDialog = () => {
+        if (realm !== "estio") return;
         if (!selection?.text?.trim()) return;
         setLeadText(selection.text.trim());
         setParsedLead(null);
@@ -1000,23 +1001,25 @@ export function MessageSelectionActions({
     let toolbarNode: ReactNode = null;
     if (selectionVisible && selection && typeof document !== "undefined") {
         const centerX = selection.rect.left + (selection.rect.width / 2);
-        const x = clamp(centerX, 16, window.innerWidth - 16);
+        const width = Math.min(780, window.innerWidth - 24);
+        const x = clamp(centerX, width / 2 + 12, window.innerWidth - width / 2 - 12);
         const showAbove = selection.rect.top > 80;
         const y = showAbove ? selection.rect.top - 8 : selection.rect.bottom + 8;
 
         toolbarNode = createPortal(
             <div
                 ref={toolbarRef}
-                className="fixed z-[80] pointer-events-auto"
+                className="fixed z-[80] pointer-events-auto flex justify-center"
                 style={{
+                    width,
                     left: x,
                     top: y,
                     transform: showAbove ? "translate(-50%, -100%)" : "translate(-50%, 0)",
                 }}
                 onPointerDown={(e) => e.stopPropagation()}
             >
-                <div className="flex items-center gap-1 rounded-xl border border-form-line bg-form-surface px-2 py-1 shadow-lg">
-                    <Button
+                <div className="flex min-w-0 items-center gap-1 overflow-x-auto whitespace-nowrap rounded-xl border border-form-line bg-form-surface px-2 py-1 shadow-lg [&>button]:shrink-0">
+                    {realm === "estio" && <Button
                         type="button"
                         size="sm"
                         variant="ghost"
@@ -1026,7 +1029,7 @@ export function MessageSelectionActions({
                     >
                         <Clipboard className="h-3.5 w-3.5" />
                         Paste Lead
-                    </Button>
+                    </Button>}
                     {onAddSelectionToBatch ? (
                         <Button
                             type="button"
@@ -1486,7 +1489,7 @@ export function MessageSelectionActions({
                             <Input
                                 value={taskTitle}
                                 onChange={(event) => setTaskTitle(event.target.value)}
-                                placeholder="e.g. Confirm viewing availability"
+                                placeholder={realm === "estio" ? "e.g. Confirm viewing availability" : "e.g. Review the project brief"}
                             />
                         </div>
 

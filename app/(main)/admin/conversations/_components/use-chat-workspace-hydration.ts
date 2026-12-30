@@ -1,5 +1,6 @@
 'use client';
 
+import { useCrmRealm } from "../../_components/crm-realm";
 import { useEffect, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import type { Conversation, Message } from '@/lib/ghl/conversations';
 import type { ConversationFeatureFlags } from '@/lib/feature-flags';
@@ -111,6 +112,7 @@ export function useChatWorkspaceHydration({
     estimateThreadViewportHeightPx,
     workspaceActivityLimit,
 }: UseChatWorkspaceHydrationParams) {
+    const realm = useCrmRealm();
     const messageWindowRequestTokenRef = useRef(0);
     const contactContextInFlightRef = useRef<Set<string>>(new Set());
 
@@ -253,7 +255,7 @@ export function useChatWorkspaceHydration({
         };
 
         const runThreadStaleBackgroundSync = (baseSnapshot: WorkspaceCoreSnapshot, threadStale: boolean | undefined) => {
-            if (!featureFlags.workspaceV2 || !threadStale) return;
+            if (realm !== "estio" || !featureFlags.workspaceV2 || !threadStale) return;
             const nowMs = Date.now();
             const lastSyncedMs = backgroundSyncByConversationRef.current[selectedConversationId] || 0;
             if (nowMs - lastSyncedMs < 5 * 60 * 1000) return;
@@ -696,6 +698,7 @@ export function useChatWorkspaceHydration({
         viewMode,
         activeId,
         markConversationReadInUi,
+        realm,
         featureFlags.workspaceV2,
         trackClientRequest,
         trackClientMetric,

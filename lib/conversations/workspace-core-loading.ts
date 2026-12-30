@@ -49,6 +49,7 @@ type TranscriptEligibilityResult = {
 };
 
 type WorkspaceCoreLoadingDependencies = {
+    loadTimeline?: typeof assembleTimelineEvents;
     resolveTranscriptVisibilityAccess: (locationId: string) => Promise<{ restrictContent: boolean }>;
     parseLegacyCrmLeadNotificationEmail: (args: {
         subject?: string | null;
@@ -113,7 +114,7 @@ export async function loadConversationWorkspaceCore(args: {
                     take: args.messageLimit,
                     includeLegacyEmailMeta: args.includeActivity,
                     metadataMode: args.messageMetadataMode,
-                    refreshMode: args.refreshMode,
+                    refreshMode: args.refreshMode === "prefetch" ? "default" : args.refreshMode,
                 },
                 reusedConversationContext: true,
                 dependencies: {
@@ -123,7 +124,7 @@ export async function loadConversationWorkspaceCore(args: {
             }), (elapsedMs) => { messagesMs = elapsedMs; })
             : timed(Promise.resolve([] as Message[]), (elapsedMs) => { messagesMs = elapsedMs; }),
         args.includeActivity
-            ? timed(assembleTimelineEvents({
+            ? timed((args.dependencies.loadTimeline ?? assembleTimelineEvents)({
                 mode: "chat",
                 locationId: args.location.id,
                 conversationId: args.conversationId,

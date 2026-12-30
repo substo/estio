@@ -19,6 +19,9 @@ interface CoordinatorTraceModalProps {
     loadingHistory: boolean;
     loadingMoreHistory: boolean;
     loadingTraceDetails: boolean;
+    traceDetailsLoaded: boolean;
+    includeTraceTree: boolean;
+    onCloseAutoFocus?: (event: Event) => void;
     handleSelectTrace: (trace: any) => void;
     loadTraceDetails: () => void;
     loadMoreExecutionHistory: () => void;
@@ -47,6 +50,9 @@ export function CoordinatorTraceModal({
     loadingHistory,
     loadingMoreHistory,
     loadingTraceDetails,
+    traceDetailsLoaded,
+    includeTraceTree,
+    onCloseAutoFocus,
     handleSelectTrace,
     loadTraceDetails,
     loadMoreExecutionHistory,
@@ -59,11 +65,11 @@ export function CoordinatorTraceModal({
     const promptPreview = stringifyTracePayload(llmToolCall?.arguments) || rawTrace?.preview?.request || "";
     const responsePreview = stringifyTracePayload(llmToolCall?.result || rawTrace?.draftReply) || rawTrace?.preview?.response || "";
     const hasPromptResponsePreview = Boolean(promptPreview || responsePreview);
-    const detailsLoaded = traceToolCalls.length > 0 || Boolean(traceTree) || insights.length > 0;
+    const detailsLoaded = traceDetailsLoaded || traceToolCalls.length > 0 || Boolean(traceTree) || insights.length > 0;
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="h-[96dvh] max-h-[96dvh] w-[calc(100vw-1rem)] max-w-6xl overflow-hidden p-0 sm:h-[90vh] sm:max-h-[90vh]">
+            <DialogContent onCloseAutoFocus={onCloseAutoFocus} className="h-[96dvh] max-h-[96dvh] w-[calc(100vw-1rem)] max-w-6xl overflow-hidden p-0 sm:h-[90vh] sm:max-h-[90vh]">
                 <div className="flex h-full min-h-0 flex-col sm:flex-row">
                     <div className="flex max-h-[34dvh] min-h-0 flex-col border-b bg-muted/30 sm:max-h-none sm:w-64 sm:border-b-0 sm:border-r">
                         <div className="shrink-0 border-b p-3 sm:p-4">
@@ -131,7 +137,7 @@ export function CoordinatorTraceModal({
                                 <Brain className="h-5 w-5 text-form-accent" />
                                 AI Usage Trace
                             </DialogTitle>
-                            <DialogDescription>Prompt, response, tokens, cost, and execution trace</DialogDescription>
+                            <DialogDescription>{includeTraceTree ? "Prompt, response, tokens, cost, and execution trace" : "Prompt, response, tokens, and cost"}</DialogDescription>
                         </DialogHeader>
 
                         {rawTrace && (
@@ -196,7 +202,9 @@ export function CoordinatorTraceModal({
 
                                 <div className="flex flex-col gap-2 rounded border bg-form-surface p-3 sm:flex-row sm:items-center sm:justify-between">
                                     <div className="text-xs text-muted-foreground">
-                                        Full trace tree, raw tool calls, and memory context are loaded only when needed.
+                                        {includeTraceTree
+                                            ? "Full trace tree, raw tool calls, and memory context are loaded only when needed."
+                                            : "Load the saved execution details and contact insights."}
                                     </div>
                                     <Button
                                         type="button"
@@ -207,14 +215,16 @@ export function CoordinatorTraceModal({
                                         disabled={loadingTraceDetails || detailsLoaded}
                                     >
                                         {loadingTraceDetails && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                                        {detailsLoaded ? "Full trace loaded" : "Load full trace"}
+                                        {includeTraceTree
+                                            ? (detailsLoaded ? "Full trace loaded" : "Load full trace")
+                                            : (detailsLoaded ? "Details loaded" : "Load execution details")}
                                     </Button>
                                 </div>
 
                                 {loadingTraceDetails && (
                                     <div className="flex justify-center rounded border bg-form-surface p-4 text-muted-foreground">
                                         <Loader2 className="mr-2 h-5 w-5 animate-spin" />
-                                        Loading full trace...
+                                        {includeTraceTree ? "Loading full trace..." : "Loading execution details…"}
                                     </div>
                                 )}
 

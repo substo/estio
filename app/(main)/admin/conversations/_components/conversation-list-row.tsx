@@ -1,3 +1,5 @@
+import { useCrmRealm } from "../../_components/crm-realm";
+import { crmContactTypeLabel } from "@/lib/branding/crm-vocabulary";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Conversation } from "@/lib/ghl/conversations";
 import { cn } from "@/lib/utils";
@@ -70,9 +72,14 @@ export function ConversationListRow({
     onHoverConversation,
     onOpenPropertyCampaign,
 }: ConversationListRowProps) {
+    const realm = useCrmRealm();
     const channel = getConversationChannelInfo(conversation);
-    const contactTypeLabel = formatContactTypeLabel(conversation.contactType);
-    const contactTypeTone = getContactTypeTone(conversation.contactType);
+    const contactType = conversation.contactType?.trim();
+    const contactTypeLabel = realm === "substo" && contactType !== "Ref-GroupMember"
+        ? crmContactTypeLabel(realm, contactType || "Contact")
+        : formatContactTypeLabel(contactType);
+    const contactTypeTone = getContactTypeTone(realm === "substo" ? contactTypeLabel : contactType);
+    const recommendation = realm === "estio" && onOpenPropertyCampaign ? conversation.propertyRecommendation : null;
     const scheduledSummary = conversation.scheduledMessages;
     const scheduledCount = Number(scheduledSummary?.count || 0);
     const scheduledTime = formatScheduledBadgeTime(scheduledSummary?.nextScheduledFor || null);
@@ -105,7 +112,7 @@ export function ConversationListRow({
             // Usually Select Mode implies clicking row selects for action.
             onClick={activateRow}
             onKeyDown={(event) => {
-                if (event.key !== "Enter" && event.key !== " ") return;
+                if (event.target !== event.currentTarget || (event.key !== "Enter" && event.key !== " ")) return;
                 event.preventDefault();
                 activateRow();
             }}
@@ -176,25 +183,22 @@ export function ConversationListRow({
                             </span>
                         </span>
                     )}
-                    {conversation.propertyRecommendation && (
+                    {recommendation && onOpenPropertyCampaign && (
                         <button
                             type="button"
-                            aria-label={`Open recommended property ${conversation.propertyRecommendation.label}`}
-                            title={`Recommended property: ${conversation.propertyRecommendation.label}`}
+                            aria-label={`Open recommended property ${recommendation.label}`}
+                            title={`Recommended property: ${recommendation.label}`}
                             className="inline-flex h-4 max-w-[184px] shrink-0 items-center gap-1 rounded border border-[color:color-mix(in_srgb,var(--form-added-text)_40%,transparent)] bg-form-added-bg px-1.5 text-xs font-semibold leading-none text-form-added-text hover:bg-form-added-bg"
                             onClick={(event) => {
                                 event.stopPropagation();
-                                onOpenPropertyCampaign?.(
-                                    conversation.propertyRecommendation!.campaignId,
-                                    conversation.propertyRecommendation!.candidateId,
-                                );
+                                onOpenPropertyCampaign(recommendation.campaignId, recommendation.candidateId);
                             }}
                         >
                             <Sparkles className="h-2.5 w-2.5 shrink-0" />
                             <span className="truncate">
-                                {conversation.propertyRecommendation.count > 1
-                                    ? `${conversation.propertyRecommendation.count} recommended`
-                                    : `Send ${conversation.propertyRecommendation.label}`}
+                                {recommendation.count > 1
+                                    ? `${recommendation.count} recommended`
+                                    : `Send ${recommendation.label}`}
                             </span>
                         </button>
                     )}

@@ -342,8 +342,8 @@ export async function mapConversationListSnapshotRows(args: {
     const [latestMessageMap, outboundMessageMap, scheduledMessageSummaryMap, propertyRecommendationMap] = await Promise.all([
         fetchLatestMessageMetadataByConversationId(conversationIds),
         fetchHasOutboundMessageByConversationId(conversationIds),
-        buildScheduledMessageSummaryMap(args.location.id || "", conversationIds),
-        buildPropertyRecommendationSummaryMap(args.location.id || "", conversationIds),
+        args.location.authRealm === "substo" ? new Map() : buildScheduledMessageSummaryMap(args.location.id || "", conversationIds),
+        args.location.authRealm === "substo" ? new Map() : buildPropertyRecommendationSummaryMap(args.location.id || "", conversationIds),
     ]);
     return args.rows.map((row: any) => mapConversationRowToUi(
         {
@@ -377,8 +377,8 @@ export async function hydrateRankedConversationRows(args: {
     const [latestMessageMap, outboundMessageMap, scheduledMessageSummaryMap, propertyRecommendationMap] = await Promise.all([
         fetchLatestMessageMetadataByConversationId(conversationIds),
         fetchHasOutboundMessageByConversationId(conversationIds),
-        buildScheduledMessageSummaryMap(args.location.id, conversationIds),
-        buildPropertyRecommendationSummaryMap(args.location.id, conversationIds),
+        args.location.authRealm === "substo" ? new Map() : buildScheduledMessageSummaryMap(args.location.id, conversationIds),
+        args.location.authRealm === "substo" ? new Map() : buildPropertyRecommendationSummaryMap(args.location.id, conversationIds),
     ]);
 
     const rankIndex = new Map<string, number>();
@@ -451,8 +451,8 @@ export async function queryConversationListDelta(args: {
     const [latestMessageMap, outboundMessageMap, scheduledMessageSummaryMap, propertyRecommendationMap] = await Promise.all([
         fetchLatestMessageMetadataByConversationId(conversationIds),
         fetchHasOutboundMessageByConversationId(conversationIds),
-        buildScheduledMessageSummaryMap(args.location.id, conversationIds),
-        buildPropertyRecommendationSummaryMap(args.location.id, conversationIds),
+        args.location.authRealm === "substo" ? new Map() : buildScheduledMessageSummaryMap(args.location.id, conversationIds),
+        args.location.authRealm === "substo" ? new Map() : buildPropertyRecommendationSummaryMap(args.location.id, conversationIds),
     ]);
 
     const deltas = rows.map((row) => {
