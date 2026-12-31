@@ -1,0 +1,14 @@
+# Conversations • delivery evidence
+
+## Phase 0 — baseline at 2af6cc13ab
+
+Run `node_modules/.bin/tsx scripts/check-conversation-journeys.ts` in the task checkout. Use `--require-pass` to enforce the new selector cases after integration. The probe makes no provider or database calls.
+
+The baseline matched all 21 stock examples and one new English viewing. It missed six cases. Two email restrictions and a quote refusal need distinct outcomes. Both software enquiries and a Greek viewing need appropriate guidance. The prior walkthrough in signed-in empty inboxes found no successful generation. The original 14 settings browser checks passed, while six additional fixture checks exposed incorrect readiness, lost editor state and unrelated weekday examples.
+
+Use one populated test workspace and one new workspace per edition with synthetic contacts. Test as admin, assigned member, unrelated member and revoked user. Block delivery and calendar writes. Compare the selected guidance with the final model input, operator action, stored result and a fresh reader. Exercise direct draft, stream, suggestion, deal participant, task review and scheduled dispatch. Record provider evidence separately. A fixture cannot establish an installed companion or successful live generation. No isolated signed-in workspaces or working CRM subscriptions were established at baseline.
+
+| Edition | Decision | Rule | Original |
+| --- | --- | --- | --- |
+| Estio | End-to-end proof | `direct-rule-3a8f314c-428d-48ee-88c1-6fd8c14a5dd0` v2 | `direct-original-3a8f314c-428d-48ee-88c1-6fd8c14a5dd0` v1 |
+| Substo | End-to-end proof | `direct-rule-6191371d-d993-46d6-85d1-6869a8248e2c` v2 | `direct-original-6191371d-d993-46d6-85d1-6869a8248e2c` v1 |
