@@ -1,5 +1,5 @@
 // Run only through scripts/test-conversation-outreach.sh.
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -60,8 +60,7 @@ test("workspace restrictions survive retries, a new database session and a delay
     assert.match(await outreachHoldReason(context) || "", /email/);
     assert.deepEqual(await db.$queryRaw`SELECT * FROM "OutreachRestriction"`, []);
     const activation = "prisma/migrations/20261231090200_outreach_activation/migration.sql";
-    const activate = () => db.$executeRawUnsafe(existsSync(activation) ? readFileSync(activation, "utf8") :
-        "CREATE OR REPLACE FUNCTION public.conversation_outreach_active() RETURNS boolean LANGUAGE sql VOLATILE AS $$ SELECT true $$");
+    const activate = () => db.$executeRawUnsafe(readFileSync(activation, "utf8"));
     await activate();
     assert.match(await outreachHoldReason(context) || "", /email/);
     await db.$disconnect();
