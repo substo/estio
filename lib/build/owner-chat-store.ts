@@ -866,7 +866,7 @@ async function ownerDefaults(tx: Tx, o: Identity, config: Policy, input: ChatReq
   return {version:defaultsVersion(o,revision),settings};
 }
 
-export async function ownerTracking(command:TrackCommand|{sync:SyncCommand}, actor:BuildAdmin, check:()=>Promise<void>, config:Policy, includeTasks:boolean|"v2"=false, includeImport:boolean|"v2"=false, includeQuestions=false, roots=false, showHistoryFlag=false, coverage=false, background=false) {
+export async function ownerTracking(command:TrackCommand|{sync:SyncCommand}, actor:BuildAdmin, check:()=>Promise<void>, config:Policy, includeTasks:boolean|"v2"=false, includeImport:boolean|"v2"=false, includeQuestions=false, roots=false, showHistoryFlag=false, coverage:boolean|"v2"=false, background=false) {
   const project=projectIdOf(adminProject(actor,"read"));
   return db.$transaction(async tx=>{
     const o=await owner(tx,project,actor.internalUserId,actor.clerkUserId);

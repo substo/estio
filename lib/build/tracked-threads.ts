@@ -1,4 +1,4 @@
-import {threadKnowledge,outcomeSchema} from "./thread-knowledge";
+import {threadKnowledge,sectionKnowledge,outcomeSchema} from "./thread-knowledge";
 import {externalId} from "./thread-identity";
 import {archivePage,archiveTicket,workLinks} from "./thread-pages";
 export {parseThreadLink} from "./thread-identity";
@@ -100,5 +100,5 @@ export function matchesCompletedRun(s:Snapshot|null|undefined,k:{runs:number;upd
     s.runs===k.runs && Date.parse(s.updated)>=Date.parse(k.updated);
 }
 export const namingHints=z.array(outcomeSchema.pick({area:true,feature:true,topic:true})).max(32);
-export const trackTicket = z.object({previous:threadKnowledge.optional(),inspect:externalId,environment:uuid.optional(),archive:archiveTicket.optional(),claim:uuid,hints:namingHints.optional(),analyze:z.string().datetime({offset:true}).optional(),analysisRuns:z.number().int().positive().optional()}).strict();
-export const trackResult = trackTicket.omit({previous:true}).extend({action:z.literal("tracked-result"),page:archivePage.optional(),knowledge:threadKnowledge.optional(),snapshot:threadSnapshot.nullable()}).strict();
+export const trackTicket = z.object({previous:sectionKnowledge.optional(),inspect:externalId,environment:uuid.optional(),archive:archiveTicket.optional(),claim:uuid,hints:namingHints.optional(),analyze:z.string().datetime({offset:true}).optional(),analysisRuns:z.number().int().positive().optional()}).strict();
+export const trackResult = trackTicket.omit({previous:true}).extend({action:z.literal("tracked-result"),page:archivePage.optional(),knowledge:sectionKnowledge.optional(),snapshot:threadSnapshot.nullable()}).strict();

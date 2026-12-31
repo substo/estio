@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
 import {threadKnowledge} from "./thread-knowledge";
 import {matchingTasks,publishedTask,featureOutcomes,knowledgeBrief,priorFindings,forAgent,recall,recallContext,recallSources,
-  reportedFeature,missingCorrections,outcomeIdentity,singleTopic} from "./thread-recall";
+  reportedFeature,missingCorrections,outcomeIdentity,singleTopic,forAgentOutcomes,outcomeContext} from "./thread-recall";
 
 const sample={
   threadId:randomUUID(),environment:randomUUID(),app:"estio",title:"Registration",
@@ -65,6 +65,41 @@ const entry={area:"Billing",feature:"Invoices",featureId:null,topic:"Export form
 const old={...sample,title:"Invoice export",outcomes:[entry],messageDates:[{position:8,at:"2026-02-01T10:00:00Z"}]};
 const change={...old,title:"Format change",threadId:randomUUID(),messageDates:[{position:8,at:"2026-03-01T10:00:00Z"}],
   outcomes:[{...entry,value:"XLSX",replaces:["CSV"],summary:"Invoice exports use XLSX. The download includes totals."}]};
+
+test("Product retains an omitted topic once per original citation without reviving it in agent recall",()=>{
+  const prior={area:entry.area,feature:entry.feature,featureId:null,topic:entry.topic,summary:entry.summary,
+    edition:entry.edition,position:entry.position,at:old.messageDates[0].at};
+  const saved={...old,outcomes:[],prior:[prior,prior,{...prior,edition:"substo"},{...prior,featureId:"pilot-20261220-removed",binding:null}]};
+  const records=recallSources.parse(JSON.parse(JSON.stringify([saved])));
+  const project=(query:string)=>featureOutcomes(records,"estio",query,"",null,undefined,"product");
+  for(const query of [old.title,"CSV",entry.topic,""]){
+    const topics=project(query);
+    assert.equal(topics.length,1);
+    const [topic]=topics;
+    assert.equal(topic.historyOnly,true);
+    assert.deepEqual(topic.citations,[]);
+    assert.deepEqual(topic.history.map(h=>[h.source.threadId,h.position,h.text,h.messageAt,h.outcomeIndex]),
+      [[old.threadId,8,entry.summary,prior.at,undefined]]);
+    assert.doesNotMatch(topic.paragraphs.join(" "),/CSV/);
+    assert.deepEqual(forAgentOutcomes(topics,query),[]);
+    assert.equal(outcomeContext(topics,5000),"");
+  }
+  assert.deepEqual(featureOutcomes(records,"substo","","",null,undefined,"product"),[]);
+  assert.deepEqual(featureOutcomes(records,"estio","","","pilot-20261220-crm-contacts",undefined,"product"),[]);
+  assert.deepEqual(featureOutcomes(records,"estio","CSV"),[]);
+  assert.doesNotMatch(knowledgeBrief(records,"estio","CSV","",null,3200),/CSV/);
+  const restored=recallSources.parse([{...saved,outcomes:[entry]}]);
+  const [same]=featureOutcomes(restored,"estio","","",null,undefined,"product");
+  assert.equal(same.citations.length,1);
+  assert.equal(same.history.filter(h=>h.text===entry.summary).length,0);
+  for(const rows of [[saved,change],[change,saved]]){
+    const related=recallSources.parse(rows);
+    const [latest]=featureOutcomes(related,"estio",old.title,"",null,undefined,"product");
+    assert.deepEqual(latest.paragraphs,[change.outcomes[0].summary]);
+    assert.equal(latest.history.filter(h=>h.source.threadId===old.threadId).length,1);
+    assert.equal(latest.historyOnly,undefined);
+  }
+});
 
 test("an omitted correction blocks only its retired choice until dated evidence resolves it",()=>{
   const [record]=recallSources.parse([change]);

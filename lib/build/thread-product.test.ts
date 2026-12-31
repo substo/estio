@@ -45,10 +45,15 @@ test("one message supplies many topics, with separate replacements and conflicts
   assert.equal(read([{...next,outcomes:[item]},original]).rows[0].label,"Combined");
   const pending=read([original,{...next,pendingTopics:[topic.key]}]);
   assert.equal(pending.rows[0].label,"Pending");
+  assert.equal(pending.rows[0].accounted,true);
+  assert.equal(pending.rows[0].retry,true);
+  assert.equal(pending.label,"1 of 1 in Product · 1 awaiting an update");
   assert.equal(pending.state,"review");
   assert.equal(pending.rows[0].topicKey,topic.key);
   const conflict=read([original,{...next,outcomes:[{...next.outcomes[0],replaces:[]}]}]);
   assert.equal(conflict.rows[0].label,"Needs review");
+  assert.equal(conflict.rows[0].accounted,true);
+  assert.equal(conflict.label,"1 of 1 in Product · 1 needs review");
   assert.equal(conflict.state,"review");
   const outcomes=Array.from({length:38},(_,i)=>({...item,topic:"Topic "+i,edition:i===26?"substo":"estio"}));
   const sources=recallSources.parse([{...original,outcomes}]);
@@ -59,6 +64,22 @@ test("one message supplies many topics, with separate replacements and conflicts
   assert.equal(checked.rows[26].label,"Work only");
   assert.equal(checked.rows[26].topicKey,undefined);
   assert.equal(new Set(checked.rows.map(r=>r.topicKey)).size,38);
+});
+
+test("Product receipt counts the exact reports in history and under review without verifying them",()=>{
+  const outcomes=Array.from({length:14},(_,i)=>({...item,topic:"Topic "+i,status:i===11?"uncertain":"implemented"}));
+  const [record]=trackingList.parse([{...work,knowledge:{...work.knowledge,outcomes}}]);
+  const last=outcomeIdentity(record.knowledge!.outcomes![13],record)!;
+  const sources=recallSources.parse([{...original,outcomes,pendingTopics:[last.key]},
+    {...next,outcomes:[{...next.outcomes[0],topic:"Topic 12",replaces:[]}]}]);
+  const result=checkProduct(record,"estio",false,sources);
+  assert.equal(result.state,"review");
+  assert.equal(result.label,"14 of 14 in Product · 2 need review · 1 awaiting an update");
+  assert.ok(result.rows.every(row=>row.accounted && row.topicKey));
+  assert.deepEqual(result.rows.slice(11).map(row=>row.label),["Needs review","Needs review","Pending"]);
+  const stale=checkProduct(record,"estio",false,[{...sources[0],analyzed:"2026-12-29T11:23:00.000Z"},sources[1]]);
+  assert.equal(stale.label,"0 of 14 accounted for");
+  assert.ok(stale.rows.every(row=>!row.accounted && !row.topicKey));
 });
 
 test("an older revision does not satisfy an unbound report or a report outside the selected edition",()=>{

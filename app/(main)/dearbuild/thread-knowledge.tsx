@@ -3,6 +3,7 @@ import type {ReactNode} from "react";
 import {useState} from "react";
 import {ArrowUp,CheckCircle2,Circle,CircleAlert,Clock3,MessagesSquare,Pause} from "lucide-react";
 import {FormDialog} from "@/components/form";
+import {needsCoverage} from "@/lib/build/thread-knowledge";
 import {launchId} from "@/lib/build/thread-identity";
 import {backgroundLimit,matchesCompletedRun,type TrackCommand,type TrackedThread} from "@/lib/build/tracked-threads";
 import {suggestions} from "@/lib/build/thread-review";
@@ -49,7 +50,7 @@ export function ThreadKnowledge({item,auto,busy,newer,settled,findKnowledge,edit
   const resume=!!progress && progress.runs===s?.runs && progress.updated===s.updated;
   const ahead=!!previous && !!s && Date.parse(previous.updated)>Date.parse(s.updated);
   const outdated=!!previous && (!current || previous.runs!==s?.runs || ahead);
-  const upgrade=!!k && !progress && !outdated && !k.coverage;
+  const upgrade=!!k && !progress && !outdated && needsCoverage(k);
   const same=!!k && s?.runs===k.runs;
   const task=progress ? resume?"continue":"restart":same?"restart":"analyze";
   const canStart=!paused && !ahead && current && !!s.runs && !item.requested && (failed || !!progress || upgrade || (!same && manual));
@@ -78,13 +79,13 @@ export function ThreadKnowledge({item,auto,busy,newer,settled,findKnowledge,edit
     settled?"Hidden from active lists. Search for the title to return here.":
     open?open+" possible follow-up"+(open===1?"":"s")+". Review is optional.":
     item.outcome==="blocked"?"Check the blocker in your work notes.":
-    problem?"Check the outcomes below that Product could not confirm.":
+    problem?"Check the reports marked for attention under Outcomes.":
     eligible?"Settle to hide this conversation from active lists. You can still find it in search.":
     "The run has ended. DearBuild checks T3 before settlement.";
   const analysis=historyHold?"Paused":failed?"Check failed":background?item.processing?"Analyzing in the background":"Prioritized":
     pending?item.processing?"Analyzing":"Waiting for the Mac":!current?"Waiting for T3":item.background===-1?"Paused":
     item.background===0?"More sections remain":progress?"Partly analyzed":upgrade?"Earlier report only":
-    ready?k?.partial?"Limited result":"Analyzed":manual?"Not started":"Waiting for analysis";
+    ready?k?.partial?"Missing source messages":"Analyzed":manual?"Not started":"Waiting for analysis";
   const analysisState:StepState=failed||historyHold||item.background===0||item.background===-1?"attention":pending?"working":
     !current?"waiting":ready&&!upgrade&&!k?.partial?"done":canStart||k?.partial?"attention":"waiting";
   const counts=c?c.source+(c.source===1?" message":" messages"):previous?previous.messages+(previous.messages===1?" selected message":" selected messages"):"Message count pending";
@@ -142,7 +143,12 @@ export function ThreadKnowledge({item,auto,busy,newer,settled,findKnowledge,edit
         {background && <p>Up to {item.background} more {item.background===1?"section":"sections"}. {item.processing?"The current section will finish even if you pause.":"The Mac will start after any active job."}</p>}
         {item.background===0 && <p>The approved analysis limit was reached. Select Process next to continue.</p>}
         {progress && !outdated && <p>{progress.outcomes?.length??0} draft outcomes found.</p>}
-        {upgrade && k.outcomes?.length===8 && <p>The older report reached its eight-outcome limit. Other changes may be missing.</p>}
+        {ready && k?.notices?.includes("source") && <p>T3 returned some messages without completed, readable text. They could not be analyzed.</p>}
+        {ready && upgrade && c && <p>This older analysis did not record which limit it reached. The timeline and outcomes shared one warning.</p>}
+        {ready && k?.notices?.some(n=>n==="stages" || n==="decisions" || n==="open" || n==="requests") &&
+          <p>The timeline, decisions or follow-ups were shortened. This does not limit the outcome list.</p>}
+        {ready && k?.notices?.includes("releases") && <p>Only the latest release references are listed.</p>}
+        {upgrade && !c && k.outcomes?.length===8 && <p>The older report reached its eight-outcome limit. Other changes may be missing.</p>}
 
       </Step>
       <Step state={problem?"attention":verification.state==="verified"?"done":"waiting"} title="Product"
@@ -157,11 +163,11 @@ export function ThreadKnowledge({item,auto,busy,newer,settled,findKnowledge,edit
       <h3 className="text-base font-semibold">Next steps{list.length>0?" · "+open+" to review":""}</h3>
       {item.note && <p className="whitespace-pre-wrap">Your note · {item.note}</p>}
       {!ready && <p>{inputNeeded?"Respond in T3 to continue.":active?"DearBuild can check the latest messages once the run ends.":background?"No action needed while the Mac works.":priority?eligible?"To keep working, choose Process next instead of settling.":"Select Process next to prioritize analysis.":historyHold?"Resume history analysis in Work.":"Wait for the latest analysis."} Follow-ups are not yet verified.</p>}
-      {ready && upgrade && <p>Check the full conversation to find anything the earlier report missed.</p>}
-      {ready && !upgrade && k?.partial && <p>Compare the limited result with the original thread in T3.</p>}
+      {ready && upgrade && priority && <p>Select Process next to check the conversation again and update Product.</p>}
+      {ready && !upgrade && k?.partial && <p>Check the missing messages in T3. Recheck analysis when they are available.</p>}
       {ready && !open && !needsReview && <p>No outstanding follow-ups found in this report.</p>}
       {checkRelease && <p>{proof==="excluded"?"A linked release is no longer included.":"A reported release needs verification."} Check release history below.</p>}
-      {problem && <p>Check the unmatched reports under Outcomes.</p>}
+      {problem && <p>Review the marked reports under Outcomes.</p>}
       {list.length>0 && <ul className="divide-y divide-form-line">{list.map((q,i)=>{
         const state=item.review?.[i];
         const change=(state:"resolved"|"dismissed"|null)=>void read({kind:"review",threadId,revision,index:i,state});

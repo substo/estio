@@ -9,6 +9,7 @@ type Placement={
   reason:string;
   topicKey?:string;
   accounted?:true;
+  attention?:"review"|"pending";
   retry?:true;
   destination?:Edition|"here";
 };
@@ -62,11 +63,12 @@ export function checkProduct(item:TrackedThread,edition:Edition|undefined,newer:
     const retained=topics.filter(topic=>topic.history.some(match));
     const topic=direct??retained.find(t=>t.status===itemReport.status)??retained[0];
     if(!topic) return {retry:true,label:"Not found",reason:"Product did not return this report in the selected edition."};
-    const link={topicKey:topic.key,destination:"here" as const};
+    // Product can keep an exact report while withholding a current answer.
+    // Record delivery independently of whether that answer needs review.
+    const counted={topicKey:topic.key,destination:"here" as const,accounted:true as const};
     if(topic.status==="uncertain") return topic.citations.length
-      ? {...link,label:"Needs review",reason:"Product found conflicting or uncertain evidence. Check its sources."}
-      : {...link,retry:true,label:"Pending",reason:"A related thread changed. Check its next analysis."};
-    const counted={...link,accounted:true as const};
+      ? {...counted,attention:"review",label:"Needs review",reason:"Product saved this report. Check the conflicting or uncertain evidence in Sources and history."}
+      : {...counted,attention:"pending",retry:true,label:"Pending",reason:"Product saved this report in history. A related thread changed. Check again after its next analysis."};
     if(!direct) return topic.citations.some(hit=>hit.text===itemReport.summary)
       ? {...counted,label:"Combined",reason:"Product shows a matching report once and keeps this source in history."}
       : {...counted,label:"In history",reason:"Product keeps this earlier report under Sources and history."};
@@ -76,9 +78,14 @@ export function checkProduct(item:TrackedThread,edition:Edition|undefined,newer:
     return {...counted,label:"Current",reason:"Product cites this report in its current account."};
   });
   const count=rows.filter(row=>row.accounted).length;
+  const review=rows.filter(row=>row.attention==="review").length;
+  const pending=rows.filter(row=>row.attention==="pending").length;
   const state=!canCheck ? eligible?"pending":"review"
-    :error?"unavailable":!sources?"checking":count===rows.length?"verified":"review";
+    :error?"unavailable":!sources?"checking":count===rows.length && !review && !pending?"verified":"review";
   const label=state==="checking"?"Checking Product…":state==="pending"?"Waiting for analysis":state==="unavailable"?"Check failed":
+    review || pending ? [count+" of "+rows.length+" in Product",
+      review && review+(review===1?" needs review":" need review"),
+      pending && pending+" awaiting an update"].filter(Boolean).join(" · "):
     count+" of "+rows.length+" accounted for";
   return {state,label,rows};
 }
