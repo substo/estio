@@ -223,7 +223,7 @@ test("Substo reaches the shared /settings pages and may return to them after sig
     assert.equal(classifySubstoRoute(path), "settings", path);
     assert.equal(safeAuthRedirect(path, "substo"), path);
   }
-  assert.equal(safeAuthRedirect("/settings/ai?from=studio", "substo"), "/settings/ai");
+  assert.equal(safeAuthRedirect("/settings/ai/connections#google", "substo"), "/settings/ai/connections#google");
 });
 
 test("substo.com serves the platform site at the root: only GET/HEAD site paths that are not app routes are rewritten", () => {
@@ -394,26 +394,5 @@ test("DearBuild rejects other hosts before public site lookup, Clerk, or redirec
   } finally {
     if (previous === undefined) delete process.env.SUBSTO_APP_HOSTS;
     else process.env.SUBSTO_APP_HOSTS = previous;
-  }
-});
-
-test("old Settings links lose only product hints and keep device setup, status and anchors", async () => {
-  for (const [input, expected] of [
-    ["/settings?from=crm", "/settings"],
-    ["/settings/general?from=studio&from=crm", "/settings/general"],
-    ["/settings/computer?from=studio&trends=1", "/settings/computer?trends=1"],
-    ["/settings/computer?code=ABCD-1234&from=crm&type=mobile", "/settings/computer?code=ABCD-1234&type=mobile"],
-    ["/account/connections?trends=shared&from=crm", "/account/connections?trends=shared"],
-  ]) {
-    const response = await middleware(new NextRequest("https://estio.co" + input, { headers: { host: "estio.co" } }), undefined);
-    assert.equal(response?.status, 307);
-    assert.equal(response?.headers.get("location"), expected);
-    for (const app of ["estio", "substo"] as const) {
-      assert.equal(safeAuthRedirect(input + "#target", app), expected + "#target");
-      assert.equal(safeAuthRedirect(expected, app), expected);
-    }
-  }
-  for (const path of ["/settings?from=invite", "/account/connections/google-youtube/callback?from=crm&code=sample", "/studio?from=studio"]) {
-    assert.equal(safeAuthRedirect(path, "substo"), path);
   }
 });

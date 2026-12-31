@@ -1,7 +1,7 @@
 import { isEstioAppPath } from "./estio-public-site-policy";
 import { SUBSTO_PLATFORM_SITE_INTERNAL_PATH, isSubstoSitePath } from "@/lib/substo-sites/policy";
 import { isSubstoCrmPage, isSubstoCrmApi } from "./substo-crm-policy";
-import { cleanSettingsLink, isSubstoSettingsPage } from "./settings-route-policy";
+import { isSubstoSettingsPage } from "./settings-route-policy";
 import type { HostBrand } from "./host-brand";
 
 export const associationPath = "/api/build/review-note-association";
@@ -91,7 +91,7 @@ export function safeAuthRedirect(value: string | null, brand: HostBrand, origin?
     const target = new URL(value, base);
     if (target.origin !== base || target.username || target.password) return fallback;
     if (brand === "substo" && !isSubstoCrmPage(target.pathname) && !isPathOrNested(target.pathname, "/studio") && !isSubstoSettingsPage(target.pathname) && !isPathOrNested(target.pathname, "/account/connections")) return fallback;
-    return (cleanSettingsLink(target.pathname, target.searchParams) ?? target.pathname + target.search) + target.hash;
+    return `${target.pathname}${target.search}${target.hash}`;
   } catch { return fallback; }
 }
 

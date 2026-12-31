@@ -14,7 +14,7 @@ import { isSubstoSitePath } from "@/lib/substo-sites/policy";
 import { CLERK_PROFILE_WEBHOOK_PATH, YOUTUBE_TRENDS_WEBHOOK_PATH, classifySubstoRoute, dearBuildRoute, isOwnerPost, reviewPath, isLegacyWebsitePath, isPrivateWebsitePreviewPath, safeAuthRedirect, skipsLegacyEstioMiddleware, substoPlatformSiteRewrite } from "@/lib/auth/host-routing-policy";
 
 import { isRedirectRequest } from "@/lib/website-redirects/policy";
-import { cleanSettingsLink, isSettingsPath } from "@/lib/auth/settings-route-policy";
+import { isSettingsPath } from "@/lib/auth/settings-route-policy";
 import { isEstioAppPath, isEstioPublicSiteRequest, isEstioWebsiteSessionPath } from "@/lib/auth/estio-public-site-policy";
 
 const isProtectedRoute = createRouteMatcher(["/dashboard(.*)", "/forum(.*)", "/studio(.*)", "/settings", "/settings/(.*)", "/account/connections(.*)"]);
@@ -380,10 +380,6 @@ async function routeRequest(req: NextRequest, evt: any) {
   if ((req.headers.get("host") || "").replace(/:\d+$/, "") === APP_DOMAIN && isEstioPublicSiteRequest(req.method, req.nextUrl.pathname)) {
     const redirect = await platformRedirect(req, APP_DOMAIN, "estio");
     if (redirect) return redirect;
-  }
-  if (req.method === "GET" || req.method === "HEAD") {
-    const clean = cleanSettingsLink(path, req.nextUrl.searchParams);
-    if (clean) return new NextResponse(null, { status: 307, headers: { Location: clean, "Cache-Control": "private, no-store" } });
   }
   const res = await clerkHandler(req, evt);
   if (res && isPrivateWebsitePreviewPath(req.nextUrl.pathname)) {
