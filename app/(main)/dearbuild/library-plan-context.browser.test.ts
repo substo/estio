@@ -10,7 +10,7 @@ test("offline review retains its target, ignores an old success and closes on a 
   {skip:!bin,timeout:60000},async t=>{
   const {session,relay,poll,sql,db}=await taskWorkspace(t,bin!);
   for(const name of ["20261224090000_dearbuild_tracked_threads","20261224150000_dearbuild_thread_sync",
-    "20261224170000_dearbuild_project_threads","20261224180000_dearbuild_thread_knowledge","20261226090000_dearbuild_history","20261231160000_dearbuild_launch_import","20261231170000_dearbuild_launch_outcomes","20261231190000_dearbuild_thread_review"])
+    "20261224170000_dearbuild_project_threads","20261224180000_dearbuild_thread_knowledge","20261226090000_dearbuild_history","20261231160000_dearbuild_launch_import","20261231170000_dearbuild_launch_outcomes","20261231190000_dearbuild_thread_review","20261231200000_dearbuild_background"])
     sql("-f","prisma/migrations/"+name+"/migration.sql");
   assert.equal(await relay(poll),null);
   sql("-c",`UPDATE "BuildChatRelay" SET "seenAt"=now()-interval '65 seconds'`);

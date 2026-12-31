@@ -34,9 +34,11 @@ export type SyncJob=z.infer<typeof syncJob>;
 export const syncCheck=z.object({action:z.literal("sync-check"),sync:uuid}).strict();
 export const syncResult=z.object({action:z.literal("sync-result"),sync:uuid,items:inventory.nullable(),verified:z.boolean(),backfill:historyPage.optional()}).strict();
 export const syncRequest=z.object({action:z.literal("threads"),command:z.discriminatedUnion("kind",[
-  z.object({kind:z.enum(["read","scan"])}).strict(),
+  z.object({kind:z.literal("read")}).strict(),
+  z.object({kind:z.literal("scan"),focus:externalId.optional()}).strict(),
   z.object({kind:z.enum(["backfill","launch-analysis"]),enabled:z.boolean(),revision:uuid}).strict(),
   z.object({kind:z.literal("settle-launch"),id:launchId,version,revision:uuid,threadRevision:uuid}).strict(),
+  z.object({kind:z.literal("finish"),id:externalId,version,revision:uuid,threadRevision:uuid,background:z.boolean()}).strict(),
   z.object({kind:z.enum(["settle","reopen"]),id:uuid,version,revision:uuid,replacement:head.optional()}).strict()
 ])}).strict();
 export type SyncCommand=z.infer<typeof syncRequest>["command"];

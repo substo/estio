@@ -866,12 +866,12 @@ async function ownerDefaults(tx: Tx, o: Identity, config: Policy, input: ChatReq
   return {version:defaultsVersion(o,revision),settings};
 }
 
-export async function ownerTracking(command:TrackCommand|{sync:SyncCommand}, actor:BuildAdmin, check:()=>Promise<void>, config:Policy, includeTasks:boolean|"v2"=false, includeImport:boolean|"v2"=false, includeQuestions=false, roots=false, showHistoryFlag=false, coverage=false) {
+export async function ownerTracking(command:TrackCommand|{sync:SyncCommand}, actor:BuildAdmin, check:()=>Promise<void>, config:Policy, includeTasks:boolean|"v2"=false, includeImport:boolean|"v2"=false, includeQuestions=false, roots=false, showHistoryFlag=false, coverage=false, background=false) {
   const project=projectIdOf(adminProject(actor,"read"));
   return db.$transaction(async tx=>{
     const o=await owner(tx,project,actor.internalUserId,actor.clerkUserId);
     if(!o || !config.tasks || project!=="estio-pilot") throw new BuildForbidden();
-    const list="sync" in command ? await syncOwner(tx,o,config.policy,command.sync,roots) : await trackedWork(tx,o,command,includeTasks==="v2",includeQuestions,roots,showHistoryFlag,coverage);
+    const list="sync" in command ? await syncOwner(tx,o,config.policy,command.sync,roots) : await trackedWork(tx,o,command,includeTasks==="v2",includeQuestions,roots,showHistoryFlag,coverage,background);
     requireCurrent(list);
     let result:unknown=list;
     if(includeTasks && "kind" in command && command.kind==="recall") {
@@ -1692,7 +1692,7 @@ async function boundRun(tx: Tx, turn: Turn, thread: string, access?: TaskAccess)
 
 // Poll discloses only a one-use reservation. The Mac must verify the empty or
 // previously bound T3 destination before release. A lost release never requeues.
-export async function relayChat(input: RelayRequest, config: Policy, access?: TaskAccess, tracking=false,sync=false,analysis=false,backfill=false,reader?:string,roots=false,independent=false,coverage=false) {
+export async function relayChat(input: RelayRequest, config: Policy, access?: TaskAccess, tracking=false,sync=false,analysis=false,backfill=false,reader?:string,roots=false,independent:boolean|"v2"=false,coverage=false,background=false) {
   const project = "estio-pilot";
   return db.$transaction(async tx => {
     requireCurrent(chatPolicy()?.taskPolicy === config.taskPolicy);
@@ -1743,7 +1743,7 @@ export async function relayChat(input: RelayRequest, config: Policy, access?: Ta
           const job=await syncPoll(tx,project,owner,config.policy,undefined,backfill && analysis && choices.includes("sol-low"),roots,independent);
           if(job) return job;
         }
-        return tracking && choices.length ? trackedPoll(tx,project,owner,undefined,analysis && choices.includes("sol-low"),backfill,roots,coverage) : null;
+        return tracking && choices.length ? trackedPoll(tx,project,owner,undefined,analysis && choices.includes("sol-low"),backfill,roots,coverage,background) : null;
       }
       const task = turn.workflow && workflow.parse(turn.workflow);
       const ready = task ? requiredRoutes(task).every(r => choices.includes(r)) &&

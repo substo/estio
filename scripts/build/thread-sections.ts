@@ -60,7 +60,7 @@ function anchor(m:Message,budget:number):Message{
 // Positions, roles and dates suffice for all other messages. No raw text or
 // content hashes of individual messages are stored in the knowledge record.
 export async function readSection(projectId:string,id:string,environment:string,updated:string,read:Read,
-  signal:AbortSignal,previous?:ThreadKnowledge){
+  signal:AbortSignal,previous?:ThreadKnowledge,analysisRuns?:number){
   const before=previous?.coverage;
   if(previous && (previous.updated!==updated || !before || before.section>=before.sections))
     throw Error("Invalid continuation");
@@ -71,6 +71,7 @@ export async function readSection(projectId:string,id:string,environment:string,
     signal.throwIfAborted();
     const t=p.thread,link=externalRoot(t,id);
     if(t.projectId!==projectId || link?.threadId!==id || link.environment!==environment || t.updatedAt!==updated ||
+        (analysisRuns!==undefined && t.runCount!==analysisRuns) ||
         (runs && (runs!==t.runCount || latestRun!==t.latestRunId))) throw Error("Source changed");
     runs=t.runCount;
     latestRun=t.latestRunId;

@@ -14,7 +14,7 @@ export function queueState(t:TrackedThread,sync:SyncView|undefined,newer=false,n
   const {snapshot:s,knowledge:k}=t;
   const history=t.historical && !sync?.backfill?.enabled;
   if(t.analysis==="queued") {
-    if(!t.requested || now-Date.parse(t.requested)>=180000) return "failed";
+    if(!t.requested || (now-Date.parse(t.requested)>=180000 && (t.processing || !(t.background && t.background>0)))) return "failed";
     return t.processing ? "processing" : history ? "paused" : "waiting";
   }
   if(history && t.requested) return "paused";
@@ -26,11 +26,12 @@ export function queueState(t:TrackedThread,sync:SyncView|undefined,newer=false,n
   if(k && (k.runs>s.runs || Date.parse(k.updated)>Date.parse(s.updated))) return "failed";
   if(t.progress) return "incomplete";
   if(matchesCompletedRun(s,k) && k?.outcomes!==undefined) return "processed";
+  if(t.background===-1) return "paused";
   if(!sync) return "checking";
   if(history || (k && k.runs===s.runs && !sync.backfill?.enabled)) return "paused";
   if(launchId.safeParse(t.threadId).success){
     if(sync.launchAnalysis===false) return "paused";
-    if(!k && !sync.launchAnalysis) return "manual";
+    if((!k || t.oneTime) && !sync.launchAnalysis) return "manual";
   }
   return "waiting";
 }

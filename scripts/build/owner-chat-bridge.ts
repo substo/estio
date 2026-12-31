@@ -390,8 +390,9 @@ async function poll(config:Connection, call:Call, relay:Relay, receiptKey?:strin
       await relay({action:"tracked-result",...ticket,snapshot:null,...(page?{page}:{})});
       return true;
     }
-    const knowledge=snapshot && analyze && snapshot.updated===analyze && choices.includes("sol-low")
-      ? await analyzeThread(config.projectId,inspect,snapshot.environment,analyze,call,undefined,hints,previous).catch(()=>undefined) : undefined;
+    const knowledge=snapshot && analyze && snapshot.updated===analyze && choices.includes("sol-low") &&
+      (ticket.analysisRuns===undefined || snapshot.runs===ticket.analysisRuns)
+      ? await analyzeThread(config.projectId,inspect,snapshot.environment,analyze,call,undefined,hints,previous,ticket.analysisRuns).catch(()=>undefined) : undefined;
     await relay({action:"tracked-result",...ticket,snapshot,...(knowledge?{knowledge}:{})});
     return true;
   }

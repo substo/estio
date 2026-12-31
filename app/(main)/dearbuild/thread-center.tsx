@@ -1,6 +1,8 @@
 "use client";
 import {rootHeader,launchId} from "@/lib/build/thread-identity";
 import {queueState} from "@/lib/build/thread-queue";
+import {ThreadFinish,canFinish} from "./thread-finish";
+import {destination} from "@/lib/build/conversation-links";
 import {ProjectContext} from "./project-context";
 import {outcomeView} from "@/lib/build/thread-product";
 import type {ReactNode} from "react";
@@ -17,7 +19,7 @@ type Props={
   refresh:()=>void; resume:(id:string,summary:{title:string;app:"estio"|"substo";updated:string})=>void;
 };
 const button="rounded-full bg-form-soft px-3 py-2 text-sm font-medium disabled:opacity-50";
-type Confirm={item:InventoryItem;revision:string;replacement?:string;threadRevision?:string};
+type Confirm={item:InventoryItem;revision:string;replacement?:string};
 function historyStatus(history:NonNullable<SyncView["backfill"]>) {
   if (!history.enabled && !history.scanned && !history.failed && !history.imported && !history.pending) return "";
   const states = [
@@ -30,11 +32,14 @@ function historyStatus(history:NonNullable<SyncView["backfill"]>) {
 export function ThreadCenter({savedOnly,edition,tracked,busy,tasks,toolbar,details,importThread,refresh,resume}:Props){
   const {denyAccess,isDenied}=useBuildRequests();
   const [data,setData]=useState<SyncView>();
+  const [finishing,setFinishing]=useState(false);
   const [confirmation,setConfirmation]=useState<Confirm>();
   const [error,setError]=useState("");
   const [loading,setLoading]=useState(false);
   const controller=useRef<AbortController|null>(null);
   const onFresh=useRef(refresh);
+  const known=useRef(tracked);
+  useEffect(()=>{known.current=tracked;},[tracked]);
   useEffect(()=>{onFresh.current=refresh;},[refresh]);
   const request=useCallback(async(command:SyncCommand)=>{
     if(controller.current || isDenied() || (savedOnly && command.kind!=="read")) return;
@@ -45,7 +50,10 @@ export function ThreadCenter({savedOnly,edition,tracked,busy,tasks,toolbar,detai
     try{
       const response=await fetch("/api/build/owner-chat",{method:"POST",mode:"same-origin",cache:"no-store",
         redirect:"error",headers:{[rootHeader]:"v2","Content-Type":"application/json"},
-        signal:AbortSignal.any([c.signal,AbortSignal.timeout(12000)]),
+        // Keep a confirmed finish request alive if its owner leaves Work.
+        // The controller still suppresses any response for a closed view.
+        keepalive:command.kind==="finish",
+        signal:command.kind==="finish"?AbortSignal.timeout(12000):AbortSignal.any([c.signal,AbortSignal.timeout(12000)]),
         body:JSON.stringify(syncRequest.parse({action:"threads",command}))});
       if(response.status===401 || response.status===403) {denyAccess();return;}
       if(!response.ok) throw Error();
@@ -55,7 +63,9 @@ export function ThreadCenter({savedOnly,edition,tracked,busy,tasks,toolbar,detai
       if(!savedOnly && !result.pending && (command.kind==="read" || command.kind==="scan")) onFresh.current();
     }catch{
       if(!c.signal.aborted && !isDenied()) {
-        setError("Could not verify the latest status. Refresh T3 before taking action.");
+        setError(command.kind==="finish"
+          ?"Settlement is unconfirmed. Refresh T3 before trying again."
+          :"Could not verify the latest status. Refresh T3 before taking action.");
         setData(undefined);
       }
     }finally{
@@ -64,11 +74,11 @@ export function ThreadCenter({savedOnly,edition,tracked,busy,tasks,toolbar,detai
   },[denyAccess,isDenied,savedOnly]);
   useEffect(()=>{
     setConfirmation(undefined);
-    void request({kind:savedOnly?"read":"scan"});
+    void request(savedOnly?{kind:"read"}:{kind:"scan"});
     return ()=>{controller.current?.abort();controller.current=null;};
   },[request,savedOnly]);
   useEffect(()=>{
-    if(savedOnly || loading || confirmation) return;
+    if(savedOnly || loading || confirmation || finishing) return;
     if(error){
       // A transient read failure must not stop sync until a manual reload.
       // Read only. Never replay a settlement or reopen instruction.
@@ -78,44 +88,37 @@ export function ThreadCenter({savedOnly,edition,tracked,busy,tasks,toolbar,detai
       return ()=>{clearTimeout(retry);document.removeEventListener("visibilitychange",resume);};
     }
     if(!data) return;
-    const check=()=>{if(document.visibilityState==="visible") void request({kind:data.pending?"read":"scan"});};
+    const check=()=>{
+      if(document.visibilityState!=="visible") return;
+      const target=destination(location.hash);
+      void request(data.pending?{kind:"read"}:{kind:"scan",...(target?.source==="t3" && target.view==="work" && known.current.some(t=>t.threadId===target.id)?{focus:target.id}:{})});
+    };
     const timer=setInterval(check,data.pending?3000:60000);
     document.addEventListener("visibilitychange",check);
     return ()=>{clearInterval(timer);document.removeEventListener("visibilitychange",check);};
-  },[request,data,loading,confirmation,error,savedOnly]);
+  },[request,data,loading,confirmation,finishing,error,savedOnly]);
 
   const linked=data?.apps.filter(a=>!edition || a.app===edition)??[];
   const items=data?.items??[];
 
   const locked=!!(busy || loading || data?.pending);
-  function canSettle(item:InventoryItem,row:TrackedThread){
-    const s=row.snapshot;
-    return !!s && !!data && !savedOnly && !item.settled && item.state==="finished" && !s.settled &&
-      item.updated===s.updated && item.title===s.title && !row.requested && s.status==="completed" &&
-      !(s.pending||s.waiting||s.background||s.pinned||s.snoozed) && data.result!=="unavailable";
-  }
-  function controls(item:InventoryItem,mode:"ask"|"task"|"uncertain"|"closed"|"external",app:string,row?:TrackedThread){
+  function controls(item:InventoryItem,mode:"ask"|"task"|"uncertain"|"closed",app:string){
     if(!data || savedOnly) return;
     const selected=confirmation?.item.id===item.id && confirmation.item.source===item.source ? confirmation:undefined;
     const replacements=linked.filter(t=>t.app===app && t.published && t.id!==item.id);
     const needsProof=mode==="uncertain";
     if(needsProof && data.result==="unavailable") return;
-    const independent=launchId.safeParse(item.id).success;
-    const reason=!independent || item.settled ? "" :
-      item.state==="protected"?"Unpin or unsnooze this thread in T3 Code first.":
-      item.state!=="finished"?"Settlement requires a finished run with no pending work.":
-      !row || !canSettle(item,row)?"Wait for the latest thread check and outcome processing before settlement.":"";
-    const allow=(!independent || (!item.settled && !reason)) && item.state==="finished" && (item.settled || mode!=="task") && (!needsProof || !item.settled && !!replacements.length);
+    const allow=item.state==="finished" && (item.settled || mode!=="task") && (!needsProof || !item.settled && !!replacements.length);
     return <>
-      {mode!=="external" && <span className="text-sm text-form-muted">{item.settled?"Settled in T3":({
+      <span className="text-sm text-form-muted">{item.settled?"Settled in T3":({
         finished:"Run finished",busy:"In progress",waiting:"Input needed",protected:"Protected in T3",failed:"Run failed"
-      })[item.state]}</span>}
-      {reason && <p>{reason}</p>}
+      })[item.state]}</span>
+
       {needsProof && item.state==="finished" && !item.settled && !replacements.length &&
         <p>No published replacement is available in this edition. Do not resend the plan.</p>}
-      {allow && !selected && <button className={mode==="external"?"min-h-10 rounded-full bg-form-accent px-4 py-2 font-medium text-white disabled:opacity-50":button} disabled={locked || !!confirmation}
-        onClick={()=>setConfirmation({item,revision:data.revision,threadRevision:row?.revision})}>
-        {item.settled?"Reopen in T3":needsProof?"Link published replacement":(mode==="closed"||independent)?"Settle in T3":"Close and settle"}
+      {allow && !selected && <button className={button} disabled={locked || !!confirmation}
+        onClick={()=>setConfirmation({item,revision:data.revision})}>
+        {item.settled?"Reopen in T3":needsProof?"Link published replacement":mode==="closed"?"Settle in T3":"Close and settle"}
       </button>}
       {selected && <div role="group" aria-label="Confirm thread change" className="w-full space-y-2 rounded-xl bg-form-soft p-3 text-sm">
         {needsProof && <label className="block">Which published change completed this request?
@@ -125,21 +128,15 @@ export function ThreadCenter({savedOnly,edition,tracked,busy,tasks,toolbar,detai
             {replacements.map(t=><option key={t.id} value={t.published}>{t.published!.slice(0,9)} · {t.title}</option>)}
           </select>
         </label>}
-        {independent && <p>Settle “{item.title}” in T3 Code? The Mac checks for unfinished work. This hides the thread from active lists. Search still finds it. This does not import history, approve or publish changes.</p>}
         <p>{item.settled?"Reopen the T3 conversation. A closed implementation stays closed. No prompt will be sent.":
           needsProof?"The original delivery stays unconfirmed. Close this plan permanently without sending it again. Keep the chat and branch.":
           "Keep the conversation and branch. T3 can retire an idle checkout after verified publication."}</p>
         <div className="flex flex-wrap gap-2">
           <button className={button} onClick={()=>setConfirmation(undefined)}>Cancel</button>
           <button className="rounded-full bg-form-accent px-3 py-2 text-white disabled:opacity-50"
-            disabled={locked || !allow || (independent && selected.threadRevision!==row?.revision) || (needsProof && !selected.replacement)}
+            disabled={locked || !allow || (needsProof && !selected.replacement)}
             onClick={()=>{
               setConfirmation(undefined);
-              if(independent){
-                if(allow && selected.threadRevision && row?.revision===selected.threadRevision)
-                  void request({kind:"settle-launch",id:item.id,version:selected.item.version,revision:selected.revision,threadRevision:selected.threadRevision});
-                return;
-              }
               void request({kind:item.settled?"reopen":"settle",id:item.id,version:selected.item.version,
                 revision:selected.revision,...(selected.replacement?{replacement:selected.replacement}:{})});
             }}>{item.settled?"Confirm reopen":"Confirm settlement"}</button>
@@ -206,7 +203,7 @@ export function ThreadCenter({savedOnly,edition,tracked,busy,tasks,toolbar,detai
       k?.decisions.length ? k.decisions.length+(k.decisions.length===1?" decision":" decisions") : "Summary only";
     const queue=queueState(row,data,newer);
     const summary=queue==="incomplete"?"More messages to analyze":queue==="processing"?"Analyzing":queue==="paused"?"Analysis paused":queue==="failed"?"Check analysis":
-      ready?findings+(k?.partial?" · Partial evidence":""):finished?(launchId.safeParse(row.threadId).success && !(data?.launchAnalysis??!!k)?"Analyze outcomes":"Outcomes pending"):undefined;
+      ready?findings+(k?.partial?" · Partial evidence":""):finished?(launchId.safeParse(row.threadId).success && !(data?.launchAnalysis??(!!k && !row.oneTime))?"Analyze outcomes":"Outcomes pending"):undefined;
     rows.set("t3:"+row.threadId,{id:row.threadId,source:"T3 Code",title:newer?item!.title:s?.title??item?.title??row.threadId,
       at:item?.updated??s?.updated??row.requested??row.checked??new Date(0).toISOString(),
       lane:waiting?"attention":done?"results":failed?"blockers":review?"attention":"progress",
@@ -218,15 +215,9 @@ export function ThreadCenter({savedOnly,edition,tracked,busy,tasks,toolbar,detai
       search:[row.note,k?.intent.text,...(k?.decisions.flatMap(d=>[d.text,d.reason])??[]),
         ...(k?.outcomes?.flatMap(o=>[o.area,o.feature,o.topic,o.summary,...o.pages])??[])].join(" "),
       content:details(row,newer,!!settled,data?.launchAnalysis,
-        savedOnly ? savedNotice : <div className="flex flex-wrap items-center gap-2">
-          {item&&s&&controls(item,"external",row.app,row)}
-          {s&&!item&&!settled&&data&&!data.pending&&launchId.safeParse(row.threadId).success &&
-            <p>Refresh T3 to check whether you can settle this thread.</p>}
-          {error&&<span role="alert">{error}</span>}
-          <button disabled={locked||!!confirmation} className="min-h-10 text-form-accent underline" onClick={()=>{refresh();void request({kind:"scan"});}}>Refresh T3</button>
-          <span role="status">{data?.pending?"Checking T3…":data?.result==="verified"?"T3 confirmed the change.":
-            data?.result==="review"?"Change unconfirmed. Check T3 before trying again.":""}</span>
-        </div>,!!item && canSettle(item,row) && !data?.pending,!!row.historical && !data?.backfill?.enabled,waiting)});
+        <ThreadFinish key={row.threadId} row={row} item={item} data={data} locked={locked || !!confirmation}
+          offline={savedOnly} request={request} error={error} refresh={refresh} hold={setFinishing}/>,
+        !savedOnly && canFinish(item,row,data) && !data?.pending,!!row.historical && !data?.backfill?.enabled,waiting)});
   }
   return <OwnerPanels view="work" app={edition} pipeline={{rows:[...rows.values()],t3:savedOnly?undefined:{
     importThread,busy,refresh:()=>{
@@ -234,7 +225,7 @@ export function ThreadCenter({savedOnly,edition,tracked,busy,tasks,toolbar,detai
       refresh();
       void request({kind:data?.pending?"read":"scan"});
     },locked:busy||loading||!!confirmation
-  },leave:()=>setConfirmation(undefined),toolbar:<>
+  },leave:()=>{setConfirmation(undefined);setFinishing(false);},toolbar:<>
     {toolbar}
     {savedOnly ? <>{savedNotice}<ProjectContext savedOnly/></> : <>
     {error && <span role="alert">{error}</span>}

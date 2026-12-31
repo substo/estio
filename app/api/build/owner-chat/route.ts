@@ -26,7 +26,7 @@ export async function POST(request: Request) {
       if (input.action==="project-context") return Response.json(await manageContext(input.command,actor,check),{headers});
       if (input.action==="threads") {
         const version=request.headers.get(rootHeader);
-        if((input.command.kind==="launch-analysis" || input.command.kind==="settle-launch") && version!=="v2") return fail(400);
+        if((input.command.kind==="launch-analysis" || input.command.kind==="settle-launch" || input.command.kind==="finish") && version!=="v2") return fail(400);
         const result=await ownerTracking({sync:input.command},actor,check,config,false,false,false,version==="v1"||version==="v2");
         // Older Work clients validate strict sync responses.
         if(version!=="v2" && result && typeof result==="object" && "launchAnalysis" in result) {
@@ -42,8 +42,10 @@ export async function POST(request: Request) {
         const importCheck=version==="v2" ? "v2" : version==="v1";
         const client=request.headers.get(rootHeader);
         const coverage=request.headers.get("x-dearbuild-coverage")==="v1";
+        const background=coverage && client==="v2" && request.headers.get("x-dearbuild-background")==="v1";
+        if(input.command.kind==="background" && !background) return fail(400);
         if((input.command.kind==="review" || input.command.kind==="coverage") && (!coverage || client!=="v2")) return fail(400);
-        const result=await ownerTracking(input.command,actor,check,config,current?"v2":recall==="v1",importCheck,recall==="v3",client==="v1"||client==="v2",client==="v2",coverage);
+        const result=await ownerTracking(input.command,actor,check,config,current?"v2":recall==="v1",importCheck,recall==="v3",client==="v1"||client==="v2",client==="v2",coverage,background);
         return Response.json(result,{headers});
       }
       const version = request.headers.get(releaseReadHeader);

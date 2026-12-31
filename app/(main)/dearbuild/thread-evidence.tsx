@@ -1,5 +1,7 @@
 "use client";
-import {useEffect,useState} from "react";
+import {useContext,useEffect,useState} from "react";
+import {FormDialog} from "@/components/form";
+import {WorkVisibility} from "./thread-product";
 import {z} from "zod";
 import {externalId,rootHeader,workLink,parseThreadLink} from "@/lib/build/thread-identity";
 import {threadDetail} from "@/lib/build/thread-pages";
@@ -50,7 +52,9 @@ export function ThreadEvidence({item,disabled,chat=false,onLinked,onProof}:{item
   const [checkedRevision,remember]=useState<string>();
   const [error,fail]=useState(false);
   const [cursor,page]=useState(-1);
-  const [expanded,expand]=useState(chat);
+  const visible=useContext(WorkVisibility);
+  const [reading,expand]=useState(false);
+  const expanded=chat || (visible && reading);
   const [rechecking,check]=useState(false);
   const [attempt,retry]=useState(0);
   const [sending,send]=useState(false);
@@ -83,17 +87,10 @@ export function ThreadEvidence({item,disabled,chat=false,onLinked,onProof}:{item
     }catch{ return false; }
   }
   const stale=!!data?.updated && data.updated!==snapshot?.updated;
-  return <section className="space-y-3" aria-label="Thread evidence">
-    {error && <p role="alert">Could not verify thread evidence. <button className="underline" onClick={()=>retry(n=>n+1)}>Reload evidence</button></p>}
-    {data && !chat && <ThreadReleases item={item} data={data} disabled={disabled||rechecking} link={link}
-      refresh={()=>{check(true);retry(n=>n+1);}}/>}
-    {rechecking && <p role="status">Checking release history…</p>}
-    {data && <details open={expanded} onToggle={e=>{
-      expand(e.currentTarget.open);
-      if(!e.currentTarget.open){page(-1);set(prev=>prev?{...prev,page:null}:prev);}
-    }} className="space-y-3 rounded-xl border border-form-line px-4 py-3">
-      <summary className="cursor-pointer font-medium">Message history · {data.state==="none"?"No private copy (optional)":data.state==="pending"?"Importing":
-        data.state==="failed"?"Import interrupted":stale?"Earlier version":data.omitted?"Partial":"Imported"}{data.count>0 && " · "+data.count+" messages"}</summary>
+  const caption=data && "Message history · "+(data.state==="none"?"No private copy (optional)":data.state==="pending"?"Importing":
+    data.state==="failed"?"Import interrupted":stale?"Earlier version":data.omitted?"Partial":"Imported")+
+    (data.count>0?" · "+data.count+" messages":"");
+  const history=data && <div className="min-w-0 space-y-3 text-sm [overflow-wrap:anywhere]">
       <p>This private copy lets you read messages in Chats. You can analyze and settle work without it.</p>
       <p>The Mac removes code blocks and some sensitive text. Redaction can miss private details. Tool activity and child conversations stay in T3.</p>
       {data.updated && <p>Source updated {new Date(data.updated).toLocaleString()} · {data.omitted} omitted</p>}
@@ -116,7 +113,25 @@ export function ThreadEvidence({item,disabled,chat=false,onLinked,onProof}:{item
         {cursor!==-1 && <button className="underline" onClick={()=>page(-1)}>First messages</button>}
         {data.page?.next!=null && <button className="underline" onClick={()=>page(data.page!.next!)}>Next messages</button>}
       </div>
-    </details>}
+    </div>;
+  return <section className="space-y-3" aria-label="Thread evidence">
+    {error && <p role="alert">Could not verify thread evidence. <button className="underline" onClick={()=>retry(n=>n+1)}>Reload evidence</button></p>}
+    {data && !chat && <ThreadReleases item={item} data={data} disabled={disabled||rechecking} link={link}
+      refresh={()=>{check(true);retry(n=>n+1);}}/>}
+    {rechecking && <p role="status">Checking release history…</p>}
+    {data && (chat ? <>
+      <h3 className="font-medium">{caption}</h3>
+      {history}
+    </> : <div className="flex flex-wrap items-center gap-x-3 border-t border-form-line pt-2 text-sm">
+      <FormDialog open={expanded} onOpenChange={open=>{
+        expand(open);
+        if(!open){page(-1);set(prev=>prev?{...prev,page:null}:prev);}
+      }} title="Private message history" description={data.state==="none"?"Optional copy for Chats":caption}
+        trigger={<button type="button" className="min-h-10 text-left font-medium text-form-accent hover:underline">{caption}</button>}>
+        {history}
+      </FormDialog>
+      {data.state==="none" && <span className="text-form-muted">Not required for analysis or settlement.</span>}
+    </div>)}
   </section>;
 }
 
