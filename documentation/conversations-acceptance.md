@@ -22,3 +22,5 @@ Use one populated test workspace and one new workspace per edition with syntheti
 | Substo | Reviewed task creation and recovery | `direct-rule-18c5794f-1295-4f19-8eeb-31125b5baf70` v2 | `direct-original-18c5794f-1295-4f19-8eeb-31125b5baf70` v1 |
 | Estio | Paired setup consent and recovery | `direct-rule-f0bd15f1-86ff-406f-ae2a-4fb1f7585eee` v2 | `direct-original-f0bd15f1-86ff-406f-ae2a-4fb1f7585eee` v1 |
 | Substo | Paired setup consent and recovery | `direct-rule-d87765c5-059e-48f4-ae79-3a2c24b25329` v2 | `direct-original-d87765c5-059e-48f4-ae79-3a2c24b25329` v1 |
+| Estio | Customer-safe answers and live-data boundary | `direct-rule-d5bc33a5-e624-41b5-a944-96e2b65e4170` v2 | `direct-original-d5bc33a5-e624-41b5-a944-96e2b65e4170` v1 |
+| Substo | Customer-safe answers and live-data boundary | `direct-rule-0f8e3653-a13a-44d1-8777-0e81aab9ee8c` v2 | `direct-original-0f8e3653-a13a-44d1-8777-0e81aab9ee8c` v1 |

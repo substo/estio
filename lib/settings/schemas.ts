@@ -1,3 +1,4 @@
+import { customerAnswersSchema } from "@/lib/conversations/customer-answers";
 import { businessProfileSchema } from "@/lib/business-profile/schema";
 import { onboardingStateSchema } from "@/lib/onboarding/state";
 import { brandProfileSchema } from "@/lib/brand-profile/schema";
@@ -210,6 +211,7 @@ export const SETTINGS_DOMAIN_SCHEMAS: Record<SettingsDomain, z.ZodTypeAny> = {
     [SETTINGS_DOMAINS.LOCATION_AUTOMATION]: storedAutomationSettingsSchema,
     [SETTINGS_DOMAINS.LOCATION_AI]: aiSchema,
     [SETTINGS_DOMAINS.LOCATION_INTEGRATIONS]: locationIntegrationsSchema,
+    [SETTINGS_DOMAINS.LOCATION_CUSTOMER_ANSWERS]: customerAnswersSchema,
     [SETTINGS_DOMAINS.LOCATION_REPLIES]: replyRulesSchema,
     [SETTINGS_DOMAINS.LOCATION_CRM]: locationCrmSchema,
     [SETTINGS_DOMAINS.USER_CRM]: userCrmSchema,

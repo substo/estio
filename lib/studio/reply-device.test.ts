@@ -67,6 +67,11 @@ test("admin offer, consent, request and result remain scoped to the current acco
   assert.equal(original.sample, stockReplyCase("estio", "product").sample);
   const input = { requestId, token: original.token, operation: "style", consent: true } as const;
   const start = () => actions.startReplyDeviceRequest("fixture", input);
+  // A valid setup token grants no access to live CRM input, even on a paired machine.
+  for (const field of ["contactId", "conversationId", "messages", "enquiry", "dealId", "translation", "sample", "prompt"]) {
+    assert.equal((await actions.startReplyDeviceRequest("fixture", { ...input, [field]: "PRIVATE_MARKER" })).status, "failed");
+  }
+  assert.equal(calls.length, 0);
   actor = true;
   assert.equal(await offer(), null);
   actor = false;

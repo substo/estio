@@ -376,7 +376,7 @@ for (const app of ["substo", "estio"] as const) {
                 replyReadiness: async () => ({ state: "unavailable" }),
                 readReplyRules: async () => ({ payload: {}, version: 1 }),
                 db: app === "estio" ? { aiSkillPolicy: { findMany: async () => [] } } : undefined,
-                SettingsPage: React.Fragment, ReplySettings: () => null, CrmFeatureSettingsPage: () => null, FormButtonLink: "a",
+                SettingsPage: React.Fragment, CustomerAnswerSettings: () => null, ReplySettings: () => null, CrmFeatureSettingsPage: () => null, FormButtonLink: "a",
             });
             const allowed = role === "ADMIN" && !actor;
             const html = renderToStaticMarkup(await inbox.default({ searchParams: { scope: "location" } }));

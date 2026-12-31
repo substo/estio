@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { ConversationTaskReview } from "./conversation-task-review";
 import { Button } from "@/components/ui/button";
 import { useCrmRealm } from "../../_components/crm-realm";
+import { CustomerAnswerLookup } from "./customer-answer-lookup";
 import { StaffKnowledgeLookup } from "./staff-knowledge-lookup";
 import type { Conversation, Message } from "@/lib/ghl/conversations";
 import { getConversationStarter, type StarterRequest } from "../starter-actions";
@@ -76,6 +77,7 @@ export function InboundNextSteps({ conversationId, contactId, body, channel, con
                         onClick={() => { if (steps.proposal) onReviewProposal(steps.proposal); }}>
                         {steps.proposal === "viewing" ? "Review viewings" : "Review requirements"}
                     </Button>}
+                    <CustomerAnswerLookup target={target} />
                     <StaffKnowledgeLookup locationId={locationId} accountId={accountId} />
                 </div>
             </section>}
