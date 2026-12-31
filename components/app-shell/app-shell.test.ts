@@ -239,15 +239,19 @@ test("Mac control requires an authorized admin membership on the current edition
   }
 });
 
-test("AI settings keeps the Conversations editor open from both menus only on that page", () => {
+test("AI settings keeps the Conversations editor open in both editions only on that page", () => {
   let pathname = "/settings/conversations";
-  const { settingsNavGroup } = uiModule("components/app-shell/product-config.ts", {});
+  let realm = "estio";
+  const { settingsNavGroup } = uiModule("components/app-shell/product-config.ts", {
+    "@/app/(main)/settings/_components/settings-icons": { settingsIcons: {} },
+  });
   const { AdminNavigationGroups } = uiModule("app/(main)/admin/_components/admin-navigation.tsx", {
-    "./crm-realm": { useCrmRealm: () => "estio" },
+    "./crm-realm": { useCrmRealm: () => realm },
+    "@/lib/auth/substo-crm-policy": { isSubstoCrmPage: () => true },
     "next/navigation": { usePathname: () => pathname }, "next/link": "a", clsx: () => "",
   });
-  for (const product of ["crm", "studio"]) {
-    const group = settingsNavGroup(product, [{ href: "/settings/ai", label: "AI" }]);
+  const group = settingsNavGroup([{ href: "/settings/ai", label: "AI" }]);
+  for (realm of ["estio", "substo"]) {
     for (const variant of ["desktop", "mobile"]) {
       const tree = AdminNavigationGroups({ variant, groups: [{ items: group.items }] });
       const links: any[] = [];
@@ -256,7 +260,7 @@ test("AI settings keeps the Conversations editor open from both menus only on th
       for (const link of links) {
         for (pathname of ["/settings/conversations", "/settings/team"]) {
           const href = link.props.item.href;
-          const keep = pathname === "/settings/conversations" && href === "/settings/ai?from=" + product;
+          const keep = pathname === "/settings/conversations" && href === "/settings/ai";
           const anchors: any[] = [];
           walk(link.type(link.props), node => { if (node.type === "a") anchors.push(node.props); });
           assert.equal(anchors.length, 1);
