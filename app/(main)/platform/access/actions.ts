@@ -12,10 +12,10 @@ async function owner() {
   return actor.internalUserId;
 }
 function refresh() {
-  revalidatePath("/admin/platform", "layout");
+  revalidatePath("/platform", "layout");
   after(async () => {
     await sweep();
-    revalidatePath("/admin/platform/access");
+    revalidatePath("/platform/access");
   });
 }
 export async function settings(data: FormData) {

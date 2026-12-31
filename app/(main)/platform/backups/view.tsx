@@ -31,12 +31,11 @@ export function Backups({data:s,now,pending,running,attempted,result,queue,testA
   const canRun=!pending && !running && !fresh(attempted,now,hour) && allowed(s,now);
   const mirrored=!!recent && !!s.macAt && s.macAt>=recent.verifiedAt && !issues.some(k=>["mac","mirror","monitor","storage"].includes(k));
   return <FormPage width="page" className={styles.page}>
-    <Crumbs items={[{label:"Platform",href:"/admin/platform"},{label:"Backups & recovery"}]}/>
+    <Crumbs items={[{label:"Platform",href:"/platform"},{label:"Backups & recovery"}]}/>
     <header className="fm-page-head">
       <div><h1 className="fm-title fm-title--compact">Backups &amp; recovery</h1>
         <p className="fm-meta">Estio and Substo share one PostgreSQL database. All times are UTC.</p></div>
       <div className="flex gap-2 flex-wrap">
-        <FormButtonLink href="/admin/platform/health">System Health</FormButtonLink>
         <FormButtonLink href={path} icon={<RefreshCw size={15}/>}>Refresh</FormButtonLink>
         <form action={queue}><FormButton type="submit" variant="primary" disabled={!canRun} icon={<DatabaseBackup size={16}/>}>
           {running?"Backing up…":pending?"Backup queued":"Back up now"}</FormButton></form>

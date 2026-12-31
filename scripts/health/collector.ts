@@ -46,7 +46,7 @@ async function notify(report: Report, keys: Issue[]) {
       data: users.map((user) => ({
         ...user,
         type: "platform_health",
-        deepLinkUrl: "/admin/platform/health",
+        deepLinkUrl: "/platform/health",
         id:
           "health-" +
           createHash("sha256")

@@ -10,8 +10,8 @@ const topNav = read("components/app-shell/app-header.tsx");
 const adminNavigation = read("app/(main)/admin/_components/admin-navigation.tsx");
 const switcher = read("components/tenant-header-selector.tsx");
 const platformAccess = read("lib/auth/platform-access.ts");
-const platformPage = read("app/(main)/admin/platform/page.tsx");
-const platformLayout = read("app/(main)/admin/platform/layout.tsx");
+const platformPage = read("app/(main)/platform/page.tsx");
+const platformLayout = read("app/(main)/platform/layout.tsx");
 const platformLocationOptions = read("lib/auth/platform-location-options.ts");
 const platformLocationSwitcher = read("app/(main)/admin/_components/platform-location-login-switcher.tsx");
 const dashboardEntry = read("app/(main)/dashboard/page.tsx");
@@ -69,14 +69,14 @@ test("platform access is role-based, tenant-independent, and offers location-use
   assert.doesNotMatch(platformLocationSwitcher, /current platform administrator|Access \{|text-destructive/);
   assert.doesNotMatch(platformLocationOptions, /conversation|message|contact|credential|apiKey|ipAddress/);
   assert.match(platformPage, /Platform overview/);
-  assert.match(platformPage, /\/admin\/platform\?page=/);
+  assert.match(platformPage, /\/platform\?page=/);
   assert.match(platformPage, /db\.location\.findMany/);
   assert.match(platformPage, /db\.userLocationRole\.count/);
   assert.match(platformPage, /db\.locationSessionActivity\.groupBy/);
   assert.match(platformLayout, /getPlatformAdminContext/);
   assert.match(platformLayout, /notFound\(\)/);
   assert.doesNotMatch(adminNavigation, /href: "\/platform"|Platform overview/);
-  assert.match(adminDashboard, /href="\/admin\/platform"/);
+  assert.match(adminDashboard, /href="\/platform"/);
   assert.match(adminDashboard, /Platform overview/);
 });
 

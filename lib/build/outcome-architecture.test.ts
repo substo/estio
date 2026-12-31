@@ -11,7 +11,7 @@ const { graph } = require("../../scripts/build/source-graph.cjs");
 
 test("Project outcomes resolve actual uncatalogued pages and the selected feature against the same web scan", () => {
   const snapshot = architecture.parse({...graph(process.cwd()),app:null});
-  const pages = ["/admin/platform/access","/admin/platform/access/settings","/admin/platform/notifications"];
+  const pages = ["/platform/access","/platform/access/settings","/platform/notifications"];
   const feature="Email and notifications";
   assert.equal(featurePage(snapshot,"estio",feature,[],["Email & notifications"]),pages[2]);
   assert.equal(featurePage(snapshot,"estio",feature,[pages[2]],[]),pages[2]);
@@ -22,9 +22,9 @@ test("Project outcomes resolve actual uncatalogued pages and the selected featur
   assert.deepEqual(matches.map(path=>path.page),pages);
   assert.deepEqual(resolveOutcomePaths(snapshot,null,[],"estio",
     ["Access requests","Access settings","Email and notifications","Imaginary screen"]),matches);
-  assert.deepEqual(matches[0].steps.map(s=>s.file),["app/(main)/admin/platform/access/page.tsx","lib/access/mail.ts","public/access_request"]);
-  assert.deepEqual(matches[1].steps.map(s=>s.file),["app/(main)/admin/platform/access/settings/page.tsx","app/(main)/admin/platform/access/actions.ts","public/access_policy"]);
-  assert.deepEqual(matches[2].steps.map(s=>s.file),["app/(main)/admin/platform/notifications/page.tsx","lib/access/mail.ts","public/access_delivery"]);
+  assert.deepEqual(matches[0].steps.map(s=>s.file),["app/(main)/platform/access/page.tsx","lib/access/mail.ts","public/access_request"]);
+  assert.deepEqual(matches[1].steps.map(s=>s.file),["app/(main)/platform/access/settings/page.tsx","app/(main)/platform/access/actions.ts","public/access_policy"]);
+  assert.deepEqual(matches[2].steps.map(s=>s.file),["app/(main)/platform/notifications/page.tsx","lib/access/mail.ts","public/access_delivery"]);
   // Check the actual agent briefing, using synthetic evidence. Include an
   // invented link beside a real one. Only the scanned page can enter a prompt.
   const date="2026-01-01T10:00:00Z";

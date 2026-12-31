@@ -83,12 +83,15 @@ function fixture() {
   const boundary = load("lib/build/project-access.ts");
   deps["@/lib/build/project-access"] = deps["./project-access"] = boundary;
   deps["../project-access"] = boundary;
-  deps["../owner-filing-access"] = load("lib/build/owner-filing-access.ts");
+  deps["@/lib/build/owner-filing-access"] = deps["../owner-filing-access"] = load("lib/build/owner-filing-access.ts");
   deps["@/lib/build/pilot/setup-gate"] = load("lib/build/pilot/setup-gate.ts");
   deps["@/lib/build/design-system-store"] = load("lib/build/design-system-store.ts");
   const http = load("lib/build/http.ts");
   deps["@/lib/build/http"] = http;
-  return { identity, calls, env, workspace, secret, reporting, external: load("app/api/build/external/route.ts"), worker: load("app/api/build/worker/route.ts"), api: load("app/api/build/route.ts"),
+  const { getPlatformAdminContext: platform } = deps["@/lib/auth/platform-access"] as typeof import("../auth/platform-access");
+  deps["@/lib/platform/page-moves"] = load("lib/platform/page-moves.ts");
+  const legacyPlatform = load("app/(main)/admin/platform/[[...legacy]]/route.ts").GET;
+  return { platform, legacyPlatform, identity, calls, env, workspace, secret, reporting, external: load("app/api/build/external/route.ts"), worker: load("app/api/build/worker/route.ts"), api: load("app/api/build/route.ts"),
     pages: ["", "/design"].map(suffix => ({
       suffix, page: load(`app/(main)/dearbuild${suffix}/page.tsx`).default,
       legacy: load(`app/(main)/admin/platform/build${suffix}/route.ts`).GET,
@@ -120,11 +123,12 @@ test("the Workspace offers Library links only with lookup, setup and complete fi
 });
 
 test("direct requests fail before workspace data, design, redirects, reads or writes", async () => {
-  const { identity, calls, pages, api } = fixture();
+  const { platform, identity, calls, pages, api } = fixture();
   const valid = { ...identity };
   for (const change of [{ userId: "" }, { userId: "other" }, { actor: {} }, { role: "ADMIN" }, { role: "MEMBER" },
     { realm: "substo" }, { host: "substo.com" }, { host: "customer.example" }, { host: "" }]) {
     Object.assign(identity, valid, change);
+    assert.equal(await platform(), null);
     for (const { page, legacy, suffix } of pages) {
       await assert.rejects(page({ searchParams: Promise.resolve({}) }), /not found/);
       const response = await legacy(new Request(`https://estio.co/admin/platform/build${suffix}`));
@@ -243,4 +247,25 @@ test("every API rejects project selectors after authentication, before dispatch,
     if (route !== api) assert.equal((await post("invalid", query, { host: "substo.com" })).status, 403);
   }
   assert.deepEqual(calls, []);
+});
+
+test("only authorized Platform bookmarks redirect, preserving the original query and browser fragment", async () => {
+  const { legacyPlatform, identity } = fixture();
+  for (const suffix of ["", "/access", "/access/settings", "/notifications", "/health", "/backups"]) {
+    const query = "?app=substo&q=one%20two&q=three%2Bfour";
+    const request = new Request("https://estio.co/admin/platform" + suffix + query + "#alerts");
+    const result = await legacyPlatform(request);
+    assert.equal(result.status, 307);
+    assert.equal(result.headers.get("location"), "/platform" + suffix + query);
+    assert.match(result.headers.get("cache-control"), /no-store/);
+    const valid = { ...identity };
+    for (const change of [{ userId: "" }, { actor: {} }, { role: "ADMIN" }, { host: "tenant.example" }, { realm: "substo" }]) {
+      Object.assign(identity, valid, change);
+      const denied = await legacyPlatform(request);
+      assert.equal(denied.status, 404);
+      assert.equal(denied.headers.get("location"), null);
+    }
+    Object.assign(identity, valid);
+  }
+  assert.equal((await legacyPlatform(new Request("https://estio.co/admin/platform/other"))).status, 404);
 });

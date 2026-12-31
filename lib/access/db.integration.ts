@@ -91,7 +91,7 @@ function load(file: string, admin = true) {
       Confirm: ({ label }: { label: string }) =>
         jsx.jsx("button", { children: label }),
     },
-    "@/components/form": { FormPage: "main" },
+    "@/components/form": { FormPage: "main", Crumbs: "nav" },
     "./actions": {},
     "../actions": {},
   };
@@ -147,7 +147,7 @@ test("verified request, review, stale decisions and dashboard", async (t) => {
   const decision = new FormData();
   decision.set("entry", r.id + ":1");
   decision.set("decision", "waitlisted");
-  const path = "admin/platform/access/actions.ts";
+  const path = "platform/access/actions.ts";
   await assert.rejects(load(path, false).decide(decision), /administrator/);
   const actions = load(path);
   await actions.decide(decision);
@@ -155,7 +155,7 @@ test("verified request, review, stale decisions and dashboard", async (t) => {
   decision.set("entry", r.id + ":2");
   decision.set("decision", "invited");
   await actions.decide(decision);
-  const view = load("admin/platform/access/page.tsx").default;
+  const view = load("platform/access/page.tsx").default;
   const render = async (q: string) =>
     renderToStaticMarkup(await view({ searchParams: Promise.resolve({ q }) }));
   assert.match(await render("new@example.org"), /Invited/);
@@ -177,7 +177,7 @@ test("verified request, review, stale decisions and dashboard", async (t) => {
           { from: "app/globals.css" },
         )
       ).css + readFileSync("components/form/form.css", "utf8");
-    const path = "admin/platform/notifications/page.tsx";
+    const path = "platform/notifications/page.tsx";
     await assert.rejects(
       load(path, false).default({ searchParams: Promise.resolve({}) }),
       /denied/,
@@ -197,7 +197,7 @@ test("verified request, review, stale decisions and dashboard", async (t) => {
       pages.push(html);
     }
     const settingsView = load(
-      "admin/platform/access/settings/page.tsx",
+      "platform/access/settings/page.tsx",
     ).default;
     const settingsHtml = renderToStaticMarkup(
       await settingsView({ searchParams: Promise.resolve({ app: "estio" }) }),

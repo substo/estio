@@ -13,7 +13,7 @@ export function DearBuildNavigation({ current }: { current: "Workspace" | "Desig
           {page}
         </FormButtonLink>
       ))}
-      <FormButtonLink size="sm" variant="link" href="/admin/platform">
+      <FormButtonLink size="sm" variant="link" href="/platform">
         Platform <ArrowUpRight aria-hidden className="h-4 w-4" />
       </FormButtonLink>
     </nav>

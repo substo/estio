@@ -3,7 +3,7 @@ import { Confirm } from "./confirm";
 import db from "@/lib/db";
 import { getPlatformAdminContext } from "@/lib/auth/platform-access";
 import { notFound } from "next/navigation";
-import { FormPage } from "@/components/form";
+import { Crumbs, FormPage } from "@/components/form";
 import {
   actions,
   choices,
@@ -63,26 +63,10 @@ export default async function Access({
     "?" + new URLSearchParams({ realm, state, q, start: String(start) });
   return (
     <FormPage width="page" className="space-y-5">
+      <Crumbs items={[{ label: "Platform", href: realm === "estio" || realm === "substo" ? "/platform?edition=" + realm : "/platform" }, { label: "Access requests" }]} />
       <header className="fm-page-head">
-        <div>
-          <a className="fm-meta" href="/admin/platform">
-            ← Platform overview
-          </a>
-          <h1 className="fm-title fm-title--compact">Access requests</h1>
-        </div>
+        <h1 className="fm-title fm-title--compact">Access requests</h1>
         <div className="fm-set-actions">
-          <a className="fm-btn" href="/admin/platform/notifications">
-            Email &amp; notifications
-          </a>
-          <a
-            className="fm-btn"
-            href={
-              "/admin/platform/access/settings?app=" +
-              (realm === "substo" ? "substo" : "estio")
-            }
-          >
-            Access settings
-          </a>
           <details>
             <summary className="fm-btn fm-btn--primary cursor-pointer">
               Invite someone
@@ -153,7 +137,7 @@ export default async function Access({
           ))}
         </select>
         <button className="fm-btn">Search</button>
-        <a className="fm-btn" href="/admin/platform/access">
+        <a className="fm-btn" href="/platform/access">
           Clear
         </a>
       </Filters>

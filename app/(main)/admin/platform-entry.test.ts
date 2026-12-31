@@ -40,7 +40,7 @@ test("only a non-impersonating Substo admin gets the cross-site shortcut and it 
       "next/navigation": {}, "@/lib/onboarding/auto-open": { onboardingRedirectFor: () => null },
     });
     const html = renderToStaticMarkup(await page({}));
-    assert.equal(html.includes('href="https://estio.co/admin/platform" target="_blank" rel="noopener noreferrer"'),
+    assert.equal(html.includes('href="https://estio.co/platform" target="_blank" rel="noopener noreferrer"'),
       app === "substo" && admin && !actor);
     assert.doesNotMatch(html, /private-location|secret-user/);
   }
@@ -49,7 +49,8 @@ test("only a non-impersonating Substo admin gets the cross-site shortcut and it 
 test("Platform filters the directory and preserves the edition and query on the next page", async () => {
   for (const edition of ["substo","estio","unknown"]) {
     const expected = edition === "unknown" ? undefined : edition;
-    const page = loadPage("./platform/page.tsx", {
+    const page = loadPage("../platform/page.tsx", {
+      "@/lib/auth/platform-access": { getPlatformAdminContext: () => ({}) }, "next/navigation": {},
       "@/lib/db": { $queryRaw:()=>[{pending:0}], location: { count: (input?: {where: {authRealm?:string}}) => {
         if (input) assert.equal(input.where.authRealm,expected);
         return 40;
@@ -64,7 +65,7 @@ test("Platform filters the directory and preserves the edition and query on the 
       "@/app/(main)/studio/_components/studio-time":{}, "./_components/delete-location-dialog":{DeleteLocationDialog:()=>null},
     });
     const html = renderToStaticMarkup(await page({ searchParams: Promise.resolve({edition,q:"A&B"}) }));
-    assert.ok(html.includes('href="/admin/platform?page=2'+(expected ? '&amp;edition='+expected : '')+'&amp;q=A%26B"'));
+    assert.ok(html.includes('href="/platform?page=2'+(expected ? '&amp;edition='+expected : '')+'&amp;q=A%26B"'));
     assert.ok(html.includes('class="fm-tag ml-2">'+(expected === "estio" ? "Estio" : "Substo")));
   }
 });
@@ -72,13 +73,13 @@ test("Platform filters the directory and preserves the edition and query on the 
 test("member lookup requires platform authority, scopes each side by edition and projects only locations", async () => {
   let allowed = false;
   const calls: any[] = [];
-  const {findMemberships} = loadModule("./platform/find-memberships.ts", {
+  const {findMemberships} = loadModule("../platform/find-memberships.ts", {
     "@/lib/auth/platform-access": { getPlatformAdminContext: () => allowed ? {} : null },
     "@/lib/db": { userLocationRole: { findMany: (input: unknown) => {
       calls.push(input);
       return [{ location: {id:"location",name:"Team",authRealm:"estio"} }];
     } } }, zod:require("zod"),
-  }) as unknown as typeof import("./platform/find-memberships");
+  }) as unknown as typeof import("../platform/find-memberships");
   const email = "test_user@example.com";
   assert.ok((await findMemberships(email,"estio")).error);
   allowed = true;
@@ -112,7 +113,8 @@ test("Platform directory fits phone and desktop, including long names, and keeps
   await tab.route("**/*",route=>route.abort());
   const count = () => 1;
   let populated = true;
-  const page = loadPage("./platform/page.tsx",{
+  const page = loadPage("../platform/page.tsx",{
+    "@/lib/auth/platform-access": { getPlatformAdminContext: () => ({}) }, "next/navigation": {},
     "@/lib/db": {$queryRaw:()=>[{pending:0}],location:{count,findMany:()=>populated?[{
       id:"1",name:"LongName".repeat(25),users:[],authRealm:"estio",_count:{users:25,contacts:1200,properties:3}
     }]:[]}, userLocationRole:{count},contact:{count},property:{count},locationSessionActivity:{groupBy:()=>[]}},
@@ -138,4 +140,26 @@ test("Platform directory fits phone and desktop, including long names, and keeps
   populated=false;
   await render();
   assert.equal(await tab.getByText("No locations yet").count(),1);
+});
+
+test("Platform layout and overview recheck authority before reading data, without requiring a Location", async () => {
+  let allowed = true;
+  let reads = 0;
+  const gate = {
+    "@/lib/auth/platform-access": { getPlatformAdminContext: () => allowed ? {} : null },
+    "next/navigation": { notFound() { throw Error("denied"); } },
+  };
+  const layout = loadPage("../platform/layout.tsx", {
+    ...gate, "@/components/form/scope": { FormScope: "div" }, "./navigation": { PlatformNavigation: "nav" },
+  });
+  const overview = loadPage("../platform/page.tsx", {
+    ...gate, "@/lib/db": { $queryRaw() { reads++; throw Error("unexpected query"); } },
+    "@/components/form": {}, "@/components/form/button": {}, "@/app/(main)/studio/_components/studio-time": {},
+    "./_components/member-lookup": {}, "./_components/delete-location-dialog": {},
+  });
+  assert.match(renderToStaticMarkup(await layout({ children: "directory" })), /directory/);
+  allowed = false;
+  await assert.rejects(layout({ children: "private" }), /denied/);
+  await assert.rejects(overview({ searchParams: Promise.resolve({}) }), /denied/);
+  assert.equal(reads, 0);
 });

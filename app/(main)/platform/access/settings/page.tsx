@@ -1,6 +1,6 @@
+import { Crumbs, FormPage } from "@/components/form";
 import { notFound } from "next/navigation";
 import {
-  SettingsPage,
   SettingsCard,
   SettingsRow,
 } from "@/app/(main)/settings/_components/settings-ui";
@@ -23,18 +23,13 @@ export default async function AccessSettings({
   const current = await policy(app);
   const name = app === "estio" ? "Estio" : "Substo";
   return (
-    <SettingsPage
-      title="Access settings"
-      crumbs={[
-        { label: "Platform", href: "/admin/platform" },
-        { label: "Access requests", href: "/admin/platform/access" },
-      ]}
-      actions={
-        <a className="fm-btn" href="/admin/platform/access">
-          Access requests
-        </a>
-      }
-    >
+    <FormPage width="form">
+      <Crumbs items={[
+        { label: "Platform", href: "/platform?edition=" + app },
+        { label: "Access requests", href: "/platform/access?realm=" + app },
+        { label: "Access settings" },
+      ]} />
+      <h1 className="fm-title fm-title--compact">Access settings</h1>
       <nav className="flex gap-2" aria-label="Application">
         {["Estio", "Substo"].map((label) => (
           <a
@@ -95,6 +90,6 @@ export default async function AccessSettings({
           </button>
         </div>
       </form>
-    </SettingsPage>
+    </FormPage>
   );
 }

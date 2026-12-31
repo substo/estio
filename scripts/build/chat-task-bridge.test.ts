@@ -749,8 +749,8 @@ test("planning research reports only known facts from the verified revision", t 
   t.after(() => rmSync(checkout, { recursive:true, force:true }));
   const git = (...args:string[]) => execFileSync("git",args,{cwd:checkout,encoding:"utf8"}).trim();
   git("init","-q");
-  const page = checkout+"/app/(main)/admin/platform/page.tsx";
-  mkdirSync(checkout+"/app/(main)/admin/platform",{recursive:true});
+  const page = checkout+"/app/(main)/platform/page.tsx";
+  mkdirSync(checkout+"/app/(main)/platform",{recursive:true});
   writeFileSync(page,"private fixture\n<table>\n");
   git("add",".");
   git("-c","user.name=test","-c","user.email=test@example.invalid","commit","-qm","fixture");

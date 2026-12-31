@@ -149,6 +149,10 @@ test("A separate history grant shows only the original on the Estio dashboard", 
 
 for (const width of [390, 1440]) test(`Home groups confirmed records and keeps a scoped draft at ${width}px`, async t => {
   const { page, calls } = await dashboard(t, width);
+  const platform = page.getByRole("link", { name: "Platform", exact: true });
+  assert.equal(await platform.getAttribute("href"), "/platform");
+  assert.ok(await platform.isVisible());
+  assert.equal(await page.getByRole("navigation", {name: "DearBuild"}).getByRole("button").count(), 5);
   const home = button(page, "Home");
   assert.equal(await home.getAttribute("aria-current"), "page");
   const needsYou = page.locator('section[aria-labelledby="owner-needs-you"]');

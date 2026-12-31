@@ -56,7 +56,7 @@ export default async function Dashboard() {
               text="Visitors, sessions, listing views, traffic sources, leads and team usage." />
           ) : null}
           {realm === "substo" && isLocationAdmin && !actor ? (
-            <a href="https://estio.co/admin/platform" target="_blank" rel="noopener noreferrer" className="fm-panel"
+            <a href="https://estio.co/platform" target="_blank" rel="noopener noreferrer" className="fm-panel"
               style={{ gridTemplateColumns: "auto 1fr auto", alignItems: "start", gap: "0.9rem", padding: "1.1rem 1.25rem", textDecoration: "none", color: "inherit" }}>
               <ShieldCheck aria-hidden="true" size={22} />
               <span className="grid gap-1">
@@ -67,7 +67,7 @@ export default async function Dashboard() {
             </a>
           ) : null}
           {platformAdmin ? (
-            <DashboardTile href="/admin/platform" icon={<ShieldCheck style={{ width: "1.4rem", height: "1.4rem" }} />} title="Platform overview"
+            <DashboardTile href="/platform" icon={<ShieldCheck style={{ width: "1.4rem", height: "1.4rem" }} />} title="Platform overview"
               text="Locations, memberships, contacts, properties, backups and recovery." />
           ) : null}
         </div>

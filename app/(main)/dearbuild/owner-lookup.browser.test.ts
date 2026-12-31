@@ -82,8 +82,9 @@ const filter = (page: Page) => page.getByRole("combobox", { name: "Edition", exa
 const search = (page: Page) => page.getByRole("searchbox", { name: "Name, alias or subject link" });
 const draft = (page: Page) => page.getByRole("textbox", { name: "Question", exact: true });
 const count = (page: Page) => page.evaluate(() => window.dearBuildFixture.calls.length);
-const noControls = async (page: Page) => {
-  assert.equal(await page.getByRole("link").count(), 0);
+const noControls = async (page: Page, authorized = false) => {
+  assert.equal(await page.getByRole("link").count(), authorized ? 1 : 0);
+  if (authorized) assert.equal(await page.getByRole("link", { name: "Platform", exact: true }).getAttribute("href"), "/platform");
   assert.equal(await page.getByRole("button", { name: /Send|Start|Queue|Approve|Saved comments|Design|^Review$|Create|File|Edit/i }).count(), 0);
   assert.equal(await page.locator("[aria-keyshortcuts]").count(), 0);
 };
@@ -180,7 +181,7 @@ for (const width of [390, 1440]) test(`lookup opens a renamed product and previe
   await reply(page, 7, 200, preview("substo"));
   await page.getByText("Guidance preview · Substo", { exact: true }).waitFor();
   assert.equal(await draft(page).inputValue(), question);
-  await noControls(page);
+  await noControls(page, true);
   await page.clock.fastForward(61_000);
   assert.equal(await count(page), 8);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
@@ -378,7 +379,7 @@ for (const width of [390, 1440]) test(`advisory citations stay unselected until 
   await call(page, 8, memory, previewRequest(app, suggested));
   await reply(page, 8, 200, preview(app, false, suggested));
   await page.getByText("Reviewed subject · Import video", { exact: true }).waitFor();
-  await noControls(page);
+  await noControls(page, true);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
 });
 
@@ -592,7 +593,7 @@ test("409 discards the old revision, reloads only Product and preserves the draf
   await call(page, 4, memory, overviewRequest("estio", current));
   assert.equal(await draft(page).inputValue(), question);
   await reply(page, 4, 200, overview("estio", current));
-  await noControls(page);
+  await noControls(page, true);
 });
 
 test("a normal response to a lookup refresh closes the whole view", async t => {
@@ -643,7 +644,7 @@ test("an empty Product list has no creation actions, including with a forged URL
   await page.getByText("No confirmed products yet.").waitFor();
   assert.equal(await button(page, "Find product").count(), 0);
   assert.equal(await draft(page).count(), 0);
-  await noControls(page);
+  await noControls(page, true);
   await page.clock.fastForward(61_000);
   assert.equal(await count(page), 1);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
