@@ -47,7 +47,7 @@ export function MemberLookup({ edition }: { edition?: "estio" | "substo" }) {
         {result.partial && "Showing the first 50 results. Filter by edition to narrow the search."}
         <ul>{result.matches.map(location => <li key={location.id}>
           <a className="block py-2 underline [overflow-wrap:anywhere]"
-            href={`/admin/platform?edition=${location.authRealm}&location=${encodeURIComponent(location.id)}`}>
+            href={`/platform?edition=${location.authRealm}&location=${encodeURIComponent(location.id)}`}>
             {location.name || "Unnamed location"} · {location.authRealm === "estio" ? "Estio" : "Substo"}
           </a>
         </li>)}</ul>

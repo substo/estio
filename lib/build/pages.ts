@@ -1,3 +1,11 @@
+import { platformPageMoves } from "../platform/page-moves";
+
+const pageMoves = new Map([
+  ...platformPageMoves,
+  ["/admin/platform/build", "/dearbuild"],
+  ["/admin/platform/build/design", "/dearbuild/design"],
+]);
+
 /** Scanner tombstones are persisted in observed. Stale evidence alone does not retire a page. */
 export const removedObservation = "Removed from tracked inventory";
 
@@ -15,8 +23,7 @@ export function activePage(node: PageRecord) {
 export function previousPages<T extends PageRecord>(nodes: T[]) {
   const pages = nodes.filter(n => n.spec.kind === "page");
   const previous = new Map<string, T>();
-  for (const suffix of ["", "/design"]) {
-    const before = `/admin/platform/build${suffix}`, after = `/dearbuild${suffix}`;
+  for (const [before, after] of pageMoves) {
     const old = pages.filter(n => n.spec.route === before);
     const current = pages.filter(n => n.spec.route === after && activePage(n));
     if (old.length !== 1 || current.length !== 1 || !removedSource(old[0])) continue;

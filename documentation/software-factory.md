@@ -28,7 +28,7 @@ Implemented in the conversation workflow change: Start continues the planning th
 
 A way for the owner to move Estio/Substo forward with as little effort and attention as possible. The system notices what could be better, proposes it, does the approved work, and shows the result. The owner gives feedback and keeps a few gates. The long-term goal is an autonomous loop.
 
-Use **Open DearBuild** on the Estio Platform overview or open `/dearbuild` directly. **Workspace** and **Design** (`/dearbuild/design`) use their own Form navigation. **Platform** returns to `/admin/platform` for Locations, health, backups and other operations. DearBuild needs no active Location.
+Choose **Development → DearBuild** in the Estio Platform menu or open `/dearbuild` directly. **Workspace** and **Design** (`/dearbuild/design`) use their own Form navigation. **Platform** returns to `/platform` for Locations, health, backups and other operations. DearBuild needs no active Location.
 
 The pilot requires an Estio application host and a signed-in Estio `PLATFORM_ADMIN`. Impersonation, Location roles, tenant websites and Substo cannot grant access. Both pages, both old links and the operator API check access independently. The operator API keeps its same-origin write check. The worker and external endpoints keep their separate bearer authentication.
 
@@ -167,7 +167,7 @@ Open **Product → App architecture** for the [interactive source map](2026-12-2
 
 The product as users see it, not as files: **section › area › screen › feature**.
 
-- **Sections:** CRM (`/admin`), Studio (`/studio`), Public website (`/[domain]`, `/sites`, `/widget`), Platform admin (`/admin/platform`), DearBuild (`/dearbuild`), Account & onboarding (everything else). Platform admin and DearBuild are private to Estio.
+- **Sections:** CRM (`/admin`), Studio (`/studio`), Public website (`/[domain]`, `/sites`, `/widget`), Platform admin (`/platform`), DearBuild (`/dearbuild`), Account & onboarding (everything else). Platform admin and DearBuild are private to Estio.
 - **Screens** are derived from every Next.js `page.tsx` route by `lib/build/experience.ts`, with no model call. For example `/admin/conversations/[id]` becomes "CRM › Conversations › Detail". On 2026-11-03 this produced 142 screens in 61 areas.
 - **Features and journeys** sit under screens. The daily review drafts them as it reviews each screen, in the same run with no extra model turn, and screens with no description go first. A draft is kept separately (`draft`) and is never approved intent. **Confirm** makes it the screen's description and approved intent and adds its features as feature records (`contains` links). **Discard** removes it. The owner can still add or edit features by hand.
 - **Code files** stay attached as evidence and are not shown. Import links let a change to shared code mark every screen that uses it stale.

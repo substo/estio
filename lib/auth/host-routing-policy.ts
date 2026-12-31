@@ -29,6 +29,15 @@ export function dearBuildRoute(pathname: string): "page" | "api" | "blocked" | n
   return /^\/+(?:dearbuild|admin\/platform\/build|api\/build)(?:\/|$)/i.test(path) ? "blocked" : null;
 }
 
+// Only starting a support session needs Platform authority. Keep existing session cleanup available.
+export function platformRoute(pathname: string): "page" | "api" | "blocked" | null {
+  let path = pathname;
+  try { path = decodeURIComponent(pathname); } catch { /* Check the literal root below. */ }
+  if (/^\/(?:admin\/)?platform(?:\/|$)/.test(pathname)) return "page";
+  if (/^\/+(?:admin\/)?platform(?:\/|$)/i.test(path)) return "blocked";
+  return /^\/+api\/platform\/(?:locations|impersonation\/start)(?:\/|$)/i.test(path) ? "api" : null;
+}
+
 export function isLegacyWebsitePath(pathname: string): boolean {
   try {
     return /^\/+sites(?:\/|$)/i.test(decodeURIComponent(pathname));

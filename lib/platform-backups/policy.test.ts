@@ -57,7 +57,7 @@ test("parallel requests create one fixed marker and invalid reports fail closed"
   assert.equal(await readFile(dir+"/request","utf8"),"backup\n");
 });
 test("route, test notification and backup request check the platform administrator separately",async()=>{
-  const page=await readFile("app/(main)/admin/platform/backups/page.tsx","utf8");
+  const page=await readFile("app/(main)/platform/backups/page.tsx","utf8");
   assert.equal(page.match(/await getPlatformAdminContext\(\)/g)?.length,3);
   assert.match(page,/if \(!actor\) notFound\(\)/);
   assert.match(page,/userId: actor.internalUserId/);

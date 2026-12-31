@@ -28,7 +28,9 @@ export function experienceFor(file: string): Experience | null {
   const parts = route.split("/").filter(Boolean);
   const named = (rest: string[], fallback: string) => rest.length ? rest.map(label).join(" › ") : fallback;
   let section: string, product: Experience["product"], rest: string[];
-  if (parts[0] === "admin" && parts[1] === "platform") { section = "Platform admin"; product = "shared"; rest = parts.slice(2); }
+  if (parts[0] === "platform" || (parts[0] === "admin" && parts[1] === "platform")) {
+    section = "Platform admin"; product = "shared"; rest = parts.slice(parts[0] === "platform" ? 1 : 2);
+  }
   else if (parts[0] === "admin") { section = "CRM"; product = "crm"; rest = parts.slice(1); }
   else if (parts[0] === "settings" && parts[1] === "connections" && parts[2] === "whatsapp") {
     section = "CRM"; product = "crm"; rest = parts;

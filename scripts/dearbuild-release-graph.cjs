@@ -31,7 +31,7 @@ function area(path) {
     if (/^(?:library-|review-|pin-)/.test(name)) return "feedback";
     return "dearbuild";
   }
-  if (/^(?:app\/\(main\)\/admin\/platform\/|app\/api\/admin\/platform\/|lib\/platform\/)/.test(path)) return "platform";
+  if (/^(?:app\/\(main\)\/(?:admin\/)?platform\/|app\/api\/admin\/platform\/|lib\/platform\/)/.test(path)) return "platform";
   if (/^(?:app\/\(main\)\/studio\/|app\/api\/studio\/|lib\/studio\/|scripts\/studio-)/.test(path))
     return /(?:^|\/)library[./-]/.test(path) ? "library" : "studio";
   if (/^(?:app\/\(main\)\/crm\/|app\/api\/crm\/|lib\/crm\/)/.test(path)) return "crm";

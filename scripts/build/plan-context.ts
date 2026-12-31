@@ -5,7 +5,7 @@ import { localGit } from "../../lib/build/worker-diagnostics";
 const projectDocs = ["AGENTS.md", "documentation/how-the-app-works.md", "documentation/current-status.md"];
 const factory = "documentation/software-factory.md";
 const topics: [RegExp, string[]][] = [
-  [/platform|admin dashboard/i, ["app/(main)/admin/platform/page.tsx", "app/(main)/admin/platform/layout.tsx", "lib/auth/platform-access.ts"]],
+  [/platform|admin dashboard/i, ["app/(main)/platform/page.tsx", "app/(main)/platform/layout.tsx", "lib/auth/platform-access.ts"]],
   [/library/i, ["app/(main)/studio/(tenant)/library/page.tsx"]],
   [/studio.{0,30}(?:header|breadcrumb|navigation)|breadcrumb/i, [
     "app/(main)/studio/_components/studio-page-header.tsx", "app/(main)/studio/_components/studio-page-header.browser.test.tsx"]],

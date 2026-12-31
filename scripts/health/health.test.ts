@@ -294,6 +294,8 @@ test("real page and directly invoked action deny unauthorized realms, users and 
     ["tenant", "uid", null, "PLATFORM_ADMIN"],
   ]) {
     const access = load("lib/auth/platform-access.ts", {
+      "next/headers": { headers: () => new Headers({ host: realm === "estio" ? "estio.co" : "other.example" }) },
+      "@/lib/auth/host-brand": { getHostBrandConfig: () => ({}), resolveHostBrand: () => realm },
       "server-only": {},
       react: { cache: (f: unknown) => f },
       "@clerk/nextjs/server": { auth: async () => ({ userId, actor }) },
@@ -303,7 +305,7 @@ test("real page and directly invoked action deny unauthorized realms, users and 
         default: { user: { findUnique: async () => ({ clerkId: userId, authRealm: realm, platformRole: role }) } },
       },
     });
-    const file = "app/(main)/admin/platform/health/page.tsx";
+    const file = "app/(main)/platform/health/page.tsx";
     const source = readFileSync(file, "utf8");
     const result = ts.transpileModule(source + "\nexport {change};", {
       compilerOptions: {

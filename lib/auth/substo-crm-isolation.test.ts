@@ -100,7 +100,7 @@ test("valid Substo selection works; stale realm and impersonation fail closed; E
 
 test("hidden pages and API suffix/lookalike/extra segment bypasses stay closed", () => {
   for (const route of [
-    "/admin/properties", "/admin/prospecting", "/admin/viewings/sessions", "/admin/live-assist", "/admin/platform",
+    "/admin/properties", "/admin/prospecting", "/admin/viewings/sessions", "/admin/live-assist", "/admin/platform", "/platform", "/platform/access/settings",
     "/settings/connections/ghl", "/settings/prospecting", "/settings/location-data", "/admin/content/website", "/admin/content/website/appearance/domains",
     "/admin/conversations/import", "/admin/content/home/extra", "/admin/contacts-x", "/admin/contacts/x/view/extra",
     "/api/admin/conversations/property-match-campaigns/x/processing", "/api/admin/conversations/send-reply",
@@ -169,9 +169,9 @@ test("server actions use the correct boundary for their route and service", () =
         assert.equal(actionPolicy.isSubstoCrmAction(module, statement.name!.text), false);
       } else if (file === "app/(main)/(auth)/sign-up/[[...sign-up]]/request.ts" && statement.name?.text === "requestAccess") {
         assert.match(statement.body.getText(source), /^\{\s*const h = await headers\(\);\s*const realm = resolveHostBrand\(h.get\("host"\), getHostBrandConfig\(\)\);\s*if \(realm === "tenant"\) return/);
-      } else if (file === "app/(main)/admin/platform/find-memberships.ts") {
+      } else if (file === "app/(main)/platform/find-memberships.ts") {
         assert.match(first, /^if \(!await getPlatformAdminContext\(\)\) return/);
-      } else if (file === "app/(main)/admin/platform/access/actions.ts") {
+      } else if (file === "app/(main)/platform/access/actions.ts") {
         assert.equal(first, "const actor = await owner();");
         assert.match(text, /async function owner\(\) \{\s*const actor = await getPlatformAdminContext\(\);\s*if \(!actor\) throw/);
       } else if (file === "app/(main)/settings/knowledge/actions.ts") {

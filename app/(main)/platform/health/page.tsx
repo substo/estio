@@ -13,7 +13,7 @@ import { Health } from "./view";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "System Health" };
-const path = "/admin/platform/health";
+const path = "/platform/health";
 
 async function requireAdministrator() {
   const requestHeaders = await headers();

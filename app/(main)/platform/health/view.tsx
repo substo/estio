@@ -612,15 +612,14 @@ export function Health(props: Props) {
     live = fresh(s?.at, now);
   return (
     <FormPage width="page" className={styles.page}>
-      <Crumbs items={[{ label: "Platform", href: "/admin/platform" }, { label: "System Health" }]} />
+      <Crumbs items={[{ label: "Platform", href: "/platform" }, { label: "System Health" }]} />
       <header className="fm-page-head">
         <div>
           <h1 className="fm-title fm-title--compact">System Health</h1>
           <p>Estio and Substo · All times UTC</p>
         </div>
         <div className={styles.row}>
-          <FormButtonLink href="/admin/platform/backups">Backups &amp; recovery</FormButtonLink>
-          <FormButtonLink href="/admin/platform/health" icon={<RefreshCw size={15} />}>
+          <FormButtonLink href="/platform/health" icon={<RefreshCw size={15} />}>
             Refresh
           </FormButtonLink>
         </div>

@@ -1,6 +1,6 @@
 # Registration and access review
 
-Use **Estio → Platform overview → Access requests** at `/admin/platform/access`. Only a signed-in Estio platform administrator outside impersonation can review either app. The pending count covers both. Filter by application and status. Expand a record to review the supplied details, event history and decisions. Email links only select the review screen. Confirm the action in the dashboard. Private notes stay in the dashboard.
+Use **Estio → Platform overview → Access requests** at `/platform/access`. Only a signed-in Estio platform administrator outside impersonation can review either app. The pending count covers both. Filter by application and status. Expand a record to review the supplied details, event history and decisions. Email links only select the review screen. Confirm the action in the dashboard. Private notes stay in the dashboard.
 
 Each app starts in **Approval required**. The first request needs a one-use email code. Codes expire in 15 minutes. A request does not allocate a Location. Approval sends a seven-day Clerk invitation or a sign-in email for an existing Clerk identity. The first authorized visit binds the verified primary email to one Clerk ID in one app. The existing onboarding flow then runs. Delivery can lag behind a decision. Review the delivery warning if an email is missing.
 

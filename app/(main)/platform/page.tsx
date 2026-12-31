@@ -1,3 +1,5 @@
+import { notFound } from "next/navigation";
+import { getPlatformAdminContext } from "@/lib/auth/platform-access";
 import type { Metadata } from "next";
 import { Building2, ContactRound, House, UsersRound } from "lucide-react";
 import db from "@/lib/db";
@@ -12,6 +14,7 @@ const PAGE_SIZE = 20;
 export const metadata: Metadata = { title: "Platform overview" };
 
 export default async function AdminPlatformPage({ searchParams }: { searchParams: Promise<{ q?: string; page?: string; edition?: string; location?: string }> }) {
+  if (!await getPlatformAdminContext()) notFound();
   const params = await searchParams;
   const [access] = await db.$queryRaw<{pending:number}[]>`select count(*)::int pending from access_request where state='pending'`;
   const query = String(params.q || "").trim().slice(0, 100);
@@ -73,7 +76,7 @@ export default async function AdminPlatformPage({ searchParams }: { searchParams
     _max: { lastSeenAt: true },
   }) : [];
   const activityByLocation = new Map(activities.map((entry) => [entry.locationId, entry._max.lastSeenAt]));
-  const pageHref = (target: number) => `/admin/platform?page=${target}${edition ? "&edition=" + edition : ""}${query ? `&q=${encodeURIComponent(query)}` : ""}`;
+  const pageHref = (target: number) => `/platform?page=${target}${edition ? "&edition=" + edition : ""}${query ? `&q=${encodeURIComponent(query)}` : ""}`;
   const stats = [
     { label: "Locations", value: totalLocations, icon: Building2 },
     { label: "Memberships", value: totalMemberships, icon: UsersRound },
@@ -89,17 +92,12 @@ export default async function AdminPlatformPage({ searchParams }: { searchParams
     <FormPage width="page" className="space-y-6">
       <header className="fm-page-head">
         <div>
-          <p className="fm-eyebrow">Estio platform</p>
           <h1 className="fm-title fm-title--compact">Platform overview</h1>
           <p className="fm-meta">Totals across all locations. Manage shared services for Estio and Substo.</p>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <FormButtonLink size="sm" href="/admin/platform/access">Access requests · {access.pending} pending</FormButtonLink>
-          <FormButtonLink href="/admin/platform/notifications">Email &amp; notifications</FormButtonLink>
-          <FormButtonLink href="/admin/platform/health">System Health</FormButtonLink>
-          <FormButtonLink href="/admin/platform/backups">Backups &amp; recovery</FormButtonLink>
-          <FormButtonLink variant="primary" href="/dearbuild">Open DearBuild</FormButtonLink>
-        </div>
+        {access.pending > 0 && <FormButtonLink size="sm" href="/platform/access?state=pending">
+          Access requests · {access.pending} pending
+        </FormButtonLink>}
       </header>
 
       <dl aria-label="Platform totals" className="grid grid-cols-2 gap-2 lg:grid-cols-4">
@@ -123,7 +121,7 @@ export default async function AdminPlatformPage({ searchParams }: { searchParams
           <label htmlFor="platform-location-search" className="fm-sr">Search locations</label>
           <input id="platform-location-search" name="q" type="search" defaultValue={query} placeholder="Location name" maxLength={100} className="fm-field min-w-0 flex-[1_1_12rem]" />
           <button type="submit" className="fm-btn">Search</button>
-          {query || edition || selected ? <FormButtonLink variant="ghost" href="/admin/platform">Clear</FormButtonLink> : null}
+          {query || edition || selected ? <FormButtonLink variant="ghost" href="/platform">Clear</FormButtonLink> : null}
         </form>
         <MemberLookup key={edition ?? "all"} edition={edition} />
         {locations.length === 0 ? (

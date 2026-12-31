@@ -1,6 +1,6 @@
 "use client";
 
-import { BookOpen, Boxes, BriefcaseBusiness, House, Layers3, MessageSquare, Settings } from "lucide-react";
+import { ArrowLeft, BookOpen, Boxes, BriefcaseBusiness, House, Layers3, MessageSquare, Settings } from "lucide-react";
 import { useId, type ReactNode } from "react";
 import { FormScope } from "@/components/form";
 import type { LookupEdition } from "./owner-lookup-read";
@@ -30,9 +30,12 @@ export function OwnerDashboardShell({ view, setView, app, setApp, children, task
   return <FormScope frame className="min-h-dvh bg-form-soft text-form-ink">
     <header className="border-b border-form-line bg-form-surface">
       <div className="mx-auto max-w-7xl px-3 sm:px-7 lg:px-10">
-        <div className="flex min-h-[3.625rem] items-center justify-between gap-2 sm:gap-4">
+        <div className="flex min-h-[3.625rem] flex-wrap items-center justify-between gap-x-2 py-1 sm:gap-x-4">
           <div className="flex min-w-0 items-center gap-2.5">
-            <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-form-accent text-form-on-accent">
+            <a href="/platform" className="inline-flex min-h-11 items-center gap-1 rounded-lg px-1 text-sm font-medium text-form-muted hover:bg-form-soft focus-visible:outline focus-visible:outline-2 focus-visible:outline-form-accent">
+              <ArrowLeft size={16} aria-hidden />Platform
+            </a>
+            <span className="hidden size-8 shrink-0 place-items-center rounded-lg bg-form-accent text-form-on-accent sm:grid">
               <Layers3 className="size-[1.125rem]" aria-hidden="true" />
             </span>
             <h1 className="text-lg font-semibold tracking-tight">DearBuild</h1>

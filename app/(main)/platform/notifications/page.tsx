@@ -1,6 +1,5 @@
 import { notFound } from "next/navigation";
-import { FormPage } from "@/components/form";
-import { FormButtonLink } from "@/components/form/button";
+import { Crumbs, FormPage } from "@/components/form";
 import { getPlatformAdminContext } from "@/lib/auth/platform-access";
 import { getClerkBrandKeys } from "@/lib/auth/clerk-runtime";
 import { isWebPushConfigured } from "@/lib/notifications/push";
@@ -110,18 +109,9 @@ export default async function Notifications({
   ];
   return (
     <FormPage width="page" className="space-y-5">
+      <Crumbs items={[{ label: "Platform", href: "/platform?edition=" + app }, { label: "Email & notifications" }]} />
       <header className="fm-page-head">
-        <div>
-          <a className="fm-meta" href="/admin/platform">
-            ← Platform overview
-          </a>
-          <h1 className="fm-title fm-title--compact">
-            Email &amp; notifications
-          </h1>
-        </div>
-        <FormButtonLink href={"/admin/platform/access/settings?app=" + app}>
-          Manage access alerts
-        </FormButtonLink>
+        <h1 className="fm-title fm-title--compact">Email &amp; notifications</h1>
       </header>
       <nav
         aria-label="Application"

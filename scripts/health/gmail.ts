@@ -55,7 +55,7 @@ export async function sendGmail(
       "",
       ...(summary?.lines ?? ["System Health " + kind, ...details]),
       "",
-      "https://estio.co/admin/platform/health",
+      "https://estio.co/platform/health",
     ].join("\r\n"),
   ).toString("base64url");
   const sent = await request(base + "/messages/send", {
