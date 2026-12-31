@@ -630,7 +630,7 @@ You must respond with valid JSON:
         const results: any[] = [];
         let property: any = null;
         // Resolve once using the current thread. Never splice in a second model-selected listing.
-        const calls = calendarReviewOnly && (isViewingSkill || allowedToolNames.includes(resolver))
+        const calls: { name: string; arguments?: unknown; synthetic?: boolean }[] = calendarReviewOnly && (isViewingSkill || allowedToolNames.includes(resolver))
             ? [{ name: resolver, arguments: {
                 contactId: context.contactId, conversationId: context.conversationId, message: inbound
             } }, ...planned.filter((c: any) => c.name !== resolver)]

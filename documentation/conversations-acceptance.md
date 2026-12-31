@@ -43,6 +43,15 @@ These checks use synthetic data. The release guard determines the serving revisi
 - Phase 5 requires an active assigned calendar owner and verifies the listing, time zone and interval. The review evidence expires after 60 seconds. A staff check replaces an unsupported confirmation. No calendar tool books or sends an invitation.
 - Phase 6 removes implicit edit capture in both legacy send paths. Only explicit preferences or team proposals can change future guidance. PostgreSQL verification recovered the original draft prompt after restore. A second contact did not receive another person's preference.
 
+## Final review
+
+The integrated run at `2a9fe15a4b` passed 516 focused tests. The final change declares the type of the calendar tool call list. It changes no runtime behaviour. TypeScript checked all 107 changed TypeScript files with zero diagnostics. The 32 calendar, tool permission and coordinator tests passed again. These results cover the changed files and selected suites. The broader isolation suite separately reported existing failures in sign-up and notification fixtures.
+
+| App | Independent review decision | Original feedback |
+|---|---|---|
+| Estio | `direct-rule-4e2f764b-04aa-4102-bf73-d11ed1bc6ff0` v2 | `direct-original-4e2f764b-04aa-4102-bf73-d11ed1bc6ff0` v1 |
+| Substo | `direct-rule-c2e73c3c-7237-483c-b1c3-fdb5a93640f4` v2 | `direct-original-c2e73c3c-7237-483c-b1c3-fdb5a93640f4` v1 |
+
 ## Outstanding acceptance
 
 An isolated signed-in admin and member, a working model in each edition and a supported installed Mac were unavailable during this integration. The live customer data route has no approval or implementation. No production settings, contacts, messages, subscriptions or calendar entries were changed during these checks. Do not mark model generation, installation, or delivery as verified from these fixtures.
