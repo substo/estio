@@ -6,7 +6,7 @@ import { build } from "esbuild";
 import { chromium, type Browser, type Page } from "playwright";
 import postcss from "postcss";
 import tailwindcss from "tailwindcss";
-import { chooseReplySkill, replySkills, type ReplyRules } from "@/lib/conversations/reply-rules";
+import { chooseReplySkill, replyStarter, replySkills, type ReplyRules } from "@/lib/conversations/reply-rules";
 import tailwindConfig from "../../../../tailwind.config";
 
 const directory = resolve("app/(main)/settings/conversations");
@@ -18,6 +18,10 @@ type SaveOutcome = { success: true; version: number } | { success: false; error:
 type FixtureWindow = Window & {
     saveCalls: SaveCall[];
     finishSave: (result: SaveOutcome) => void;
+    practiceCalls?: number;
+    setupCalls?: number;
+    refresh: () => void;
+    account: string;
     restoreCalls: Array<{ locationId: string; version: number; historyId: string }>;
     finishCheck: (id: string, skillId: string | null) => void;
 };
@@ -28,11 +32,21 @@ import { ReplySettings } from "./reply-settings";
 
 const realm = new URLSearchParams(location.search).get("realm");
 const locationId = realm + "-workspace";
+const verify = {state: "verify", label: "Personal login", reason: "Your personal login needs a check."};
+const root = createRoot(document.getElementById("root"));
+const offline = {state: "unavailable", label: "Unavailable", reason: "Connect a text model in AI settings."};
+const ready = {state: "ready", label: "Fixture model", reason: "Connected"};
+window.refresh = () => {
 const saved = JSON.parse(sessionStorage.getItem(locationId) ?? "null");
-createRoot(document.getElementById("root")).render(<main className="form-scope mx-auto max-w-3xl p-4">
-    <ReplySettings realm={realm} locationId={locationId}
+root.render(<main className="form-scope mx-auto max-w-3xl p-4">
+    <ReplySettings realm={realm} locationId={locationId} accountId={window.account ?? "admin"}
+        setupProfile={location.search.includes("profile") ? {name:location.search.includes("long") ? "Q".repeat(150) : "Fixture", summary:"We make videos.", audience:"Local brands", tone:"Friendly", style:"Keep it simple.", version:4} : undefined}
+        readiness={location.search.includes("offline") ? offline : location.search.includes("unknown") ? undefined : location.search.includes("verify") ? verify : ready}
+        inboxReadiness={offline}
         blockedSkills={location.search.includes("blocked") ? ["viewing_management"] : []} initial={saved?.rules ?? ${JSON.stringify(initial)}} version={saved?.version ?? 5} />
 </main>);
+};
+window.refresh();
 `;
 
 const actionFixture = `
@@ -41,7 +55,10 @@ export async function suggestReplyStyle(locationId) {
     if (location.search.includes("failure")) throw new Error("Offline");
     return { success: true, model: "fixture", style: "Keep one next step.", sample: "Can we meet?", example: "What day works for you?", usedProfile: true };
 }
-export async function testReplySample() { return { success: true, model: "fixture", text: "Which time zone?" }; }
+export async function testReplySample() {
+    window.practiceCalls = (window.practiceCalls ?? 0) + 1;
+    return { success: true, model: "fixture", provider: "Fixture provider", fundingScope: "workspace", text: "Which time zone?" };
+}
 window.saveCalls = [];
 window.restoreCalls = [];
 const savedRules = { ...${JSON.stringify(initial)}, style: "Use the saved style.", followUpDays: 7 };
@@ -112,7 +129,11 @@ before(async () => {
         bundle: true, write: false, platform: "browser", format: "esm", jsx: "automatic",
         define: { "process.env.NODE_ENV": JSON.stringify("production") },
         plugins: [{ name: "isolate-reply-settings", setup(build) {
+            build.onResolve({ filter: /^\.\/device-actions$/ }, () => ({ path: "device", namespace: "fixture" }));
+            build.onLoad({ filter: /^device$/, namespace: "fixture" }, () => ({ contents: "export async function getReplyDeviceOffer(){return null} export async function startReplyDeviceRequest(){throw Error('unexpected')} export async function readReplyDeviceRequest(){throw Error('unexpected')}" }));
             build.onResolve({ filter: /^\.\/actions$/ }, () => ({ path: "actions", namespace: "fixture" }));
+            build.onResolve({ filter: /^next\/navigation$/ }, () => ({ path: "navigation", namespace: "fixture" }));
+            build.onLoad({ filter: /^navigation$/, namespace: "fixture" }, () => ({ contents: "const router = {refresh: () => window.refresh()}; export function useRouter(){return router}" }));
             build.onResolve({ filter: /^next\/(image|link)$/ }, ({ path }) => ({ path, namespace: "fixture" }));
             build.onLoad({ filter: /^actions$/, namespace: "fixture" }, () => ({ contents: actionFixture }));
             build.onLoad({ filter: /^next\//, namespace: "fixture" }, () => ({ contents: "export default () => null;" }));
@@ -137,6 +158,9 @@ async function open(t: TestContext, realm: "estio" | "substo", width: number, fl
     await context.route("**/*", route => {
         const url = new URL(route.request().url());
         if (url.origin === origin) {
+            if (["/settings/ai", "/studio/onboarding", "/admin/onboarding"].includes(url.pathname)) {
+                return route.fulfill({ contentType: "text/html", body: "<title>Fixture settings</title>" });
+            }
             if (url.pathname === "/") return route.fulfill({ contentType: "text/html", body:
                 '<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">' +
                 '<link rel="stylesheet" href="/fixture.css"><div id="root"></div><script type="module" src="/fixture.js"></script>' });
@@ -166,7 +190,7 @@ const settle = (page: Page, result: SaveOutcome) => page.evaluate(result => (win
 for (const [realm, width] of [["substo", 320], ["estio", 1280]] as const) {
     test(`${realm} presents one skill editor and an offline, keyboard-accessible preview at ${width}px`, async t => {
         const page = await open(t, realm, width);
-        const skills = replySkills(realm);
+        const skills = replySkills(realm).filter(skill => skill.id !== "product_help");
         const picker = page.getByLabel("Reply skill");
         const instructions = page.getByRole("textbox", { name: /Extra instructions for/ });
         await picker.waitFor();
@@ -181,7 +205,7 @@ for (const [realm, width] of [["substo", 320], ["estio", 1280]] as const) {
 
         const style = page.getByRole("textbox", { name: "Writing style" });
         await style.fill("Use plain language. " + "W".repeat(330));
-        const preview = page.getByText("Preview reply rules", { exact: true });
+        const preview = page.getByText("Try an enquiry", { exact: true });
         await preview.focus();
         await page.keyboard.press("Enter");
         await page.keyboard.press("Tab");
@@ -192,15 +216,17 @@ for (const [realm, width] of [["substo", 320], ["estio", 1280]] as const) {
         const expected = chooseReplySkill(realm, initial, sampleText);
         assert.ok(expected, `Default ${realm} sample should demonstrate a skill`);
         await previewContents.getByText(expected.procedure, { exact: true }).waitFor();
-        await previewContents.getByText(expected.example, { exact: true }).waitFor();
+        const example = replyStarter(realm, initial, sampleText).reply;
+        assert.ok(example);
+        await previewContents.getByText(example, { exact: true }).waitFor();
         await picker.selectOption(expected.id);
         await instructions.fill("Ask for one date only.");
         await previewContents.getByText("Ask for one date only.", { exact: true }).waitFor();
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
 
         await sample.fill(`Please stop contacting me. ${sampleText}`);
-        await previewContents.getByText("No reply skill applies to this message.", { exact: true }).waitFor();
-        assert.equal(await previewContents.getByText(expected.example, { exact: true }).count(), 0);
+        await previewContents.getByText("Stop request. Review contact preferences before replying.", { exact: true }).waitFor();
+        assert.equal(await previewContents.getByText(example, { exact: true }).count(), 0);
         await previewContents.getByText(/^Use plain language\./).waitFor();
         await sample.fill(sampleText);
 
@@ -216,7 +242,7 @@ for (const [realm, width] of [["substo", 320], ["estio", 1280]] as const) {
         await page.getByText("Enter a sample message to see which skill applies.", { exact: true }).waitFor();
         await page.getByRole("checkbox", { name: "Use reply rules for drafts" }).uncheck();
         await page.getByText("Reply rules are off.", { exact: true }).waitFor();
-        assert.equal(await page.getByRole("link", { name: "AI order in Settings" }).getAttribute("href"), "/settings/ai?from=crm");
+        assert.equal(await page.getByRole("link", { name: /AI settings/ }).getAttribute("href"), "/settings/ai?from=crm");
         assert.deepEqual(await calls(page), []);
     });
 }
@@ -225,7 +251,7 @@ test("save blocks duplicate submissions and preserves edits when a saved respons
     const page = await open(t, "substo", 390);
     const style = page.getByRole("textbox", { name: "Writing style" });
     const days = page.getByRole("spinbutton", { name: "Follow-up reminder (days)" });
-    const save = page.getByRole("button", { name: "Save reply settings" });
+    const save = page.getByRole("button", { name: "Save for team" });
     await style.fill("Use clear dates.");
     await days.fill("31");
     await save.press("Enter");
@@ -243,16 +269,12 @@ test("save blocks duplicate submissions and preserves edits when a saved respons
     assert.equal((await calls(page)).at(-1)?.version, 6);
     assert.equal((await calls(page)).at(-1)?.rules.followUpDays, 0);
     await settle(page, "lost");
-    await page.getByRole("alert").filter({ hasText: "Could not confirm the save. Your edits are still here." }).waitFor();
+    await page.getByRole("status").filter({ hasText: "Checked the saved version." }).waitFor();
     assert.equal(await saved.count(), 0);
     assert.equal(await style.inputValue(), "Use clear dates.");
     assert.equal(await days.inputValue(), "0");
-    assert.equal(await save.evaluate(element => element === document.activeElement), true);
-
-    await save.press("Enter");
-    await settle(page, { success: true, version: 8 });
-    await page.getByRole("alert").filter({ hasText: "Settings changed. Reload to review the latest version." }).waitFor();
-    assert.equal(await style.inputValue(), "Use clear dates.");
+    assert.equal((await calls(page)).length, 2);
+    assert.equal(await save.count(), 0);
 
     await page.reload();
     await page.getByText("Customize style, skills and follow-ups").click();
@@ -262,16 +284,16 @@ test("save blocks duplicate submissions and preserves edits when a saved respons
 
 test("an Estio policy blocks the skill in the offline preview without rewriting team settings", async t => {
     const page = await open(t, "estio", 390, "blocked");
-    await page.getByText("Preview reply rules", { exact: true }).click();
+    await page.getByText("Try an enquiry", { exact: true }).click();
     await page.getByText("An advanced policy disables this skill.", { exact: true }).waitFor();
-    assert.equal(await page.getByText("Example reply", { exact: true }).count(), 0);
+    assert.equal(await page.getByText("Example only", { exact: true }).count(), 0);
     assert.deepEqual(await calls(page), []);
 });
 
 
 test("conversation preview uses unsaved rules and ignores a response for a previous selection", async t => {
     const page = await open(t, "substo", 390);
-    await page.getByText("Preview reply rules", { exact: true }).click();
+    await page.getByText("Try an enquiry", { exact: true }).click();
     await page.getByRole("button", { name: "Use a recent conversation" }).click();
     const picker = page.getByLabel("Recent conversation");
     await picker.locator('option[value="first"]').waitFor({ state: "attached" });
@@ -287,11 +309,11 @@ test("conversation preview uses unsaved rules and ignores a response for a previ
         (window as unknown as FixtureWindow).finishCheck(id, skillId);
     }, { id, skillId });
     await finish("second", skill.id);
-    await page.getByRole("definition").filter({ hasText: "Only offer one time." }).waitFor();
+    await page.getByRole("definition").filter({ hasText: /^Only offer one time\.$/ }).waitFor();
     await finish("first", null);
-    await page.getByRole("definition").filter({ hasText: "Only offer one time." }).waitFor();
+    await page.getByRole("definition").filter({ hasText: /^Only offer one time\.$/ }).waitFor();
     await page.getByRole("checkbox", { name: "Use this skill" }).uncheck();
-    await page.getByText("No reply skill applies to this message.").waitFor();
+    await page.getByText("This skill is off.").waitFor();
     assert.equal(await page.getByRole("textbox", { name: "Sample customer message" }).count(), 0);
     assert.deepEqual(await calls(page), []);
 });
@@ -345,7 +367,7 @@ test("history previews without replacing edits, restores after confirmation and 
 
 test("empty conversations and history stay usable on mobile", async t => {
     const page = await open(t, "substo", 320, "empty");
-    await page.getByText("Preview reply rules", { exact: true }).click();
+    await page.getByText("Try an enquiry", { exact: true }).click();
     await page.getByRole("button", { name: "Use a recent conversation" }).click();
     await page.getByText("No recent conversations have incoming text.").waitFor();
     await page.getByRole("button", { name: "Use a sample message" }).click();
@@ -373,7 +395,7 @@ test("review protects unsaved style, then applies the explicit team rule", async
 
 test("the optional AI rehearsal only runs on a sample and expires after an edit", async t => {
     const page = await open(t, "estio", 390);
-    await page.getByText("Preview reply rules", { exact: true }).click();
+    await page.getByText("Try an enquiry", { exact: true }).click();
     const run = page.getByRole("button", { name: "Test with AI" });
     await run.waitFor();
     assert.equal(await page.getByText("Which time zone?").count(), 0);
@@ -391,12 +413,14 @@ for (const realm of ["estio", "substo"] as const) {
         const page = await open(t, realm, 390);
         const picker = page.getByLabel("Reply skill");
         const sample = page.getByRole("textbox", { name: "Sample customer message" });
-        await page.getByText("Preview reply rules", { exact: true }).click();
-        const skills = replySkills(realm);
+        await page.getByText("Try an enquiry", { exact: true }).click();
+        const skills = replySkills(realm).filter(skill => skill.id !== "product_help");
         for (const skill of skills) {
             await picker.selectOption(skill.id);
             assert.equal(chooseReplySkill(realm, initial, await sample.inputValue())?.id, skill.id);
-            assert.ok(await page.getByText(skill.example, { exact: true }).isVisible());
+            const example = replyStarter(realm, initial, skill.sample).reply;
+            assert.ok(example);
+            assert.ok(await page.getByText(example, { exact: true }).isVisible());
         }
         await sample.fill(skills[0].sample);
         await page.getByText(/This message matches a different skill/).waitFor();
@@ -421,6 +445,7 @@ for (const realm of ["estio", "substo"] as const) {
 for (const realm of ["estio", "substo"] as const) {
     test(realm + " offers one-click setup, a reviewed sample and explicit save without manual fields", async t => {
         const page = await open(t, realm, realm === "estio" ? 880 : 375, "simple");
+        await page.getByText("Optional AI writing style").press("Enter");
         const setup = page.getByRole("button", { name: "Set up with AI" });
         await setup.waitFor();
         assert.equal(await page.locator("select:visible, textarea:visible, input:visible").count(), 0);
@@ -430,15 +455,14 @@ for (const realm of ["estio", "substo"] as const) {
         await page.getByText("What day works for you?").waitFor();
         assert.equal(await page.evaluate(() => (window as any).setupCalls), 1);
         assert.equal(await calls(page).then(rows => rows.length), 0);
-        await page.getByRole("button", { name: "Save reply settings" }).click();
+        await page.getByRole("button", { name: "Save for team" }).click();
         assert.deepEqual((await calls(page))[0].rules, { ...initial, style: "Keep one next step." });
         await settle(page, { success: true, version: 6 });
         await page.getByText("Reply settings saved.").waitFor();
         await page.reload();
         await page.getByRole("paragraph").filter({hasText: "Keep one next step."}).waitFor();
         await page.getByRole("button", { name: "Brief" }).click();
-        await page.getByText(/Saving replaces/).click();
-        await page.getByRole("paragraph").filter({hasText: "Keep one next step."}).waitFor();
+        await page.getByText("Before · Keep one next step.").waitFor();
         await page.getByRole("button", { name: "Undo style change" }).click();
         await page.getByText("Current style").waitFor();
         assert.deepEqual(await calls(page), []);
@@ -448,10 +472,200 @@ for (const realm of ["estio", "substo"] as const) {
 test("setup failure keeps changes and gives a no-model option", async t => {
     const page = await open(t, "substo", 320, "simple&failure");
     await page.getByRole("button", { name: "Professional" }).click();
+    await page.getByText("Optional AI writing style").click();
     await page.getByRole("button", { name: "Set up with AI" }).click();
     await page.getByRole("alert").waitFor();
     assert.equal(await page.getByRole("button", { name: "Professional" }).getAttribute("aria-pressed"), "true");
     assert.deepEqual(await calls(page), []);
-    await page.getByRole("button", { name: "Save reply settings" }).click();
+    await page.getByRole("button", { name: "Save for team" }).click();
     assert.match((await calls(page))[0].rules.style, /professional tone/);
+});
+
+for (const [realm, width] of [["estio", 663], ["substo", 390]] as const) {
+    test(realm + " keeps setup edits through AI settings and profile visits", async t => {
+        const page = await open(t, realm, width, "offline");
+        const audience = page.getByRole("button", { name: realm === "estio" ? "Property clients" : "Creator partnerships" });
+        await audience.press("Enter");
+        const picker = page.getByLabel("Reply skill");
+        const skill = replySkills(realm)[1];
+        await picker.selectOption(skill.id);
+        const instructions = page.getByRole("textbox", { name: /Extra instructions for/ });
+        await instructions.fill("Preserve my edit.");
+        const days = page.getByRole("spinbutton");
+        await days.fill("9");
+        for (const href of ["/settings/ai", realm === "estio" ? "/admin/onboarding" : "/studio/onboarding"]) {
+            const link = page.locator('a[href^="' + href + '"]').first();
+            if (await link.getAttribute("target") === "_blank") {
+                const [other] = await Promise.all([page.waitForEvent("popup"), link.press("Enter")]);
+                await other.waitForLoadState();
+                await other.close();
+                await page.bringToFront();
+            } else {
+                await link.press("Enter");
+                await page.waitForURL(origin + href + "**");
+                await page.goBack();
+                await page.getByText("Customize style, skills and follow-ups").click();
+            }
+            assert.equal(await audience.getAttribute("aria-pressed"), "true");
+            assert.equal(await picker.inputValue(), skill.id);
+            assert.equal(await instructions.inputValue(), "Preserve my edit.");
+            assert.equal(await days.inputValue(), "9");
+        }
+        assert.deepEqual(await calls(page), []);
+    });
+
+    test(realm + " offers offline setup without typing or a model", async t => {
+        const page = await open(t, realm, width, "simple&offline&profile");
+        assert.equal(await page.getByRole("button", { name: "Set up with AI" }).count(), 0);
+        assert.equal(await page.getByText(/Local brands/).count(), 1);
+        await page.getByRole("button", { name: realm === "estio" ? "Agencies using our software" : "Creator partnerships" }).press("Enter");
+        await page.getByRole("button", { name: "Use these" }).press("Enter");
+        assert.deepEqual(await calls(page), []);
+        await page.getByText("Try an enquiry", { exact: true }).press("Enter");
+        await page.getByText("Example only", { exact: true }).waitFor();
+        const skill = replySkills(realm).find(s => s.id === (realm === "estio" ? "product_help" : "partnership"));
+        assert.ok(skill);
+        assert.equal(await page.getByLabel("Sample customer message").inputValue(), skill.sample);
+        await page.getByText("Selected skill · " + skill.title).waitFor();
+        await page.getByRole("button", { name: "Save for team" }).press("Enter");
+        assert.deepEqual((await calls(page))[0].rules.setup, { role: realm === "estio" ? "product" : "creator", profileVersion: 4 });
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+    });
+
+    test(realm + " rehearses general questions and avoids unrelated fixed replies", async t => {
+        const page = await open(t, realm, width, "offline");
+        await page.getByText("Try an enquiry", { exact: true }).click();
+        const sample = page.getByLabel("Sample customer message");
+        const skill = replySkills(realm)[0];
+        await sample.fill(skill.sample.replace("Friday", "Monday"));
+        assert.equal(await page.getByText(skill.example, { exact: true }).count(), 0);
+        const result = await page.getByText("Example only", { exact: true }).locator("..").innerText();
+        assert.doesNotMatch(result, /Friday/);
+        assert.match(result, /Monday/);
+        assert.match(result, /Preferred time/);
+        await sample.fill("Do you speak Greek?");
+        assert.equal(await page.getByText("Example only", { exact: true }).count(), 1);
+        assert.equal(await page.getByText("Next step", { exact: true }).count(), 1);
+    });
+}
+
+test("returning to a newer version protects both edits and an account change resets the editor", async t => {
+    const page = await open(t, "substo", 390);
+    const style = page.getByLabel("Writing style");
+    await style.fill("My unsaved style");
+    await page.evaluate(rules => {
+        sessionStorage.setItem("substo-workspace", JSON.stringify({ rules, version: 6 }));
+        window.dispatchEvent(new Event("focus"));
+    }, { ...initial, style: "Another admin's change" });
+    await page.getByRole("alert").filter({ hasText: "Someone changed" }).waitFor();
+    await page.getByText("Compare with the latest version").press("Enter");
+    await page.getByText("Before · Another admin's change").waitFor();
+    assert.equal(await style.inputValue(), "My unsaved style");
+    assert.equal(await page.getByRole("button", { name: "Save for team" }).isDisabled(), true);
+    assert.deepEqual(await calls(page), []);
+    await page.evaluate(() => {
+        const fixture = window as unknown as FixtureWindow;
+        fixture.account = "second";
+        fixture.refresh();
+    });
+    await style.waitFor({ state: "hidden" });
+    await page.getByText("Customize style, skills and follow-ups").click();
+    assert.equal(await style.inputValue(), "Another admin's change");
+});
+
+test("setup keeps disabled skills, existing instructions, tone and reminder, even when using suggestions", async t => {
+    const page = await open(t, "estio", 390, "simple&offline&profile");
+    const legacy = { ...initial, style: "Keep my voice.", disabledSkills: ["viewing_management"],
+        instructions: { property_search: "Be specific." }, followUpDays: 11 };
+    await page.evaluate(rules => sessionStorage.setItem("estio-workspace", JSON.stringify({ rules, version: 9 })), legacy);
+    await page.reload();
+    await page.getByRole("button", { name: "Property clients" }).press("Enter");
+    assert.equal(await page.getByRole("heading", { name: "Arrange a viewing" }).count(), 0);
+    await page.getByRole("button", { name: "Adjust" }).press("Enter");
+    await page.waitForFunction(() => document.activeElement?.tagName === "TEXTAREA");
+    await page.getByRole("button", { name: "Use these" }).press("Enter");
+    await page.getByRole("button", { name: "Save for team" }).press("Enter");
+    assert.deepEqual(await calls(page), [{ locationId: "estio-workspace", version: 9,
+        rules: { ...legacy, setup: { role: "agency", profileVersion: 4 } } }]);
+    await settle(page, { success: true, version: 10 });
+    await page.getByText("Reply settings saved.").waitFor();
+    await page.reload();
+    await page.getByRole("heading", { name: "Property clients" }).waitFor();
+    assert.equal(await page.getByText("Who are you replying to?").count(), 0);
+});
+
+test("unknown AI route still offers free practice, with no silent model call", async t => {
+    const page = await open(t, "substo", 1280, "simple&unknown");
+    await page.getByText("Needs verification", { exact: true }).waitFor();
+    await page.getByText("Try an enquiry", { exact: true }).press("Enter");
+    await page.getByText("Example only", { exact: true }).waitFor();
+    assert.equal(await page.getByRole("button", { name: "Test with AI" }).count(), 0);
+    assert.equal(await page.getByRole("button", { name: "Set up with AI" }).count(), 0);
+    assert.deepEqual(await calls(page), []);
+});
+
+test("an unverified connection needs an explicit attempt and practice never calls AI for a stop", async t => {
+    const page = await open(t, "estio", 390, "simple&verify");
+    await page.getByText("Needs verification", { exact: true }).waitFor();
+    await page.getByText("Inbox drafts · Unavailable").waitFor();
+    await page.getByText("Optional AI writing style").press("Enter");
+    await page.getByText(/^This will try your unverified connection/).waitFor();
+    assert.equal(await page.evaluate(() => (window as unknown as FixtureWindow).setupCalls), undefined);
+    await page.getByRole("button", { name: "Try AI setup" }).press("Enter");
+    await page.getByText("What day works for you?").waitFor();
+    await page.getByText("Try an enquiry", { exact: true }).press("Enter");
+    const sample = page.getByLabel("Sample customer message");
+    await sample.fill("Do you speak Greek?");
+    const ai = page.getByRole("button", { name: "Test with AI" });
+    assert.equal(await page.evaluate(() => (window as unknown as FixtureWindow).practiceCalls), undefined);
+    await ai.press("Enter");
+    await page.getByText("AI draft · Fixture provider · fixture · workspace").waitFor();
+    await sample.fill("Stop contacting me.");
+    assert.equal(await ai.count(), 0);
+    assert.equal(await page.getByText("Which time zone?").count(), 0);
+    assert.equal(await page.evaluate(() => (window as unknown as FixtureWindow).practiceCalls), 1);
+    assert.deepEqual(await calls(page), []);
+});
+
+for (const realm of ["estio", "substo"] as const) {
+    test(realm + " has a keyboard-only general setup without any profile or saved role", async t => {
+        const page = await open(t, realm, realm === "estio" ? 390 : 663, "simple&offline");
+        assert.equal(await page.locator('[aria-pressed="true"]').count(), 0);
+        await page.getByRole("button", { name: "Other", exact: true }).press("Enter");
+        await page.getByRole("button", { name: "Use these" }).press("Enter");
+        const change = page.getByRole("button", { name: "Change", exact: true });
+        await page.waitForFunction(() => document.activeElement?.textContent === "Change");
+        await change.press("Enter");
+        await page.waitForFunction(() => document.activeElement?.textContent === "Other");
+        await page.getByRole("button", { name: "Use these" }).press("Enter");
+        await page.getByText("Try an enquiry", { exact: true }).press("Enter");
+        await page.getByText("General enquiry · No specific skill matched.").waitFor();
+        assert.equal(await page.getByLabel("Sample customer message").inputValue(), "Do you have information in Greek?");
+        await page.getByRole("button", { name: "Save for team" }).press("Enter");
+        assert.deepEqual((await calls(page))[0].rules.setup, { role: "other", profileVersion: 0 });
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    });
+}
+
+test("conflicting save never overwrites newer team guidance, even with a long profile at 320px", async t => {
+    const page = await open(t, "estio", 320, "long&profile&offline");
+    const style = page.getByLabel("Writing style");
+    await style.fill("My changes");
+    const save = page.getByRole("button", { name: "Save for team" });
+    await save.press("Enter");
+    await page.evaluate(rules => sessionStorage.setItem("estio-workspace", JSON.stringify({ rules, version: 6 })),
+        { ...initial, style: "Another admin's version", followUpDays: 20 });
+    await settle(page, { success: true, version: 7 });
+    await page.getByRole("alert").filter({ hasText: "Someone changed" }).waitFor();
+    await page.getByText("Compare with the latest version").press("Enter");
+    await page.getByText("Before · Another admin's version").waitFor();
+    assert.equal(await style.inputValue(), "My changes");
+    assert.equal(await save.isDisabled(), true);
+    assert.equal(await page.getByText("Reply settings saved.").count(), 0);
+    assert.equal((await calls(page)).length, 1);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+    await page.reload();
+    await page.getByText("Customize style, skills and follow-ups").click();
+    assert.equal(await style.inputValue(), "Another admin's version");
+    assert.equal(await page.getByRole("spinbutton").inputValue(), "20");
 });

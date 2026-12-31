@@ -28,6 +28,7 @@ test("saved workspace rules reach the next draft without changing operator text 
         t.after(() => { if (previous) require.cache[key] = previous; else delete require.cache[key]; });
     }
     let enabled = true;
+    let teamEnabled = true;
     let policyReads = 0;
     let body = "Book a viewing";
     stub("@/lib/db", { __esModule: true, default: {
@@ -37,7 +38,7 @@ test("saved workspace rules reach the next draft without changing operator text 
             assert.equal(where.direction, "inbound");
             return { body };
         } },
-        aiSkillPolicy: { findUnique: async ({ where }: any) => {
+        aiSkillPolicy: { findMany: async () => [{ skillId: "viewing_management", enabled, version: 3 }], findUnique: async ({ where }: any) => {
             assert.equal(where.locationId_skillId.locationId, "team");
             policyReads++;
             return { enabled, stylePolicy: { customInstructions: "Existing preference" } };
@@ -46,7 +47,7 @@ test("saved workspace rules reach the next draft without changing operator text 
     stub("@/lib/settings/service", { settingsService: { getDocument: async ({scopeId, domain}: any) => {
         assert.equal(scopeId, "team");
         assert.equal(domain, "location.replies");
-        return { version: 2, payload: { ...defaults, style: "Short sentences", instructions: { viewing_management: "Use local times" } } };
+        return { version: 2, payload: { ...defaults, enabled: teamEnabled, style: "Short sentences", instructions: { viewing_management: "Use local times" } } };
     } } });
     const { resolveReplyGuidance } = require("./reply-guidance");
     const args = { realm: "estio", conversationId: "thread", locationId: "team", instruction: "Reply" };
@@ -65,6 +66,18 @@ test("saved workspace rules reach the next draft without changing operator text 
     assert.ok((await planned("Cancel the viewing")).hold);
     assert.ok((await planned("Please stop messaging me")).hold);
     assert.equal(policyReads, 2);
+    const { currentSuggestionPolicy } = require("./reply-guidance");
+    const allowed = await currentSuggestionPolicy("team", "estio");
+    assert.equal(allowed(null), false);
+    assert.equal(allowed({ replyRulesVersion: 1 }), false);
+    assert.equal(allowed({ replyRulesVersion: 2, skillId: "viewing_management" }), false);
+    assert.equal(allowed({ replyRulesVersion: 2, skillId: null }), true);
+    body = "I am not interested in a quote, but can you help me get back into my account?";
+    for (teamEnabled of [true, false]) {
+        const refined = await resolveReplyGuidance({ ...args, baseDraft: "Existing reply" });
+        assert.equal(refined.direct, true);
+        assert.match(refined.teamGuidance, /declined a quote/);
+    }
 });
 
 test("specialized replies distinguish new enquiries, changes and delivery", () => {

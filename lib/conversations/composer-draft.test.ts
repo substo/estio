@@ -17,10 +17,15 @@ test("composer authorization precedes provider work and Substo only drafts for r
     let linked = false;
     let revoke = false;
     let pending = false;
-    stub("@/lib/settings/service", { settingsService: { getDocument: async () => ({ version: 1,
-        payload: { enabled: true, style: "Team guidance here", instructions: {}, disabledSkills: [], followUpDays: 0 },
+    let product = false;
+    let stale = false;
+    let version = 1;
+    stub("@/lib/settings/service", { settingsService: { getDocument: async () => ({ version,
+        payload: { setup: product ? { role: "product", profileVersion: 1 } : undefined, enabled: true, style: "Team guidance here", instructions: {}, disabledSkills: [], followUpDays: 0 },
     }) } });
     const db = {
+        message: { findFirst: async () => ({ body: "Can I order bread?" }) },
+        aiSkillPolicy: { findUnique: async () => null },
         agentFeedback: { findFirst: async ({ where }: any) => {
             assert.deepEqual(where, { locationId:"team", contactId:"local", sourceFeature:"reply_preference", outcome:"preference" });
             return { feedbackReason: "Prefer short greetings" };
@@ -29,7 +34,7 @@ test("composer authorization precedes provider work and Substo only drafts for r
         $transaction: async (operations: Function[]) => operations.map(run => run()),
         agentExecution: { create: ({ data }: any) => () => {
             assert.equal(data.draftReply, "Bonjour");
-            assert.match(data.thoughtSummary, /Revise this draft · Reply settings v1/);
+            assert.match(data.thoughtSummary, product ? /Software questions · Reply settings v1/ : /Revise this draft · Reply settings v1/);
             assert.match(data.thoughtSummary, /Team style · Contact preference/);
             assert.doesNotMatch(data.thoughtSummary, /Bonjour|short greetings|Team guidance here|Hello/);
             assert.equal(data.model, "actual");
@@ -106,6 +111,8 @@ test("composer authorization precedes provider work and Substo only drafts for r
         callPreferredPersonalChatGptWithMetadata: async (system: string, content: string, options: any) => {
             calls.push("subscription");
             assert.equal(options.executionContext.userId, "member");
+            if (product) assert.match(system, /support software users/);
+            if (stale) version++;
             assert.match(system, /human review/);
             assert.match(system, /Team guidance here/);
             assert.match(system, /Prefer short greetings/);
@@ -177,5 +184,16 @@ test("composer authorization precedes provider work and Substo only drafts for r
     assert.match(successful, /"type":"chunk","text":"Estio"/);
     assert.match(successful, /"requiresHumanApproval":true/);
     assert.doesNotMatch(successful, /private partial/);
-    assert.deepEqual(calls, ["refresh", "imports", "sync", "coordinator"]);
+    assert.deepEqual(calls.splice(0), ["refresh", "imports", "sync", "coordinator"]);
+    product = true;
+    for (const app of ["estio", "substo"]) {
+        location.authRealm = app;
+        const productReply = await (await request()).text();
+        assert.match(productReply, /"selectedSkillId":"product_help"/);
+        assert.deepEqual(calls.splice(0), ["subscription", "usage", "history"]);
+    }
+    stale = true;
+    const changed = await (await request()).text();
+    assert.doesNotMatch(changed, /Bonjour|"type":"complete"/);
+    assert.deepEqual(calls, ["subscription", "usage"]);
 });

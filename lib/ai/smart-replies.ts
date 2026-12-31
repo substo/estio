@@ -1,3 +1,4 @@
+import { readReplyRules } from "@/lib/conversations/reply-guidance";
 import { outreachHoldReason } from "@/lib/conversations/outreach-guard";
 import { getLocationConfig } from "@/lib/location-config/service";
 import { securelyRecordAiUsage } from "./usage-metering";
@@ -31,7 +32,9 @@ export async function generateSmartReplies(conversationId: string) {
         }
 
         const held = async () => {
-            if (!await outreachHoldReason({
+            const { payload } = await readReplyRules(conversation.locationId);
+            const agency = !payload.setup || payload.setup.role === "agency";
+            if (agency && payload.enabled && !payload.disabledSkills.length && !await outreachHoldReason({
                 locationId: conversation.locationId, contactId: conversation.contactId,
                 conversationId, automated: true,
             })) return false;

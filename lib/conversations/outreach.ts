@@ -20,7 +20,7 @@ const channels: Record<OutreachChannel, RegExp> = {
 };
 
 const declineQuote = /\b(?:not interested in|no longer interested in|don'?t want|do not want|don'?t need|do not need|no) (?:a |the |your |another )?(?:price )?(?:quot(?:e|ation)s?|estimates?)\b/;
-const stopVerb = /\b(?:stop|never|do not|don'?t|no more|no further|quit|cease|i (?:do not|don'?t) want to receive) (?:ever )?(?:send(?:ing)? (?:me )?)?(?:any (?:more )?|the |all |your )?(?:marketing |promotional )?/g;
+const stopVerb = /\b(?:(?:i )?(?:do not|don'?t|no longer) want (?:to receive )?|(?:stop|never|do not|don'?t|no more|no further|quit|cease) (?:ever )?(?:receiving |send(?:ing)? (?:me )?)?)(?:any (?:more )?|the |all |your )?(?:marketing |promotional )?/g;
 const remove = /\b(?:remove me|take me off|opt me out|i (?:want to |would like to )?opt out|unsubscribe me)\b|^(?:please )?(?:unsubscribe|opt out)\b/;
 
 export function outreachDecision(message: string) {
@@ -59,6 +59,7 @@ export function outreachDecision(message: string) {
                 review = true;
             }
         }
+        if (/\b(?:remove|take) (?:my|this) e-?mail(?: address)? (?:off|from)\b/.test(part)) stopped.add("email");
         if (remove.test(part)) restrict(part);
     }
     return { channels: [...stopped], broad, quoteDeclined, review };

@@ -30,6 +30,7 @@ const moduleFile = "app/(main)/admin/conversations/actions.ts";
 const access = { locationId: "brand", internalUserId: "member", role: "MEMBER", contactAccessScope: "ASSIGNED_ONLY" };
 const location = { id: "brand", authRealm: "substo" };
 const ports = {
+    currentSuggestionPolicy: async () => () => true,
     outreachHoldReason: async () => null,
     assertCrmActionAllowed: async () => {},
     getRequestAuthRealm: async () => "substo",
@@ -272,9 +273,11 @@ test("suggestions require a fresh pending thread and never dispatch a message", 
         contactId: "person",
     };
     let claims = 0;
+    let changed = false;
     let sends = 0;
     const api = actions(moduleFile, ["acceptSuggestedResponse", "rejectSuggestedResponse", "isCurrentSuggestion", "suggestionVisibility"], {
         ...ports, getRequestAuthRealm: async () => "estio",
+        currentSuggestionPolicy: async () => () => !changed,
         sendReply: async () => { sends++; },
         invalidateConversationReadCaches() {}, emitConversationRealtimeEvent() {},
         db: { aiSuggestedResponse: {
@@ -304,6 +307,10 @@ test("suggestions require a fresh pending thread and never dispatch a message", 
     assert.equal((await insert()).success, false);
     assert.equal(claims, 0);
     row.conversation.lastMessageAt = new Date(100);
+    changed = true;
+    assert.equal((await insert()).success, false);
+    assert.equal(claims, 0);
+    changed = false;
     assert.equal((await insert()).body, row.body);
     assert.equal((await insert()).success, false);
     assert.equal(sends, 0);
@@ -364,6 +371,9 @@ for (const app of ["substo", "estio"] as const) {
             const settings = actions("app/(main)/settings/conversations/page.tsx", ["Page"], {
                 ...session, requireSettingsContext: async () => ({ app, access: member, locationId: location.id }),
                 notFound: () => { throw new Error("not found"); },
+                resolveActiveLocation: async () => ({ role, user: { id: "local" }, location }),
+                getBusinessProfile: async () => null, businessView: () => ({ voice: { preferredWords: [], avoidedWords: [] } }),
+                replyReadiness: async () => ({ state: "unavailable" }),
                 readReplyRules: async () => ({ payload: {}, version: 1 }),
                 db: app === "estio" ? { aiSkillPolicy: { findMany: async () => [] } } : undefined,
                 SettingsPage: React.Fragment, ReplySettings: () => null, CrmFeatureSettingsPage: () => null, FormButtonLink: "a",
@@ -377,3 +387,12 @@ for (const app of ["substo", "estio"] as const) {
         }
     });
 }
+
+test("an older Estio deal shortcut cannot read property context or bypass a contact restriction", async () => {
+    const api = actions(moduleFile, ["generateMultiContextDraftAction"], {
+        ...ports, getRequestAuthRealm: async () => "estio",
+        getAuthenticatedConversationContext: async () => { throw new Error("unexpected lookup"); },
+        generateMultiContextDraft: async () => { throw new Error("unexpected provider call"); },
+    });
+    await assert.rejects(api.generateMultiContextDraftAction("deal", "LEAD"), /Select a participant/);
+});

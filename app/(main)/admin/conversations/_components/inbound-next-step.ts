@@ -1,4 +1,5 @@
-import { changesBooking, stopsOutreach } from "@/lib/conversations/reply-rules";
+import { changesBooking, stopsOutreach, defaultReplyRules, chooseReplySkill, type ReplyRules } from "@/lib/conversations/reply-rules";
+import { outreachDecision } from "@/lib/conversations/outreach";
 import type { Conversation, Message } from "@/lib/ghl/conversations";
 
 type Thread = Pick<Conversation, "id" | "contactId" | "providerContactId" | "legacyContactId" | "status">;
@@ -43,7 +44,7 @@ function isSent(message: VisibleMessage) {
     return states.length > 0 && states.every(state => /^(sent|delivered|read|completed)$/i.test(state));
 }
 
-export function conversationBrief(thread: Thread, messages: readonly VisibleMessage[], realm: "estio" | "substo") {
+export function conversationBrief(thread: Thread, messages: readonly VisibleMessage[], realm: "estio" | "substo", rules: ReplyRules = defaultReplyRules) {
     const latest = inboundSource(thread, messages);
     if (!latest) return null;
     const request = latest.body.trim();
@@ -52,9 +53,15 @@ export function conversationBrief(thread: Thread, messages: readonly VisibleMess
         missing: "Check what the contact wants to stop.",
         next: "Review any planned contact or booking before taking action.",
     };
-    const proposal = realm !== "estio" ? null
-        : /\b(viewing|viewings|tour|see the property|view the)\b/i.test(request) ? "viewing" as const
-        : /\b(bedrooms?|apartment|villa|property|rent|buy|house|flat)\b/i.test(request) ? "requirements" as const : null;
+    const skill = chooseReplySkill(realm, rules, request);
+    if (outreachDecision(request).quoteDeclined) return {
+        request, proposal: null, earlier: undefined, missing: "Check the separate support request.",
+        next: "Offer help with the issue. Do not send a quote.",
+    };
+    const proposal = realm !== "estio" || !skill ? null
+        : skill.id === "viewing_management" ? "viewing" as const
+        : !rules.disabledSkills.includes("requirements") &&
+            ["property_search", "lead_qualification", "requirements"].includes(skill.id) ? "requirements" as const : null;
     const appointment = proposal === "viewing" || /\b(call|meeting|appointment|book|schedule|available|availability)\b/i.test(request);
     const pricing = /\b(price|cost|quote|pricing|estimate|how much)\b/i.test(request);
     const change = changesBooking(request);
@@ -82,6 +89,10 @@ export function conversationBrief(thread: Thread, messages: readonly VisibleMess
         if (date < time) continue;
         earlier = date === time ? undefined : message;
         time = date;
+    }
+    if (skill?.id === "product_help") return { request, proposal: null, earlier, missing: "Check the requested software feature.", next: "Check with product support." };
+    if (!rules.enabled || (!skill && (rules.setup?.role === "other" || rules.disabledSkills.length))) {
+        return { request, proposal: null, earlier, missing: "Review the request.", next: "Choose the next step manually." };
     }
     return { request, proposal, missing, next, earlier };
 }

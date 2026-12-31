@@ -7,6 +7,7 @@ import {
     AlertDialogTitle, AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { replySkills, type ReplyRealm, type ReplyRules } from "@/lib/conversations/reply-rules";
+import { audienceLabel } from "./reply-setup";
 import { listReplyRuleHistory, previewReplyRuleVersion } from "./actions";
 
 const savedDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "medium" });
@@ -118,6 +119,7 @@ export function ReplyRuleHistory({ realm, locationId, version, saving, restore }
 
 function SavedRules({ realm, rules }: { realm: ReplyRealm; rules: ReplyRules }) {
     return <dl className="grid min-w-0 gap-2 text-sm [overflow-wrap:anywhere]">
+        <div><dt className="fm-h4">Audience</dt><dd>{audienceLabel(realm, rules.setup)}</dd></div>
         <div><dt className="fm-h4">Reply rules for drafts</dt><dd>{rules.enabled ? "On" : "Off"}</dd></div>
         <div><dt className="fm-h4">Writing style</dt><dd className="whitespace-pre-wrap">{rules.style || "Default"}</dd></div>
         <div><dt className="fm-h4">Follow-up reminder</dt><dd>{rules.followUpDays ? `${rules.followUpDays} days` : "Off"}</dd></div>

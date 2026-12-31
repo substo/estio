@@ -1,3 +1,5 @@
+import { readReplyRules } from "@/lib/conversations/reply-guidance";
+import { draftMessageWhere } from "@/lib/conversations/internal-message-visibility";
 import { outreachHoldReason } from "@/lib/conversations/outreach-guard";
 import crypto from "crypto";
 import { Prisma } from "@prisma/client";
@@ -1011,7 +1013,14 @@ async function processClaimedJob(job: Awaited<ReturnType<typeof claimNextPending
       throw new NonRetryableAiAutomationError("Automation recipient changed.");
     }
     const target = { locationId: job.locationId, contactId: conversation.contactId, conversationId: conversation.id, automated: true };
+    let revision: number | undefined;
     const checkOutreach = async () => {
+      const { payload, version } = await readReplyRules(job.locationId);
+      revision ??= version;
+      if (revision !== version) throw new NonRetryableAiAutomationError("Reply settings changed.");
+      if (!payload.enabled || (payload.setup && payload.setup.role !== "agency") || payload.disabledSkills.length) {
+        throw new NonRetryableAiAutomationError("Use reviewed drafts for this audience or restricted skill set.");
+      }
       const hold = await outreachHoldReason(target);
       if (hold) throw new NonRetryableAiAutomationError(hold);
     };
@@ -1031,8 +1040,8 @@ async function processClaimedJob(job: Awaited<ReturnType<typeof claimNextPending
     }
 
     const messages = await db.message.findMany({
-      where: { conversationId: conversation.id },
-      orderBy: { createdAt: "asc" },
+      where: { ...draftMessageWhere(), conversationId: conversation.id },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: 40,
       select: {
         direction: true,
@@ -1040,7 +1049,7 @@ async function processClaimedJob(job: Awaited<ReturnType<typeof claimNextPending
       },
     });
 
-    const conversationHistory = messages
+    const conversationHistory = messages.reverse()
       .map((message) => `${message.direction === "inbound" ? "User" : "Agent"}: ${String(message.body || "").trim()}`)
       .filter((line) => line.trim().length > 0)
       .join("\n");
@@ -1098,6 +1107,7 @@ async function processClaimedJob(job: Awaited<ReturnType<typeof claimNextPending
           source: `automation:${templateKey}`,
           status: "pending",
           metadata: {
+            replyRulesVersion: revision,
             templateKey,
             triggerType: job.triggerType,
             contextSummary: getPayloadField(job.payload as Prisma.JsonValue, "contextSummary"),

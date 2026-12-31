@@ -142,6 +142,7 @@ test("customer drafts still consume existing CRM learning and exclude the staff 
       aiDecision: { update: async () => {}, updateMany: async () => ({ count: 1 }), findFirst: async () => ({ id: "decision" }) },
       aiSuggestedResponse: { create: async ({ data }: any) => assert.equal(data.body, cannedDraft) },
     },
+    outreachHoldReason: async () => null,
     GEMINI_DRAFT_FAST_DEFAULT: "fixture-model",
     DRAFT_THINKING_BUDGET_SIMPLE: 0,
     DRAFT_STATIC_CONTEXT_VERSION: "test",

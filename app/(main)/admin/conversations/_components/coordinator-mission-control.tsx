@@ -28,7 +28,7 @@ interface CoordinatorMissionControlProps {
     handleGeneratePlan: () => void;
     handleExecuteNext: () => void;
     handleOrchestrate: () => void;
-    handleGenerateDraftOnly: () => void;
+    handleGenerateDraftOnly?: () => void;
 }
 
 export function CoordinatorMissionControl({
@@ -116,15 +116,15 @@ export function CoordinatorMissionControl({
                         {orchestrating ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Brain className="w-4 h-4 mr-2" />}
                         Suggest Next Step
                     </Button>
-                    <Button
+                    {handleGenerateDraftOnly ? <Button
                         onClick={handleGenerateDraftOnly}
                         disabled={generating}
                         variant="ghost"
                         size="sm"
                         className="w-full text-xs text-muted-foreground h-7"
                     >
-                        Or queue a quick suggested response...
-                    </Button>
+                        Draft a reply for review
+                    </Button> : <p className="text-xs text-muted-foreground">Select a participant to draft a reply in their chat.</p>}
                 </div>
             ) : (
                 <div className="space-y-2 rounded-[var(--form-radius-block)] bg-form-soft overflow-hidden flex flex-col max-h-[400px]">

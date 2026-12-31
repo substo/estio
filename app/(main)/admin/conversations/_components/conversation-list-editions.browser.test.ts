@@ -16,6 +16,8 @@ import { createRoot } from "react-dom/client";
 import { CrmRealmProvider } from "../../_components/crm-realm";
 import { ConversationList } from "./conversation-list";
 import { ChatOwnership } from "./chat-ownership";
+import { ReplyReview, useReviewedReply } from "./reply-review";
+import { useConversationComposerDrafts } from "./use-conversation-composer-drafts";
 import { InboundNextSteps } from "./inbound-next-steps";
 import { CoordinatorPanel } from "./coordinator-panel";
 
@@ -35,18 +37,31 @@ const context = { contact: {
 window.fixtureCalls = [];
 
 function Fixture() {
+    const [contact, setContact] = useState("contact");
+    const drafts = useConversationComposerDrafts({
+        activeConversationIdRef: { current: contact }, resetKey: contact, accountId: "account", locationId: "brand",
+    });
+    const insert = text => drafts.setComposerDraftForConversation(contact, text);
+    const reviewed = useReviewedReply(contact, drafts.getComposerDraft(contact), insert, () => insert(""));
+    window.changeDraft = insert;
+    window.changeContact = setContact;
     const [mode, setMode] = useState("chats");
     const [filter, setFilter] = useState("active");
     const [query, setQuery] = useState("");
     const [selectedId, setSelectedId] = useState(null);
     const [selection, setSelection] = useState(false);
     const [selectedIds, setSelectedIds] = useState(new Set());
-    const body = params.has("brief") ? "Can we arrange a viewing?" : "Which days are free?";
+    const body = params.get("request") || (params.has("brief") ? "Can we arrange a viewing?" : "Which days are free?");
     return <CrmRealmProvider value={realm}>
-        {params.has("ownership") ? <ChatOwnership conversation={conversation} accountId="account"/> :
-        params.has("inbound") ? <InboundNextSteps conversationId="thread" contactId="contact" body={body}
-            accountId="account" conversation={conversation} onReviewProposal={kind => window.fixtureCalls.push(kind)}
-            messages={[{id:"request", dateAdded:new Date().toISOString(), conversationId:"thread",contactId:"contact",direction:"inbound",type:"TYPE_EMAIL",body}]}
+        {params.has("paste") ? <>
+            <ReplyReview paste key={contact} useDraft={reviewed.insert}
+                target={{ accountId:"account", locationId:"brand", conversationId:contact, contactId:contact, latestMessageId:null }} />
+            {reviewed.undo}
+            <textarea aria-label="Composer" value={drafts.getComposerDraft(contact)} onChange={e => insert(e.target.value)}/>
+        </> : params.has("ownership") ? <ChatOwnership conversation={conversation} accountId="account"/> :
+        params.has("inbound") ? <InboundNextSteps conversationId="thread" contactId={contact} body={body}
+            accountId="account" conversation={{ ...conversation, contactId:contact }} onReviewProposal={kind => window.fixtureCalls.push(kind)}
+            messages={[{id:"request", dateAdded:new Date().toISOString(), conversationId:"thread",contactId:contact,direction:"inbound",type:"TYPE_EMAIL",body}]}
             requestDraft={async () => { window.fixtureCalls.push("draft"); return "Wednesday"; }}
             useDraft={params.has("typed") ? undefined : text => window.fixtureCalls.push(text)}
         /> : params.has("sidebar") ? <CoordinatorPanel
@@ -128,6 +143,20 @@ const actions: Record<string, unknown> = {
 };
 
 const components: Record<string, string> = {
+    "../starter-actions": `
+        export async function getConversationStarter(input) {
+            if (input.accountId !== "account" || input.locationId !== "brand") throw Error();
+            if (input.enquiry ? input.latestMessageId !== null : input.latestMessageId !== "request") throw Error();
+            if (window.delay) await new Promise(resolve => window.finish = resolve);
+            const params = new URLSearchParams(location.search);
+            const product = params.has("product");
+            const property = !product && params.get("realm") === "estio";
+            return { skillId: product ? "product_help" : property ? "viewing_management" : params.has("quote") ? "quote" : "support",
+                reply: input.enquiry === "unknown" ? "" : "Which step needs help?", revision: window.revision || "initial",
+                next: "Check with support.", brief: { missing: "Check the details.", next: product ? "Ask support." : "Check with the team.",
+                    proposal: property ? "viewing" : null } };
+        }
+    `,
     "./staff-knowledge-lookup": 'export const StaffKnowledgeLookup = () => <button>Knowledge</button>;',
     "./global-task-list": 'export const GlobalTaskList = () => <div>Brand task list</div>;',
     "@/components/tasks/contact-task-manager": 'export const ContactTaskManager = () => <div>Contact Tasks</div>;',
@@ -469,4 +498,92 @@ test("admin inbox keeps tools together and exposes contact scope and settings", 
         assert.ok(layout.height < 95 && layout.width <= width, JSON.stringify(layout));
         assert.ok(Math.max(...layout.rows) - Math.min(...layout.rows) < 4, JSON.stringify(layout));
     }
+});
+
+for (const width of [320, 390, 663, 1280]) test("temporary enquiry, keyboard review and composer at " + width, async t => {
+    const { page } = await open(t, "paste", width);
+    const start = page.getByRole("button", { name: "Paste an enquiry" });
+    const enquiry = page.getByLabel("Enquiry for this draft only");
+    await start.focus();
+    await page.keyboard.press("Enter");
+    await page.waitForSelector("textarea:focus");
+    assert.equal(await enquiry.evaluate(node => node === document.activeElement), true);
+    await enquiry.fill("synthetic private source " + "x".repeat(900));
+    await page.getByRole("button", { name: "Show reply starter" }).click();
+    const reply = page.getByRole("textbox", { name: "Reply", exact: true });
+    await reply.waitFor();
+    assert.equal(await reply.inputValue(), "Which step needs help?");
+    const dialog = page.getByRole("dialog");
+    assert.equal(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth), true);
+    assert.equal(await dialog.getByRole("button", { name: "Send" }).count(), 0);
+    await page.getByRole("button", { name: "Clear enquiry" }).click();
+    assert.equal(await enquiry.inputValue(), "");
+    assert.equal(await reply.count(), 0);
+    await enquiry.fill("unknown");
+    await page.getByRole("button", { name: "Show reply starter" }).click();
+    await page.getByText(/No starter fits/).waitFor();
+    assert.equal(await reply.inputValue(), "");
+    await reply.fill("Manual reply");
+    await page.getByRole("button", { name: "Use in composer" }).click();
+    await dialog.waitFor({ state: "hidden" });
+    await page.waitForFunction(() => document.activeElement?.textContent === "Paste an enquiry");
+    assert.equal(await page.getByLabel("Composer").inputValue(), "Manual reply");
+    const stored = await page.evaluate(() => JSON.stringify([sessionStorage, localStorage]));
+    assert.match(stored, /Manual reply/);
+    assert.doesNotMatch(stored, /synthetic private source|unknown/);
+    await page.getByText("Undo", { exact: true }).click();
+    assert.equal(await page.getByLabel("Composer").inputValue(), "");
+    await start.click();
+    assert.equal(await enquiry.inputValue(), "");
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+    assert.deepEqual(await calls(page), []);
+});
+
+test("insertion rechecks server revision and protects concurrent edits", async t => {
+    const { page } = await open(t, "paste");
+    await page.getByText("Paste an enquiry").click();
+    await page.getByLabel("Enquiry for this draft only").fill("source");
+    await page.getByText("Show reply starter").click();
+    const use = page.getByText("Use in composer");
+    await use.waitFor();
+    await page.evaluate("window.revision = 'changed'");
+    await use.click();
+    await page.getByRole("alert").waitFor();
+    assert.equal(await page.getByLabel("Composer").inputValue(), "");
+    await page.evaluate("window.revision = 'initial'; window.delay = true");
+    await use.click();
+    await page.waitForFunction("!!window.finish");
+    await page.evaluate("window.changeDraft('keep me')");
+    await use.waitFor({ state: "hidden" });
+    await page.evaluate("window.finish()");
+    await page.getByText("Copy reply").waitFor();
+    await page.keyboard.press("Escape");
+    assert.equal(await page.getByLabel("Composer").inputValue(), "keep me");
+});
+
+test("switching participants discards an unfinished enquiry", async t => {
+    const { page } = await open(t, "paste");
+    await page.getByText("Paste an enquiry").click();
+    await page.getByLabel("Enquiry for this draft only").fill("private enquiry");
+    await page.evaluate("window.delay = true");
+    await page.getByText("Show reply starter").click();
+    await page.waitForFunction("!!window.finish");
+    await page.evaluate("window.changeContact('other')");
+    await page.getByRole("dialog").waitFor({ state: "hidden" });
+    await page.evaluate("window.finish()");
+    await page.getByText("Paste an enquiry").click();
+    assert.equal(await page.getByLabel("Enquiry for this draft only").inputValue(), "");
+    assert.equal(await page.getByText("Use in composer").count(), 0);
+});
+
+test("Estio product support uses server steps and a starter without requesting AI", async t => {
+    const { page } = await open(t, "inbound&brief&realm=estio&product");
+    await page.getByText("Next steps").click();
+    await page.getByText(/Ask support/).waitFor();
+    assert.equal(await page.getByText("Review viewings").count(), 0);
+    await page.getByText("Reply starter").click();
+    await page.getByText("Use in composer").click();
+    await page.getByRole("dialog").waitFor({ state: "hidden" });
+    assert.deepEqual(await calls(page), ["Which step needs help?"]);
 });

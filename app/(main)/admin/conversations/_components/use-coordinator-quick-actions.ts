@@ -1,12 +1,11 @@
 import { useState } from "react";
 import { DEFAULT_REPLY_LANGUAGE, normalizeReplyLanguage } from "@/lib/ai/reply-language-options";
-import { generateAIDraft, generateMultiContextDraftAction, orchestrateAction } from "../actions";
+import { generateAIDraft, orchestrateAction } from "../actions";
 
 interface UseCoordinatorQuickActionsOptions {
     conversationId: string;
     contactId: string;
     isContextMode?: boolean;
-    ensureDealContext: () => Promise<string | null>;
     onSuggestionsGenerated?: (suggestions: string[]) => void;
     refreshExecutionHistory: () => void;
     setReasoning: (value: string) => void;
@@ -22,7 +21,6 @@ export function useCoordinatorQuickActions({
     conversationId,
     contactId,
     isContextMode,
-    ensureDealContext,
     onSuggestionsGenerated,
     refreshExecutionHistory,
     setReasoning,
@@ -62,22 +60,18 @@ export function useCoordinatorQuickActions({
         setError(null);
         try {
             if (isContextMode) {
-                // Multi-Context Flow (Simplified)
-                const contextId = await ensureDealContext();
-                const res = await generateMultiContextDraftAction(contextId!, 'LEAD');
-                setReasoning(res.reasoning);
-                onSuggestionsGenerated?.([]);
-            } else {
-                const res = await generateAIDraft(
-                    conversationId,
-                    contactId,
-                    undefined,
-                    undefined,
-                    { mode: "chat", draftLanguage: getBrowserDraftLanguage() }
-                );
-                setReasoning(res.reasoning || "Suggested response queued for review.");
-                onSuggestionsGenerated?.([]);
+                setError("Select a participant and draft from their conversation.");
+                return;
             }
+            const res = await generateAIDraft(
+                conversationId,
+                contactId,
+                undefined,
+                undefined,
+                { mode: "chat", draftLanguage: getBrowserDraftLanguage() }
+            );
+            setReasoning(res.reasoning || "Suggested response queued for review.");
+            onSuggestionsGenerated?.([]);
         } catch (e: any) {
             setError("Failed to generate draft. " + e.message);
         } finally {

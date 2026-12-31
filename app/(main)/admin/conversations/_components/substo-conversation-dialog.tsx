@@ -95,7 +95,7 @@ export function SubstoConversationDialog({ locationId, scope, onClose, onSelect 
                 }}>
                 <DialogHeader>
                     <DialogTitle>New conversation</DialogTitle>
-                    <DialogDescription>Choose an existing contact. No message will be sent.</DialogDescription>
+                    <DialogDescription>Choose an existing contact. You can paste an enquiry in an empty chat. No message will be sent.</DialogDescription>
                 </DialogHeader>
                 <label className="grid gap-2 text-sm font-medium">
                     Search contacts
@@ -115,7 +115,7 @@ export function SubstoConversationDialog({ locationId, scope, onClose, onSelect 
                 <p role="status" className="text-sm text-muted-foreground">
                     {opening ? 'Opening conversation…' : error ? '' : query.trim().length < 2
                         ? 'Enter at least two characters.' : !contacts ? 'Searching…'
-                        : !contacts.length ? 'No matching contacts. Try another name, phone or email.'
+                        : !contacts.length ? 'No matching contacts. Try another name, phone or email. Ask a Brand admin to add or assign the contact if needed.'
                         : contacts.length === 1 ? '1 contact' : contacts.length + ' contacts'}
                 </p>
                 {!!contacts?.length && <ul className="divide-y">

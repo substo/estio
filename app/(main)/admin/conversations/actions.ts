@@ -16,7 +16,8 @@ import { getOutlookCredentialPresence } from "@/lib/microsoft/credentials";
 import { resolveAuthenticatedDbUserId } from "@/lib/auth/current-user";
 import { updateConversationLastMessage } from "@/lib/conversations/update";
 import { seedConversationFromContactLeadText } from "@/lib/conversations/bootstrap";
-import { generateMultiContextDraft } from "@/lib/ai/context-builder";
+import { usesProductRole } from "@/lib/conversations/reply-rules";
+import { currentSuggestionPolicy, readReplyRules } from "@/lib/conversations/reply-guidance";
 import { ensureLocalContactSynced } from "@/lib/crm/contact-sync";
 import { syncMessageFromWebhook } from "@/lib/ghl/sync";
 import { checkGHLSMSStatus } from "@/lib/ghl/sms";
@@ -95,7 +96,7 @@ import {
     resolveConversationLifecycleTargets,
 } from "@/lib/conversations/conversation-lifecycle-access";
 import { LATEST_MESSAGE_METADATA_SELECT } from "@/lib/conversations/latest-message-metadata";
-import { buildVisibleMessageSourceWhere } from "@/lib/conversations/internal-message-visibility";
+import { buildVisibleMessageSourceWhere, draftMessageWhere } from "@/lib/conversations/internal-message-visibility";
 import { collectDealConversationReferences, syncDealConversationLinks } from "@/lib/deals/conversation-links";
 import { settingsService } from "@/lib/settings/service";
 import { SETTINGS_DOMAINS, SETTINGS_SECRET_KEYS } from "@/lib/settings/constants";
@@ -6572,7 +6573,7 @@ export async function orchestrateAction(conversationId: string, contactId: strin
     }
 
     // Canonicalize contact ID to local DB Contact.id.
-    let resolvedContactId = conversation.contactId;
+    const resolvedContactId = conversation.contactId;
     const requestedContactId = String(contactId || "").trim();
     if (requestedContactId && requestedContactId !== conversation.contactId) {
         const mapped = await db.contact.findFirst({
@@ -6582,56 +6583,29 @@ export async function orchestrateAction(conversationId: string, contactId: strin
             },
             select: { id: true },
         });
-        if (mapped?.id) resolvedContactId = mapped.id;
+        if (mapped?.id !== conversation.contactId) throw new Error("Unauthorized");
     }
 
-    // Heal empty shell conversations created from Contacts by seeding the lead inquiry text.
-    const seedResult = await seedConversationFromContactLeadText({
-        conversationId: conversation.id,
-        contact: conversation.contact,
-        messageType: conversation.lastMessageType || "TYPE_SMS",
-        messageDate: conversation.createdAt,
-        source: "contact_bootstrap",
-    });
-    if (seedResult.seeded) {
-        console.log(`[ORCHESTRATE_ACTION] Seeded conversation ${requestedConversationId} from contact.message before runtime decision.`);
+    const reason = await outreachHoldReason({ locationId: location.id, contactId: resolvedContactId,
+        conversationId: conversation.id, actorUserId: access.internalUserId, automated: true });
+    if (reason) throw new Error(reason);
+    const messages = (await db.message.findMany({
+        where: { ...draftMessageWhere(), conversationId: conversation.id },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 40,
+        select: { direction: true, body: true },
+    })).reverse();
+    const latestMessage = messages.at(-1)?.body?.trim();
+    if (!latestMessage) throw new Error("Open a customer enquiry before suggesting a next step.");
+    const { payload } = await readReplyRules(location.id);
+    if (!payload.enabled || payload.setup?.role === "other" || usesProductRole("estio", payload, latestMessage)) {
+        throw new Error("Use Reply starter in this chat for the current audience.");
     }
-
-    const messages = await db.message.findMany({
-        where: {
-            conversationId: conversation.id,
-            direction: { in: ["inbound", "outbound"] },
-        },
-        orderBy: { createdAt: "asc" },
-        take: 40,
-    });
-
-    let latestMessage = "";
-    let historyForOrchestration = "";
-    let bootstrapMode: "none" | "empty_thread" = "none";
-
-    if (messages.length === 0) {
-        bootstrapMode = "empty_thread";
-        latestMessage = "I am interested in a property and would like more information. This is our first contact.";
-    } else {
-        const lastMessage = messages[messages.length - 1];
-        latestMessage = (lastMessage.body || "").trim();
-        if (!latestMessage) {
-            latestMessage = `[${lastMessage.direction} ${lastMessage.type || "message"} with no text body]`;
-        }
-        historyForOrchestration = messages
-            .map((message) => {
-                const speaker = message.direction === "inbound" ? "User" : "Agent";
-                const body = (message.body || "").trim() || `[${message.type || "message"} with no text body]`;
-                return `${speaker}: ${body}`;
-            })
-            .join("\n");
-    }
+    const historyForOrchestration = messages.map(message =>
+        (message.direction === "inbound" ? "User" : "Agent") + ": " + (message.body || "").trim()).join("\n");
 
     const contextSummary = [
         "Coordinator action: suggest_next_step",
         dealStage ? `Deal stage: ${dealStage}` : null,
-        bootstrapMode !== "none" ? `Bootstrap mode: ${bootstrapMode}` : null,
         `Latest message: ${latestMessage}`,
     ]
         .filter(Boolean)
@@ -6690,7 +6664,7 @@ export async function orchestrateAction(conversationId: string, contactId: strin
         score: typeof runtimeResult.score === "number" ? runtimeResult.score : null,
         holdReason,
         suggestionQueued,
-        bootstrapMode,
+        bootstrapMode: "none",
     };
 }
 
@@ -6762,22 +6736,10 @@ export async function createDealContext(title: string, conversationIds: string[]
 
 // ... existing code ...
 
-export async function generateMultiContextDraftAction(dealContextId: string, targetAudience: 'LEAD' | 'OWNER') {
+// A deal alone cannot establish the participant or their contact restrictions.
+export async function generateMultiContextDraftAction(_dealContextId: string, _targetAudience: "LEAD" | "OWNER") {
     await assertCrmActionAllowed("conversations/actions.ts", "generateMultiContextDraftAction");
-    const { access, location } = await getAuthenticatedConversationContext("location");
-
-    if (location.authRealm === "substo" || !location.ghlAccessToken || !dealContextId) throw new Error("Unauthorized");
-    const deal = await db.dealContext.findFirst({
-        where: { ...buildDealManageWhere(access), id: dealContextId },
-        select: { id: true },
-    });
-    if (!deal) throw new Error("Unauthorized");
-
-    return generateMultiContextDraft({
-        dealContextId,
-        targetAudience,
-        accessToken: location.ghlAccessToken
-    });
+    throw new Error("Unauthorized. Select a participant and draft from their conversation.");
 }
 
 export async function getContactContext(contactId: string, options?: { refreshExternal?: boolean }) {
@@ -14792,7 +14754,8 @@ export async function listSuggestedResponses(input: ListSuggestedResponsesInput)
         take: limit,
     });
 
-    return rows.filter(row => row.status !== "pending" || isCurrentSuggestion(row)).map((row) => ({
+    const allowed = await currentSuggestionPolicy(location.id, location.authRealm);
+    return rows.filter(row => row.status !== "pending" || (isCurrentSuggestion(row) && allowed(row.metadata))).map((row) => ({
         id: row.id,
         body: row.body,
         source: row.source,
@@ -14878,6 +14841,8 @@ export async function acceptSuggestedResponse(
         contactId: suggestion.contactId, automated: true,
     });
     if (hold) return { success: false as const, error: hold };
+    const policyAllows = async () => (await currentSuggestionPolicy(location.id, location.authRealm))(suggestion.metadata);
+    if (!await policyAllows()) return expired;
     // A competing accept, assignment change or new message must win over a stale browser.
     const claimed = await db.aiSuggestedResponse.updateMany({
         where: {
@@ -14896,7 +14861,7 @@ export async function acceptSuggestedResponse(
         },
         data: { status: "accepted", acceptedAt: new Date(), acceptedByUserId: actor.userId || null },
     });
-    if (claimed.count !== 1) return expired;
+    if (claimed.count !== 1 || !await policyAllows()) return expired;
 
     if (suggestion.conversation?.id) {
         invalidateConversationReadCaches(suggestion.conversation.id);

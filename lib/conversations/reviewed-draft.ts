@@ -3,11 +3,11 @@ import { randomUUID } from "node:crypto";
 import type { Location } from "@prisma/client";
 import db from "@/lib/db";
 import { normalizeDraftOutputLength } from "@/lib/ai/draft-output-length";
-import { resolveReplyGuidance } from "./reply-guidance";
+import { readReplyRules, resolveReplyGuidance } from "./reply-guidance";
 import { refreshGhlAccessToken } from "@/lib/location";
 import { ensureLocalContactSynced } from "@/lib/crm/contact-sync";
 import { generateDraft } from "@/lib/ai/coordinator";
-import { authorizeComposerDraft, generateSubstoComposerDraft, type DraftOptions } from "@/lib/conversations/composer-draft";
+import { generateDirectBusinessDraft, authorizeComposerDraft, generateSubstoComposerDraft, type DraftOptions } from "@/lib/conversations/composer-draft";
 import { getPendingPasteLeadPropertyImports } from "@/lib/queue/paste-lead-property-import";
 
 // Keep HTTP preflight errors available before opening the response stream.
@@ -25,19 +25,27 @@ export async function prepareReviewedDraft(
     const restriction = await verifyOutreach();
     if (restriction) return { error: restriction, status: 403 } as const;
     const substo = target.realm === "substo";
+    const mode = options.mode ?? "chat";
+    const baseDraft = options.baseDraft || undefined;
+    const guidance = await resolveReplyGuidance({
+        locationId: locationBase.id, realm: target.realm, conversationId: target.conversationId, contactId: target.contactId,
+        instruction, baseDraft, mode,
+    });
+    const direct = guidance.direct === true;
+    const agency = !substo && !direct;
     let location = locationBase;
-    if (!substo && locationBase.ghlRefreshToken) {
+    if (agency && locationBase.ghlRefreshToken) {
         try {
             location = await refreshGhlAccessToken(locationBase);
         } catch (error) {
             console.warn("[Reviewed Draft] Failed to refresh token; using existing location token", error);
         }
     }
-    if (!substo && location.ghlAccessToken && !location.ghlLocationId) {
+    if (agency && location.ghlAccessToken && !location.ghlLocationId) {
         return { error: "Misconfigured: Location has no GHL Location ID", status: 400 } as const;
     }
 
-    if (!substo && options.ignorePendingPropertyImport !== true) {
+    if (agency && options.ignorePendingPropertyImport !== true) {
         const pendingImports = await getPendingPasteLeadPropertyImports({
             locationId: location.id,
             conversationId: target.conversationId,
@@ -51,11 +59,11 @@ export async function prepareReviewedDraft(
         }
     }
 
-    if (!substo && location.ghlAccessToken && target.ghlContactId) {
+    if (agency && location.ghlAccessToken && target.ghlContactId) {
         await ensureLocalContactSynced(target.ghlContactId, location.id, location.ghlAccessToken);
     }
     let agentName: string | undefined;
-    if (!substo) {
+    if (agency) {
         const agent = await db.user.findUnique({
             where: { id: target.userId },
             select: { name: true, firstName: true, lastName: true, email: true },
@@ -64,6 +72,9 @@ export async function prepareReviewedDraft(
     }
 
     const checkAccess = async () => {
+        if ((await readReplyRules(target.locationId)).version !== guidance.version) {
+            throw new Error("Reply settings changed. Review the latest settings and draft again.");
+        }
         // A deal link, assignment or external reference can change during generation.
         const current = await authorizeComposerDraft(locationBase, conversationId, contactId, options);
         if (!current || current.userId !== target.userId || current.conversationId !== target.conversationId ||
@@ -76,16 +87,11 @@ export async function prepareReviewedDraft(
     };
 
     const run = async (stream = false) => {
-        const mode = options.mode ?? "chat";
-        const baseDraft = options.baseDraft || undefined;
-        const guidance = await resolveReplyGuidance({
-            locationId: location.id, realm: target.realm, conversationId: target.conversationId, contactId: target.contactId,
-            instruction, baseDraft, mode,
-        });
         const replyHistory = { skillName: guidance.selectedSkillId, summary: guidance.summary };
         const explicitModel = model?.trim() || undefined;
-        const result = substo
-            ? await generateSubstoComposerDraft(target, guidance.instruction, explicitModel, options, guidance.teamGuidance, replyHistory)
+        const result = direct ? await generateDirectBusinessDraft(target, guidance.instruction, explicitModel, options, guidance.teamGuidance, replyHistory, checkAccess)
+            : substo
+            ? await generateSubstoComposerDraft(target, guidance.instruction, explicitModel, options, guidance.teamGuidance, replyHistory, checkAccess)
             : await generateDraft({
                 conversationId: target.conversationId, contactId: target.contactId,
                 locationId: location.id, accessToken: location.ghlAccessToken || "",

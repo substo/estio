@@ -144,7 +144,7 @@ test("workspace admins can preview and restore rules without overwriting a newer
         assert.equal(options.executionMode, "interactive");
         assert.equal(options.store, false);
         if (withdraw) active.role = "MEMBER";
-        return { text: "Which time zone?", model: "fixture", usage: { promptTokens: 10, completionTokens: 4 } };
+        return { text: "Which time zone?", provider: "google_gemini", fundingScope: "location_gemini", model: "fixture", usage: { promptTokens: 10, completionTokens: 4 } };
     } });
     stub("@/lib/ai/usage-metering", { securelyRecordAiUsage: async (record: any) => {
         if (record.action === "reply_style_setup") {
@@ -167,7 +167,7 @@ test("workspace admins can preview and restore rules without overwriting a newer
     assert.equal((await testReplySample("team", rules, "Please stop contacting me. " + sample)).success, false);
     assert.equal((await testReplySample("team", { ...rules, disabledSkills: ["appointment"] }, sample)).success, false);
     assert.equal(runs, 0);
-    assert.deepEqual(await testReplySample("team", rules, sample), { success: true, text: "Which time zone?", model: "fixture" });
+    assert.deepEqual(await testReplySample("team", rules, sample), { success: true, text: "Which time zone?", provider: "google_gemini", fundingScope: "location_gemini", model: "fixture" });
     withdraw = true;
     assert.equal((await testReplySample("team", rules, sample)).success, false);
     assert.equal(runs, 2);

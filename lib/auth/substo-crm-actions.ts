@@ -105,6 +105,7 @@ const ALLOWED: Record<string, readonly string[]> = {
     "fetchDealTimeline"
   ],
   "conversations/reply-learning-actions.ts": ["getContactReplyPreference", "saveContactReplyPreference", "proposeReplyRule"],
+  "conversations/starter-actions.ts": ["getConversationStarter"],
   "conversations/attention-actions.ts": ["fetchConversationAttention", "fetchChatOwnership", "transferChatOwnership"],
   "conversations/actions.ts": [
     "fetchConversations",

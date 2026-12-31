@@ -74,9 +74,17 @@ type DraftTarget = NonNullable<Awaited<ReturnType<typeof authorizeComposerDraft>
 
 export async function generateSubstoComposerDraft(
     target: DraftTarget, instruction?: string, model?: string, options?: DraftOptions, teamGuidance?: string,
-    replyHistory?: { skillName: string | null; summary: string },
+    replyHistory?: { skillName: string | null; summary: string }, checkAccess?: () => Promise<void>,
 ) {
     if (target.realm !== "substo") throw new Error("Unauthorized");
+    return generateDirectBusinessDraft(target, instruction, model, options, teamGuidance, replyHistory, checkAccess);
+}
+
+// A general business or product team has no property context, even on Estio.
+export async function generateDirectBusinessDraft(
+    target: DraftTarget, instruction?: string, model?: string, options?: DraftOptions, teamGuidance?: string,
+    replyHistory?: { skillName: string | null; summary: string }, checkAccess?: () => Promise<void>,
+) {
     const { conversationId, locationId, contactId, userId } = target;
     const where = {
         id: conversationId, locationId, contactId, deletedAt: null, lastMessageAt: target.lastMessageAt,
@@ -134,6 +142,7 @@ export async function generateSubstoComposerDraft(
     });
     const draft = result.text.trim();
     if (!draft) throw new Error("AI returned an empty draft.");
+    await checkAccess?.();
     const current = await getActiveContactsAccess(locationId);
     if (!current || current.internalUserId !== userId) throw new Error("Unauthorized");
     const cost = result.provider === "google_gemini" ? calculateRunCost(result.model, promptTokens, completionTokens) : 0;

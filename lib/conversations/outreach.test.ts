@@ -8,6 +8,10 @@ import { outreachDecision, stopsOutreach } from "./outreach";
 test("channel requests and support can coexist without creating a broad ban", () => {
     for (const [message, channels] of [
         ["Please stop emailing me. My account is broken.", ["email"]],
+        ["I no longer want to receive emails from you", ["email"]],
+        ["Please remove my email from your list", ["email"]],
+        ["I don't want any more emails", ["email"]],
+        ["I would like to stop receiving your emails", ["email"]],
         ["Don't send me any more e-mails.", ["email"]],
         ["Please stop texting me, but call tomorrow", ["sms"]],
         ["Do not message me on WhatsApp", ["whatsapp"]],

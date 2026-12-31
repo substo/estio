@@ -1,47 +1,115 @@
 "use client";
 
-import { ArrowUpRight, Sparkles, Loader2, Check } from "lucide-react";
-import { useId, useState } from "react";
-import { formButtonClass } from "@/components/form/button";
-import { replySkills, type ReplyRealm } from "@/lib/conversations/reply-rules";
+import { ArrowUpRight, Check, Sparkles } from "lucide-react";
+import { useId, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import { FormButton } from "@/components/form/button";
+import { chooseReplySkill, replySkills, type ReplyRealm, type ReplyRules } from "@/lib/conversations/reply-rules";
 import { suggestReplyStyle } from "./actions";
 
-const tones = [
-    { name: "Friendly", style: "Write in a warm, conversational voice. Acknowledge the request and ask one helpful question. Use everyday words.",
-        viewing: "Happy to help! What time on Friday would work for you?", call: "Thanks for getting in touch! What time on Friday suits you?" },
-    { name: "Professional", style: "Use a courteous, professional tone. Give a clear answer first. Ask for the next detail without assuming agreement.",
-        viewing: "Thank you for your interest. What time would you prefer for a viewing on Friday?", call: "Thank you for your enquiry. What time on Friday would suit you for a call?" },
-    { name: "Brief", style: "Keep replies short and direct. Skip the introduction. Ask only for the most important missing detail.",
-        viewing: "What time on Friday for the viewing?", call: "What time on Friday for the call?" },
-];
-
+export type SetupProfile = { name: string; summary: string; audience: string; tone: string; style: string; version: number };
+export type Readiness = { state: "ready" | "verify" | "unavailable"; label: string; reason: string };
+type Role = NonNullable<ReplyRules["setup"]>["role"];
 type Suggestion = Extract<Awaited<ReturnType<typeof suggestReplyStyle>>, { success: true }>;
 
-export function ReplySetup({ realm, locationId, style, savedStyle, onChange, busy, onBusy }: {
-    realm: ReplyRealm; locationId: string; style: string; savedStyle: string;
-    onChange: (style: string) => void; busy: boolean; onBusy: (busy: boolean) => void;
+const roles = {
+    estio: [
+        { role: "product", label: "Agencies using our software", jobs: ["product_help"] },
+        { role: "agency", label: "Property clients", jobs: ["viewing_management", "property_search"] },
+        { role: "mixed", label: "Both", jobs: ["product_help", "viewing_management"] },
+        { role: "other", label: "Other", jobs: [] },
+    ],
+    substo: [
+        { role: "creator", label: "Creator partnerships", jobs: ["partnership", "quote"] },
+        { role: "business", label: "Business clients", jobs: ["enquiry", "quote"] },
+        { role: "product", label: "Software users", jobs: ["product_help", "support"] },
+        { role: "mixed", label: "Several audiences", jobs: ["partnership", "enquiry"] },
+        { role: "other", label: "Other", jobs: [] },
+    ],
+} satisfies Record<ReplyRealm, { role: Role; label: string; jobs: string[] }[]>;
+
+export function audienceLabel(realm: ReplyRealm, setup: ReplyRules["setup"]) {
+    return roles[realm].find(item => item.role === setup?.role)?.label ?? "Unspecified";
+}
+
+export const generalSample = { id: "general", sample: "Do you have information in Greek?" };
+
+export function suggestedJobs(realm: ReplyRealm, rules: ReplyRules, blockedSkills: string[]) {
+    const role = roles[realm].find(item => item.role === rules.setup?.role);
+    const skills = replySkills(realm);
+    return (role?.jobs ?? []).flatMap(job => {
+        const skill = skills.find(item => item.id === job);
+        return skill && !blockedSkills.includes(job) && chooseReplySkill(realm, rules, skill.sample)?.id === job ? [skill] : [];
+    });
+}
+
+const tones = [
+    { name: "Friendly", style: "Write in a warm, conversational voice. Acknowledge the request and ask one helpful question. Use everyday words." },
+    { name: "Professional", style: "Use a courteous, professional tone. Give a clear answer first. Ask for the next detail without assuming agreement." },
+    { name: "Brief", style: "Keep replies short and direct. Skip the introduction. Ask only for the most important missing detail." },
+];
+
+const choice = "inline-flex min-h-10 items-center gap-1 rounded-xl border border-form-line px-3 py-2 text-left text-sm font-medium hover:bg-form-soft aria-pressed:bg-form-ink aria-pressed:text-form-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--form-focus)]";
+const link = "inline-flex items-center gap-1 text-sm font-medium underline underline-offset-4";
+
+export function routeLabel(route?: Readiness) {
+    if (!route || route.state === "verify") return "Needs verification";
+    return route.label;
+}
+
+export function generationRoute(result: { model: string; provider?: string; fundingScope?: string | null }) {
+    return [result.provider, result.model, result.fundingScope?.replaceAll("_", " ")].filter(Boolean).join(" · ");
+}
+
+export function canAttempt(route?: Readiness) {
+    return route?.state === "ready" || route?.state === "verify";
+}
+
+export function ReplySetup({ realm, locationId, rules, savedStyle, profile, readiness, inboxReadiness, blockedSkills,
+    onChange, onSelect, onAdjust, busy, onBusy }: {
+    realm: ReplyRealm; locationId: string; rules: ReplyRules; savedStyle: string; profile?: SetupProfile;
+    readiness?: Readiness; inboxReadiness?: Readiness; blockedSkills: string[];
+    onChange: (changes: Partial<ReplyRules>) => void; onSelect: (id: string) => void; onAdjust: () => void;
+    busy: boolean; onBusy: (busy: boolean) => void;
 }) {
     const id = useId();
+    const changeButton = useRef<HTMLButtonElement>(null);
+    const audience = useRef<HTMLDivElement>(null);
+    const [changing, setChanging] = useState(!rules.setup);
     const [suggestion, setSuggestion] = useState<Suggestion>();
     const [error, setError] = useState("");
     const [previous, setPrevious] = useState<string>();
+    const { setup, style } = rules;
     const proposed = suggestion?.style === style ? suggestion : undefined;
-    const tone = tones.find(value => value.style === style);
-    const example = proposed?.example ?? (realm === "estio" ? tone?.viewing : tone?.call);
     const profileHref = realm === "estio" ? "/admin/onboarding?update=1" : "/studio/onboarding?update=1";
+    const role = roles[realm].find(item => item.role === setup?.role);
+    const profileVersion = profile?.version ?? 0;
+    const profileStyle = [profile?.tone, profile?.style].filter(Boolean).join("\n").slice(0, 2000);
+    const profileChanged = setup && profileVersion !== setup.profileVersion;
+    const canGenerate = canAttempt(readiness);
+    const jobs = suggestedJobs(realm, rules, blockedSkills);
     function choose(next: string) {
         setError("");
         if (style !== next) {
             setPrevious(style);
-            onChange(next);
+            onChange({ style: next });
         }
     }
+    function selectRole(next: Role) {
+        const nextSetup = { role: next, profileVersion };
+        setChanging(true);
+        setSuggestion(undefined);
+        setError("");
+        onChange({ setup: nextSetup });
+        const suggested = suggestedJobs(realm, { ...rules, setup: nextSetup }, blockedSkills);
+        onSelect(suggested[0]?.id ?? generalSample.id);
+    }
     async function prepare() {
-        if (busy) return;
+        if (busy || !canGenerate) return;
         setError("");
         onBusy(true);
         try {
-            const result = await suggestReplyStyle(locationId);
+            const result = await suggestReplyStyle(locationId, setup);
             if (!result.success) { setError(result.error); return; }
             setSuggestion(result);
             choose(result.style);
@@ -52,57 +120,96 @@ export function ReplySetup({ realm, locationId, style, savedStyle, onChange, bus
         }
     }
 
-    return <div className="min-w-0 space-y-4">
-        <div className="grid min-w-0 gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] md:items-center md:gap-6">
-            <div className="min-w-0 space-y-3">
-                <h2 className="text-xl font-semibold tracking-tight text-form-ink">How should replies sound?</h2>
-                <p className="text-sm leading-relaxed text-form-body">
-                    Get a style and sample reply based on your business profile. Your team decides what to send.
-                </p>
-                <button type="button" className={formButtonClass({ variant: "primary" })} onClick={prepare}
-                    aria-describedby={id} disabled={busy} aria-busy={busy}>
-                    {busy ? <Loader2 className="size-4 motion-safe:animate-spin" /> : <Sparkles className="size-4" />}
-                    {busy ? "Preparing your style…" : "Set up with AI"}
-                </button>
-                <p id={id} className="fm-meta">Your AI receives business details and writing preferences. Usage charges may apply.</p>
-                <a className="inline-flex items-center gap-1 text-xs font-medium text-form-body underline underline-offset-4" href={profileHref}>
-                    Review business profile <ArrowUpRight className="size-3.5" />
-                </a>
+    return <div className="min-w-0 space-y-4 [overflow-wrap:anywhere]">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="min-w-0 flex-1 basis-44">
+                <h2 className="text-lg font-semibold tracking-tight text-form-ink">{profile?.name || "Team replies"}</h2>
+                {profile?.summary && <p className="line-clamp-3 text-sm text-form-body">{profile.summary}</p>}
+                <p className="fm-meta">{profile?.summary || profile?.audience || profile?.name
+                    ? ["Business profile", profile.audience].filter(Boolean).join(" · ") : "No business details yet. You can still set up replies."}</p>
             </div>
-            <div className="min-w-0 space-y-3 rounded-2xl bg-form-soft p-4" aria-live="polite">
-                {style && !example ? <>
-                    <h3 className="fm-h4">{style === savedStyle ? "Current style" : "Your edits"}</h3>
-                    <p className="max-h-44 overflow-y-auto whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{style}</p>
-                </> : <>
-                    <p className="text-xs font-medium text-form-muted">{proposed ? "AI example" : tone ? tone.name + " example" : "Example conversation"}</p>
-                    <p className="mr-5 w-fit rounded-2xl rounded-bl-sm bg-form-surface px-3 py-2 text-sm text-form-ink">
-                        {proposed?.sample ?? replySkills(realm)[0].sample}
-                    </p>
-                    <p key={example} className="ml-auto w-fit max-w-[94%] rounded-2xl rounded-br-sm bg-form-accent px-3 py-2 text-sm text-[var(--form-on-accent)] [overflow-wrap:anywhere] motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1">
-                        {example ?? (realm === "estio" ? tones[0].viewing : tones[0].call)}
-                    </p>
-                </>}
-                {proposed && <p className="fm-meta">{proposed.usedProfile ? "Based on your business profile" : "No writing details yet. This uses a general style."} · {proposed.model}</p>}
+            <a className={link} href={profileHref} target="_blank" rel="noopener noreferrer">
+                Review business profile <ArrowUpRight className="size-3.5" /><span className="sr-only"> (new tab)</span>
+            </a>
+        </div>
+
+        {profileChanged && <p className="fm-meta">The business profile changed. Choose the audience again to use the current profile.</p>}
+        {changing || !role || profileChanged ? <div ref={audience} role="group" aria-labelledby={id} className="space-y-2">
+            <h3 className="fm-h4" id={id}>Who are you replying to?</h3>
+            <div className="flex flex-wrap gap-2">
+                {roles[realm].map(item => <button key={item.role} type="button" className={choice}
+                    aria-pressed={role === item} onClick={() => selectRole(item.role)}>
+                    {role === item && <Check className="size-4 shrink-0" />}{item.label}
+                </button>)}
             </div>
-        </div>
-        {error && <p className="fm-set-status fm-set-status--error" role="alert">{error}</p>}
-        <div className="flex flex-wrap items-center gap-2">
-            <span className="mr-1 w-full text-sm text-form-body sm:w-auto">Or choose a tone</span>
-            {tones.map(value => <button key={value.name} type="button" aria-pressed={tone === value}
-                className="inline-flex min-h-9 items-center gap-1 rounded-full border border-form-line px-2.5 text-xs sm:px-3 sm:text-[13px] font-medium hover:bg-form-soft aria-pressed:bg-form-ink aria-pressed:text-form-surface"
-                onClick={() => choose(value.style)}>
-                {tone === value && <Check className="size-3.5" />}{value.name}
-            </button>)}
-        </div>
-        {example && style !== savedStyle && <div className="space-y-2 border-t border-form-line pt-3">
-            <h3 className="fm-h4">Suggested writing style</h3>
-            <p className="text-sm [overflow-wrap:anywhere]">{style}</p>
-            {savedStyle && <details>
-                <summary className="cursor-pointer text-sm font-medium">Saving replaces your current style. Compare first</summary>
-                <p className="mt-2 whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{savedStyle}</p>
-            </details>}
-            {previous !== undefined && <button type="button" className="fm-meta underline underline-offset-4"
-                onClick={() => { onChange(previous); setPrevious(undefined); }}>Undo style change</button>}
+        </div> : <div className="flex flex-wrap items-center gap-3">
+            <h3 className="fm-h4">{role.label}</h3>
+            <button ref={changeButton} type="button" className={link} onClick={() => {
+                flushSync(() => setChanging(true));
+                audience.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus();
+            }}>Change</button>
         </div>}
+
+        {role && changing && rules.enabled && <div className="space-y-3 rounded-xl bg-form-soft p-3">
+            {jobs.length ? <div className="grid gap-3 sm:grid-cols-2">
+                {jobs.map(job => <div key={job.id}>
+                    <h4 className="fm-h4">{job.title}</h4>
+                    <p className="text-sm text-form-body">“{job.sample}”</p>
+                </div>)}
+            </div> : <div>
+                <h4 className="fm-h4">General enquiries</h4>
+                <p className="text-sm text-form-body">“{generalSample.sample}”</p>
+            </div>}
+            <div className="space-y-2">
+                <p className="fm-meta">{style ? "Keep your writing style." : profileStyle ? "Use the tone and writing style from your profile." : "Start with a friendly tone."} Disabled skills stay off.</p>
+                <div className="flex flex-wrap gap-2">
+                    <FormButton variant="primary" onClick={() => {
+                        if (!style) choose(profileStyle || tones[0].style);
+                        onSelect(jobs[0]?.id ?? generalSample.id);
+                        flushSync(() => setChanging(false));
+                        changeButton.current?.focus();
+                    }}>Use these</FormButton>
+                    <FormButton variant="surface" onClick={onAdjust}>Adjust</FormButton>
+                </div>
+            </div>
+        </div>}
+
+        <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+                <h3 className="fm-h4 mr-1">Tone</h3>
+                {tones.map(value => <button key={value.name} type="button" className={choice}
+                    aria-pressed={value.style === style} onClick={() => choose(value.style)}>{value.name}</button>)}
+            </div>
+            {style && <p className="max-h-40 overflow-auto whitespace-pre-wrap text-sm text-form-body">
+                <strong className="block font-medium">{style === savedStyle ? "Current style" : "Proposed style"}</strong>{style}
+            </p>}
+            {style !== savedStyle && previous !== undefined && <button type="button" className={link}
+                onClick={() => { onChange({ style: previous }); setPrevious(undefined); }}>Undo style change</button>}
+            {proposed && <div className="space-y-1 rounded-xl bg-form-soft p-3 text-sm">
+                <h4 className="fm-h4">AI example · {generationRoute(proposed)}</h4>
+                <p>“{proposed.sample}”</p><p>{proposed.example}</p>
+                <p className="fm-meta">{proposed.usedProfile ? "Based on your business profile" : "Uses a general style"}</p>
+            </div>}
+        </div>
+
+        <div className="space-y-2 border-t border-form-line pt-3">
+            <div className="flex flex-wrap justify-between gap-x-4 gap-y-1">
+                <p className="fm-meta">AI setup and practice · <strong>{routeLabel(readiness)}</strong></p>
+                <p className="fm-meta">Inbox drafts · <strong>{routeLabel(inboxReadiness)}</strong></p>
+            </div>
+            <p className="fm-meta">{readiness?.state !== "ready" && "You can set up replies and try examples for free. "}{readiness?.reason || "Check the AI connection."}</p>
+            {inboxReadiness?.reason && inboxReadiness.reason !== readiness?.reason && <p className="fm-meta">Inbox · {inboxReadiness.reason}</p>}
+            <a className={link} href="/settings/ai?from=crm" target="_blank" rel="noopener noreferrer">
+                AI settings <ArrowUpRight className="size-3.5" /><span className="sr-only"> (new tab)</span>
+            </a>
+            {canGenerate && <details>
+                <summary className="cursor-pointer text-sm font-medium">Optional AI writing style</summary>
+                <p id={id + "-ai"} className="fm-meta py-2">{readiness?.state === "verify" && "This will try your unverified connection. "}Your AI receives business details and writing preferences. Usage charges may apply.</p>
+                <FormButton onClick={prepare} aria-describedby={id + "-ai"} disabled={busy} aria-busy={busy} icon={<Sparkles />}>
+                    {busy ? "Preparing your style…" : readiness?.state === "verify" ? "Try AI setup" : "Set up with AI"}
+                </FormButton>
+                {error && <p className="fm-set-status fm-set-status--error" role="alert">{error}</p>}
+            </details>}
+        </div>
     </div>;
 }

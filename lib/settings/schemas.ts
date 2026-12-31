@@ -189,7 +189,13 @@ const userAiPreferencesSchema = z.object({
     propertyMatchCampaignModel: nullableTrimmedString,
 }).passthrough();
 
+export const replySetupSchema = z.object({
+    role: z.enum(["agency", "business", "creator", "product", "mixed", "other"]),
+    profileVersion: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+}).strict();
+
 export const replyRulesSchema = z.object({
+    setup: replySetupSchema.optional(),
     enabled: z.boolean(),
     style: z.string().max(2000),
     disabledSkills: z.array(z.string().max(64)).max(32),

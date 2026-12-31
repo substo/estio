@@ -148,6 +148,7 @@ interface ChatWindowProps {
 }
 
 import { inboundSource } from "./inbound-next-step";
+import { ReplyReview, useReviewedReply } from "./reply-review";
 import { InboundNextSteps } from "./inbound-next-steps";
 import { MessageBubble } from "./message-bubble";
 import { MessageImageGroup } from "./message-image-group";
@@ -476,6 +477,15 @@ export function ChatWindow({
     const conversationChannelInfo = getConversationChannelInfo(conversation);
     const conversationChannelLabel = conversationChannelInfo.name;
     const nextSource = useMemo(() => loading ? null : inboundSource(conversation, messages), [loading, conversation, messages]);
+    const channel = canDeliver && activeSurfaceChannel !== "default" ? activeSurfaceChannel : undefined;
+    const allowPaste = !loading && !nextSource && conversation.status !== "closed" && !!conversation.contactId
+        && !messages.some(message => message.direction === "inbound" && message.body?.trim());
+    const latestMessageId = allowPaste ? messages.reduce<Message | null>((latest, message) =>
+        !latest || Date.parse(message.dateAdded) > Date.parse(latest.dateAdded) ? message : latest, null)?.id ?? null : null;
+    const reviewedReply = useReviewedReply(
+        JSON.stringify([accountId, conversation.locationId, conversation.id, conversation.contactId, activeSurfaceChannel]),
+        composerDraft, onComposerDraftChange, onComposerDraftClear,
+    );
     const conversationLifecycle = getConversationLifecycleUi(conversation.status);
     const surfaceTheme = getConversationSurfaceTheme(canDeliver ? activeSurfaceChannel : "default");
     const pendingSuggestedResponseCount = useMemo(
@@ -1035,11 +1045,12 @@ export function ChatWindow({
                                     <InboundNextSteps
                                         onReviewProposal={canDeliver ? onReviewProposal : undefined}
                                         messages={messages} conversation={conversation} accountId={accountId}
-                                        key={JSON.stringify([conversation.locationId, conversation.id, conversation.contactId, m.id, activeSurfaceChannel])}
+                                        key={JSON.stringify([accountId, conversation.locationId, conversation.id, conversation.contactId, m.id, activeSurfaceChannel])}
                                         conversationId={conversation.id}
                                         contactId={conversation.contactId}
                                         body={nextSource.body}
-                                        useDraft={!composerDraft.trim() ? onComposerDraftChange : undefined}
+                                        channel={channel}
+                                        useDraft={reviewedReply.insert}
                                         requestDraft={onGenerateDraft ? async () => {
                                             const result = await onGenerateDraft(
                                                 undefined, selectedModel || undefined, undefined, null,
@@ -1055,6 +1066,13 @@ export function ChatWindow({
                 </div>
             </div>
 
+            {allowPaste && <div className="flex flex-wrap justify-center px-2 py-1">
+                <ReplyReview paste
+                    key={JSON.stringify([accountId, conversation.locationId, conversation.id, conversation.contactId, latestMessageId, activeSurfaceChannel])}
+                    target={{ accountId, locationId: conversation.locationId, conversationId: conversation.id, contactId: conversation.contactId, latestMessageId, channel }}
+                    useDraft={reviewedReply.insert}
+                />
+            </div>}
             <SuggestedResponseQueue
                 items={suggestedResponseQueue}
                 loading={suggestedResponseQueueLoading}
@@ -1200,6 +1218,7 @@ export function ChatWindow({
                 </div>
             )}
 
+            {reviewedReply.undo}
             <ConversationComposer
                 key={conversation.id}
                 conversation={conversation}

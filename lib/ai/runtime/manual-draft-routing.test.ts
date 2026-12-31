@@ -78,11 +78,11 @@ test('both manual actions use one reviewed generation and never replay uncertain
     generateSubstoComposerDraft: async (_target: unknown, instruction: string, model: string) =>
       generate('substo', instruction, model),
   });
-  stub('@/lib/conversations/reply-guidance', { resolveReplyGuidance: async (input: any) => {
+  stub('@/lib/conversations/reply-guidance', { readReplyRules: async () => ({ version: 1 }), resolveReplyGuidance: async (input: any) => {
     assert.equal(input.conversationId, 'canonical');
     assert.equal(input.baseDraft, 'original');
     assert.equal(input.realm, location.authRealm);
-    return { instruction: input.instruction + ' with guidance', selectedSkillId: 'fixture', routeReason: 'configured', summary: 'Team style' };
+    return { version: 1, instruction: input.instruction + ' with guidance', selectedSkillId: 'fixture', routeReason: 'configured', summary: 'Team style' };
   } });
   stub('@/lib/ai/coordinator', { generateDraft: async (args: any) => {
     assert.equal(args.executionMode, 'interactive');

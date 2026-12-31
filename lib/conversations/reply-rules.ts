@@ -1,8 +1,9 @@
-import { stopsOutreach } from "./outreach";
+import { outreachDecision, stopsOutreach } from "./outreach";
 export { stopsOutreach };
 
 export type ReplyRealm = "estio" | "substo";
 export type ReplyRules = {
+    setup?: { role: "product" | "agency" | "creator" | "business" | "mixed" | "other"; profileVersion: number };
     enabled: boolean;
     style: string;
     disabledSkills: string[];
@@ -126,22 +127,100 @@ const substo: Skill[] = [
 ];
 
 export function replySkills(realm: ReplyRealm) {
-    return [...(realm === "estio" ? estio : substo), cancellation];
+    const product: Skill = {
+        id: "product_help", title: "Software questions", summary: "Help people use your software.",
+        sample: realm === "estio" ? "Can Estio help my agents arrange viewings?" : "Can I turn a reference into an original script on my Mac?",
+        example: realm === "estio" ? "Which part of coordination would you like help with?" : "Have you saved the reference on your Mac yet?",
+        procedure: "Clarify the workflow or setup step. Check capabilities with the team. Never promise a feature or perform the requested operation.",
+        match: /\b(estio|substo|(?:the|your) (?:app|software|system|platform)|automate|software|my mac|sign in|log in|dashboard|subscription|manage leads|for my team)\b/i,
+    };
+    return [...(realm === "estio" ? estio : substo), cancellation, product];
 }
 
 export function changesBooking(message: string) {
     return cancellation.match.test(message);
 }
 
+export function usesProductRole(realm: ReplyRealm, rules: ReplyRules, text: string) {
+    return rules.setup?.role === "product" || (rules.setup?.role === "mixed" && replySkills(realm).at(-1)!.match.test(text));
+}
+
 export function chooseReplySkill(realm: ReplyRealm, rules: ReplyRules, latestMessage: string, request = "") {
     if (!rules.enabled || stopsOutreach(latestMessage)) return null;
     const skills = replySkills(realm);
+    const product = skills.pop()!;
+    if (outreachDecision(latestMessage).quoteDeclined) {
+        const support = /\b(?:account|fix|broken|help|error|log in|issue)\b/i.test(latestMessage);
+        const id = usesProductRole(realm, rules, latestMessage) ? "product_help" : "support";
+        return support && !rules.disabledSkills.includes(id) ? replySkills(realm).find(s => s.id === id) ?? null : null;
+    }
+    if (changesBooking(latestMessage)) return rules.disabledSkills.includes(cancellation.id) ? null : cancellation;
+    if (usesProductRole(realm, rules, latestMessage || request)) {
+        return !rules.disabledSkills.includes(product.id) && (latestMessage || request).trim() ? product : null;
+    }
+    if (rules.setup?.role === "other") return null;
     for (const text of [request, latestMessage]) {
         if (!text.trim()) continue;
         if (/\b(don't|do not|avoid|never|unsubscribe|stop contacting|no longer interested)\b/i.test(text)) return null;
         const contextual = skills.find(skill => ["viewing_feedback", "proposal", "requirements"].includes(skill.id) && skill.match.test(text));
-        const match = cancellation.match.test(text) ? cancellation : contextual ?? skills.find(skill => skill.match.test(text));
+        const special = realm === "estio" && /να δω το (?:διαμέρισμα|σπίτι)|\bview (?:it|the villa|this property)\b/iu.test(text)
+            ? "viewing_management" : realm === "substo" && /\b(?:videos?|reels?)\b/i.test(text) && /\b(?:usage|rights|ads)\b/i.test(text) ? "partnership" : null;
+        const match = cancellation.match.test(text) ? cancellation : special ? skills.find(s => s.id === special) : contextual ?? skills.find(skill => skill.match.test(text));
         if (match) return rules.disabledSkills.includes(match.id) ? null : match;
     }
     return null;
+}
+
+type Starter = { reply: string; next: string; recognized?: string; missing?: string };
+
+/** A limited, offline clarification. Never interpolate arbitrary message text. */
+export function replyStarter(realm: ReplyRealm, rules: ReplyRules, sample: string): Starter {
+    const manual = { reply: "", next: "Review the enquiry and write your reply." };
+    if (stopsOutreach(sample)) return { reply: "", next: "Review the stop request before contacting this person." };
+    const skill = chooseReplySkill(realm, rules, sample);
+    if (rules.enabled && /^do you (?:have information in|speak) greek\?$/i.test(sample.trim())) {
+        return { recognized: "Language request", missing: "Topic", reply: "Which topic would you like information about in Greek?", next: "Check which materials are available in Greek." };
+    }
+    if (!skill) return manual;
+    if (outreachDecision(sample).quoteDeclined) return { ...manual, next: "Review the support request separately. Do not send a quote." };
+    if (skill.id === "product_help") {
+        if (!skill.match.test(sample) && !/\b(setup|sign up|error|account|script|workflow|password|viewings?|login|reference)\b/i.test(sample)) return manual;
+        const reference = /\b(?:reference|script)\b/i.test(sample);
+        const saved = /\b(?:saved|imported|uploaded)\b/i.test(sample);
+        return {
+            recognized: "Software question", next: "Check the workflow with product support.",
+            reply: realm === "substo" && reference
+                ? saved ? "Which step are you on with the saved reference?" : "Have you saved the reference on your Mac yet?"
+                : /\bviewings?\b/i.test(sample) ? "Which part of arranging viewings would you like your team to manage in the software?"
+                : "Which step would you like help with in the app?",
+        };
+    }
+    if (skill.id === "partnership") {
+        const videos = sample.match(/\b(?:one|two|three|\d{1,3}) (?:videos?|reels?)\b/i)?.[0];
+        const rights = sample.match(/\b\d{1,3}[ -]days?\b/i)?.[0];
+        const known = [videos, rights].filter(Boolean).join(", ");
+        if (!known && sample.trim() !== skill.sample) return manual;
+        const paid = /\b(?:paid ads?|paid media|advertising|organic only)\b/i.test(sample);
+        return { recognized: known || "Partnership enquiry", next: "Review usage rights and the quote with the team.",
+            reply: known ? "Thanks for the brief on " + known + ". " + (paid ? "Could we review the terms before quoting?" : "Would the usage include paid ads?")
+                : skill.example };
+    }
+    if (skill.id === "appointment" || skill.id === "viewing_management") {
+        const viewing = skill.id === "viewing_management";
+        const next = viewing ? "Check access and availability with the agent." : "Check the time zone and availability.";
+        if (/να δω το/iu.test(sample)) return { reply: "Θα χρειαστεί να επιβεβαιώσουμε τη διαθεσιμότητα με τον υπεύθυνο.", next };
+        if (/\b(?:not|except|instead|cancel|ignore)\b/i.test(sample)) return manual;
+        const property = viewing ? sample.match(/\b(?:villa|property|listing|apartment|house|ref) #?\d{1,9}\b/gi)?.at(-1) : null;
+        const day = sample.match(/\b(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|tomorrow|today)\b/gi)?.at(-1);
+        const time = sample.match(/\b(?:[01]?\d|2[0-3])(?::[0-5]\d\s*(?:am|pm)?|\s*(?:am|pm))\b/gi)?.at(-1);
+        const when = [day, time].filter(Boolean).join(" at ");
+        const recognized = [property, when].filter(Boolean).join(" · ");
+        const missing = !day ? "Preferred day" : !time ? "Preferred time" : viewing && !property ? "Property reference" : "Availability";
+        const reply = !day ? "Which day would suit you" + (time ? " at " + time : "") + "?"
+            : !time ? "What time on " + day + " would suit you" + (property ? " for " + property : "") + "?"
+            : viewing && !property ? "Which property would you like to see " + when + "?"
+            : "Thanks for suggesting " + when + (property ? " for " + property : "") + ". We need to check availability first.";
+        return { reply, recognized, next, missing };
+    }
+    return sample.trim() === skill.sample ? { reply: skill.example, next: skill.procedure } : manual;
 }

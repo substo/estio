@@ -186,7 +186,6 @@ export function CoordinatorPanel({
 
     const {
         isContextMode,
-        ensureDealContext,
     } = useCoordinatorDealContext({
         selectedConversations: isEstio ? selectedConversations : undefined,
         existingDealContextId,
@@ -203,7 +202,6 @@ export function CoordinatorPanel({
         conversationId: conversation.id,
         contactId: conversation.contactId,
         isContextMode,
-        ensureDealContext,
         onSuggestionsGenerated,
         refreshExecutionHistory,
         setReasoning,
@@ -402,7 +400,7 @@ export function CoordinatorPanel({
                     handleGeneratePlan={handleGeneratePlan}
                     handleExecuteNext={handleExecuteNext}
                     handleOrchestrate={handleOrchestrate}
-                    handleGenerateDraftOnly={handleGenerateDraftOnly}
+                    handleGenerateDraftOnly={isContextMode ? undefined : handleGenerateDraftOnly}
                 /> : null}
 
                 <CoordinatorTraceModal
