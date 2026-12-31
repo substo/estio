@@ -56,6 +56,7 @@ function fixture(realm: replies.ReplyRealm = "substo", messages: typeof incoming
                 instructions: { support: "private guidance" }, setup: { role: state.role, profileVersion: 1 } } };
         } },
         "@/lib/conversations/reply-rules": {
+            heldIssue: replies.heldIssue,
             chooseReplySkill: replies.chooseReplySkill,
             replyEnquiry: replies.replyEnquiry,
             replyStarter(app: replies.ReplyRealm, rules: replies.ReplyRules, sample: string) {

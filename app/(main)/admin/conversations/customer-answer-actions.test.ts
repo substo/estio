@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { chooseReplySkill, defaultReplyRules, heldIssue, replyStarter, stopsOutreach, type ReplyRules } from "@/lib/conversations/reply-rules";
+import { practiceAnswers } from "../../settings/conversations/customer-answer-practice";
 import { fixture } from "./customer-answer-fixture";
 
 const target = { locationId: "workspace", accountId: "account", conversationId: "chat", contactId: "contact", latestMessageId: "in" };
@@ -82,5 +84,72 @@ for (const app of ["substo", "estio"] as const) {
         assert.equal(await lookup(target, "session", { ...pin, revision: quote.revision }), null);
         assert.equal((await save("workspace", "session", 4, { action: "revoke" })).version, 5);
         assert.equal(await lookup(target, "session"), null);
+    });
+}
+
+for (const app of ["estio", "substo"] as const) {
+    test(app + " compares direct starters and one approved answer with fictional practice", async t => {
+        const rules: ReplyRules = { ...defaultReplyRules, setup: { role: app === "estio" ? "agency" : "business", profileVersion: 1 } };
+        const prompts = [
+            { body: "Where is the office entrance?", topic: "Directions", fact: /north entrance beside the clock tower/i },
+            { body: "What are your weekday opening hours?", topic: "Opening hours", fact: /9 am.*5 pm.*weekdays/i },
+            { body: "Is there accessible parking?", topic: null, fact: /accessible parking/i },
+        ];
+        let direct = 0, assisted = 0;
+        for (const { body, topic, fact } of prompts) {
+            const api = fixture(app, { body, rules });
+            api.state.role = "MEMBER";
+            const starter = await api.starter(target);
+            assert.ok(starter?.revision && "skillId" in starter);
+            const practice = replyStarter(app, rules, body);
+            assert.equal(starter.reply, practice.reply);
+            assert.equal(starter.next, practice.next);
+            assert.equal(starter.skillId, chooseReplySkill(app, rules, body)?.id ?? null);
+            assert.equal(await api.lookupCustomerAnswers(target, "session"), null);
+            if (fact.test(starter.reply)) direct++;
+            api.state.role = "ADMIN";
+            const approval = await api.saveCustomerAnswers("workspace", "session", 0,
+                { action: "approve", collection: { entries: practiceAnswers, expiresAt } });
+            assert.equal(approval.version, 1);
+            api.state.role = "MEMBER";
+            const list = await api.lookupCustomerAnswers(target, "session");
+            assert.ok(list);
+            assert.deepEqual(list.topics, practiceAnswers.map(row => row.topic));
+            // The operator chooses the topic. No match means staff review.
+            const index = list.topics.findIndex(label => label === topic);
+            if (!topic) {
+                assert.equal(index, -1);
+                assert.equal(list.answer, null);
+                continue;
+            }
+            const selection = { index, revision: list.revision };
+            const read = () => api.lookupCustomerAnswers(target, "session", selection);
+            const result = await read();
+            assert.ok(result?.answer);
+            assert.equal(result.answer.text, practiceAnswers[index].text);
+            assert.equal((await read())?.answer?.text, result.answer.text);
+            if (fact.test(result.answer.text)) assisted++;
+            api.state.role = "ADMIN";
+            assert.equal((await api.saveCustomerAnswers("workspace", "session", 1, { action: "revoke" })).version, 2);
+            api.state.role = "MEMBER";
+            assert.equal(await read(), null);
+        }
+        t.diagnostic("Verified factual answers in three synthetic enquiries. Direct " + direct + ", with operator lookup " + assisted);
+        assert.equal(direct, 0);
+        assert.equal(assisted, 2);
+
+        for (const body of ["Stop texting me. Is there a way to track the parcel online instead?",
+            "Please stop contacting me by SMS, email and phone. My invoice needs correcting."]) {
+            const api = fixture(app, { body, rules });
+            const approval = await api.saveCustomerAnswers("workspace", "session", 0,
+                { action: "approve", collection: { entries: practiceAnswers, expiresAt } });
+            assert.equal(approval.version, 1);
+            api.state.role = "MEMBER";
+            const held = await api.starter(target);
+            assert.ok(stopsOutreach(body) && held?.blocked);
+            assert.equal(held.reply, "");
+            assert.equal(held.brief?.next, heldIssue(body) + " Keep outreach on hold.");
+            assert.equal(await api.lookupCustomerAnswers(target, "session"), null);
+        }
     });
 }

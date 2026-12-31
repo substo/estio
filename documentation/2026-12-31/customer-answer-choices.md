@@ -32,6 +32,26 @@ node_modules/.bin/tsx --test --test-concurrency=1 \
   lib/studio/a2ui.test.ts
 ```
 
-All 15 checks passed.
+The original comparison passed all 15 checks. The expanded run also included `app/(main)/admin/conversations/starter-actions.test.ts` and `app/(main)/settings/conversations/reply-settings.browser.test.ts`. All 52 checks passed.
 
 Estio recorded `direct-rule-d1c96a29-4a77-4fc5-88d4-a01cd81f1f73` v2 and `direct-original-d1c96a29-4a77-4fc5-88d4-a01cd81f1f73` v1. Substo recorded `direct-rule-667e7700-b2e6-491b-8a3e-3a71476acec3` v2 and `direct-original-667e7700-b2e6-491b-8a3e-3a71476acec3` v1.
+
+## Phase 4C · Direct replies and approved facts
+
+We used the same three fictional enquiries in each edition. Estio used the agency role. Substo used the business role. We counted a resolution only if the answer supplied the requested fact. The operator selected a topic when one matched.
+
+| Enquiry | Direct starter | One approved topic |
+|---|---|---|
+| Where is the office entrance? | No verified location | Use the north entrance beside the clock tower. |
+| What are your weekday opening hours? | No verified hours | The office opens at 9 am and closes at 5 pm on weekdays. |
+| Is there accessible parking? | No verified information | No matching topic. Staff must check. |
+
+Both editions resolved 0 of 3 directly and 2 of 3 with the approved collection. This measures access to these specific facts. It does not measure automatic topic selection, live conversion or model quality.
+
+The [comparison](../../app/(main)/admin/conversations/customer-answer-actions.test.ts) ran the actual starter, outreach check and answer actions. The [fixture](../../app/(main)/admin/conversations/customer-answer-fixture.ts) supplied synthetic identity, inbound messages and storage. Practice and the inbox agreed on the starter, skill and next step. A member received no answer before approval. Revocation invalidated the previous selection.
+
+The [practice control](../../app/(main)/settings/conversations/customer-answer-practice.tsx) uses two fictional topics. It has no destination or live data. The [keyboard tests](../../app/(main)/settings/conversations/reply-settings.browser.test.ts) checked 320 px in Estio and 1280 px in Substo. Changing the sample cleared the old answer. Switching to a recent conversation hid the fictional topics.
+
+Both paths kept outreach on hold and preserved the internal task for parcel tracking and invoice correction. No approved text was available for copying on these holds. The tests used no live contacts, provider or delivery endpoint.
+
+Estio recorded `direct-rule-c7c956d6-faac-4ae1-a505-8bca086e49e8` v2 and `direct-original-c7c956d6-faac-4ae1-a505-8bca086e49e8` v1. Substo recorded `direct-rule-c06db125-1158-4684-bd09-14e5088f1e03` v2 and `direct-original-c06db125-1158-4684-bd09-14e5088f1e03` v1.

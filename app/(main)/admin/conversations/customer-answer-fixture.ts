@@ -8,11 +8,17 @@ import * as answers from "@/lib/conversations/customer-answers";
 import { validateSettingsPayload } from "@/lib/settings/schemas";
 import { SettingsVersionConflictError } from "@/lib/settings/errors";
 import { isSubstoCrmAction } from "@/lib/auth/substo-crm-actions";
+import * as replies from "@/lib/conversations/reply-rules";
+import * as outreach from "@/lib/conversations/outreach";
+import * as visibility from "@/lib/conversations/contact-assignment-access";
+import * as sources from "@/lib/conversations/internal-message-visibility";
+import * as steps from "./_components/inbound-next-step";
+import type * as Starter from "./starter-actions";
 import type * as Admin from "../../settings/conversations/customer-answer-actions";
 import type * as Inbox from "./customer-answer-actions";
 
 // Execute the production actions with synthetic identity, conversation and settings ports only.
-export function fixture(app: "estio" | "substo") {
+export function fixture(app: "estio" | "substo", inbound?: { body: string; rules: replies.ReplyRules }) {
     const state = {
         role: "ADMIN", app, actor: false, allowed: true, blocked: false, revision: "chat-1",
         version: 0, payload: {} as Record<string, unknown>, revokeDuringCheck: false,
@@ -31,7 +37,7 @@ export function fixture(app: "estio" | "substo") {
         "@/lib/auth/crm-action-guard": { assertCrmActionAllowed(module: string, name: string) {
             assert.ok(isSubstoCrmAction(module, name), name);
         } },
-        "@/lib/contacts/active-location-access": { getActiveContactsAccess: () =>
+        "@/lib/contacts/active-location-access": { buildContactManageWhere: () => ({ assignedUserId: "local" }), getActiveContactsAccess: () =>
             state.allowed && { locationId: "workspace", userId: "account", internalUserId: "local" } },
         "@/lib/conversations/customer-answers": answers,
         "@/lib/settings/errors": { SettingsVersionConflictError },
@@ -58,8 +64,8 @@ export function fixture(app: "estio" | "substo") {
             return body.includes("quote") ? "declined" : null;
         } },
     };
-    function load<T>(folder: string) {
-        const source = readFileSync(`app/(main)/${folder}/conversations/customer-answer-actions.ts`, "utf8");
+    function load<T>(path: string) {
+        const source = readFileSync(path, "utf8");
         const script = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } });
         const api = {} as T;
         runInNewContext(script.outputText, { exports: api, require(id: string) {
@@ -68,7 +74,29 @@ export function fixture(app: "estio" | "substo") {
         } });
         return api;
     }
-    const admin = load<typeof Admin>("settings");
-    const { lookupCustomerAnswers } = load<typeof Inbox>("admin");
-    return { state, ...admin, lookupCustomerAnswers };
+    const inbox = "app/(main)/admin/conversations/";
+    // The parity suite runs the actual starter and hold decision against an isolated thread.
+    if (inbound) {
+        const now = new Date();
+        const messages = [{ id: "in", body: inbound.body, type: "TYPE_EMAIL", direction: "inbound",
+            conversationId: "chat", emailThreadId: "thread", createdAt: now, updatedAt: now }];
+        const chat = { id: "chat", contactId: "contact", contact: { assignedUserId: "local", tags: [] }, messages };
+        Object.assign(ports, {
+            "@/lib/conversations/contact-assignment-access": visibility, "./contact-assignment-access": visibility,
+            "@/lib/conversations/internal-message-visibility": sources, "./internal-message-visibility": sources,
+            "@/lib/conversations/outreach": outreach, "./outreach": outreach,
+            "@/lib/conversations/reply-rules": replies, "./_components/inbound-next-step": steps,
+            "@/lib/conversations/reply-guidance": { readReplyRules: () => ({ payload: inbound.rules, version: 1 }) },
+            "@/lib/db": { default: {
+                conversation: { findFirst: () => chat }, message: { findMany: () => messages },
+                userLocationRole: { findFirst: () => ({ role: state.role }) }, aiSkillPolicy: { findMany: () => [] },
+                $queryRaw: () => [{ active: false }], // Read history without writing restriction events.
+            } },
+        });
+        ports["@/lib/conversations/outreach-guard"] = load("lib/conversations/outreach-guard.ts");
+        ports["./starter-actions"] = load<typeof Starter>(inbox + "starter-actions.ts");
+    }
+    const admin = load<typeof Admin>("app/(main)/settings/conversations/customer-answer-actions.ts");
+    const { lookupCustomerAnswers } = load<typeof Inbox>(inbox + "customer-answer-actions.ts");
+    return { state, ...admin, lookupCustomerAnswers, starter: (ports["./starter-actions"] as typeof Starter).getConversationStarter };
 }

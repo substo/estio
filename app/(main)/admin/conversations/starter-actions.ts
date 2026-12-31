@@ -10,7 +10,7 @@ import { buildVisibleMessageSourceWhere, draftMessageWhere } from "@/lib/convers
 import { outreachHoldReason } from "@/lib/conversations/outreach-guard";
 import { outreachDecision } from "@/lib/conversations/outreach";
 import { readReplyRules } from "@/lib/conversations/reply-guidance";
-import { chooseReplySkill, replyEnquiry, replyStarter, type ReplyRules } from "@/lib/conversations/reply-rules";
+import { chooseReplySkill, heldIssue, replyEnquiry, replyStarter, type ReplyRules } from "@/lib/conversations/reply-rules";
 import db from "@/lib/db";
 import { conversationBrief } from "./_components/inbound-next-step";
 
@@ -64,13 +64,7 @@ export async function getConversationStarter(input: StarterRequest) {
     if (blocked) {
         // Preserve the staff work without offering an alternative channel or a draft.
         const message = enquiry ?? chat.messages[0]?.body ?? "";
-        const issue = /\b(?:track(?:ing)?|parcel|shipment|missing order)\b/i.test(message)
-            ? "Check order tracking internally."
-            : /\b(?:invoice|billing|payment)\b/i.test(message)
-            ? "Review the billing issue internally."
-            : /\b(?:account|broken|log in|sign in|password|error)\b/i.test(message)
-            ? "Review the account issue with support."
-            : null;
+        const issue = heldIssue(message);
         const next = issue ? issue + " Keep outreach on hold." : blocked;
         return {
             blocked, reply: "", next, revision: null,

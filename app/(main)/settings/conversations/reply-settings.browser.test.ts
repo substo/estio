@@ -669,3 +669,35 @@ test("conflicting save never overwrites newer team guidance, even with a long pr
     assert.equal(await style.inputValue(), "Another admin's version");
     assert.equal(await page.getByRole("spinbutton").inputValue(), "20");
 });
+
+for (const realm of ["estio", "substo"] as const) {
+    test(realm + " keeps fictional answers local and preserves internal work during a hold", async t => {
+        const page = await open(t, realm, realm === "estio" ? 320 : 1280, "offline");
+        await page.getByText("Try an enquiry", { exact: true }).press("Enter");
+        const sample = page.getByLabel("Sample customer message");
+        const practice = page.getByText("Try a fictional customer answer", { exact: true });
+        await sample.fill("What are your weekday opening hours?");
+        await practice.press("Enter");
+        await page.keyboard.press("Tab");
+        await page.keyboard.press("Tab");
+        assert.equal(await page.evaluate(() => document.activeElement?.textContent), "Opening hours");
+        await page.keyboard.press("Enter");
+        const hours = page.getByText("The office opens at 9 am and closes at 5 pm on weekdays.", { exact: true });
+        await hours.waitFor();
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        await sample.fill("Stop texting me. Is there a way to track the parcel online instead?");
+        await page.getByText("Check order tracking internally. Keep outreach on hold.").waitFor();
+        assert.equal(await hours.count(), 0);
+        assert.equal(await practice.count(), 0);
+        await sample.fill("Please stop contacting me by SMS, email and phone. My invoice needs correcting.");
+        await page.getByText("Review the billing issue internally. Keep outreach on hold.").waitFor();
+        await sample.fill("Where is the office entrance?");
+        await practice.press("Enter");
+        await page.getByRole("button", { name: "Directions", exact: true }).press("Enter");
+        await page.getByText("Use the north entrance beside the clock tower.").waitFor();
+        await page.getByRole("button", { name: "Use a recent conversation" }).press("Enter");
+        assert.equal(await practice.count(), 0);
+        assert.equal(await page.evaluate(() => (window as unknown as FixtureWindow).practiceCalls), undefined);
+        assert.deepEqual(await calls(page), []);
+    });
+}

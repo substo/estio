@@ -138,6 +138,17 @@ export function replySkills(realm: ReplyRealm) {
     return [...(realm === "estio" ? estio : substo), cancellation, product];
 }
 
+// Preserve the separate support request while all customer-facing work stays on hold.
+export function heldIssue(message: string) {
+    return /\b(?:track(?:ing)?|parcel|shipment|missing order)\b/i.test(message)
+        ? "Check order tracking internally."
+        : /\b(?:invoice|billing|payment)\b/i.test(message)
+        ? "Review the billing issue internally."
+        : /\b(?:account|broken|log in|sign in|password|error)\b/i.test(message)
+        ? "Review the account issue with support."
+        : null;
+}
+
 export function changesBooking(message: string) {
     return cancellation.match.test(message);
 }

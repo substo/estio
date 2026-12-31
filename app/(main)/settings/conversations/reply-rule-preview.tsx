@@ -2,7 +2,8 @@
 
 import { useEffect, useId, useState } from "react";
 import { formButtonClass } from "@/components/form/button";
-import { chooseReplySkill, replyStarter, replySkills, stopsOutreach, type ReplyRealm, type ReplyRules } from "@/lib/conversations/reply-rules";
+import { chooseReplySkill, heldIssue, replyStarter, replySkills, stopsOutreach, type ReplyRealm, type ReplyRules } from "@/lib/conversations/reply-rules";
+import { CustomerAnswerPractice } from "./customer-answer-practice";
 import { canAttempt, generationRoute, routeLabel, type Readiness } from "./reply-setup";
 import { testReplySample, getReplyPreviewMessage, listReplyPreviewConversations } from "./actions";
 
@@ -68,9 +69,11 @@ export function ReplyRulePreview({ manual, readiness, realm, locationId, rules, 
     const canPractice = !useConversation && hasText && rules.enabled && !stopped && !blocked && (!detected || !!matched);
     const starter = canPractice ? replyStarter(realm, rules, sample) : null;
     let previewStatus = useConversation ? "No skill matched. Review the conversation before replying." : "General enquiry · No specific skill matched.";
-    if (!rules.enabled) previewStatus = "Reply rules are off.";
+    if (stopped) {
+        const issue = heldIssue(sample);
+        previewStatus = issue ? issue + " Keep outreach on hold." : "Stop request. Review contact preferences before replying.";
+    } else if (!rules.enabled) previewStatus = "Reply rules are off.";
     else if (!hasText) previewStatus = useConversation ? "" : "Enter a sample message to see which skill applies.";
-    else if (stopped) previewStatus = "Stop request. Review contact preferences before replying.";
     else if (detected && !candidate) previewStatus = "This skill is off.";
     else if (blocked) previewStatus = "An advanced policy disables this skill.";
     else if (matched) previewStatus = `Selected skill · ${matched.title}`;
@@ -136,6 +139,7 @@ export function ReplyRulePreview({ manual, readiness, realm, locationId, rules, 
                 </dl>
                 <p className="fm-meta">This example cannot apply custom instructions or check live facts.</p>
             </div>}
+            {!useConversation && hasText && !stopped && <CustomerAnswerPractice key={sample} />}
             {(matched || style) && <details open={manual || useConversation}>
                 <summary className="cursor-pointer text-sm font-medium">Guidance for AI drafts</summary>
                 <dl className="mt-2 grid min-w-0 gap-2 text-sm [overflow-wrap:anywhere]">
