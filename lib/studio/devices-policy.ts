@@ -29,6 +29,12 @@ import { claudeAllowanceSchema } from "./claude-allowance";
 import { readDesiredModels, readReportedModels } from "./local-models";
 import { COMPANION_METRIC_FEATURES, COMPANION_METRIC_STAGES, COMPANION_METRIC_UNITS } from "./device-metrics";
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+export const MAC_MODEL_REPORT_TTL_MS = 24 * 60 * 60_000;
+export function isCurrentModelReport(timestamp: unknown, now = Date.now()) {
+  const age = typeof timestamp === "string" ? now - Date.parse(timestamp) : NaN;
+  return Number.isFinite(age) && age >= -60_000 && age < MAC_MODEL_REPORT_TTL_MS;
+}
+
 const modelPattern = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$/;
 export const deviceOperations = ["heartbeat", "claim", "claim_scheduled", "extend", "complete", "fail", "command", "video_transcript_chunk", "video_transcript_saved", "video_correction_plan", "video_correction_check", "video_frames_reserve", "video_frames_verify", "video_progress", "video_meta", "source_details_batch", "storyboard_progress", "knowledge_agent_tool", "knowledge_embedding_claim", "knowledge_embedding_return", "video_export_reserve", "video_export_verify"] as const;
 export type DeviceOperation = typeof deviceOperations[number];
@@ -337,7 +343,12 @@ export function safeDeviceCapabilities(value: unknown): Record<string, unknown> 
     const p = raw as Record<string, unknown>; const out: Record<string, unknown> = {};
     for (const key of ["installed", "authenticated", "ready"]) if (typeof p[key] === "boolean") out[key] = p[key];
     if (typeof p.version === "string" && /^[A-Za-z0-9._+ -]{1,100}$/.test(p.version)) out.version = p.version;
-    if (Array.isArray(p.models)) out.models = p.models.filter(x => typeof x === "string" && modelPattern.test(x)).slice(0, 50);
+    // A heartbeat can reuse a previous provider snapshot. Never extend its age or recover old built-in lists.
+    if (p.authenticated === true && p.loginMethod === (provider === "codex" ? "chatgpt" : "claudeai") &&
+        typeof p.modelsCheckedAt === "string" && isCurrentModelReport(p.modelsCheckedAt)) {
+      out.modelsCheckedAt = new Date(p.modelsCheckedAt).toISOString();
+      if (Array.isArray(p.models)) out.models = p.models.filter(x => typeof x === "string" && modelPattern.test(x)).slice(0, 50);
+    }
     if (["chatgpt", "api_key", "claudeai", "console", "unknown"].includes(String(p.loginMethod))) out.loginMethod = p.loginMethod;
     result[provider] = out;
   }

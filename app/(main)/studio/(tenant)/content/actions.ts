@@ -20,8 +20,11 @@ import { discardUnfinishedUploads } from "@/lib/studio/uploads";
 import { requestVideoAssembly } from "@/lib/studio/video-assembly";
 import { readVideoAssemblyOptions } from "@/lib/studio/video-assembly-policy";
 import { readMotionChoiceFromForm } from "@/lib/studio/video-assembly/motion-style";
-import { setModelPrefs, setMotionChoice } from "@/lib/studio/voices/sources-store";
-import { readModelPrefsFromForm } from "@/lib/studio/video-assembly/model-prefs";
+import { getModelPrefs, setModelPrefs, setMotionChoice } from "@/lib/studio/voices/sources-store";
+import { canPickModel, JOB_TYPES, readModelPrefsFromForm, videoModelChoices } from "@/lib/studio/video-assembly/model-prefs";
+import { getAiConnections } from "@/lib/ai/connections";
+import { Prisma } from "@prisma/client";
+import { studioDb } from "@/lib/studio/studio-db";
 import { readScriptTemplateSelection } from "@/lib/studio/script-template-policy";
 import { studioJobAction } from "@/lib/studio/jobs";
 
@@ -106,12 +109,37 @@ export async function openEditorAction(locationId: string, recordId: string, _pr
     return { error: "Studio could not send this to your Mac. Try again." };
   }
 }
+/** Read existing reports only. A text-only pairing cannot assemble video. */
+export async function getVideoModelChoicesAction(locationId: string) {
+  const access = await getStudioAccess(locationId);
+  if (!access) notFound();
+  const [accounts, eligible] = await Promise.all([
+    getAiConnections(access.locationId),
+    studioDb.rows<{ id: string }>(Prisma.sql`
+      select id from studio.studio_devices
+      where location_id = ${access.locationId} and app = ${access.app} and created_by = ${access.userId}
+        and revoked_at is null and processing_enabled and 'studio.video_assemble'=any(allowed_kinds)
+        and report->'handlers' ? 'studio.video_assemble' and report#>>'{videoAssembly,ready}'='true'`),
+  ]);
+  const ids = new Set(eligible.map(row => row.id));
+  return videoModelChoices((accounts.connections ?? []).filter(c => c.deviceId && ids.has(c.deviceId)), access.userId);
+}
+
 export async function makeVideoAction(locationId: string, recordId: string, _previous: { error?: string; notice?: string }, form: FormData): Promise<{ error?: string; notice?: string }> {
   if (!await getStudioAccess(locationId)) notFound();
   try {
-    // The look is saved on the Location first, so the next video starts from the last choice and the Mac reads it at claim time.
+    const selected = JOB_TYPES.filter(type => form.has("model_" + type) && form.get("model_" + type) !== "default");
+    if (selected.length) {
+      const current = await getVideoModelChoicesAction(locationId);
+      if (selected.some(type => !canPickModel(type, String(form.get("model_" + type)), current)))
+        return { error: "A model is no longer available. Open Options and choose a current model or the Mac default." };
+    }
+    // The Mac reads preferences at claim time. Never start under an older choice after a refused save.
+    const next = readModelPrefsFromForm(form);
+    const saved = await getModelPrefs(locationId);
+    if (JSON.stringify(saved) !== JSON.stringify(next) && !await setModelPrefs(locationId, next).catch(() => null))
+      return { error: "Could not save your model choices. Ask a workspace admin to review them." };
     await setMotionChoice(locationId, readMotionChoiceFromForm(form)).catch(() => null);
-    await setModelPrefs(locationId, readModelPrefsFromForm(form)).catch(() => null);
     const result = await requestVideoAssembly(locationId, recordId, readVideoAssemblyOptions(form));
     if (!result.ok) return { error: result.message };
     revalidatePath(`/studio/content/${recordId}`);

@@ -1,5 +1,5 @@
 import { ollamaKnowledgeModel } from "../studio/companion/knowledge-ollama-policy";
-import { deviceOnline, deviceProcessingBlock } from "../studio/devices-policy";
+import { deviceOnline, deviceProcessingBlock, isCurrentModelReport } from "../studio/devices-policy";
 import { nativeAllowance, reportedSubscriptionLimit, usageBuckets } from "../studio/subscription-readiness";
 import { usageFloor, usageSpec } from "../build/contract";
 import { PAID_CONNECTION_KINDS, type AiConnectionKind } from "./workflow-capabilities";
@@ -12,7 +12,7 @@ export type { AiConnectionKind };
 export type AiConnectionSource = { kind: AiConnectionKind; label: string; scope: "location" | "member" | "device"; ready: boolean; detail?: string };
 /** `unavailable` = connected but unusable right now for a reason other than its limit (paused, processing off, no usage reading). */
 export type AiConnectionStatus = "ready" | "limit_reached" | "unavailable" | "not_connected" | "offline";
-export type AiModelOption = { id: string; label: string };
+export type AiModelOption = { id: string; label: string; isDefault?: boolean };
 export type AiConnection = {
   /** Stable per Location: the kind, plus the device id for a Mac subscription. */
   id: string;
@@ -51,17 +51,9 @@ export type AiConnectionInputs = {
   catalogs?: Partial<Record<"chatgpt_subscription" | "openai_key" | "gemini_key", AiModelOption[]>>;
 };
 
-/** Curated fallbacks while a Mac does not report its own list (`CliReadiness.models`). Claude takes aliases or full IDs. */
-export const CODEX_FALLBACK_MODELS: AiModelOption[] = [
-  { id: "gpt-5.5", label: "GPT-5.5" }, { id: "gpt-5.4", label: "GPT-5.4" }, { id: "gpt-5.4-mini", label: "GPT-5.4 Mini" },
-];
-export const CLAUDE_MODELS: AiModelOption[] = [
-  { id: "opus", label: "Opus (latest)" }, { id: "sonnet", label: "Sonnet (latest)" }, { id: "haiku", label: "Haiku (latest)" },
-  { id: "claude-opus-5-5", label: "Claude Opus 5.5" }, { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5" }, { id: "claude-haiku-5-5", label: "Claude Haiku 5.5" },
-];
 export const AI_MODEL_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,119}$/;
 
-type ProviderReport = { installed?: boolean; authenticated?: boolean; ready?: boolean; loginMethod?: string; models?: unknown };
+type ProviderReport = { installed?: boolean; authenticated?: boolean; ready?: boolean; loginMethod?: string; models?: unknown; modelsCheckedAt?: string };
 const subscriptionLogin: Record<"codex" | "claude", string> = { codex: "chatgpt", claude: "claudeai" };
 const usageBucket: Record<"codex" | "claude", string> = { codex: "codex", claude: "claudeAgent" };
 const providerName: Record<"codex" | "claude", string> = { codex: "Codex", claude: "Claude" };
@@ -77,10 +69,11 @@ export function usageFacts(usage: unknown, bucket: string, now = Date.now(), flo
   return { remaining: reading.remaining, ...(exhausted[0] ? { resetsAt: exhausted[0] } : {}), ...(usageResetsAt ? { usageResetsAt } : {}) };
 }
 
-function deviceModels(provider: "codex" | "claude", report: ProviderReport): Pick<AiConnection, "models" | "modelsSource"> {
-  const reported = Array.isArray(report.models) ? report.models.filter((m): m is string => typeof m === "string" && AI_MODEL_ID_PATTERN.test(m)) : [];
-  if (reported.length) return { models: [...new Set(reported)].map(id => ({ id, label: id })), modelsSource: "reported" };
-  return { models: provider === "codex" ? CODEX_FALLBACK_MODELS : CLAUDE_MODELS, modelsSource: "curated" };
+function deviceModels(report: ProviderReport, now: number): AiModelOption[] {
+  // Older companions advertised a static list. A current heartbeat alone does not date that list.
+  if (!isCurrentModelReport(report.modelsCheckedAt, now) || !Array.isArray(report.models)) return [];
+  const ids = report.models.filter((id): id is string => typeof id === "string" && AI_MODEL_ID_PATTERN.test(id));
+  return [...new Set(ids)].slice(0, 50).map(id => ({ id, label: id }));
 }
 
 function deviceConnection(device: AiConnectionInputs["devices"][number], provider: "codex" | "claude", now: number, onlineSeconds: number): AiConnection | null {
@@ -106,14 +99,14 @@ function deviceConnection(device: AiConnectionInputs["devices"][number], provide
     : report.ready === false ? ["unavailable", `${name} is unavailable on this Mac`]
     : capacity !== true ? ["unavailable", native ? "The native subscription on this Mac is temporarily unavailable" : "No current subscription allowance confirmed on this Mac"]
     : ["ready", undefined];
-  const models = deviceModels(provider, report);
+  const models = status === "ready" ? deviceModels(report, now) : [];
   return {
     id: `device_${provider}:${device.id ?? device.name}`, kind: provider === "codex" ? "device_codex" : "device_claude", scope: "device",
     label: `${provider === "codex" ? "Codex (ChatGPT)" : "Claude"} on ${device.name}`, status, ...(reason ? { reason } : {}),
     ...(usage.resetsAt && status === "limit_reached" ? { resetsAt: usage.resetsAt } : {}), ...(usage.remaining !== undefined ? { remainingPercent: usage.remaining } : {}),
     ...(usage.usageResetsAt ? { usageResetsAt: usage.usageResetsAt } : {}),
     paid: false, ...(device.id ? { deviceId: device.id } : {}), ...(device.createdBy ? { ownerUserId: device.createdBy } : {}),
-    ...models, defaultModel: null,
+    models, modelsSource: "reported", defaultModel: null,
   };
 }
 
@@ -122,7 +115,8 @@ export function assembleLocationAiConnections(input: AiConnectionInputs, now = D
   const catalog = (kind: "chatgpt_subscription" | "openai_key" | "gemini_key") => input.catalogs?.[kind] ?? [];
   const location = (kind: "openai_key" | "gemini_key" | "chatgpt_subscription", label: string, status: AiConnectionStatus, reason?: string): AiConnection => ({
     id: kind, kind, scope: "location", label, status, ...(reason ? { reason } : {}), paid: PAID_CONNECTION_KINDS.includes(kind),
-    models: catalog(kind), modelsSource: "catalog", defaultModel: catalog(kind)[0]?.id ?? null,
+    models: catalog(kind), modelsSource: "catalog", defaultModel: kind === "chatgpt_subscription"
+      ? catalog(kind).find(m => m.isDefault)?.id ?? null : catalog(kind)[0]?.id ?? null,
   });
   const chatGptReady = input.chatGpt.enabled && input.chatGpt.health === "connected" && input.chatGpt.hasCredential;
   const connections: AiConnection[] = [
@@ -167,6 +161,7 @@ export function assembleAiConnections(input: AiConnectionInputs, now = Date.now(
 /** Browser-safe view: never another person's id; `mine` tells the UI which Mac subscriptions belong to the viewer. */
 export function toClientConnection(connection: AiConnection, viewerUserId: string | null) {
   const { ownerUserId, remainingPercent, usageResetsAt, ...rest } = connection;
-  return { ...rest, ...(connection.scope === "device" ? { mine: !!viewerUserId && ownerUserId === viewerUserId } : {}) };
+  const mine = !!viewerUserId && ownerUserId === viewerUserId;
+  return { ...rest, ...(connection.scope === "device" ? { mine, ...(mine ? {} : { models: [], defaultModel: null }) } : {}) };
 }
 export type AiClientConnection = ReturnType<typeof toClientConnection>;

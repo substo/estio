@@ -575,6 +575,9 @@ test("returning to a newer version protects both edits and an account change res
 
 test("setup keeps disabled skills, existing instructions, tone and reminder, even when using suggestions", async t => {
     const page = await open(t, "estio", 390, "simple&offline&profile");
+    await page.getByText("Inbox drafts · Unavailable").waitFor();
+    assert.equal(await page.getByText("Unavailable", { exact: true }).count(), 1);
+    assert.equal(await page.getByText("Inbox drafts · Unavailable").count(), 1);
     const legacy = { ...initial, style: "Keep my voice.", disabledSkills: ["viewing_management"],
         instructions: { property_search: "Be specific." }, followUpDays: 11 };
     await page.evaluate(rules => sessionStorage.setItem("estio-workspace", JSON.stringify({ rules, version: 9 })), legacy);

@@ -90,6 +90,7 @@ test("paired-Mac card handler runs Codex in the allowlisted checkout with a read
     if (value.args.includes("--version")) return { stdout: "1.2.3", stderr: "" };
     if (value.args.includes("--help")) return { stdout: "--ignore-user-config --ignore-rules --ephemeral --output-schema --json", stderr: "" };
     if (value.args[0] === "login") return { stdout: "Logged in using ChatGPT", stderr: "" };
+    if (value.args[0] === "app-server") return { stdout: JSON.stringify({ id: 2, result: { data: [{ id: "fixture-model" }] } }), stderr: "" };
     request = value;
     return { stdout: `${JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: JSON.stringify(card) } })}\n${JSON.stringify({ type: "turn.completed" })}`, stderr: "" };
   });

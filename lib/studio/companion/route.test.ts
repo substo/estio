@@ -72,15 +72,36 @@ test("onboarding research follows the job's order", async () => {
   assert.deepEqual([result.provider, result.model], ["claude", "opus"]);
 });
 
-import { claudeModelIds, codexModelListAnswered, createLocalTextAdapter, parseCodexModelList } from "./providers";
+import { parseClaudeModelList, codexModelListAnswered, createLocalTextAdapter, parseCodexModelList } from "./providers";
 import { runNativeProcess, type ProcessRequest } from "./process";
-test("model lists: Codex app-server model/list (validated, hidden dropped), Claude curated; failure never blocks readiness", async () => {
+test("model lists: Codex app-server model/list (validated, hidden dropped), Claude SDK initialization; failure never blocks readiness", async () => {
   const reply = JSON.stringify({ id: 2, result: { data: [{ id: "gpt-6.2-sol", hidden: false }, { id: "secret-hidden", hidden: true }, { id: "bad model" }, { id: 7 }, { id: "gpt-6.2-sol" }], nextCursor: null } });
   assert.deepEqual(parseCodexModelList(`{"id":1,"result":{}}\n{"method":"configWarning"}\n${reply}\n`), ["gpt-6.2-sol"]);
   assert.deepEqual(parseCodexModelList('{"id":2,"error":{"code":-32601}}'), []);
   assert.equal(codexModelListAnswered('{"id":2,"error":{"code":-32601}}\n'), true);
   assert.equal(codexModelListAnswered('{"id":1,"result":{}}\n{"id":2,"res'), false);
-  assert.ok(claudeModelIds.includes("opus") && claudeModelIds.includes("claude-sonnet-5-5"));
+  const discovery = JSON.stringify({ type: "control_response", response: { request_id: "list-models", subtype: "success",
+    response: { account: { email: "private" }, models: [{ value: "default" }, { value: "test-alias" }, { value: "--bad" }, { value: "test-alias" }] } } });
+  assert.deepEqual(parseClaudeModelList(discovery), ["test-alias"]);
+  assert.deepEqual(parseClaudeModelList(discovery.replace("list-models", "wrong")), []);
+  assert.deepEqual(parseClaudeModelList(discovery.replace("success", "failure")), []);
+  let metadata = 0;
+  const claude = createLocalTextAdapter("claude", async r => {
+    if (r.args[0] === "--version") return { stdout: "2.1.353", stderr: "" };
+    if (r.args.includes("--help")) return { stdout: "--safe-mode --restricted --tools --strict-mcp-config --json-schema --no-session-persistence", stderr: "" };
+    if (r.args[0] === "auth") return { stdout: '{"loggedIn":true,"authMethod":"claude.ai"}', stderr: "" };
+    assert.deepEqual(JSON.parse(r.input!), { type: "control_request", request_id: "list-models", request: { subtype: "initialize" } });
+    assert.ok(r.args.includes("--safe-mode") && r.args.includes("--restricted"));
+    assert.equal(r.args[r.args.indexOf("--tools") + 1], "");
+    assert.equal(r.until?.(discovery), true);
+    metadata++;
+    return { stdout: discovery, stderr: "" };
+  });
+  const result = await claude.readiness(undefined, { listModels: true });
+  assert.deepEqual(result.models, ["test-alias"]);
+  assert.ok(result.modelsCheckedAt);
+  assert.equal(metadata, 1);
+  assert.doesNotMatch(JSON.stringify(result), /private/);
   const fake = (models: (r: ProcessRequest) => Promise<{ stdout: string; stderr: string }>) => async (r: ProcessRequest) => {
     if (r.args[0] === "--version") return { stdout: "codex-cli 0.171.0", stderr: "" };
     if (r.args.includes("--help")) return { stdout: "--ignore-user-config --ignore-rules --ephemeral --output-schema --json", stderr: "" };
@@ -94,6 +115,11 @@ test("model lists: Codex app-server model/list (validated, hidden dropped), Clau
   assert.deepEqual((await codex.readiness()).models, []); assert.equal(listed.length, 1); // Job readiness checks never list.
   const broken = await createLocalTextAdapter("codex", fake(async () => { throw new Error("cli_timeout"); })).readiness(undefined, { listModels: true });
   assert.equal(broken.ready, true); assert.deepEqual(broken.models, []);
+  const request = { model: "removed", prompt: "fictional", jsonSchema: {}, signal: new AbortController().signal, validate: (v: unknown) => v };
+  await assert.rejects(codex.generate(request), /reported by this Mac/);
+  await assert.rejects(claude.generate(request), /reported by this Mac/);
+  assert.equal(listed.length, 1);
+  assert.equal(metadata, 1);
 });
 test("held-stdin runs stop once the answer arrives", async () => {
   const script = 'process.stdin.on("data",d=>{if(String(d).includes("ping"))process.stdout.write("{\\"id\\":2,\\"result\\":{}}\\n")});setInterval(()=>{},1000)';

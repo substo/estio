@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { AI_DEVICE_ADAPTERS, AI_ROUTED_OPERATIONS, AI_WORKFLOW_CONTRACT_VERSION } from "../../ai/workflow-capabilities";
 import { applyDetailsPatch } from "../../business-profile/patch";
 import { readDeviceCommand, safeDeviceCapabilities } from "../devices-policy";
+import { replyTones } from "../../conversations/reply-rules";
 import { replyStart, reviewedReplyProfile, stockReplyCase, replyPrompt } from "../reply-device-policy";
 import { createDeviceStudioQueue } from "./http-queue";
 import { createLocalTextAdapter } from "./providers";
@@ -37,7 +38,8 @@ test("only explicit device operations accept the consented profile subset and a 
 for (const provider of ["codex", "claude"] as const) for (const operation of ["style", "rehearsal"] as const) {
   test(provider + " " + operation + " captures isolated native prompt and versioned HTTP claims and results", async () => {
     const app = provider === "codex" ? "estio" : "substo";
-    const payload = { ...base, provider, operation, app, profile: { tone: "Brief", savedStyle: "Use short sentences" } };
+    const savedStyle = operation === "rehearsal" ? replyTones[app === "estio" ? 2 : 0].style : "Use short sentences";
+    const payload = { ...base, provider, operation, app, profile: { tone: "Brief", savedStyle } };
     const output = { ...(operation === "style" ? { style: "Start with one question." } : {}), example: "Which step?" };
     let generated = 0;
     const adapter = createLocalTextAdapter(provider, async request => {
@@ -45,12 +47,16 @@ for (const provider of ["codex", "claude"] as const) for (const operation of ["s
       if (request.args.includes("--help")) return { stdout: "--ignore-user-config --ignore-rules --ephemeral --output-schema --json --safe-mode --restricted --tools --strict-mcp-config --json-schema --no-session-persistence", stderr: "" };
       if (request.args[0] === "login") return { stdout: "Logged in using ChatGPT", stderr: "" };
       if (request.args[0] === "auth") return { stdout: '{"loggedIn":true,"authMethod":"claude.ai"}', stderr: "" };
+      if (request.args[0] === "app-server") return { stdout: JSON.stringify({ id: 2, result: { data: [{ id: base.model }] } }), stderr: "" };
+      if (request.args.includes("--input-format")) return { stdout: JSON.stringify({ type: "control_response", response: {
+        request_id: "list-models", subtype: "success", response: { models: [{ value: base.model }] },
+      } }), stderr: "" };
       generated++;
       const prompt = request.input!;
       assert.ok(prompt.includes(AI_WORKFLOW_CONTRACT_VERSION));
       assert.ok(prompt.includes("reply_device_" + operation));
       assert.ok(prompt.includes(stockReplyCase(app, "product").sample));
-      assert.ok(prompt.includes("Use short sentences"));
+      assert.ok(prompt.includes(savedStyle));
       assert.doesNotMatch(prompt, /fixture-owner|fixture-location|49999999/);
       if (provider === "codex") assert.ok(request.args.includes('web_search="disabled"'));
       else assert.equal(request.args[request.args.indexOf("--tools") + 1], "");
@@ -105,6 +111,9 @@ test("Claude organization refusal is distinct from sign-in and never copies prov
       if (request.args[0] === "--version") return { stdout:"1.2.3", stderr:"" };
       if (request.args.includes("--help")) return { stdout:"--safe-mode --restricted --tools --strict-mcp-config --json-schema --no-session-persistence", stderr:"" };
       if (request.args[0] === "auth") return { stdout:'{"loggedIn":true,"authMethod":"claude.ai"}', stderr:"" };
+      if (request.args.includes("--input-format")) return { stdout: JSON.stringify({ type: "control_response", response: {
+        request_id: "list-models", subtype: "success", response: { models: [{ value: base.model }] },
+      } }), stderr: "" };
       request.onFailureStdout?.([
         JSON.stringify({ type:"assistant", ...(metadata ? {error:"oauth_org_not_allowed"} : {}) }),
         JSON.stringify({ type:"result", is_error:true, result:"PRIVATE oauth_org_not_allowed" })

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { AiModelOption } from "@/components/ai/use-ai-model-catalog";
 
 const STORAGE_PREFIX = "estio.aiModelSelection.v1";
@@ -39,14 +39,22 @@ export function usePersistentAiModelSelection({
     const [selectedModel, setSelectedModel] = useState(() => String(defaultModel || "").trim());
     const [hasUserSelectedModel, setHasUserSelectedModel] = useState(false);
     const hasUserSelectedModelRef = useRef(false);
+    const currentKey = useRef(usageKey);
 
     const modelValues = useMemo(() => new Set(models.map((model) => model.value)), [models]);
 
-    useEffect(() => {
+    useLayoutEffect(() => {
+        if (currentKey.current !== usageKey) {
+            currentKey.current = usageKey;
+            hasUserSelectedModelRef.current = false;
+            setHasUserSelectedModel(false);
+            setSelectedModel(defaultModel);
+        }
         if (hasUserSelectedModelRef.current) return;
 
         const storedModel = readStoredModel(usageKey);
-        if (storedModel && modelValues.has(storedModel)) {
+        if (storedModel && (modelValues.has(storedModel) ||
+            (usageKey.startsWith("conversation.draft.") && storedModel.startsWith("chatgpt_subscription:")))) {
             hasUserSelectedModelRef.current = true;
             setHasUserSelectedModel(true);
             setSelectedModel(storedModel);

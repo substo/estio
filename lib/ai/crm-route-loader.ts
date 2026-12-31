@@ -1,7 +1,6 @@
 import db from "@/lib/db";
 import { createStudioDb } from "@/lib/studio/db";
 import { loadAiConnections } from "./connections-store";
-import { CHATGPT_SUBSCRIPTION_DEFAULT_MODEL } from "./chatgpt-subscription";
 import { planCrmRoute, runCrmRoute, type CrmRoutedOperation, type CrmRoutePlan, type CrmRouteStep } from "./crm-routing";
 import { GEMINI_FLASH_LATEST_ALIAS } from "./models";
 import { OPENAI_DEFAULT_TEXT_MODEL } from "./openai-models";
@@ -27,7 +26,7 @@ export async function loadCrmRoutePlan(input: {
     connections: connections.connections ?? [], interactive: input.interactive,
     hintModel: input.hintModel, explicitModel: input.explicitModel,
     budget: budget && toAiRouteBudget(budget, MIN_RESERVATION_MICROS),
-    defaults: { gemini_key: GEMINI_FLASH_LATEST_ALIAS, openai_key: OPENAI_DEFAULT_TEXT_MODEL, chatgpt_subscription: CHATGPT_SUBSCRIPTION_DEFAULT_MODEL },
+    defaults: { gemini_key: GEMINI_FLASH_LATEST_ALIAS, openai_key: OPENAI_DEFAULT_TEXT_MODEL },
   });
 }
 

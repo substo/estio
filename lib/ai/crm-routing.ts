@@ -104,12 +104,19 @@ export function planCrmRoute(input: {
     const hinted = hint && hintKind === kind ? bareModel(hint) : null;
     const connectionDefault = input.connections.find(c => c.kind === kind && c.scope !== "device")?.defaultModel ?? null;
     if (kind === "device_codex") return (input.explicitModel && hint && hintKind === "chatgpt_subscription" ? bareModel(hint) : null) ?? taskModels.device_codex ?? stepModel ?? null;
+    if (kind === "chatgpt_subscription") {
+      // Only a deliberate override may outrank the login's discovered default.
+      return (input.explicitModel ? hinted : null) ?? taskModels[kind] ?? stepModel ?? connectionDefault;
+    }
     // Built-in defaults beat a catalog's first entry, which is not curated for text.
     const migrationDefault = family === "translation" ? legacy[kind] ?? hinted : hinted ?? legacy[kind];
     return (input.explicitModel ? hinted : null) ?? taskModels[kind] ?? stepModel ?? migrationDefault ?? input.defaults?.[kind] ?? connectionDefault ?? null;
   };
 
+  // An explicit subscription choice cannot authorize a metered replacement if the login disappears.
+  const subscriptionOnly = input.explicitModel && hintKind === "chatgpt_subscription";
   const steps: CrmRouteStep[] = decision.candidates
+    .filter(candidate => !subscriptionOnly || candidate.kind === "device_codex" || candidate.kind === "chatgpt_subscription")
     .filter(candidate => candidate.kind === "device_codex" || SERVER_KINDS.includes(candidate.kind))
     .map(candidate => {
       const personal = candidate.kind === "device_codex";
@@ -127,7 +134,7 @@ export function planCrmRoute(input: {
   return {
     operation, family, requested, steps, skipped,
     switchReason: switched && first ? `${switched.reason} → ${first.label}` : null,
-    stopReason: first ? null : !chain.length ? "No AI connections are ordered for this Location." : skipped.map(s => s.reason).join("; ") || "No AI connection in this Location's order can run this.",
+    stopReason: first ? null : subscriptionOnly ? "Reconnect ChatGPT or select another model." : !chain.length ? "No AI connections are ordered for this Location." : skipped.map(s => s.reason).join("; ") || "No AI connection in this Location's order can run this.",
   };
 }
 

@@ -1054,6 +1054,10 @@ export function QuickFieldAssist({ initialSession, initialMessages, initialSumma
     const sendMessage = async (textOverride?: string, inputLanguage?: string) => {
         const text = String(textOverride ?? draft).trim();
         if (!text || sending || modeSwitchInFlightRef.current) return;
+        if (isAssistantMode && !resolvedOption) {
+            setError("Check available models in Advanced before asking a question.");
+            return;
+        }
         const speaker = isTranscribeMode ? "agent" : getMessageSpeakerForSessionKind(session.sessionKind);
         setSending(true);
         setError(null);
@@ -1082,9 +1086,11 @@ export function QuickFieldAssist({ initialSession, initialMessages, initialSumma
                 const answerResponse = await fetch(`/api/viewings/sessions/${encodeURIComponent(session.id)}/assistant`, {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ prompt: text, model: assistantModel }),
+                    // Pin the displayed automatic choice. A changed catalog must not move this turn to a paid model.
+                    body: JSON.stringify({ prompt: text, model: resolvedOption?.value }),
                 });
                 const answerPayload = await answerResponse.json().catch(() => null);
+                if (answerResponse.status === 409 || answerResponse.status === 503) void checkEngines(false);
                 if (!answerResponse.ok || !answerPayload?.answer) throw new Error(answerPayload?.error || "AI could not answer.");
                 setLastUsedModel(`${answerPayload.provider} · ${answerPayload.model}`);
                 await refreshUsage(true);
@@ -1823,6 +1829,8 @@ export function QuickFieldAssist({ initialSession, initialMessages, initialSumma
                                 <SelectTrigger id="quick-assist-model"><SelectValue /></SelectTrigger>
                                 <SelectContent>
                                     <SelectItem value="automatic">Automatic{resolvedModel && currentModel === "automatic" ? ` · ${resolvedModel}` : ""}</SelectItem>
+                                    {isAssistantMode && currentModel !== "automatic" && !resolvedOption &&
+                                        <SelectItem value={currentModel} disabled>{currentModel} · Unavailable</SelectItem>}
                                     {isInterpreterMode ? engines.map(engine => <SelectItem key={engine.model} value={engine.model} disabled={!engine.configured || !engine.listed || (twoWay && engine.provider !== "google_gemini_live")}>{engine.provider === "google_gemini_live" ? "Google" : "OpenAI API"} · {engine.model}</SelectItem>) : currentOptions.map(option => <SelectItem key={option.value} value={option.value}>{option.provider} · {option.model}</SelectItem>)}
                                 </SelectContent>
                             </Select>

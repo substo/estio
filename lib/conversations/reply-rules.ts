@@ -1,4 +1,4 @@
-import { replyClarification } from "./reply-clarification";
+import { cancellationPolicyQuestion, replyClarification } from "./reply-clarification";
 import { outreachDecision, stopsOutreach } from "./outreach";
 export { stopsOutreach };
 
@@ -11,6 +11,12 @@ export type ReplyRules = {
     instructions: Record<string, string>;
     followUpDays: number;
 };
+
+export const replyTones = [
+    { name: "Friendly", style: "Write in a warm, conversational voice. Acknowledge the request and ask one helpful question. Use everyday words." },
+    { name: "Professional", style: "Use a courteous, professional tone. Give a clear answer first. Ask for the next detail without assuming agreement." },
+    { name: "Brief", style: "Keep replies short and direct. Skip the introduction. Ask only for the most important missing detail." },
+] as const;
 
 export const defaultReplyRules: ReplyRules = {
     enabled: true, style: "", disabledSkills: [], instructions: {}, followUpDays: 0,
@@ -166,8 +172,11 @@ export function chooseReplySkill(realm: ReplyRealm, rules: ReplyRules, latestMes
         const id = usesProductRole(realm, rules, latestMessage) ? "product_help" : "support";
         return support && !rules.disabledSkills.includes(id) ? replySkills(realm).find(s => s.id === id) ?? null : null;
     }
-    if (changesBooking(latestMessage)) return rules.disabledSkills.includes(cancellation.id) ? null : cancellation;
-    if (usesProductRole(realm, rules, latestMessage || request)) {
+    const software = usesProductRole(realm, rules, latestMessage || request);
+    if (changesBooking(latestMessage) && !(software && cancellationPolicyQuestion(latestMessage))) {
+        return rules.disabledSkills.includes(cancellation.id) ? null : cancellation;
+    }
+    if (software) {
         return !rules.disabledSkills.includes(product.id) && (latestMessage || request).trim() ? product : null;
     }
     if (rules.setup?.role === "other") return null;

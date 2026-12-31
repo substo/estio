@@ -7,6 +7,11 @@ import { outreachDecision, stopsOutreach } from "./outreach";
 
 test("channel requests and support can coexist without creating a broad ban", () => {
     for (const [message, channels] of [
+        ["Do not text me.", ["sms"]],
+        ["Please remove my phone number from your SMS list.", ["sms"]],
+        ["Please remove my number from your texting list.", ["sms"]],
+        ["Please unsubscribe my account from SMS reminders.", ["sms"]],
+        ["Take my number off the WhatsApp list.", ["whatsapp"]],
         ["Please stop emailing me. My account is broken.", ["email"]],
         ["I no longer want to receive emails from you", ["email"]],
         ["Please remove my email from your list", ["email"]],
@@ -54,6 +59,23 @@ test("general opt-outs, uncertain intent and a declined quote have distinct effe
         "Reply STOP to opt out", "Please stop by tomorrow.", "Can you quote this?"]) {
         assert.equal(stopsOutreach(message), false, message);
     }
+});
+
+test("a reported opt-out in a setup question never overrides a direct stop", () => {
+    for (const question of [
+        "How do I switch off the scheduled follow-up for a contact who said ‘stop emailing me’?",
+        "My customer asked us to stop texting them. How do I set that up in your app?",
+    ]) {
+        assert.equal(stopsOutreach(question), false);
+        assert.deepEqual(outreachDecision(question + " Please stop calling me.").channels, ["call"]);
+        assert.ok(outreachDecision("Stop contacting me. " + question).broad);
+    }
+    for (const direct of [
+        "How do I get you to stop texting me?", "I said ‘stop emailing me’.",
+        "My customer asked you to stop texting me. How do I report this in your app?",
+        "For my account please ‘stop emailing me’.", "A contact said stop emailing me.",
+        "I am a customer who said ‘stop emailing me’. How do I disable reminders in your app?",
+    ]) assert.ok(stopsOutreach(direct), direct);
 });
 
 test("the direct send action rechecks after setup before GHL receives email or SMS", async () => {

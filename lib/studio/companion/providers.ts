@@ -1,5 +1,5 @@
 import { withAiWorkflowInstructions } from "../../ai/workflow-capabilities";
-import { CLAUDE_MODELS } from "../../ai/connections-model";
+import { MAC_MODEL_REPORT_TTL_MS } from "../devices-policy";
 import { mkdir, mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,7 +13,7 @@ import { claudeResult, cliEventObject, codexKnowledgeResult, InvalidProviderResu
 
 export type LocalProvider = "codex" | "claude";
 export type LoginMethod = "chatgpt" | "api_key" | "claudeai" | "console" | "unknown";
-export interface CliReadiness { installed: boolean; authenticated: boolean; ready: boolean; version?: string; models: string[]; loginMethod?: LoginMethod }
+export interface CliReadiness { installed: boolean; authenticated: boolean; ready: boolean; version?: string; models: string[]; modelsCheckedAt?: string; loginMethod?: LoginMethod }
 /** Parse only the login method; account/email/org fields are never read out of the status output. */
 export function codexLoginMethod(output: string): LoginMethod | undefined {
   if (/logged in using chatgpt/i.test(output)) return "chatgpt";
@@ -64,8 +64,28 @@ export interface LocalTextAdapter {
 export const modelPattern = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$/;
 const object = cliEventObject;
 const MAX_MODELS = 50;
-/** Claude Code has no list call: the curated aliases and current full ids (shared with the server's fallback list). */
-export const claudeModelIds = CLAUDE_MODELS.map(m => m.id).filter(id => modelPattern.test(id));
+// Claude Code exposes its supported model choices on SDK initialization.
+// Request metadata only. Never supply a user turn, session history, tools or MCP servers.
+const claudeModelListInput = JSON.stringify({ type: "control_request", request_id: "list-models", request: { subtype: "initialize" } }) + "\n";
+const claudeListResponse = z.object({
+  type: z.literal("control_response"),
+  response: z.object({ request_id: z.literal("list-models"), subtype: z.string(), response: z.unknown().optional() }),
+});
+function claudeListReply(stdout: string) {
+  for (const line of lines(stdout)) {
+    const reply = claudeListResponse.safeParse(line);
+    if (reply.success) return reply.data.response;
+  }
+}
+export function parseClaudeModelList(stdout: string): string[] {
+  const reply = claudeListReply(stdout);
+  if (reply?.subtype !== "success") return [];
+  const data = z.object({ models: z.array(z.object({ value: z.unknown() })) }).safeParse(reply.response);
+  if (!data.success) return [];
+  const ids = data.data.models.map(m => m.value).filter((id): id is string =>
+    typeof id === "string" && id !== "default" && modelPattern.test(id));
+  return [...new Set(ids)].slice(0, MAX_MODELS);
+}
 /** JSON-RPC lines for `codex app-server`: initialize, initialized, then `model/list` (verified against
  * `codex app-server generate-json-schema` for codex-cli 0.171.0: ModelListParams { limit, includeHidden }, ModelListResponse { data: [{ id, hidden }] }). */
 export const codexModelListInput = [
@@ -102,8 +122,21 @@ export function createLocalTextAdapter(provider: LocalProvider, run: ProcessRunn
       return stdout;
     } catch { return ""; }
   };
-  const listModels = async (cwd: string, signal?: AbortSignal) =>
-    provider === "claude" ? [...claudeModelIds] : parseCodexModelList(await queryModels(cwd, signal));
+  const listModels = async (cwd: string, signal?: AbortSignal): Promise<string[]> => {
+    if (provider === "codex") return parseCodexModelList(await queryModels(cwd, signal));
+    try {
+      const result = await run({ command: "claude", args: [
+        "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+        "--safe-mode", "--restricted", "--tools", "", "--permission-mode", "dontAsk", "--permission-prompts", "none",
+        "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--setting-sources", "",
+        "--no-session-persistence", "--disable-slash-commands", "--no-chrome",
+      ], cwd, input: claudeModelListInput, signal, timeoutMs: 15_000, maxOutputBytes: 512 * 1024,
+      until: stdout => Boolean(claudeListReply(stdout)) });
+      return parseClaudeModelList(result.stdout);
+    } catch { return []; }
+  };
+  // Each adapter belongs to one signed-in worker. Only retain model IDs, never account or CLI details.
+  let catalog: { version: string; at: number; models: string[] } | undefined;
   const readiness = (signal?: AbortSignal, options: { listModels?: boolean } = {}): Promise<CliReadiness> => isolated(async cwd => {
     const result: CliReadiness = { installed: false, authenticated: false, ready: false, models: [] };
     try {
@@ -119,9 +152,14 @@ export function createLocalTextAdapter(provider: LocalProvider, run: ProcessRunn
       // Only subscription logins count: API-key/Console logins would bill a different account.
       result.authenticated = result.loginMethod === (provider === "codex" ? "chatgpt" : "claudeai");
       result.ready = result.authenticated && supported && Boolean(result.version);
-      // Never blocks readiness: a failed or slow list reports [] and the server uses its curated list.
-      if (options.listModels && result.ready) result.models = await listModels(cwd, signal);
+      if (options.listModels && result.ready && result.version) {
+        result.models = await listModels(cwd, signal);
+        const at = Date.now();
+        result.modelsCheckedAt = new Date(at).toISOString();
+        catalog = { version: result.version, at, models: [...result.models] };
+      }
     } catch { /* No raw CLI output or credential-bearing auth data leaves this function. */ }
+    if (!result.ready || result.version !== catalog?.version) catalog = undefined;
     return result;
   });
   let quotaRetryAt = 0;
@@ -143,8 +181,13 @@ export function createLocalTextAdapter(provider: LocalProvider, run: ProcessRunn
       const webSearch = request.webSearch === true;
       const maxResultBytes = Math.min(Math.max(request.maxResultBytes ?? 4096, 1), 64 * 1024);
       const timeoutMs = Math.min(Math.max(request.timeoutMs ?? 90_000, 1000), 15 * 60_000);
-      const status = await readiness(request.signal);
-      if (!status.ready || pilot && !await knowledgeAdmitted(status.version, request.model, request.signal)) throw new Error("provider_not_ready");
+      const status = await readiness(request.signal, { listModels: Boolean(request.model && !catalog) });
+      if (!status.ready) throw new Error("provider_not_ready");
+      // A pinned model must still exist on this Mac. Never replace it with a paid route or another model.
+      if (request.model && (!catalog || Date.now() - catalog.at >= MAC_MODEL_REPORT_TTL_MS || !catalog.models.includes(request.model))) {
+        throw new StudioJobError("subscription_model_unavailable", "Choose a model reported by this Mac or use its default.", false);
+      }
+      if (pilot && !await knowledgeAdmitted(status.version, request.model, request.signal)) throw new Error("provider_not_ready");
       return isolated(async temp => {
         const cwd = pilot ? join(temp, "workspace") : request.repositoryRoot ?? temp;
         if (pilot) await mkdir(cwd);

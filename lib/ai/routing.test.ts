@@ -82,11 +82,11 @@ test("an uncertain or started run is never replayed on the next step; a pre-gene
   assert.equal(nextAiRoute(r, "openai_key", { stage: "before_generation", reason: "OpenAI quota" }).next, null);
 });
 
-test("models: task default beats step model; a Mac-reported list must contain the model; curated lists are not enforced", () => {
-  const reported = mac("d1", "user_me", { codex: true, claude: true }, { codex: { ...signedIn("chatgpt"), models: ["gpt-5.5", "gpt-5.5-codex"] } });
+test("models: task default beats step model; both subscriptions use the Mac-reported list", () => {
+  const reported = mac("d1", "user_me", { codex: true, claude: true }, { codex: { ...signedIn("chatgpt"), models: ["gpt-5.5", "gpt-5.5-codex"], modelsCheckedAt: recent }, claude: { ...signedIn("claudeai"), models: ["opus"], modelsCheckedAt: recent } });
   const list = connections([reported]);
   assert.deepEqual(list.find(c => c.kind === "device_codex")!.models.map(m => m.id), ["gpt-5.5", "gpt-5.5-codex"]);
-  assert.equal(list.find(c => c.kind === "device_claude")!.modelsSource, "curated");
+  assert.equal(list.find(c => c.kind === "device_claude")!.modelsSource, "reported");
   const settings: AiRoutingSettings = { version: 1, chain: [{ kind: "device_codex", model: "gpt-5.4" }, { kind: "device_claude", model: "opus" }], taskDefaults: { extraction: { device_codex: "gpt-5.5-codex" } } };
   assert.deepEqual(resolveAiRoute({ operation: "knowledge_extract", settings, connections: list, requester: me, budget }).candidates.map(c => c.model), ["gpt-5.5-codex", "opus"]);
   const r = resolveAiRoute({ operation: "idea_review", settings, connections: list, requester: me, budget });
@@ -136,7 +136,9 @@ test("the UI sentence names the route and why Codex was skipped, and a Mac-only 
 });
 
 test("Curator uses the research model on the authorizing Mac before opt-in paid fallback", () => {
-  const list = connections([mac("d1", "user_me", { codex: true, claude: true }), mac("d2", "teammate", { codex: true })]);
+  const list = connections([mac("d1", "user_me", { codex: true, claude: true }, {
+    claude: { ...signedIn("claudeai"), models: ["sonnet"], modelsCheckedAt: recent },
+  }), mac("d2", "teammate", { codex: true })]);
   const settings = { ...chain("openai_key", "device_claude", "device_codex"), taskDefaults: { research: { device_claude: "sonnet" } } };
   const input = { operation: "knowledge_curate" as const, settings, connections: list, requester: me, budget };
   assert.deepEqual(resolveAiRoute(input).candidates.map(c => [c.kind, c.deviceId, c.model]),
@@ -167,4 +169,25 @@ test("required-device and local-only evidence cannot fall through to a remote ad
   assert.deepEqual(resolveAiRoute({ ...input, requiredDeviceId: "paired" }).candidates.map(c => c.kind), ["device_codex"]);
   assert.match(resolveAiRoute({ ...input, requiredDeviceId: "different" }).stopReason ?? "", /required device/);
   assert.match(resolveAiRoute({ ...input, localOnly: true }).stopReason ?? "", /local-only evidence/);
+});
+
+test("a removed or unknown Mac model holds paid fallback while another subscription can still run", () => {
+  for (const kind of ["device_codex", "device_claude"] as const) {
+    const other = kind === "device_codex" ? "device_claude" : "device_codex";
+    const field = kind === "device_codex" ? "codex" : "claude";
+    const auth = signedIn(field === "codex" ? "chatgpt" : "claudeai");
+    const settings = chain(kind, "openai_key");
+    settings.chain[0].model = "removed";
+    for (const models of [[], ["new-model"]]) {
+      const current = mac("owner", me.userId, { codex: true, claude: true }, { [field]: { ...auth, models, modelsCheckedAt: recent } });
+      const teammate = mac("other", "other", { codex: true, claude: true }, { [field]: { ...auth, models: ["removed"], modelsCheckedAt: recent } });
+      const input = { operation: "knowledge_extract" as const, settings, connections: connections([current, teammate]), requester: me, budget };
+      const held = resolveAiRoute(input);
+      assert.deepEqual(held.candidates, []);
+      assert.match(held.stopReason!, /removed/);
+      const alternate = resolveAiRoute({ ...input, settings: { ...settings, chain: [...settings.chain, { kind: other, model: null }] } });
+      assert.deepEqual(alternate.candidates.map(c => c.kind), [other]);
+      assert.equal(resolveAiRoute({ ...input, settings: chain(kind) }).candidates[0]?.model, null);
+    }
+  }
 });

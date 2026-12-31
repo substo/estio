@@ -1,10 +1,8 @@
 # AI Configuration & Integration
 
-**Last Updated:** 2026-06-28
+**Subscription guidance updated 31 December 2026**
 
-Estio uses Google Gemini models across conversation drafting, selection actions, content generation, import flows, and audio transcription. OpenAI can be configured as a text-generation alternative, but live/audio transcript paths remain Google-specific until a dedicated quality and latency evaluation proves otherwise.
-
-Estio also has an experimental ChatGPT subscription text provider based on the OpenClaw/Codex auth design. It is intentionally separate from the OpenAI Platform API-key provider because ChatGPT subscription auth is not a general `/v1/responses` API credential.
+Estio and Substo share the [AI workflow contract](ai-workflows.md). Check the operation, account, permission, funding and available models before choosing a connection. A hosted ChatGPT login, a paired Mac and an OpenAI API key have separate model catalogs.
 
 For canonical AI automation runtime architecture (policies, decisions, jobs, suggested response queue), use:
 - `documentation/ai-skills-runtime-implementation.md`
@@ -15,7 +13,7 @@ The shared AI page at `/settings/ai` manages Location connections, task models, 
 
 CRM feature controls have separate pages under Settings, linked from their features:
 
-- `/settings/conversations` holds default reply language, WhatsApp transcription and retention, and the Skill Runtime controls.
+- `/settings/conversations` sets the audience, tone, reply guidance and approved answers. Estio also exposes advanced language and automation controls.
 - `/settings/contacts` holds contact classification, requirements intelligence, and outreach.
 - `/settings/live-assist` holds session disclosure, audio, transcript and model options.
 - `/settings/property-media` holds property import and design models and Precision Remove.
@@ -23,25 +21,18 @@ CRM feature controls have separate pages under Settings, linked from their featu
 
 The Skill Runtime section manages per-skill policies, decision simulation, manual execution, and runtime job summaries. Its UI is in `app/(main)/settings/_components/crm-features/skill-runtime-settings.tsx`.
 
-## OpenAI Integration Page
+## Where to connect a subscription
 
-**Path:** `/settings/integrations/chatgpt-subscription`
+| Goal | Page | What to check |
+| --- | --- | --- |
+| Choose the order, task models and paid limits | `/settings/ai` | Select a current option or use the provider default. A saved name can remain visible after removal. |
+| Connect a Mac | `/settings/computer` | Pair each app account separately. Keep the companion online and check processing permissions. |
+| Use ChatGPT on the server | `/settings/integrations/chatgpt-subscription` | Sign in to your personal account and enable the interactive preference, or ask a Location administrator to connect a dedicated account. |
+| Check a reply | `/settings/conversations` | Check the selected audience and style. Mac setup and rehearsal have separate permission from live inbox generation. |
 
-This is the canonical UI for all OpenAI-related setup:
+Personal hosted sign-in stores an encrypted `chatgpt_codex_auth_cache` in the USER scope under `user.integrations.chatgpt_subscription`. A dedicated Location connection uses `location.integrations` and its own encrypted login or eligible workspace access token. A paired Mac keeps its provider login on the Mac. Never copy a personal login into the shared Location.
 
-- ChatGPT subscription provider sign-in/connect flow.
-- Optional per-user ChatGPT/Codex access token.
-- Personal OpenAI Platform API key and personal default text model.
-- Location/admin OpenAI Platform API key and organization default text model.
-
-Underlying storage remains:
-
-- Location/admin OpenAI API key: `LOCATION` / `location.ai` / `openai_api_key`
-- Location/admin OpenAI model: `LOCATION` / `location.ai` / `openAiTextModel`
-- Personal OpenAI API key: `USER` / `user.integrations.openai` / `openai_api_key`
-- Personal OpenAI preferences: `USER` / `user.integrations.openai` with `enabled` and `defaultTextModel`
-- Personal ChatGPT subscription preferences: `USER` / `user.integrations.chatgpt_subscription` with `enabled` and `defaultTextModel`
-- ChatGPT subscription access token: `USER` / `user.integrations.chatgpt_subscription` / `chatgpt_codex_access_token`
+If a named model disappears, check the last report and the signed-in account. Select the provider default or an available model. Check the subscription counts in the scheduled report before treating an HTTP success as a full refresh. A model refusal alone does not require replacing the connection.
 
 ## Core Fields in `location.ai`
 
@@ -56,7 +47,7 @@ Underlying storage remains:
 
 ## Model Catalog Source
 
-Model options come from two sources:
+Google model options come from two sources:
 
 1. Dynamic fetch from Google Models API (`v1beta/models`, paginated).
 2. Curated fallback/alias list in `lib/ai/models.ts`.
@@ -69,37 +60,23 @@ At runtime, OpenAI text calls resolve credentials in this order:
 2. Location/admin OpenAI key.
 3. `OPENAI_API_KEY` environment variable.
 
-Personal keys, the user’s preferred OpenAI text model, location/admin keys, the location OpenAI text model, and ChatGPT subscription settings are configured from `/settings/integrations/chatgpt-subscription`.
-
 OpenAI server API calls use bearer API keys or short-lived access tokens; consumer ChatGPT login is not an API authentication mechanism for this app. See OpenAI’s API authentication and model-list references:
 - https://developers.openai.com/api/reference/overview#authentication
 - https://developers.openai.com/api/reference/resources/models/methods/list
 
-### Experimental ChatGPT Subscription Provider
+### ChatGPT subscription model discovery
 
-The ChatGPT subscription provider uses model IDs with the `chatgpt_subscription:` prefix, for example:
+Estio and Substo keep each subscription catalog separate from the API-key lists above. A provider adapter defines how to connect. The connection reports the model choices.
 
-- `chatgpt_subscription:gpt-5.5`
-- `chatgpt_subscription:gpt-5.4`
-- `chatgpt_subscription:gpt-5.4-mini`
+- Hosted Codex uses `CHATGPT_SUBSCRIPTION_TRANSPORT=codex_cli` and an optional `CODEX_CLI_PATH`. Authorize the personal or Location connection in the app. A paired Mac does not supply a hosted credential.
+- After device authorization and on the daily 03:17 server schedule, the hosted worker reads each eligible connection separately. The isolated Codex app-server checks the account type and pages through `model/list`. It submits no prompt. The existing provider catalog stores visible text models and the provider default for that login.
+- Two workers start probes for up to two minutes. Each probe has a 15-second deadline. Busy credentials defer. Daily rotation gives later accounts a turn. Check the subscription counts for failed or deferred scopes, even on HTTP 200.
+- Only a complete report replaces a catalog. A failed refresh preserves the last complete report for up to 48 hours from discovery. A new login invalidates the old report. Personal choices require membership and personal preference. Background tasks use eligible workspace connections.
+- A named choice uses the `chatgpt_subscription:` prefix. Automatic selection follows the reported default. Without a reported default, Codex chooses its native default. Never substitute the first alphabetical entry. Reject a retired named choice before generation. A specific subscription request cannot fall back to a paid API.
+- The paired Mac reports its own signed-in CLI options at startup and during regular discovery. The server rejects reports older than 24 hours. An offline Mac cannot refresh through the hosted cron. See [AI workflows](ai-workflows.md).
+- A listed model can still fail a provider entitlement or capacity check. A model refusal does not invalidate the login. Keep provider approval, budget, task permissions and the no-replay rule in force.
 
-This provider follows the OpenClaw-style pattern: authenticated Codex/ChatGPT subscription access drives text-agent turns through a Codex CLI transport instead of OpenAI Platform API keys. OpenAI documents ChatGPT sign-in for Codex CLI, app, and IDE sessions; it does not document a general hosted OAuth callback that third-party web apps can use as a drop-in replacement for the OpenAI Platform API.
-
-The current Estio transport is deliberately opt-in:
-
-- `CHATGPT_SUBSCRIPTION_TRANSPORT=codex_cli`
-- optional `CODEX_CLI_PATH=/absolute/path/to/codex`
-- optional `CHATGPT_SUBSCRIPTION_CODEX_CWD=/private/tmp`
-- optional `CHATGPT_SUBSCRIPTION_CODEX_TIMEOUT_MS=120000`
-- optional deployment fallback `CODEX_ACCESS_TOKEN`
-
-Per-user tokens can be configured from `/settings/integrations/chatgpt-subscription`, but they are optional when the trusted runner has an authenticated Codex login cache from `codex login --device-auth`. Codex access tokens are supported for ChatGPT Business and Enterprise workspaces and are intended for trusted automation. This is appropriate only for trusted servers/runners. Do not use browser session cookies, scraped ChatGPT tokens, or shared personal credentials in a multi-user deployment.
-
-The Codex transport is locked down with `codex exec --ephemeral --ignore-rules --skip-git-repo-check --sandbox read-only --ask-for-approval never` and writes the final answer through `--output-last-message`. It is slower and less deterministic than the API-key path, so it should be limited to human-triggered text drafting/selection workflows. Live transcript, realtime voice, audio transcription, and image generation remain outside this provider.
-
-The OpenAI integration page shows whether the server transport flag is enabled and includes a **Sign in with ChatGPT** / reconnect action. That action runs the same provider path with a tiny prompt, using the saved per-user token, deployment `CODEX_ACCESS_TOKEN`, or the trusted runner's Codex device-auth cache, so it validates real Codex CLI readiness instead of only checking that a token exists. When validation succeeds, Estio enables the ChatGPT subscription model preference for the current user.
-
-This is intentionally a guided setup rather than a hosted OAuth callback. Codex device-auth produces local Codex credentials for the trusted runner, and the Estio transport can use that cache directly when no explicit token is configured. Estio should not capture browser session cookies or attempt to impersonate a normal OpenAI API OAuth provider.
+Use `scripts/test-subscription-catalog.sh` with local PostgreSQL tools to check the scheduled service, Settings, login changes and execution arguments. It uses disposable records and a simulated CLI.
 
 Because Codex subscription usage does not expose normal per-call token pricing, runtime cost metadata uses `provider_pricing_unavailable` with estimated token counts derived from prompt/output text length.
 
@@ -111,7 +88,7 @@ That cost endpoint returns historical billed cost buckets, not a per-model token
 
 ### Provider Catalog Refresh
 
-Provider catalog discovery is refreshed by cron so user-facing AI calls do not fetch provider pricing or model lists on the hot path. The cron route below refreshes Google Gemini model availability and official Gemini pricing metadata, invalidates and warms the OpenAI text-model cache for every location and enabled user with an encrypted OpenAI key, and attempts to refresh OpenAI organization cost telemetry for the last day when a deployment-level OpenAI key is configured:
+Provider catalog discovery is refreshed by cron so user-facing AI calls do not fetch provider pricing or model lists on the hot path. The cron route below refreshes hosted ChatGPT subscription catalogs, Google Gemini model availability and official Gemini pricing metadata, invalidates and warms the OpenAI text-model cache for every location and enabled user with an encrypted OpenAI key, and attempts to refresh OpenAI organization cost telemetry for the last day when a deployment-level OpenAI key is configured:
 
 - `GET /api/cron/ai-provider-catalog`
 

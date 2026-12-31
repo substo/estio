@@ -58,3 +58,20 @@ test("native CLI readiness admits unknown or low allowance and still reports rea
   const legacy = deviceConnections({ ...native, nativeSubscriptionVersion: undefined, capacity: { codex: false, claude: false } });
   assert.ok(legacy.every(connection => connection.status === "unavailable"));
 });
+
+test("a Mac report is scoped to the current subscription and remains valid for at most a day", () => {
+  for (const provider of ["codex", "claude"] as const) {
+    const signedIn = { installed: true, authenticated: true, loginMethod: provider === "claude" ? "claudeai" : "chatgpt", modelsCheckedAt: recent };
+    const reported = (values: object, seenAt = recent) => assembleAiConnections({ ...none, devices: [{
+      name: "Mac", revoked: false, paused: false, seenAt, draining: false, capabilities: {
+        [provider]: { ...signedIn, ...values }, capacity: { [provider]: true },
+      },
+    }] }, now).connections!.find(c => c.kind === "device_" + provider)!.models.map(m => m.id);
+    assert.deepEqual(reported({ models: [] }), []);
+    assert.deepEqual(reported({ models: ["fresh", "fresh", "--bad"] }), ["fresh"]);
+    assert.deepEqual(reported({ models: ["stale"], modelsCheckedAt: new Date(now - 86400000).toISOString() }), []);
+    assert.deepEqual(reported({ models: ["future"], modelsCheckedAt: new Date(now + 600000).toISOString() }), []);
+    assert.deepEqual(reported({ models: ["prior"], loginMethod: "api_key" }), []);
+    assert.deepEqual(reported({ models: ["offline"] }, stale), []);
+  }
+});

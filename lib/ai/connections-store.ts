@@ -1,7 +1,7 @@
 import type { SafeChatGptUsageLimits } from "./codex-device-auth";
 import { settingsService } from "@/lib/settings/service";
 import { SETTINGS_DOMAINS, SETTINGS_SECRET_KEYS } from "@/lib/settings/constants";
-import { CHATGPT_SUBSCRIPTION_TEXT_MODELS, stripChatGptSubscriptionModelPrefix } from "./chatgpt-subscription";
+import { getSubscriptionPicker, prefix } from "./subscription-catalog";
 import { getStoredProviderModelOptions } from "./provider-model-catalog";
 import { assembleAiConnections, type AiConnectionInputs, type AiConnections, type AiModelOption } from "./connections-model";
 
@@ -16,7 +16,9 @@ async function locationModelCatalog(locationId: string): Promise<NonNullable<AiC
     .then(options => options.map((o): AiModelOption => ({ id: o.value, label: o.label }))).catch(() => [] as AiModelOption[]);
   const [openai, gemini] = await Promise.all([stored("openai_api"), stored("google_gemini")]);
   return {
-    chatgpt_subscription: CHATGPT_SUBSCRIPTION_TEXT_MODELS.map(m => ({ id: stripChatGptSubscriptionModelPrefix(m.value), label: m.label.replace(/^ChatGPT Subscription /, "") })),
+    chatgpt_subscription: await getSubscriptionPicker(locationId).then(({ models, defaultModel }) => models.map(m => ({
+      id: m.value.slice(prefix.length), label: m.label.replace(/^ChatGPT Subscription /, ""), isDefault: m.value === defaultModel,
+    }))).catch(() => []),
     openai_key: openai, gemini_key: gemini,
   };
 }

@@ -101,6 +101,7 @@ test("composer authorization precedes provider work and Substo only drafts for r
             assert.equal(plan.interactive, true);
             assert.equal(plan.explicitModel, true);
             assert.equal(plan.hintModel, "chosen");
+            return { steps: [{kind: "device_codex", model: "chosen"}] };
         },
         runLocationCrmRoute: async (_plan: unknown, _id: string, _estimate: unknown, run: Function) => {
             const step = { kind: "device_codex", model: "chosen" };

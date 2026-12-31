@@ -56,6 +56,7 @@ test("admission exercises the restricted launch, paste broker and job parser bef
     if (args[0] === "--version") return reply(status.codex.version);
     if (args.includes("--help")) return reply("--ignore-user-config --ignore-rules --ephemeral --output-schema --json");
     if (args[0] === "login") return reply("Logged in using ChatGPT");
+    if (args[0] === "app-server") return reply(JSON.stringify({ id: 2, result: { data: [{ id: selectedModel }] } }));
     if (args.includes("--model")) testedModels.push(args[args.indexOf("--model") + 1]);
     assert.ok(args.includes("read-only"));
     assert.ok(args.includes("suppress_unstable_features_warning=true"));

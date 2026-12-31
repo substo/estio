@@ -29,8 +29,14 @@ test("missing usage and unknown models are unavailable, subscription is distinct
     assert.notEqual(formatQuickAssistCost(.00015), "$0.00");
 });
 test("explicit model selection never falls back to a different provider", () => {
-    const models = quickAssistModelOptions({ google: true, openai: true, codex: true });
-    assert.equal(selectQuickAssistModel(models.assistant, "chatgpt_subscription:gpt-5.4").provider, "ChatGPT/Codex");
+    const models = quickAssistModelOptions({ google: true, openai: true, codex: {
+        defaultModel: "chatgpt_subscription:fresh",
+        models: [{ value: "chatgpt_subscription:other" }, { value: "chatgpt_subscription:fresh" }],
+    } });
+    assert.equal(selectQuickAssistModel(models.assistant, "chatgpt_subscription:other").provider, "ChatGPT/Codex");
+    assert.equal(selectQuickAssistModel(models.assistant).model, "fresh");
+    assert.throws(() => selectQuickAssistModel(models.assistant, "chatgpt_subscription:gpt-5.4"));
+    assert.deepEqual(quickAssistModelOptions({ google: false, openai: false, codex: { defaultModel: "", models: [] } }).assistant, []);
     assert.equal(selectQuickAssistModel(models.transcribe, "gpt-4o-mini-transcribe").provider, "OpenAI API");
     assert.equal(models.transcribe.some(o => o.provider === "ChatGPT/Codex"), false);
     assert.throws(() => selectQuickAssistModel(quickAssistModelOptions({ google: true, openai: false, codex: false }).assistant, "openai:gpt-4o-mini"));

@@ -34,6 +34,8 @@ interface CallLLMOptions {
     operation?: CrmRoutedOperation;
     /** The model argument is the requester's pick for this request (it beats the Location task model on its own kind). */
     modelSelection?: "explicit" | "hint";
+    /** A narrower per-action policy. Never adds providers to the Location chain. */
+    allowedKinds?: readonly CrmRouteStep["kind"][];
 }
 
 export type { CallLLMOptions };
@@ -349,14 +351,21 @@ export async function callLLMWithMetadata(
     systemPrompt = withAiWorkflowInstructions(systemPrompt, "crm_shared_text");
     const model = String(modelId || "").trim();
     const locationId = String(options.locationId || "").trim();
+    if (!locationId && options.allowedKinds) throw new Error("A Location is required for a restricted AI request.");
     if (!locationId) return callUnroutedWithMetadata(model, systemPrompt, userContent, options);
 
     const interactive = options.executionMode === "interactive";
     const requesterDbUserId = interactive ? await resolveAuthenticatedDbUserId() || undefined : undefined;
-    const plan = await loadCrmRoutePlan({
+    const locationPlan = await loadCrmRoutePlan({
         locationId, operation: options.operation, interactive: interactive && !!requesterDbUserId,
         hintModel: model || null, explicitModel: options.modelSelection === "explicit",
     });
+    const allowed = options.allowedKinds;
+    const steps = allowed ? locationPlan.steps.filter(step => allowed.includes(step.kind)) : locationPlan.steps;
+    if (allowed && !steps.length) throw new AiRouteUnavailableError("The chosen provider is unavailable for this request. Check AI settings.");
+    const plan = steps[0] === locationPlan.steps[0] ? { ...locationPlan, steps } : {
+        ...locationPlan, steps, switchReason: `Selected provider for this request: ${steps[0].label}`,
+    };
     const maxOutputTokens = Number.isFinite(options.maxOutputTokens) && options.maxOutputTokens! > 0
         ? Math.max(1, Math.floor(options.maxOutputTokens!)) : CRM_DEFAULT_OUTPUT_TOKENS;
     const routed = await runLocationCrmRoute(plan, locationId,

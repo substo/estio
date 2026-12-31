@@ -37,7 +37,8 @@ test("heartbeat reports hardware/runtimes safely and validates config acks", () 
     localModels: ["llama3.2:3b", "../etc"], codex: { installed: true, loginMethod: "chatgpt" } });
   assert.deepEqual(report, { hardware: { chip: "Apple M1", arch: "arm64", osVersion: "15.1", memoryGb: 8, gpu: "apple-metal", freeDiskGb: 120.6, totalDiskGb: 494,
     power: { source: "battery", batteryPercent: 80 }, timeZone: "Europe/Athens" }, runtimes: { ollama: "0.5.1" }, localModels: ["llama3.2:3b"], codex: { installed: true, loginMethod: "chatgpt" } });
-  const big = safeDeviceCapabilities({ localModels: Array.from({ length: 100 }, (_, i) => `m${i}`.padEnd(100, "x")), codex: { models: Array.from({ length: 50 }, (_, i) => `c${i}`.padEnd(100, "x")) }, claude: { models: Array.from({ length: 50 }, (_, i) => `k${i}`.padEnd(100, "x")) } });
+  const subscription = { authenticated: true, modelsCheckedAt: new Date().toISOString() };
+  const big = safeDeviceCapabilities({ localModels: Array.from({ length: 100 }, (_, i) => `m${i}`.padEnd(100, "x")), codex: { ...subscription, loginMethod: "chatgpt", models: Array.from({ length: 50 }, (_, i) => `c${i}`.padEnd(100, "x")) }, claude: { ...subscription, loginMethod: "claudeai", models: Array.from({ length: 50 }, (_, i) => `k${i}`.padEnd(100, "x")) } });
   assert.ok(JSON.stringify(big).length <= 16384);
   const hb = { workerId: "mac", release: null, startedAt: new Date().toISOString() };
   assert.deepEqual(readDeviceCommand("heartbeat", { ...hb, configAck: { version: 2, status: "applied", unsupported: { "resources.launchAtLogin": "Needs the installed Mac app (not built yet)" } } }).configAck,
@@ -46,8 +47,12 @@ test("heartbeat reports hardware/runtimes safely and validates config acks", () 
     assert.throws(() => readDeviceCommand("heartbeat", { ...hb, configAck }));
 });
 test("heartbeat persists only safe capability metadata", () => {
-  assert.deepEqual(safeDeviceCapabilities({ token: "secret", env: { key: "secret" }, codex: { authenticated: true, token: "secret", models: ["gpt-5", "--bad"] }, handlers: ["studio.diagnostic", "studio.script_brief"] }),
-    { codex: { authenticated: true, models: ["gpt-5"] }, handlers: ["studio.diagnostic"] });
+  const login = { authenticated: true, loginMethod: "chatgpt" };
+  const fresh = { ...login, modelsCheckedAt: new Date().toISOString() };
+  assert.deepEqual(safeDeviceCapabilities({ token: "secret", env: { key: "secret" }, codex: { ...fresh, token: "secret", models: ["gpt-5", "--bad"] }, handlers: ["studio.diagnostic", "studio.script_brief"] }),
+    { codex: { ...fresh, models: ["gpt-5"] }, handlers: ["studio.diagnostic"] });
+  for (const modelsCheckedAt of [undefined, "invalid", new Date(Date.now() - 86400000).toISOString()])
+    assert.deepEqual(safeDeviceCapabilities({ codex: { ...login, modelsCheckedAt, models: ["stale"] } }), { codex: login });
 });
 
 test("heartbeat keeps up to four CLI checks and accepts older model failure reports", () => {

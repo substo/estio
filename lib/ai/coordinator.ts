@@ -14,7 +14,7 @@ import type { CrmRouteRecord, CrmRouteStep } from "@/lib/ai/crm-routing";
 import { AiRouteUnavailableError } from "@/lib/ai/route-errors";
 import { resolveLocationGoogleAiApiKey } from "@/lib/ai/location-google-key";
 import { resolveAuthenticatedDbUserId } from "@/lib/auth/current-user";
-import { CHATGPT_SUBSCRIPTION_DEFAULT_MODEL, isChatGptSubscriptionModelId } from "@/lib/ai/chatgpt-subscription";
+import { isChatGptSubscriptionModelId } from "@/lib/ai/chatgpt-subscription";
 import { OPENAI_DEFAULT_TEXT_MODEL } from "@/lib/ai/openai-models";
 import { validateAction } from "@/lib/ai/policy";
 import { appendAiStreamText, selectAiStreamFinalText } from "@/lib/ai/stream-text";
@@ -158,7 +158,7 @@ function getDraftGenerationProvider(modelName: string): DraftGenerationProvider 
 function draftRouteModelValue(step: { kind: string; model: string | null }): string {
     const model = String(step.model || "").trim();
     if (step.kind === "openai_key") return `openai:${model || OPENAI_DEFAULT_TEXT_MODEL}`;
-    if (step.kind === "chatgpt_subscription" || step.kind === "device_codex") return `chatgpt_subscription:${model || CHATGPT_SUBSCRIPTION_DEFAULT_MODEL}`;
+    if (step.kind === "chatgpt_subscription" || step.kind === "device_codex") return `chatgpt_subscription:${model}`;
     return model || GEMINI_DRAFT_FAST_DEFAULT;
 }
 

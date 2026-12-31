@@ -1,3 +1,5 @@
+import { asksAboutCustomerOptOut } from "./outreach";
+
 type Clarification = { reply: string; next: string; recognized?: string; missing?: string };
 
 // Only reuse bounded references, quantities and calendar terms from the enquiry.
@@ -70,8 +72,32 @@ function quoteQuestion(text: string): Clarification | null {
     };
 }
 
+export function cancellationPolicyQuestion(text: string) {
+    return /\b(?:cancel|cancelling|canceling|cancellation)\b/i.test(text)
+        && /\b(?:subscriptions?|plans?|billing|invoices?)\b/i.test(text)
+        && /\b(?:cancellation policy|only asking|what happens if|if (?:i|we) cancel|(?:can|could) (?:i|we) cancel [^.!?]{1,60}without)\b/i.test(text)
+        && !/\b(?:please cancel|cancel (?:it|now)|(?:can|could|would) you cancel)\b/i.test(text);
+}
+
 function softwareQuestion(text: string): Clarification | null {
-    if (/\b(?:transfer|change|recover) (?:the |account |project )?ownership\b|\bonly admin(?:istrator)?\b/i.test(text)) return {
+    if (asksAboutCustomerOptOut(text)) return {
+        recognized: "Customer contact preference", missing: "Where the follow-up runs",
+        reply: "Which automation sends the follow-up to that customer? Please leave out their contact details.",
+        next: "Verify the customer’s contact preference and the automation with support. Do not change the sender’s preferences.",
+    };
+    if (cancellationPolicyQuestion(text)) return {
+        recognized: "Cancellation policy", missing: "Verified billing terms",
+        reply: /\binvoices?\b/i.test(text)
+            ? "We need to check whether you can still access invoices after cancelling. Your question does not change your plan."
+            : "We need to check which cancellation terms apply to your plan.",
+        next: "Check the cancellation policy with billing support. Do not cancel the plan or share invoices.",
+    };
+    if (/\b(?:(?:charged|billed|debited) twice|double[ -](?:charged|billed)|duplicate (?:payment|charge|billing))\b/i.test(text)) return {
+        recognized: "Possible duplicate charge", missing: "Verified billing history",
+        reply: "Billing support can check the two charges. Please keep card details private.",
+        next: "Verify billing access and check for a duplicate charge. Do not promise a refund.",
+    };
+    if (/\b(?:transfer|change|recover) (?:the |account |project )?ownership\b|\bonly admin(?:istrator)?\b[^.!?]{0,40}\b(?:left|locked out|resigned)\b/i.test(text)) return {
         recognized: "Ownership transfer", missing: "Verified authority",
         reply: "Support needs to verify who can authorize an ownership transfer. Please keep passwords and sign-in codes private.",
         next: "Check the account recovery process with support. Verify authority before changing access.",

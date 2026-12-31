@@ -67,6 +67,14 @@ test("workspace restrictions survive retries, a new database session and a delay
     assert.match(await outreachHoldReason(context) || "", /email/);
     assert.equal(await outreachHoldReason({ ...context, channel: "SMS_RELAY" }), null);
     assert.equal(await outreachHoldReason({ ...context, conversationId: "other", contactId: "other" }), null);
+    const other = { ...context, contactId: "other", conversationId: "other" };
+    await inbound("reported", "How do I switch off the scheduled follow-up for a contact who said ‘stop emailing me’?", "other");
+    assert.equal(await outreachHoldReason(other), null);
+    await inbound("phone-list", "Please remove my phone number from your SMS list.", "other");
+    assert.match(await outreachHoldReason({ ...other, channel: "SMS_RELAY", automated: true }) || "", /SMS/);
+    await db.$disconnect();
+    assert.equal(await outreachHoldReason(other), null);
+    assert.deepEqual(await db.$queryRaw`SELECT scope FROM "OutreachRestriction" WHERE "contactId" = 'other'`, [{ scope: "sms" }]);
     assert.ok(await outreachHoldReason({ ...base, locationId: "brand" }));
     const substo = { locationId: "brand", conversationId: "copy", contactId: "client", channel: "email" };
     assert.equal(await outreachHoldReason(substo), null);
@@ -135,7 +143,7 @@ test("workspace restrictions survive retries, a new database session and a delay
     await db.$executeRaw`CREATE FUNCTION stop_on_claim() RETURNS trigger LANGUAGE plpgsql AS $$
         BEGIN
             INSERT INTO "Message" (id, "conversationId", type, direction, status, body, "createdAt", "updatedAt")
-            VALUES ('z-sms', NEW."conversationId", 'TYPE_SMS', 'inbound', 'read', 'Do not text me.', now(), now());
+            VALUES ('z-sms', NEW."conversationId", 'TYPE_SMS', 'inbound', 'read', 'Please remove my phone number from your SMS list.', now(), now());
             RETURN NEW;
         END $$`;
     await db.$executeRaw`CREATE TRIGGER stop_on_claim AFTER UPDATE ON "ScheduledMessage"

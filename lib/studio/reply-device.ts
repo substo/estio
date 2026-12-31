@@ -4,6 +4,7 @@ import { Prisma } from "@prisma/client";
 import { resolveLocationAiRoute } from "../ai/location-ai-route";
 import { readLocationAiRouting } from "../ai/routing-store";
 import { getBusinessProfile } from "../business-profile/service";
+import { replyTones } from "../conversations/reply-rules";
 import { readReplyRules } from "../conversations/reply-guidance";
 import type { StudioAccess } from "./access";
 import { studioDb } from "./studio-db";
@@ -58,7 +59,9 @@ export async function prepareReplyOffer(actor: ReplyDeviceActor, operation?: Rep
       WHERE "locationId"=${locationId} AND "skillId"=${skill.id}`);
     if (policy?.enabled === false) return null;
   }
-  const profile = reviewedReplyProfile(business.profile, rules.payload.enabled && device.approved ? rules.payload.style : undefined);
+  // Only release the exact built-in text or a result from this account's approved generation.
+  const preset = replyTones.find(tone => tone.style === rules.payload.style);
+  const profile = reviewedReplyProfile(business.profile, preset?.style ?? (device.approved ? rules.payload.style : undefined));
   const binding = { app, access: device.access, deviceId: step.deviceId, provider, model: step.model, configVersion: device.config_version,
     sampleId: skill.id, profile, promptVersion: replyPrompt, rulesVersion: rules.version, profileVersion: business.version,
     routingVersion: routing.version };

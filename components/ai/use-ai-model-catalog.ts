@@ -7,6 +7,7 @@ export type AiModelOption = {
     value: string;
     label: string;
     description?: string;
+    unavailable?: boolean;
 };
 
 export type AiModelDefaults = {
@@ -41,6 +42,7 @@ function normalizeModelOption(value: unknown): AiModelOption | null {
         value: modelValue,
         label,
         description: descriptionRaw || undefined,
+        unavailable: source.unavailable === true,
     };
 }
 
@@ -59,7 +61,8 @@ function normalizeDefaults(value: unknown): AiModelDefaults {
     };
 }
 
-export function useAiModelCatalog() {
+export function useAiModelCatalog(interactive = false) {
+    const [selectionScope, setSelectionScope] = useState("");
     const [models, setModels] = useState<AiModelOption[]>([]);
     const [defaults, setDefaults] = useState<AiModelDefaults>({ ...EMPTY_DEFAULTS });
     const [loading, setLoading] = useState(true);
@@ -67,9 +70,14 @@ export function useAiModelCatalog() {
     useEffect(() => {
         let cancelled = false;
 
+        let lastRead = 0;
+        let pending = false;
         const load = async () => {
+            if (pending || Date.now() - lastRead < 60_000 || cancelled) return;
+            pending = true;
+            setLoading(true);
             try {
-                const payload = await getAiModelPickerDefaultsAction();
+                const payload = await getAiModelPickerDefaultsAction(interactive);
                 if (cancelled) return;
 
                 const normalizedModels = Array.isArray(payload?.models)
@@ -78,23 +86,33 @@ export function useAiModelCatalog() {
                         .filter((item): item is AiModelOption => !!item)
                     : [];
 
-                setModels(normalizedModels);
+                lastRead = Date.now();
+                setSelectionScope(payload.selectionScope || "");
+                // Keep unavailable historical choices in Settings, never in the execution menu.
+                setModels(normalizedModels.filter(m => !m.value.startsWith("chatgpt_subscription:") ||
+                    !m.unavailable));
                 setDefaults(normalizeDefaults(payload?.defaults));
             } catch (error) {
                 if (cancelled) return;
                 console.error("Failed to load AI model catalog:", error);
+                setSelectionScope("");
                 setModels([]);
                 setDefaults({ ...EMPTY_DEFAULTS });
             } finally {
+                pending = false;
                 if (!cancelled) setLoading(false);
             }
         };
 
         void load();
+        window.addEventListener("focus", load);
+        const timer = window.setInterval(() => { if (!document.hidden) void load(); }, 60 * 60 * 1000);
         return () => {
             cancelled = true;
+            window.removeEventListener("focus", load);
+            window.clearInterval(timer);
         };
-    }, []);
+    }, [interactive]);
 
     const modelValues = useMemo(() => new Set(models.map((model) => model.value)), [models]);
 
@@ -115,6 +133,7 @@ export function useAiModelCatalog() {
         models,
         defaults,
         loading,
+        selectionScope,
         resolveModelForKind,
     };
 }

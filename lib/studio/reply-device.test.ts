@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { applyDetailsPatch } from "../business-profile/patch";
+import { replyTones } from "../conversations/reply-rules";
 import { stockReplyCase } from "./reply-device-policy";
 
 test("admin offer, consent, request and result remain scoped to the current account and reviewed input", async t => {
@@ -102,6 +103,21 @@ test("admin offer, consent, request and result remain scoped to the current acco
   process.env.STUDIO_REPLY_SETUP_ADAPTERS = "estio/codex,substo/codex";
   assert.equal((await start()).status, "failed");
   assert.equal(calls.length, 0);
+  for (const app of ["estio", "substo"]) {
+    studio.app = active.location.authRealm = app;
+    for (const { style } of replyTones) {
+      rules.payload.style = style;
+      const preview = await offer();
+      assert.equal(preview?.profile.savedStyle, style);
+      rules.payload.style += " CUSTOMER_MARKER";
+      const changed = await offer();
+      assert.ok(changed && !("savedStyle" in changed.profile));
+      assert.notEqual(changed.token, preview?.token);
+      assert.equal((await actions.startReplyDeviceRequest("fixture", { ...input, token: preview!.token, operation: "rehearsal" })).status, "failed");
+    }
+  }
+  assert.equal(calls.length, 0);
+  rules.payload.style = "CUSTOMER_MARKER";
   const current = await offer();
   assert.ok(current);
   assert.equal(current.sample, stockReplyCase("substo", "product").sample);

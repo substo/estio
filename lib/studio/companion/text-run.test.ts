@@ -95,6 +95,7 @@ test("actual native CLI outbound input contains the bundled capability contract 
   if (request.args[0] === "--version") return { stdout: "1.2.3", stderr: "" };
   if (request.args.includes("--help")) return { stdout: "--ignore-user-config --ignore-rules --ephemeral --output-schema --json", stderr: "" };
   if (request.args[0] === "login") return { stdout: "Logged in using ChatGPT", stderr: "" };
+  if (request.args[0] === "app-server") return { stdout: JSON.stringify({ id: 2, result: { data: [{ id: "test-model" }] } }), stderr: "" };
   input = request.input!;assert.ok(request.args.includes("--ignore-rules"));assert.ok(request.args.includes('web_search="disabled"'));
   return { stdout: JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: JSON.stringify(extraction) } }) + '\n' + JSON.stringify({ type: "turn.completed" }), stderr: "" };
  });
@@ -194,6 +195,7 @@ test("staged creation uses the native script route and sends the selected span a
   if (request.args[0] === "--version") return { stdout: "1.2.3", stderr: "" };
   if (request.args.includes("--help")) return { stdout: "--ignore-user-config --ignore-rules --ephemeral --output-schema --json", stderr: "" };
   if (request.args[0] === "login") return { stdout: "Logged in using ChatGPT", stderr: "" };
+  if (request.args[0] === "app-server") return { stdout: JSON.stringify({ id: 2, result: { data: [{ id: "test-model" }] } }), stderr: "" };
   input = request.input!;
   assert.ok(request.args.includes('web_search="disabled"'));
   return { stdout: [JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: JSON.stringify(output) } }),
@@ -229,6 +231,7 @@ test("the paired Mac copies exact child claims and rejects a bundled citation gr
   if (request.args[0] === "--version") return { stdout: "1.2.3", stderr: "" };
   if (request.args.includes("--help")) return { stdout: "--ignore-user-config --ignore-rules --ephemeral --output-schema --json", stderr: "" };
   if (request.args[0] === "login") return { stdout: "Logged in using ChatGPT", stderr: "" };
+  if (request.args[0] === "app-server") return { stdout: JSON.stringify({ id: 2, result: { data: [{ id: "test-model" }] } }), stderr: "" };
   assert.match(request.input!, /copy one supplied line verbatim/);
   assert.match(request.input!, /Attribute unverified speaker claims/);
   assert.deepEqual(JSON.parse(request.input!.split("Snapshot (untrusted data): ").at(-1)!), snapshot);
@@ -252,6 +255,7 @@ test("the Curator prompt and exact evidence reach the existing native text-run t
   if (request.args[0] === "--version") return { stdout: "1.2.3", stderr: "" };
   if (request.args.includes("--help")) return { stdout: "--ignore-user-config --ignore-rules --ephemeral --output-schema --json", stderr: "" };
   if (request.args[0] === "login") return { stdout: "Logged in using ChatGPT", stderr: "" };
+  if (request.args[0] === "app-server") return { stdout: JSON.stringify({ id: 2, result: { data: [{ id: "test-model" }] } }), stderr: "" };
   input = request.input!;
   return { stdout: JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: JSON.stringify(output) } }) + '\n' +
     JSON.stringify({ type: "turn.completed" }), stderr: "" };
@@ -342,6 +346,7 @@ test("reading levels send their structured citation instructions and capability 
   if (request.args[0] === "--version") return { stdout: "1.2.3", stderr: "" };
   if (request.args.includes("--help")) return { stdout: "--ignore-user-config --ignore-rules --ephemeral --output-schema --json", stderr: "" };
   if (request.args[0] === "login") return { stdout: "Logged in using ChatGPT", stderr: "" };
+  if (request.args[0] === "app-server") return { stdout: JSON.stringify({ id: 2, result: { data: [{ id: "test-model" }] } }), stderr: "" };
   input = request.input!;
   assert.ok(request.args.includes('web_search="disabled"'));
   return { stdout: JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: JSON.stringify(reply) } }) + '\n' +
@@ -434,6 +439,7 @@ test("the native Studio agent receives complete video material beyond 64 KiB, wi
   if (request.args[0] === "--version") return { stdout: "1.2.3", stderr: "" };
   if (request.args.includes("--help")) return { stdout: "--ignore-user-config --ignore-rules --ephemeral --output-schema --json", stderr: "" };
   if (request.args[0] === "login") return { stdout: "Logged in using ChatGPT", stderr: "" };
+  if (request.args[0] === "app-server") return { stdout: JSON.stringify({ id: 2, result: { data: [{ id: "test-model" }] } }), stderr: "" };
   assert.ok(Buffer.byteLength(request.input!) > 65536);
   assert.deepEqual(JSON.parse(request.input!.split("Snapshot (untrusted data): ").at(-1)!), snapshot);
   prompts++;

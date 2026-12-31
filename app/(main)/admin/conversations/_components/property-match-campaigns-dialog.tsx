@@ -7,7 +7,6 @@ import { SegmentedControl } from "@/components/form";
 import { Badge } from "@/components/ui/badge";
 import { AiModelSelect } from "@/components/ai/ai-model-select";
 import { useAiModelCatalog } from "@/components/ai/use-ai-model-catalog";
-import { usePersistentAiModelSelection } from "@/components/ai/use-persistent-ai-model-selection";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -197,7 +196,6 @@ const QUEUE_OPTIONS: Array<{ value: Queue; label: string; countKey: keyof QueueC
 
 const PROPERTY_SEARCH_LIMIT = 12;
 const PROPERTY_SEARCH_DEBOUNCE_MS = 350;
-const PROPERTY_MATCH_MODEL_USAGE_KEY = "property-match-campaigns";
 const LIVE_BATCH_POLL_MS = 1500;
 
 function formatMoney(value?: number | null) {
@@ -400,14 +398,9 @@ export function PropertyMatchCampaignsDialog({
     const processingRunRef = useRef(0);
     const { models: availableModels, resolveModelForKind, loading: modelCatalogLoading } = useAiModelCatalog();
     const defaultCampaignModel = resolveModelForKind("general");
-    const {
-        selectedModel: selectedCampaignModel,
-        handleModelChange: handleCampaignModelChange,
-    } = usePersistentAiModelSelection({
-        usageKey: PROPERTY_MATCH_MODEL_USAGE_KEY,
-        models: availableModels,
-        defaultModel: defaultCampaignModel,
-    });
+    // Use the signed-in member's saved preference. Never inherit another login's browser choice.
+    const [selectedCampaignModel, handleCampaignModelChange] = useState("");
+    const [loadingPreference, setLoadingPreference] = useState(true);
     const modelValues = useMemo(() => new Set(availableModels.map((model) => model.value)), [availableModels]);
     const campaignModelOptions = useMemo(
         () => availableModels.map((model) => ({
@@ -418,24 +411,24 @@ export function PropertyMatchCampaignsDialog({
     );
 
     useEffect(() => {
-        if (!open || availableModels.length === 0) return;
+        if (!open) return;
         let cancelled = false;
+        setLoadingPreference(true);
         getPropertyMatchCampaignModelPreferenceAction()
             .then((result) => {
                 if (cancelled) return;
-                const model = String(result?.model || "").trim();
-                if (model && modelValues.has(model)) {
-                    handleCampaignModelChange(model);
-                }
+                handleCampaignModelChange(String(result?.model || "").trim());
                 setCampaignFallbackPolicy(result?.fallbackPolicy === "allow_paid" ? "allow_paid" : "same_provider");
             })
-            .catch((error) => {
-                console.error("Failed to load property campaign model preference", error);
-            });
-        return () => {
-            cancelled = true;
-        };
-    }, [availableModels.length, handleCampaignModelChange, modelValues, open]);
+            .catch(() => {
+                if (cancelled) return;
+                handleCampaignModelChange("");
+                setCampaignFallbackPolicy("same_provider");
+                setError("Could not load your AI choice. Check the model before starting a campaign.");
+            })
+            .finally(() => { if (!cancelled) setLoadingPreference(false); });
+        return () => { cancelled = true; };
+    }, [open]);
 
     const selectedProperty = useMemo(
         () => properties.find((property) => property.id === selectedPropertyId) || null,
@@ -798,9 +791,8 @@ export function PropertyMatchCampaignsDialog({
         const runId = processingRunRef.current + 1;
         processingRunRef.current = runId;
         const startedAt = Date.now();
-        const initialCampaign = detail?.campaign.id === campaignId
-            ? detail.campaign
-            : campaigns.find((item) => item.id === campaignId);
+        const initialCampaign = campaigns.find((item) => item.id === campaignId)
+            ?? (detail?.campaign.id === campaignId ? detail.campaign : undefined);
         const initialPending = campaignQueueCounts(initialCampaign).pendingAiCount;
         setProcessingCampaignId(campaignId);
         setProgressNow(startedAt);
@@ -821,7 +813,7 @@ export function PropertyMatchCampaignsDialog({
         });
         setError("");
         try {
-            const campaign = initialCampaign || campaigns.find((item) => item.id === campaignId);
+            const campaign = initialCampaign;
             const response = await fetch(
                 `/api/admin/conversations/property-match-campaigns/${encodeURIComponent(campaignId)}/processing`,
                 {
@@ -1193,6 +1185,8 @@ export function PropertyMatchCampaignsDialog({
     const activeCampaignModel = activeCampaign?.scoringModel || selectedCampaignModel || defaultCampaignModel;
     const defaultCampaignUsesSubscription = isIncludedSubscriptionModel(selectedCampaignModel || defaultCampaignModel);
     const activeCampaignUsesSubscription = isIncludedSubscriptionModel(activeCampaignModel);
+    const missingDefaultModel = !modelValues.has(selectedCampaignModel || defaultCampaignModel);
+    const missingActiveModel = !modelValues.has(activeCampaignModel);
     const activeFallbackPolicy: FallbackPolicy = activeCampaign?.fallbackPolicy === "allow_paid"
         ? "allow_paid"
         : activeCampaign?.fallbackPolicy === "same_provider"
@@ -1415,47 +1409,50 @@ export function PropertyMatchCampaignsDialog({
                                         <span className="flex items-center justify-between gap-2">
                                             <span>AI choice</span>
                                             <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${defaultCampaignUsesSubscription ? "bg-form-added-bg text-form-added-text" : "bg-form-notice-bg text-form-notice"}`}>
-                                                {defaultCampaignUsesSubscription ? "Included" : "Pay per use"}
+                                                {loadingPreference || modelCatalogLoading ? "Loading" : missingDefaultModel ? "Choose a model" : defaultCampaignUsesSubscription ? "Included" : "Pay per use"}
                                             </span>
                                         </span>
                                     </summary>
                                     <div className="grid gap-2 border-t p-2">
                                         <label className="text-xs font-medium text-form-body">How should this campaign use AI?</label>
                                         <AiModelSelect
-                                            value={selectedCampaignModel || defaultCampaignModel}
+                                            value={missingDefaultModel ? "" : selectedCampaignModel || defaultCampaignModel}
                                             models={campaignModelOptions}
                                             onValueChange={handleDefaultCampaignModelChange}
-                                            disabled={modelCatalogLoading}
+                                            disabled={modelCatalogLoading || loadingPreference}
                                             triggerClassName="h-8 min-w-0 w-full text-xs"
                                             itemClassName="text-xs"
-                                            placeholder={modelCatalogLoading ? "Loading models..." : "AI model"}
+                                            placeholder={modelCatalogLoading ? "Loading models..." : missingDefaultModel ? "Choose a replacement model" : "AI model"}
                                         />
                                         <div className={`rounded-md border px-2 py-2 text-xs leading-snug ${defaultCampaignUsesSubscription ? "border-[color:color-mix(in_srgb,var(--form-added-text)_40%,transparent)] bg-form-added-bg text-form-added-text" : "border-[color:color-mix(in_srgb,var(--form-notice)_40%,transparent)] bg-form-notice-bg text-form-notice"}`}>
-                                            {defaultCampaignUsesSubscription
-                                                ? "Included with your existing ChatGPT subscription. This campaign adds no pay-per-use charge."
-                                                : "Pay per use. The AI service charges according to how much is used."}
+                                            {missingDefaultModel
+                                                ? "Your saved model is unavailable. Select another model."
+                                                : defaultCampaignUsesSubscription
+                                                    ? "This campaign uses the Location’s ChatGPT subscription."
+                                                    : "Pay per use. The AI service charges according to how much is used."}
                                         </div>
                                         {defaultCampaignUsesSubscription ? (
                                             <>
                                                 <label className="mt-1 text-xs font-medium text-form-body">If the included AI is unavailable</label>
                                                 <select
                                                     value={campaignFallbackPolicy}
+                                                    disabled={missingDefaultModel || modelCatalogLoading || loadingPreference}
                                                     onChange={(event) => handleDefaultFallbackPolicyChange(event.target.value as FallbackPolicy)}
                                                     className="h-8 w-full rounded-md border bg-form-surface px-2 text-xs"
                                                     aria-label="New campaign backup choice"
                                                 >
-                                                    <option value="same_provider">Keep using my subscription</option>
+                                                    <option value="same_provider">Subscription only</option>
                                                     <option value="allow_paid">Continue with pay-per-use backup</option>
                                                 </select>
                                                 <div className="text-xs leading-snug text-form-muted">
                                                     {campaignFallbackPolicy === "allow_paid"
-                                                        ? "If subscription attempts fail, the campaign can continue using a service that charges by usage."
-                                                        : "If there is a problem, the campaign will retry without switching to pay-per-use billing."}
+                                                        ? "The campaign can use a paid backup in your AI settings if the subscription cannot start."
+                                                        : "If the subscription cannot start, the review stops. You can retry it later."}
                                                 </div>
                                             </>
                                         ) : (
                                             <div className="text-xs leading-snug text-form-muted">
-                                                If there is a problem, the campaign retries the selected pay-per-use service.
+                                                If a review fails, you can retry it later.
                                             </div>
                                         )}
                                     </div>
@@ -1466,9 +1463,8 @@ export function PropertyMatchCampaignsDialog({
                                     size="sm"
                                     className="mt-2 h-9 w-full text-xs"
                                     disabled={
-                                        campaignCreationSource === "database"
-                                            ? !selectedProperty || isPending
-                                            : (!propertyUrl.trim() && !propertyText.trim()) || isPending
+                                        modelCatalogLoading || loadingPreference || missingDefaultModel || isPending ||
+                                        (campaignCreationSource === "database" ? !selectedProperty : !propertyUrl.trim() && !propertyText.trim())
                                     }
                                     onClick={campaignCreationSource === "database" ? createCampaignFromProperty : createCampaignFromSource}
                                 >
@@ -1564,19 +1560,22 @@ export function PropertyMatchCampaignsDialog({
                                         {detailMode === "overview" ? (
                                         <div className="grid w-full grid-cols-1 gap-2 sm:w-auto sm:grid-cols-none sm:flex">
                                             <AiModelSelect
-                                                value={activeCampaignModel}
+                                                value={missingActiveModel ? "" : activeCampaignModel}
                                                 models={campaignModelOptions}
                                                 onValueChange={(model) => handlePersistentCampaignModelChange(model, activeFallbackPolicy)}
-                                                disabled={activeCampaignIsBatchBusy || activeCampaignIsCanceling || modelCatalogLoading}
+                                                disabled={activeCampaignIsBatchBusy || activeCampaignIsCanceling || modelCatalogLoading || loadingPreference}
                                                 triggerClassName="h-8 min-w-0 text-xs sm:w-64"
                                                 itemClassName="text-xs"
-                                                placeholder={modelCatalogLoading ? "Loading models..." : "AI model"}
+                                                placeholder={modelCatalogLoading ? "Loading models..." : missingActiveModel ? "Choose a replacement model" : "AI model"}
                                             />
+                                            {missingActiveModel && !modelCatalogLoading && (
+                                                <span className="text-xs text-form-notice">Saved model unavailable. Select another model.</span>
+                                            )}
                                             {activeCampaignUsesSubscription ? (
                                                 <select
                                                     value={activeFallbackPolicy}
                                                     onChange={(event) => handleFallbackPolicyChange(event.target.value as FallbackPolicy, activeCampaignModel)}
-                                                    disabled={activeCampaignIsBatchBusy || activeCampaignIsCanceling}
+                                                    disabled={activeCampaignIsBatchBusy || activeCampaignIsCanceling || missingActiveModel || modelCatalogLoading || loadingPreference}
                                                     className="h-8 min-w-0 rounded-md border bg-form-surface px-2 text-xs sm:w-56"
                                                     aria-label="Campaign backup choice"
                                                     title="Choose whether to stay within your subscription or continue with pay-per-use AI if needed"
@@ -1591,7 +1590,7 @@ export function PropertyMatchCampaignsDialog({
                                                 variant="outline"
                                                 className="h-8 text-xs"
                                                 onClick={processMore}
-                                                disabled={activeCampaignIsBatchBusy || activeCampaignIsCanceling}
+                                                disabled={activeCampaignIsBatchBusy || activeCampaignIsCanceling || modelCatalogLoading || loadingPreference || missingActiveModel}
                                             >
                                                 {activeCampaignIsBatchBusy ? <Loader2 className="mr-1.5 h-3 w-3 animate-spin" /> : null}
                                                 {activeCampaignIsBatchBusy ? "Processing..." : activeCampaignIsStopped ? "Resume processing" : "Start processing"}
@@ -1620,7 +1619,7 @@ export function PropertyMatchCampaignsDialog({
                                                     variant="outline"
                                                     className="h-8 text-xs text-form-notice hover:text-form-notice"
                                                     onClick={retryAiErrors}
-                                                    disabled={activeCampaignIsBatchBusy || activeCampaignIsCanceling || isPending}
+                                                    disabled={activeCampaignIsBatchBusy || activeCampaignIsCanceling || loadingPreference || missingActiveModel || isPending}
                                                 >
                                                     Retry {activeQueueCounts.aiErrorCount} AI error{activeQueueCounts.aiErrorCount === 1 ? "" : "s"}
                                                 </Button>
