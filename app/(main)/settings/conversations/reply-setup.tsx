@@ -192,7 +192,9 @@ export function ReplySetup({ accountId, version, dirty, realm, locationId, rules
             <ReplyDevice realm={realm} locationId={locationId} accountId={accountId} version={version}
                 profileVersion={profileVersion} dirty={dirty} busy={busy} onApply={choose} />
             <div className="flex flex-wrap justify-between gap-x-4 gap-y-1">
-                <p className="fm-meta">Standard AI setup · <strong>{routeLabel(readiness)}</strong></p>
+                {(readiness?.state !== "unavailable" || inboxReadiness?.state !== "unavailable" ||
+                    readiness.reason !== inboxReadiness.reason) &&
+                    <p className="fm-meta">Hosted AI setup · <strong>{routeLabel(readiness)}</strong></p>}
                 <p className="fm-meta">Inbox drafts · <strong>{routeLabel(inboxReadiness)}</strong></p>
             </div>
             <p className="fm-meta">{readiness?.state !== "ready" && "You can set up replies and try examples for free. "}{readiness?.reason || "Check the AI connection."}</p>

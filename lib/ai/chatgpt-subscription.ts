@@ -26,6 +26,11 @@ export const CHATGPT_SUBSCRIPTION_TEXT_MODELS: ChatGptSubscriptionModelOption[] 
         description: "Fastest lower-usage Codex/ChatGPT subscription-backed text agent model",
     },
     {
+        value: `${CHATGPT_SUBSCRIPTION_MODEL_VALUE_PREFIX}gpt-6.2-sol`,
+        label: "ChatGPT Subscription GPT-6.2 Sol",
+        description: "Requires GPT-6.2 Sol access on this ChatGPT subscription",
+    },
+    {
         value: `${CHATGPT_SUBSCRIPTION_MODEL_VALUE_PREFIX}gpt-5.5`,
         label: "ChatGPT Subscription GPT-5.5",
         description: "Codex/ChatGPT subscription-backed text agent model",
@@ -617,6 +622,15 @@ export async function callChatGptSubscriptionWithMetadata(
                 },
             };
         } catch (error) {
+            // A model refusal says nothing about the login. Do not retry on a paid route
+            // or retain the CLI error, which may contain the entire prompt.
+            const stderr = error instanceof Error && "stderr" in error ? error.stderr : null;
+            const lastLine = (typeof stderr === "string" || Buffer.isBuffer(stderr))
+                ? stderr.toString().trimEnd().split(/\r?\n/).at(-1) : null;
+            const requestedModel = stripChatGptSubscriptionModelPrefix(modelId) || CHATGPT_SUBSCRIPTION_DEFAULT_MODEL;
+            if (lastLine === `ERROR: The '${requestedModel}' model is not supported when using Codex with a ChatGPT account.`) {
+                throw new Error("ChatGPT does not support this model on your subscription. Choose another model in AI settings.");
+            }
             await credential.markUnhealthy?.().catch(() => undefined);
             throw new Error("The ChatGPT connection needs attention. Reconnect it or use the location provider.", { cause: error });
         } finally {

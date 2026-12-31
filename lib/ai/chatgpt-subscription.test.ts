@@ -1,3 +1,4 @@
+import { classifyAiAttemptFailure } from "./route-errors";
 import { AI_WORKFLOW_CONTRACT_VERSION } from "./workflow-capabilities";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -21,6 +22,7 @@ test("chatgpt subscription model helpers normalize provider-prefixed ids", () =>
     assert.equal(isChatGptSubscriptionModelId("chatgpt_subscription:gpt-5.4-mini"), true);
     assert.equal(isChatGptSubscriptionModelId("openai:gpt-5.4-mini"), false);
     assert.equal(stripChatGptSubscriptionModelPrefix("chatgpt_subscription:gpt-5.4"), "gpt-5.4");
+    assert.equal(resolveChatGptSubscriptionDefaultModel("gpt-6.2-sol"), "chatgpt_subscription:gpt-6.2-sol");
     assert.equal(resolveChatGptSubscriptionDefaultModel("gpt-5.5"), "chatgpt_subscription:gpt-5.5");
     assert.equal(resolveChatGptSubscriptionDefaultModel("missing-model"), "chatgpt_subscription:gpt-5.4-mini");
 });
@@ -289,5 +291,40 @@ test("validateChatGptSubscriptionConnection reports unavailable transport withou
     } finally {
         if (originalTransport === undefined) delete process.env.CHATGPT_SUBSCRIPTION_TRANSPORT;
         else process.env.CHATGPT_SUBSCRIPTION_TRANSPORT = originalTransport;
+    }
+});
+
+test("an unsupported Codex model leaves the connection intact and does not permit automatic replay", async () => {
+    const original = process.env.CHATGPT_SUBSCRIPTION_TRANSPORT;
+    process.env.CHATGPT_SUBSCRIPTION_TRANSPORT = "codex_cli";
+    const rejected = "ERROR: The 'gpt-5.4-mini' model is not supported when using Codex with a ChatGPT account.";
+    try {
+        for (const [diagnostic, modelOnly] of [
+            [`private text\n${rejected}\n`, true],
+            [Buffer.from(rejected), true],
+            [rejected.replace("gpt-5.4-mini", "some-other-model"), false],
+            [`${rejected}\nERROR: Authentication failed`, false],
+            ["ChatGPT authentication failed", false],
+        ] as const) {
+            let unhealthy = 0;
+            await assert.rejects(callChatGptSubscriptionWithMetadata(
+                "chatgpt_subscription:gpt-5.4-mini", "System", "Input", {
+                    authCache: '{"fixture":true}',
+                    markUnhealthy: async () => { unhealthy++; },
+                    runner: async () => { throw Object.assign(new Error("private command"), { stderr: diagnostic }); },
+                }), (error: Error) => {
+                    assert.equal(classifyAiAttemptFailure(error).stage, "uncertain");
+                    assert.equal(unhealthy, modelOnly ? 0 : 1);
+                    if (modelOnly) {
+                        assert.match(error.message, /choose another model/i);
+                        assert.doesNotMatch(error.message, /reconnect/i);
+                        assert.equal(error.cause, undefined);
+                    }
+                    return true;
+                });
+        }
+    } finally {
+        if (original === undefined) delete process.env.CHATGPT_SUBSCRIPTION_TRANSPORT;
+        else process.env.CHATGPT_SUBSCRIPTION_TRANSPORT = original;
     }
 });
