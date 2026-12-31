@@ -263,7 +263,7 @@ export default async function ProviderSyncPage() {
     const dashboard = await getProviderSyncDashboard();
 
     return (
-        <SettingsPage title="Provider sync" lead="Watch provider sync without blocking Estio conversations." crumbs={[{ label: "Integrations", href: "/settings/integrations" }, { label: "Provider sync" }]} width="page">
+        <SettingsPage title="Provider sync" lead="Watch provider sync without blocking Estio conversations." crumbs={[{ label: "Connections", href: "/settings/connections" }, { label: "Provider sync" }]} width="page">
 
             {dashboard.alerts.length > 0 && (
                 <div className="space-y-3">

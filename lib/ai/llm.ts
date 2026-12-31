@@ -189,7 +189,7 @@ async function callOpenAIWithMetadata(
 
     if (!response.ok) {
         console.warn("[OpenAI] Request failed", { status: response.status, model: stripOpenAiModelPrefix(modelId) });
-        throw new AiProviderRejectedError("The OpenAI connection could not complete this request. Test the connection in Settings → Integrations.", response.status);
+        throw new AiProviderRejectedError("The OpenAI connection could not complete this request. Test the connection in Settings → Connections.", response.status);
     }
 
     const payload = await response.json();

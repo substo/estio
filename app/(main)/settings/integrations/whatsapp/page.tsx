@@ -14,7 +14,7 @@ export default async function WhatsAppOverviewPage() {
 
     return (
         <SettingsPage title="WhatsApp" lead="Choose how this Location sends and receives WhatsApp messages."
-            crumbs={[{ label: "Integrations", href: "/settings/integrations" }, { label: "WhatsApp" }]}>
+            crumbs={[{ label: "Connections", href: "/settings/connections" }, { label: "WhatsApp" }]}>
             <WhatsAppNav />
             <SettingsCard title="Linked phone" help="Scan a QR code from WhatsApp on your phone. This is the easiest option for normal customer conversations, and the one we recommend."
                 actions={<StateTag on={phoneConnected} onLabel="Connected" offLabel={phoneConnected ? "Connected" : phoneStatus} />}>

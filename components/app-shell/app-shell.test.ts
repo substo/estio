@@ -176,7 +176,7 @@ test("Studio and settings pages use the shared profile menu or settings shell, n
   for (const file of [...sources("app/(main)/studio"), ...sources("app/(main)/settings"), ...sources("components/app-shell")]) {
     assert.doesNotMatch(read(file), /UserButton/, file);
   }
-  assert.match(read("components/app-shell/app-header.tsx"), /<UserProfile \/>/);
+  assert.match(read("components/app-shell/app-header.tsx"), /<UserProfile socialHref=/);
 });
 
 test("only the shared header mounts Mac status, and only the chip requests it", () => {
@@ -228,7 +228,9 @@ test("Mac control requires an authorized admin membership on the current edition
     }
     assert.equal((await load({}, { sessionId: "support" })).macStatus, null);
     assert.equal((await load({}, null, "other")).macStatus, null);
+    assert.equal(data.impersonating, false);
     actor = { sub: "support" };
+    assert.equal((await load()).impersonating, true);
     assert.equal((await load()).macStatus, null);
     actor = null;
     host = "tenant";

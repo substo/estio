@@ -808,7 +808,7 @@ export default function SmsRelaySettingsPage() {
                 <div style={styles.pageHeaderLeft}>
                     <div>
                         <h1 style={styles.pageTitle}>
-                            Connected Devices
+                            SMS Relay
                             <span
                                 aria-live="polite"
                                 aria-label={`Device status: ${headerStatus.label.toLowerCase()}`}

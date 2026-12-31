@@ -23,6 +23,6 @@ export function quickAssistModelOptions(providers: { google: boolean; openai: bo
 }
 export function selectQuickAssistModel(options: QuickAssistModelOption[], requested: string = "automatic") {
     const option = requested === "automatic" ? options[0] : options.find(o => o.value === requested);
-    if (!option) throw new Error("The selected model is not connected for this mode. Check Settings → Integrations.");
+    if (!option) throw new Error("The selected model is not connected for this mode. Check Settings → Connections.");
     return option;
 }

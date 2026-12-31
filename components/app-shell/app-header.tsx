@@ -39,12 +39,14 @@ export function AppHeader({
   productConfig,
   groups,
   footerGroups,
+  showSocialAccounts,
   locationAdmin,
 }: Pick<AppShellData, "app" | "studioLocationId" | "activeLocationId" | "locations" | "platformLoginLocations" | "canViewAiUsage" | "macStatus"> & {
   product: ProductKey
   productConfig: ProductShellConfig
   groups?: AdminNavGroup[]
   footerGroups?: AdminNavGroup[]
+  showSocialAccounts?: boolean
   locationAdmin?: boolean
 }) {
   // Live Assist is an Estio feature; it is offered from either product there.
@@ -116,7 +118,7 @@ export function AppHeader({
             <AICostBadge showSpend={canViewAiUsage} />
           </div>
         ) : null}
-        {config?.auth?.enabled ? <UserProfile /> : null}
+        {config?.auth?.enabled ? <UserProfile socialHref={showSocialAccounts ? `/account/connections?from=${product}` : undefined} /> : null}
         <ModeToggle />
       </div>
     </header>

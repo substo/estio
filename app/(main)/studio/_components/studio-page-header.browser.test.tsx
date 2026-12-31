@@ -42,11 +42,11 @@ test("Studio trails keep one edge, a current page, a keyboard return and the ori
     <div id="crm"><SettingsPage title="Devices" /></div>
   </div>);
   await page.setContent('<!doctype html><style>' + css + '</style>' + markup);
-  assert.equal(await page.locator("#crm nav").count(), 0);
-  assert.equal(await page.getByRole("navigation", { name: "Breadcrumb" }).count(), screens.length);
+  assert.equal(await page.locator('#crm nav a[href="/settings?from=crm"]').count(), 1);
+  assert.equal(await page.getByRole("navigation", { name: "Breadcrumb" }).count(), screens.length + 1);
   assert.equal(await page.locator('.studio-pages [aria-current="page"]').count(), screens.length);
   assert.equal(await page.locator('.studio-pages a[href="/studio"]').count(), screens.length - 1);
-  assert.equal(await page.getByRole("link", { name: "Settings", exact: true }).count(), 2);
+  assert.equal(await page.getByRole("link", { name: "Settings", exact: true }).count(), 3);
   for (const [width, sidebar] of [[390, 0], [767, 0], [768, 0], [1280, 208], [1280, 64], [1920, 208]]) {
     await page.setViewportSize({ width, height: 844 });
     const details = await page.evaluate(left => {

@@ -259,7 +259,7 @@ function MonitorForm({ locationId, locationName, tenantWord, board, channelRecor
             </option>)}
           </select>
         </label>
-        <p className="fm-meta">Only the owner can share or stop sharing their connection in <Link className="fm-link" href={connectionPage}>My connections</Link>.</p>
+        <p className="fm-meta">Only the owner can share or stop sharing their connection in <Link className="fm-link" href={connectionPage}>Social accounts</Link>.</p>
       </> : null}
       {options?.fields.map(group => <fieldset key={group.operation} className="grid gap-2">
         <legend className="fm-label mb-1">{readLabel[group.operation] ?? "Permitted fields"}</legend>

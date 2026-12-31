@@ -13,6 +13,8 @@ export type AppShellData = {
   activeLocationId: string | null
   locations: TenantOption[]
   platformLoginLocations: PlatformLocationLoginOption[] | null
+  /** Actor sessions can exist even when the banner details are unavailable. */
+  impersonating: boolean
   impersonation: ImpersonationBannerData | null
   /** Set when a platform administrator views a Location they are not a member of. */
   platformAccess: PlatformAccessBannerData | null

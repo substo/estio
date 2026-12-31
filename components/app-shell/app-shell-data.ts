@@ -43,6 +43,7 @@ export async function getAppShellData({ app, resolution, studioLocationId, imper
     activeLocationId: location?.id ?? null,
     locations: resolution.availableLocations.map((option) => ({ id: option.id, name: option.name })),
     platformLoginLocations,
+    impersonating: Boolean(session.actor || impersonation),
     impersonation,
     platformAccess,
     logoUrl: theme?.logo?.url,

@@ -23,7 +23,7 @@ export default async function ChatGptSubscriptionPage() {
     ]);
     const locationConnection = location?.payload?.chatGptSubscription || {};
     const hasLocationCredential = hasLocationAccessToken || hasLocationAuthCache;
-    return <SettingsPage title="ChatGPT subscription (Codex)" lead="Use ChatGPT subscription limits for supported AI text tasks." crumbs={[{ label: "Integrations", href: "/settings/integrations" }, { label: "ChatGPT subscription" }]}>
+    return <SettingsPage title="ChatGPT subscription (Codex)" lead="Use ChatGPT subscription limits for supported AI text tasks." crumbs={[{ label: "Connections", href: "/settings/connections" }, { label: "ChatGPT subscription" }]}>
         <SettingsCard title="Location connection" help="One encrypted server-side ChatGPT connection used for AI requests at this Location.">
             <p className="fm-set-status" role="note">Use an account dedicated to this Location. The subscription owner stays responsible for the account and its usage. Estio encrypts the credential, never sends it to browsers, and only Location admins can replace or disconnect it.</p>
             <ChatGptConnectionPanel

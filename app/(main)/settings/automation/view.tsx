@@ -1,6 +1,7 @@
 "use client";
 
 import { CalendarClock, ListTodo, MonitorCog, RefreshCw } from "lucide-react";
+import { FormPage } from "@/components/form/content";
 import { FormButton, FormButtonLink } from "@/components/form/button";
 import { studioSchedulesHref } from "@/lib/studio/automation-policy";
 import type { AutomationDashboard } from "@/lib/studio/automation-dashboard";
@@ -26,7 +27,8 @@ export function AutomationSettingsView({ locationId, locationName, tenantTitle, 
   links: AutomationLinks;
 }) {
   const live = useAutomationDashboard(locationId, initial);
-  if (!live) return <SettingsPage title="Automation"><AutomationQueue live={null} /></SettingsPage>;
+  // Once access changes, remove all navigation and controls bound to the previous selection.
+  if (!live) return <FormPage width="form"><h1 className="fm-title fm-title--compact">Automation</h1><AutomationQueue live={null} /></FormPage>;
   const { snapshot, now, stale } = live;
   const { macs, moreMacs } = snapshot;
   const config = canEdit ? live.formConfig : snapshot.config;
@@ -70,7 +72,7 @@ export function AutomationSettingsView({ locationId, locationName, tenantTitle, 
       {links.discovery || links.trends || links.connections.length > 0 ? <div className="flex flex-wrap gap-2">
         {links.discovery ? <FormButtonLink size="sm" variant="surface" href={`/studio/youtube${origin}`}>YouTube Discovery</FormButtonLink> : null}
         {links.trends ? <FormButtonLink size="sm" variant="surface" href={`/studio/library?view=trends${from ? `&from=${from}` : ""}`}>Studio Trends</FormButtonLink> : null}
-        {links.connections.map(provider => <FormButtonLink key={provider} size="sm" variant="surface" href={`/account/connections?from=studio#${provider}-trends`}>
+        {links.connections.map(provider => <FormButtonLink key={provider} size="sm" variant="surface" href={`/account/connections${origin}#${provider}-trends`}>
           {provider === "meta" ? "Meta connection" : "TikTok connection"}
         </FormButtonLink>)}
       </div> : null}

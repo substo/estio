@@ -11,7 +11,7 @@ export default async function TwilioUnavailablePage() {
 
     return (
         <SettingsPage title="Twilio is not currently available" lead="Twilio is a legacy, experimental connection. It is not supported for new setup."
-            crumbs={[{ label: "Integrations", href: "/settings/integrations" }, { label: "WhatsApp", href: "/settings/integrations/whatsapp" }, { label: "Twilio" }]}>
+            crumbs={[{ label: "Connections", href: "/settings/connections" }, { label: "WhatsApp", href: "/settings/integrations/whatsapp" }, { label: "Twilio" }]}>
             <WhatsAppNav />
             {hasLegacyConfiguration ? <SettingsCard title="Existing legacy configuration detected" help="Your saved Twilio configuration has not been changed. Opening this page did not activate, clear or update any credential." /> : null}
             <SettingsCard title="Use the supported connection" help="The linked phone supports normal customer conversations and is the recommended setup.">
