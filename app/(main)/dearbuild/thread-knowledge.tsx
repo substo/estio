@@ -9,7 +9,7 @@ import {ThreadProduct,useThreadProduct,type FindKnowledge} from "./thread-produc
 type Edition="estio"|"substo";
 type Props={
   item:TrackedThread; newer:boolean; settled:boolean; busy:boolean; auto?:boolean|null;
-  edition?:Edition; findKnowledge?:FindKnowledge; actions:ReactNode; eligible:boolean;paused:boolean;
+  edition?:Edition; findKnowledge?:FindKnowledge; actions:ReactNode; eligible:boolean;paused:boolean;inputNeeded:boolean;
   read:(command:TrackCommand)=>Promise<boolean|undefined>;
   draft:(text:string)=>void; proof?:"included"|"unknown"|"excluded"|"none";
 };
@@ -17,7 +17,7 @@ const line="min-w-0 rounded-xl border border-form-line px-4 py-3";
 const button="min-h-10 rounded-full bg-form-soft px-3 py-2 text-sm font-medium disabled:opacity-50";
 const primary="min-h-10 rounded-full bg-form-accent px-4 py-2 text-sm font-medium text-white disabled:opacity-50";
 
-export function ThreadKnowledge({item,auto,busy,newer,settled,findKnowledge,edition,actions,eligible,paused,read,draft,proof}:Props){
+export function ThreadKnowledge({item,auto,busy,newer,settled,findKnowledge,edition,actions,eligible,paused,inputNeeded,read,draft,proof}:Props){
   const {threadId,revision,snapshot:s,knowledge:k,progress}=item;
   const verification=useThreadProduct(item,edition,newer);
   const [disclose,setDisclose]=useState(false);
@@ -44,14 +44,14 @@ export function ThreadKnowledge({item,auto,busy,newer,settled,findKnowledge,edit
   const checkRelease=proof==="excluded" || (proof!=="included" && !!(c?.releases.length || k?.outcomes?.some(o=>o.status==="deployed")));
   const active=s && ["preparing","queued","starting","running"].includes(s.status);
   const historyHold=paused && (progress || !ready || upgrade);
-  const headline=settled?"Settled":!s?"Checking T3":s.waiting||s.pending?"Input needed":active?"Working":
-    newer || (request && !pending)?"Checking T3":!current?"Needs attention":pending?"Processing":
+  const headline=settled?"Settled":inputNeeded?"Input needed":!s || newer?"Checking T3":active?"Working":
+    request && !pending?"Checking T3":!current?"Needs attention":pending?"Processing":
     historyHold || failed || ahead || canStart || item.outcome==="blocked"?"Needs attention":!ready || verification.state==="checking"?"Processing":
     open || problem || k?.partial || checkRelease?"Needs attention":eligible?"Ready to settle":"Run finished";
   const next=historyHold?"History analysis is paused. Return to Work and resume settled thread history to continue.":
     settled && !canStart && !pending?"This thread is hidden from active lists. Search still finds it.":
-    !s?request?"Checking with the Mac…":"Check the thread ID and connection.":s.waiting||s.pending?"Answer the pending request in T3 Code.":
-    active?"DearBuild will check for results when this run finishes.":newer||ahead?"The saved report is older than the thread. Refresh its status.":
+    inputNeeded?"Answer the pending request in T3 Code.":!s?request?"Checking with the Mac…":"Check the thread ID and connection.":
+    newer||ahead?"The saved report is older than the thread. Refresh its status.":active?"DearBuild will check for results when this run finishes.":
     pending?item.processing===false?"Waiting for your Mac…":"Analyzing on your Mac…":
     request?"Checking with the Mac…":!current?s.background?"Background work is still running.":"Check the last run before continuing.":
     failed?"The last check failed. Earlier results are saved.":progress?resume?"Continue with the next section. Product will update after the final section.":"The thread changed. Restart the analysis to check the latest messages.":
