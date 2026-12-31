@@ -1,3 +1,4 @@
+import { CRM_THINKING_BUDGET } from "@/lib/ai/model-policy";
 import db from "@/lib/db";
 import type { Prisma } from "@prisma/client";
 import { calculateRunCost } from "@/lib/ai/pricing";
@@ -48,7 +49,7 @@ const REVIEWER_STATUSES = new Set(["pending", "approved", "rejected", "sent", "s
 const LOW_CONFIDENCE_YES_THRESHOLD = 0.72;
 const PROPERTY_MATCH_THINKING_BUDGET = Math.max(
   256,
-  Math.min(4096, Number(process.env.PROPERTY_MATCH_THINKING_BUDGET || 1024)),
+  Math.min(4096, Number(process.env.PROPERTY_MATCH_THINKING_BUDGET || CRM_THINKING_BUDGET.propertyMatch)),
 );
 const AI_REVIEW_LOCK_TIMEOUT_MS = 10 * 60 * 1000;
 const CONTACT_COLLECTION_BATCH_SIZE = 40;

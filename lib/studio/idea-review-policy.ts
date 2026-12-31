@@ -1,7 +1,8 @@
+import { STUDIO_STRUCTURED } from "../ai/model-policy";
 import { hasStudioTextConsent, readStudioTextProvider } from "./text-provider";
 import { StudioCommandError } from "./command-error";
 
-export const IDEA_REVIEW_MODEL = "gpt-6-luna";
+export const IDEA_REVIEW_MODEL = STUDIO_STRUCTURED.model;
 export const IDEA_REVIEW_PROMPT = "studio.idea-review.v2";
 export const IDEA_REVIEW_RESERVE_MICROS = 10_000;
 export const IDEA_REVIEW_MAX_OUTPUT = 3000;

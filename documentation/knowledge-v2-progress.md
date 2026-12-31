@@ -1,5 +1,11 @@
 # Knowledge v2 — progress tracker
 
+## 2026-12-31 — AI selection, local verification
+
+Migration `20261231150000_ai_model_admission` removes the automatic takeaway model override. It rejects a changed pin or an incompatible billing model. Companion 119 keeps the compact prompt and leaves reasoning to the CLI. Knowledge synthesis checks the queued model against the current Location plan. The existing job route carries model IDs. The worker reads current reasoning when it starts.
+
+Disposable PostgreSQL 17 tests cover the takeaway cascade with automatic and explicit model choices after the video and reply migrations. See [the audit](2026-12-31-ai-selection/audit.md) for coverage, release order and remaining checks. No production migration or Companion release ran.
+
 **[Read the seven-phase delivery report](knowledge-v2-status.md)** for live results, remaining checks and launch status.
 
 Source of truth for the Knowledge v2 build. Scope: [knowledge-v2-architecture.md](knowledge-v2-architecture.md).

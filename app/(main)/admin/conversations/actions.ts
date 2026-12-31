@@ -1,5 +1,6 @@
 'use server';
 
+import { CRM_THINKING_BUDGET } from "@/lib/ai/model-policy";
 import { outreachHoldReason, OutreachHoldError, purgeTrashedConversations, requireOutreachDelivery } from "@/lib/conversations/outreach-guard";
 import type { ChannelUnavailableReason } from "@/lib/conversations/channel-capabilities";
 import type { WhatsAppOutboundKind } from "@/lib/whatsapp/client";
@@ -315,7 +316,6 @@ const MAX_CUSTOM_OUTPUT_LENGTH = 2200;
 const CRM_LOG_DEDUPE_RECENT_LIMIT = 30;
 const LEAD_PARSE_MAX_INPUT_LENGTH = 8000;
 const LEAD_PARSE_MAX_OUTPUT_TOKENS = 2500;
-const LEAD_PARSE_THINKING_BUDGET = 0;
 const WHATSAPP_TRANSCRIPT_BULK_DEFAULT_WINDOW_DAYS = 30;
 const MAX_TASK_SUGGESTIONS = 6;
 const MAX_TASK_SUGGESTION_TITLE_LENGTH = 180;
@@ -11426,7 +11426,7 @@ export async function improveInternalNoteText(input: z.infer<typeof ImproveNoteI
                 modelSelection: modelOverride ? "explicit" : "hint",
                 temperature: 0.1,
                 maxOutputTokens: NOTE_IMPROVEMENT_MAX_OUTPUT_TOKENS[noteType],
-                thinkingBudget: 0,
+                thinkingBudget: CRM_THINKING_BUDGET.short,
                 locationId: location.id,
                 executionMode: "interactive",
             }
@@ -12416,7 +12416,7 @@ async function parseLeadFromTextInternal(
             jsonMode: true,
             temperature: 0,
             maxOutputTokens: LEAD_PARSE_MAX_OUTPUT_TOKENS,
-            thinkingBudget: LEAD_PARSE_THINKING_BUDGET,
+            thinkingBudget: CRM_THINKING_BUDGET.short,
             locationId: location.id,
             executionMode: "interactive",
             modelSelection: modelOverride ? "explicit" : "hint",
@@ -12453,7 +12453,7 @@ async function parseLeadFromTextInternal(
                 options: {
                     jsonMode: true,
                     maxOutputTokens: LEAD_PARSE_MAX_OUTPUT_TOKENS,
-                    thinkingBudget: LEAD_PARSE_THINKING_BUDGET,
+                    thinkingBudget: CRM_THINKING_BUDGET.short,
                 }
             },
             llmResponse: {

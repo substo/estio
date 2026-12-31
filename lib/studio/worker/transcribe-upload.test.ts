@@ -165,7 +165,12 @@ test("OpenAI responses are classified without exposing the key", async () => {
   const file = path.join(dir, "chunk-00000.ogg");
   try {
     execFileSync("sh", ["-c", `printf audio > "${file}"`]);
-    const reply = (status: number, body: unknown = {}, headers: Record<string, string> = {}) => (async () => new Response(JSON.stringify(body), { status, headers })) as unknown as typeof fetch;
+    const reply = (status: number, body: unknown = {}, headers: Record<string, string> = {}) => (async (_url: unknown, init: RequestInit) => {
+      const form = init.body as FormData;
+      assert.equal(form.get("model"), "whisper-1");
+      assert.equal(form.has("reasoning"), false);
+      return new Response(JSON.stringify(body), { status, headers });
+    }) as unknown as typeof fetch;
     const ok = await transcribeChunk(file, "sk-x", context.signal, reply(200, { text: "Hello", language: "english", segments: [{ start: 0, end: 1.5, text: "Hello" }, { bad: true }] }));
     assert.deepEqual(ok, { text: "Hello", language: "english", segments: [{ start: 0, end: 1.5, text: "Hello" }] });
     for (const [status, code, retryable] of [[401, "openai_key_rejected", false], [429, "provider_rate_limited", true], [503, "provider_unavailable", true], [400, "provider_rejected_input", false]] as const) {

@@ -1,3 +1,4 @@
+import { resolveProviderModelForTask } from "../provider-model-catalog";
 import { getLocationConfig } from "@/lib/location-config/service";
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import { Prisma } from "@prisma/client";
@@ -8,9 +9,9 @@ import { calculateRunCostFromUsage } from "@/lib/ai/pricing";
 import { securelyRecordAiUsage } from "@/lib/ai/usage-metering";
 import { resolveLocationGoogleAiApiKey } from "@/lib/ai/location-google-key";
 
-const VIEWING_NOTES_DEFAULT_MODEL = GEMINI_FLASH_STABLE_FALLBACK || "gemini-2.5-flash";
+const VIEWING_NOTES_DEFAULT_MODEL = GEMINI_FLASH_STABLE_FALLBACK;
 
-const NON_EXTRACTION_MODEL_TOKENS = ["embedding", "image", "robotics"];
+
 
 const ViewingNotesExtractionSchema = z.object({
     prospects: z.array(z.string()).default([]),
@@ -57,21 +58,6 @@ function normalizeModelId(value: unknown): string {
     return String(value || "").trim();
 }
 
-function isExtractionCapableGeminiModel(modelId: string): boolean {
-    const normalized = normalizeModelId(modelId).toLowerCase();
-    if (!normalized) return false;
-    if (!normalized.includes("gemini")) return false;
-    if (!normalized.includes("flash")) return false;
-    if (NON_EXTRACTION_MODEL_TOKENS.some((token) => normalized.includes(token))) return false;
-    return true;
-}
-
-function normalizeExtractionModel(modelId?: string | null): string {
-    const normalized = normalizeModelId(modelId);
-    if (isExtractionCapableGeminiModel(normalized)) return normalized;
-    return VIEWING_NOTES_DEFAULT_MODEL;
-}
-
 async function getLocationExtractionConfig(locationId: string): Promise<LocationExtractionConfig> {
     const siteConfig = await getLocationConfig(locationId);
 
@@ -80,12 +66,10 @@ async function getLocationExtractionConfig(locationId: string): Promise<Location
         throw new Error("No Google AI API key configured for this location.");
     }
 
-    const model = normalizeExtractionModel(
-        normalizeModelId((siteConfig as any)?.googleAiModelExtraction)
-        || normalizeModelId((siteConfig as any)?.googleAiModelTranscription)
-        || VIEWING_NOTES_DEFAULT_MODEL
-    );
-
+    const model = normalizeModelId(siteConfig?.googleAiModelExtraction) || VIEWING_NOTES_DEFAULT_MODEL;
+    const match = await resolveProviderModelForTask({ provider: "google_gemini", scopeType: "LOCATION",
+        scopeId: locationId, taskId: "viewing.insights", requestedModel: model });
+    if (!match) throw new Error("Choose an available Gemini extraction model in AI settings.");
     return { model, apiKey };
 }
 

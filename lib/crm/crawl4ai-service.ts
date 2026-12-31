@@ -3,7 +3,7 @@ import { execFile } from 'child_process';
 import util from 'util';
 import path from 'path';
 import { AIPropertyData } from '@/app/(main)/admin/properties/import/ai-property-extraction';
-import { GoogleGenerativeAI } from "@google/generative-ai";
+import { callLLMWithMetadata } from "@/lib/ai/llm";
 import { PROPERTY_TYPES } from '@/lib/properties/constants';
 import { FEATURE_CATEGORIES, PROPERTY_CONDITIONS } from '@/lib/properties/filter-constants';
 
@@ -45,12 +45,10 @@ export async function crawlPropertyWithPython(url: string, interactionSelector?:
     }
 }
 
-import { DEFAULT_MODEL } from "@/lib/ai/pricing";
 
 export async function scrapePropertyWithCrawl4AI(
     url: string,
-    apiKey: string,
-    modelName: string = DEFAULT_MODEL,
+    modelName: string,
     userHints?: string,
     interactionSelector?: string | null,
     locationId?: string
@@ -71,11 +69,6 @@ export async function scrapePropertyWithCrawl4AI(
     const subtypeHints = PROPERTY_TYPES.flatMap(c => c.subtypes.map(s => `- ${s.subtype_key}: ${s.subtype_label} (Category: ${c.category_key})`)).join('\n');
 
     const conditionHints = PROPERTY_CONDITIONS.map(c => `- ${c.key}`).join(', ');
-
-    // 2. Parse with Gemini
-    console.log(`[Crawl4AI] Parsing markdown with AI (Model: ${modelName})...`);
-    const genAI = new GoogleGenerativeAI(apiKey);
-    const model = genAI.getGenerativeModel({ model: modelName, generationConfig: { responseMimeType: "application/json" } });
 
     // Construct Prompt with constants
     let prompt = 'You are a real estate data extraction assistant.\n' +
@@ -133,22 +126,11 @@ ${userHints}
 
     if (userHints) console.log(`[Crawl4AI] Prompt includes User Hints block.`);
 
-    console.log("[Crawl4AI] Calling Gemini generateContent...");
-
-    let text = "";
-    try {
-        const result = await model.generateContent(prompt);
-        const usage = result.response.usageMetadata as { promptTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number } | undefined;
-        await recordPropertyImportUsage({ locationId, stage: 'crawl_extract', provider: 'google_gemini', model: modelName,
-            inputTokens: usage?.promptTokenCount, outputTokens: usage ? (usage.candidatesTokenCount || 0) + (usage.thoughtsTokenCount || 0) : undefined });
-        console.log("[Crawl4AI] Gemini response received.");
-        text = result.response.text();
-        console.log(`[Crawl4AI] Response text length: ${text.length}`);
-        console.log("[Crawl4AI] FULL RESPONSE:\n", text); // LOGGING ADDED
-    } catch (aiError: any) {
-        console.error("[Crawl4AI] Gemini Error:", aiError);
-        throw new Error("AI Parsing Failed: " + aiError.message);
-    }
+    const result = await callLLMWithMetadata(modelName, prompt, undefined, { locationId, operation: "crm_extraction", jsonMode: true });
+    await recordPropertyImportUsage({ locationId, stage: "crawl_extract", provider: result.provider, model: result.model,
+        inputTokens: result.usage.promptTokens, outputTokens: result.usage.completionTokens + result.usage.thoughtsTokens,
+        fundingScope: result.fundingScope, executionMode: result.executionMode });
+    const text = result.text;
 
     let data;
     try {

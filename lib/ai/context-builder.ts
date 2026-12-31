@@ -1,9 +1,7 @@
 
-import { getLocationConfig } from "@/lib/location-config/service";
 import db from "@/lib/db";
 import { getLocationDefaultReplyLanguage } from "@/lib/ai/location-reply-language";
 import { getMessages, getConversation } from "@/lib/ghl/conversations";
-import { DEFAULT_MODEL } from "@/lib/ai/pricing";
 import { callLLMWithMetadata } from "@/lib/ai/llm";
 import { resolveAiModelDefault } from "@/lib/ai/fetch-models";
 import { collectDealConversationReferences } from "@/lib/deals/conversation-links";
@@ -42,10 +40,7 @@ export async function generateMultiContextDraft(params: MultiContextParams) {
         }
 
         // 2. Setup AI
-        const configAny = await getLocationConfig(dealContext.location.id) as any;
-        const modelName = await resolveAiModelDefault(dealContext.location.id, "draft")
-            || configAny?.googleAiModel
-            || DEFAULT_MODEL;
+        const modelName = await resolveAiModelDefault(dealContext.location.id, "draft");
 
         // 3. Fetch all linked conversations from Estio first. GHL is only a legacy fallback.
         const refs = collectDealConversationReferences(dealContext);

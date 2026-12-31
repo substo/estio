@@ -1,3 +1,4 @@
+import { STUDIO_STRUCTURED } from "../../ai/model-policy";
 import { Prisma } from "@prisma/client";
 import type { StudioDb } from "../db";
 import { authorizeScheduledTextJob } from "../schedule-authority";
@@ -27,7 +28,7 @@ export function createTextRunHandler<T, S = IdeaSnapshot>(spec: TextRunSpec<T, S
     if (deps.authorizeScheduledJob && !await deps.authorizeScheduledJob(job.location_id, job.id)) throw new StudioJobError("schedule_authority_revoked", "The recurring schedule author no longer has workspace access. Reauthorize the schedule before retrying.", false);
     let key: string | null;
     try { key = await deps.loadKey(job.location_id); }
-    catch { throw new StudioJobError("openai_key_unreadable", "Save the workspace OpenAI key again before retrying.", false); }
+    catch (error) { if (error instanceof StudioJobError) throw error; throw new StudioJobError("openai_key_unreadable", "Save the workspace OpenAI key again before retrying.", false); }
     if (!key) throw new StudioJobError("openai_key_missing", "Add an OpenAI key in Settings → Connections → OpenAI API before retrying.", false);
     const fence = { p_location_id: job.location_id, p_review_id: reviewId, p_job_id: job.id, p_worker_id: context.workerId, p_lease_token: job.lease_token };
     const rpc = <T>(name: string, body: Record<string, unknown>) => deps.db.call<T>(name, body);
@@ -69,7 +70,13 @@ export function productionTextRunDeps<T, S = IdeaSnapshot>(db: TextRunDeps<T, S>
   return { db, generate, authorizeScheduledJob: (locationId, jobId) => authorizeScheduledTextJob(db, locationId, jobId), loadKey: loadLocationOpenAiKey };
 }
 /** Production key loading, imported lazily so worker unit tests never load the settings service. */
-export async function loadLocationOpenAiKey(locationId: string) {
+export async function loadLocationOpenAiKey(locationId: string, model: string = STUDIO_STRUCTURED.model) {
   const { resolveLocationOpenAiApiKey } = await import("../../ai/location-openai-key");
-  return resolveLocationOpenAiApiKey(locationId);
+  const key = await resolveLocationOpenAiApiKey(locationId);
+  if (!key) return null;
+  const { resolveProviderModelForTask } = await import("../../ai/provider-model-catalog");
+  const match = await resolveProviderModelForTask({ provider: "openai_api", scopeType: "LOCATION", scopeId: locationId,
+    requestedModel: "openai:" + model, taskId: model === STUDIO_STRUCTURED.model ? "general.text" : "audio.transcription" });
+  if (!match) throw new StudioJobError("model_unavailable", "Refresh the OpenAI catalog and check access to " + model + " before retrying.", false);
+  return key;
 }

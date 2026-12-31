@@ -37,6 +37,8 @@ test("provider request is bounded, private, no tools/cache writes, standard tier
     assert.equal(new Headers(init?.headers).get("Authorization"),"Bearer sk-synthetic");
     return Response.json(providerBody());
   });
+  assert.equal(sent.model, IDEA_REVIEW_MODEL);
+  assert.equal("reasoning" in sent, false);
   assert.equal(sent.store,false); assert.equal(sent.service_tier,"default"); assert.deepEqual(sent.tools,[]);
   assert.deepEqual(sent.prompt_cache_options,{ mode: "explicit" }); assert.equal(sent.max_output_tokens,3000);
   assert.match(sent.instructions,/untrusted data/); assert.equal(JSON.parse(sent.input).ideas[0].notes,snapshot.ideas[0].notes);

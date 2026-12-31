@@ -233,7 +233,7 @@ export function useConversationComposerAiDraft({
                 : "Could not check the models for this account. Reload and try again.");
             return;
         }
-        if (selectedModel.startsWith("chatgpt_subscription:") && !models.some(m => m.value === selectedModel)) {
+        if (selectedModel && !models.some(m => m.value === selectedModel)) {
             toast.error("This model is no longer available. Choose another model or Location AI order.");
             return;
         }

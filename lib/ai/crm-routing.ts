@@ -46,7 +46,7 @@ export function legacyTaskModels(payload: Record<string, unknown> | null | undef
   return out;
 }
 
-export type CrmRouteStep = { kind: AiConnectionKind; model: string | null; label: string; personal: boolean; paid: boolean };
+export type CrmRouteStep = { reasoning?: import("./model-policy").CodexEffort; kind: AiConnectionKind; model: string | null; label: string; personal: boolean; paid: boolean };
 export type CrmRoutePlan = {
   operation: CrmRoutedOperation;
   family: AiTaskFamily;
@@ -71,6 +71,7 @@ export function planCrmRoute(input: {
   payload?: Record<string, unknown> | null;
   connections: AiConnection[];
   interactive: boolean;
+  personalConnection?: AiConnection | null;
   budget: AiRouteBudget | null;
   /** The caller's model value (legacy per-task field or a request's pick). Used only on its own connection kind. */
   hintModel?: string | null;
@@ -88,44 +89,38 @@ export function planCrmRoute(input: {
   const capableKinds: readonly AiConnectionKind[] = AI_ROUTED_OPERATIONS[operation].kinds;
   const connections = input.connections.filter(connection => connection.scope !== "device");
   const personalSlot = input.interactive && operation.startsWith("crm_") && capableKinds.includes("device_codex");
-  if (personalSlot) {
-    // The server executor checks active membership and resolves only this requester's credential.
-    connections.push({
-      id: "personal_chatgpt", kind: "device_codex", scope: "location", label: PERSONAL_CHATGPT_LABEL,
-      ownerUserId: "crm-requester", status: "ready", paid: false, models: [], modelsSource: "curated", defaultModel: null,
-    });
-  }
-  const decision = resolveAiRoute({
-    operation, settings: input.settings, connections,
-    requester: personalSlot ? { userId: "crm-requester" } : null, budget: input.budget,
-  });
+  if (personalSlot && input.personalConnection?.kind === "device_codex" && input.personalConnection.scope === "location")
+    connections.push(input.personalConnection);
   const taskModels = input.settings.taskDefaults[family] ?? {};
   const pick = (kind: AiConnectionKind, stepModel: string | null): string | null => {
     const hinted = hint && hintKind === kind ? bareModel(hint) : null;
-    const connectionDefault = input.connections.find(c => c.kind === kind && c.scope !== "device")?.defaultModel ?? null;
     if (kind === "device_codex") return (input.explicitModel && hint && hintKind === "chatgpt_subscription" ? bareModel(hint) : null) ?? taskModels.device_codex ?? stepModel ?? null;
     if (kind === "chatgpt_subscription") {
       // Only a deliberate override may outrank the login's discovered default.
-      return (input.explicitModel ? hinted : null) ?? taskModels[kind] ?? stepModel ?? connectionDefault;
+      return (input.explicitModel ? hinted : null) ?? taskModels[kind] ?? stepModel ?? null;
     }
-    // Built-in defaults beat a catalog's first entry, which is not curated for text.
-    const migrationDefault = family === "translation" ? legacy[kind] ?? hinted : hinted ?? legacy[kind];
-    return (input.explicitModel ? hinted : null) ?? taskModels[kind] ?? stepModel ?? migrationDefault ?? input.defaults?.[kind] ?? connectionDefault ?? null;
+    const migrationDefault = legacy[kind] ?? hinted;
+    return (input.explicitModel ? hinted : null) ?? taskModels[kind] ?? stepModel ?? migrationDefault ?? input.defaults?.[kind] ?? null;
   };
 
-  // An explicit subscription choice cannot authorize a metered replacement if the login disappears.
+  // Fold request and legacy preferences into the step BEFORE checking the actual account.
   const subscriptionOnly = input.explicitModel && hintKind === "chatgpt_subscription";
-  const steps: CrmRouteStep[] = decision.candidates
-    .filter(candidate => !subscriptionOnly || candidate.kind === "device_codex" || candidate.kind === "chatgpt_subscription")
-    .filter(candidate => candidate.kind === "device_codex" || SERVER_KINDS.includes(candidate.kind))
-    .map(candidate => {
-      const personal = candidate.kind === "device_codex";
-      const configured = chain.find(step => step.kind === candidate.kind);
-      return { kind: candidate.kind, model: pick(candidate.kind, configured?.model ?? null),
-        label: personal ? PERSONAL_CHATGPT_LABEL : candidate.label, personal, paid: candidate.paid };
+  const effective = chain.filter(step => (step.kind !== "device_codex" || personalSlot)
+    && (!subscriptionOnly || step.kind === (input.personalConnection ? "device_codex" : "chatgpt_subscription"))
+    && (!input.explicitModel || !hintKind || !["openai_key", "gemini_key"].includes(step.kind) || step.kind === hintKind))
+    .map(step => {
+      const model = pick(step.kind, step.model);
+      return { kind: step.kind, model, ...(step.reasoning && model === step.model ? { reasoning: step.reasoning } : {}) };
     });
-  const requestedStep = chain.find(step => capableKinds.includes(step.kind) && (step.kind !== "device_codex" || personalSlot));
-  const requested = requestedStep ? { kind: requestedStep.kind, model: pick(requestedStep.kind, requestedStep.model) } : null;
+  const decision = resolveAiRoute({
+    operation, settings: { ...input.settings, chain: effective, taskDefaults: {} }, connections,
+    requester: personalSlot ? { userId: "crm-requester" } : null, budget: input.budget,
+  });
+  const steps: CrmRouteStep[] = decision.candidates
+    .filter(candidate => candidate.kind === "device_codex" || SERVER_KINDS.includes(candidate.kind))
+    .map(({ kind, model, label, paid, reasoning }) => ({ kind, model, paid, ...(reasoning ? { reasoning } : {}), personal: kind === "device_codex",
+      label: kind === "device_codex" ? PERSONAL_CHATGPT_LABEL : label }));
+  const requested = decision.requested;
   const skipped = decision.skipped.map(skip => skip.kind === "device_claude"
     ? { kind: skip.kind, reason: `${AI_KIND_LABELS[skip.kind]}: CRM requests don't run on a Mac` }
     : skip);

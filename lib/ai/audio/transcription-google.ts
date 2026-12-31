@@ -1,3 +1,5 @@
+import { supportsIO } from "../model-policy";
+import { resolveProviderModelForTask } from "../provider-model-catalog";
 import { getLocationConfig } from "@/lib/location-config/service";
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import db from "@/lib/db";
@@ -7,11 +9,11 @@ import { getWhatsAppMediaObjectBytes, parseR2Uri } from "@/lib/whatsapp/media-r2
 import { processTranscriptPropertyFeedback } from "@/lib/property-match-campaigns/feedback-service";
 import { resolveLocationGoogleAiApiKey } from "@/lib/ai/location-google-key";
 
-const AUDIO_TRANSCRIPTION_DEFAULT_MODEL = GEMINI_FLASH_STABLE_FALLBACK || "gemini-2.5-flash";
+const AUDIO_TRANSCRIPTION_DEFAULT_MODEL = GEMINI_FLASH_STABLE_FALLBACK;
 const AUDIO_TRANSCRIPTION_PROMPT =
     "Transcribe this audio verbatim in the spoken language. Return plain text only. Do not summarize or translate.";
 
-const NON_AUDIO_MODEL_TOKENS = ["embedding", "image", "robotics"];
+
 
 export type AudioTranscriptionJobInput = {
     locationId: string;
@@ -30,37 +32,27 @@ function normalizeModelId(value: unknown): string {
 }
 
 export function isAudioCapableGeminiModel(modelId: string): boolean {
-    const normalized = normalizeModelId(modelId).toLowerCase();
-    if (!normalized) return false;
-    if (!normalized.includes("gemini")) return false;
-    if (!normalized.includes("flash")) return false;
-    if (NON_AUDIO_MODEL_TOKENS.some((token) => normalized.includes(token))) return false;
-    return true;
+    return !modelId.includes(":") && supportsIO(modelId, ["audio"], "text");
 }
 
 export function normalizeAudioTranscriptionModel(modelId?: string | null): string {
-    const normalized = normalizeModelId(modelId);
-    if (isAudioCapableGeminiModel(normalized)) return normalized;
-    return AUDIO_TRANSCRIPTION_DEFAULT_MODEL;
+    const selected = normalizeModelId(modelId) || AUDIO_TRANSCRIPTION_DEFAULT_MODEL;
+    if (!isAudioCapableGeminiModel(selected)) throw new Error("Choose a Gemini model with audio input in AI settings.");
+    return selected;
 }
 
 export async function resolveGoogleTranscriptionModelForLocation(locationId: string): Promise<string> {
     const siteConfig = await getLocationConfig(locationId);
-    return normalizeAudioTranscriptionModel(
-        normalizeModelId((siteConfig as any)?.googleAiModelTranscription)
-        || normalizeModelId(siteConfig?.googleAiModelExtraction)
-        || AUDIO_TRANSCRIPTION_DEFAULT_MODEL
-    );
+    return normalizeAudioTranscriptionModel(siteConfig?.googleAiModelTranscription);
 }
 
 async function getLocationTranscriptionConfig(locationId: string): Promise<LocationTranscriptionConfig> {
     const apiKey = await resolveLocationGoogleAiApiKey(locationId);
-    if (!apiKey) {
-        throw new Error("No Google AI API key configured for this location.");
-    }
-
+    if (!apiKey) throw new Error("No Google AI API key configured for this location.");
     const model = await resolveGoogleTranscriptionModelForLocation(locationId);
-
+    const match = await resolveProviderModelForTask({ provider: "google_gemini", scopeType: "LOCATION",
+        scopeId: locationId, taskId: "audio.transcription", requestedModel: model });
+    if (!match) throw new Error("Refresh the Gemini catalog and choose an available audio transcription model.");
     return { model, apiKey };
 }
 

@@ -1,5 +1,5 @@
 
-import { GoogleGenerativeAI } from "@google/generative-ai";
+import { callLLM } from "@/lib/ai/llm";
 
 export interface FeedMappingConfig {
     rootPath?: string; // Path to the array of items (e.g. "listings.listing")
@@ -21,16 +21,9 @@ export interface FeedMappingConfig {
     };
 }
 
-import { DEFAULT_MODEL } from "@/lib/ai/pricing";
 
 export class AiFeedMapper {
-    static async analyzeFeedStructure(xmlSnippet: string, apiKey: string, modelName: string = DEFAULT_MODEL): Promise<FeedMappingConfig> {
-        if (!apiKey) throw new Error("Google AI API Key is required");
-
-        console.log(`[AiFeedMapper] Initializing ${modelName}...`);
-        const genAI = new GoogleGenerativeAI(apiKey);
-        const model = genAI.getGenerativeModel({ model: modelName });
-
+    static async analyzeFeedStructure(xmlSnippet: string, locationId: string): Promise<FeedMappingConfig> {
         console.log(`[AiFeedMapper] Analyzing XML snippet length: ${xmlSnippet.length} chars`);
 
         const prompt = `
@@ -72,18 +65,12 @@ export class AiFeedMapper {
     `;
 
         try {
-            console.log("[AiFeedMapper] Sending prompt to Gemini...");
-            const result = await model.generateContent(prompt);
-            const response = await result.response;
-            let text = response.text();
-
-            console.log("[AiFeedMapper] Raw AI Response:", text.substring(0, 500) + "..."); // Log first 500 chars
+            let text = await callLLM(null, prompt, undefined, { locationId, operation: "crm_extraction", jsonMode: true });
 
             // Cleanup markdown if present
             text = text.replace(/```json/g, "").replace(/```/g, "").trim();
 
             const mapping = JSON.parse(text);
-            console.log("[AiFeedMapper] Parsed Mapping:", JSON.stringify(mapping, null, 2));
 
             return mapping as FeedMappingConfig;
         } catch (error) {

@@ -60,6 +60,29 @@ test("daily reports reach the correct workspace, member, picker and actual Codex
         assert.equal(hosted?.defaultModel,app+"-new");
         assert.deepEqual(hosted?.models.map(m=>m.id),[app+"-new",app+"-other"]);
     }
+    const { planCrmRoute } = await import("./crm-routing");
+    const { executeCrmRouteStep } = await import("./llm");
+    const { aiRoutingSettingsSchema } = await import("./routing");
+    const { routingPayload } = await import("../../components/ai-settings/settings-model");
+    for (const app of ["estio","substo"]) {
+        const chain = [{ kind: "chatgpt_subscription" as const, model: app + "-other", reasoning: "medium" as const }];
+        const { version, ...posted } = routingPayload(chain, {}, 0);
+        const settings = aiRoutingSettingsSchema.parse(posted);
+        const scope = { scopeType: "LOCATION" as const, scopeId: app, domain: "location.ai" as const };
+        await settingsService.upsertDocument({ ...scope, expectedVersion: version,
+            payload: { whatsappTranscriptRetentionDays: 90, aiRouting: settings } });
+        const saved = await settingsService.getDocument<{ aiRouting: typeof settings }>(scope);
+        const connections = (await loadAiConnections(app)).connections!;
+        const route = planCrmRoute({ operation: "crm_text", settings: saved!.payload.aiRouting,
+            connections, interactive: false, budget: null });
+        assert.equal(route.steps.length,1);
+        await executeCrmRouteStep(route.steps[0], "System", "Fixture", {locationId:app});
+        const args = JSON.parse(readFileSync(home+"/arguments","utf8").trim().split("\n").at(-1)!);
+        assert.deepEqual(args,{account:app,model:app+"-other",effort:'model_reasoning_effort="medium"'});
+        await assert.rejects(executeCrmRouteStep({...route.steps[0],reasoning:"high"}, "System", "Fixture", {locationId:app}),/reasoning level/);
+    }
+    assert.deepEqual(attempts(),["estio-other","substo-other"]);
+    writeFileSync(home+"/attempts","");
     await call();
     await background(prefix,"System","Background",{executionContext:{locationId:"estio",executionMode:"background"}});
     assert.deepEqual(attempts(),["estio-member-new","estio-new"]);
@@ -130,4 +153,76 @@ test("a full batch of failures cannot starve the same account every day", () => 
         for (let day=0; day<16*Math.ceil(n/16); day++) first.add(dailyOrder(rows.reverse(), day)[0].scopeId);
         assert.equal(first.size,n);
     }
+});
+
+test("API choice reaches only its scoped adapter and expires on key replacement", async () => {
+    const { refreshProviderModelCatalog } = await import("./provider-model-catalog");
+    const { planCrmRoute } = await import("./crm-routing");
+    const { executeCrmRouteStep } = await import("./llm");
+    const { resolvePropertyImageGenerationModel } = await import("./property-image-model-routing");
+    const original = global.fetch;
+    try {
+        for (const app of ["estio", "substo"]) for (const google of [true, false]) {
+            const scope = { scopeType: "LOCATION" as const, scopeId: app };
+            const provider = google ? "google_gemini" : "openai_api";
+            const kind = google ? "gemini_key" : "openai_key";
+            const modelId = google ? "gemini-2.5-flash" : "openai:gpt-4o-mini";
+            const key = { ...scope, domain: "location.ai" as const,
+                secretKey: google ? SETTINGS_SECRET_KEYS.GOOGLE_AI_API_KEY : SETTINGS_SECRET_KEYS.OPENAI_API_KEY };
+            await settingsService.setSecret({ ...key, plaintext: "fixture-" + app });
+            const catalog = { ...scope, provider } as const;
+            const checkedAt = new Date();
+            const image = google ? "gemini-3.1-flash-image" : "openai:gpt-image-2";
+            await refreshProviderModelCatalog({ ...catalog, checkedAt,
+                models: [modelId, image].map(id => ({ ...catalog, modelId: id, capabilities: ["text"], source: "fixture" })) });
+            // An older reply cannot withdraw the current selection.
+            await refreshProviderModelCatalog({ ...catalog, checkedAt: new Date(0), models: [] });
+            const plan = async () => planCrmRoute({ operation: "crm_text", interactive: false,
+                settings: { version: 1, chain: [{ kind, model: modelId }], taskDefaults: {} },
+                connections: (await loadAiConnections(app)).connections!,
+                budget: { capMicros: 50000, usedMicros: 0, estimateMicros: 10000 } });
+            const route = await plan();
+            assert.equal(route.steps.length, 1, route.stopReason ?? "");
+            let calls = 0;
+            global.fetch = async (url, init) => {
+                calls++;
+                const body = JSON.parse(String(init?.body));
+                if (google) {
+                    assert.ok(String(url).includes("/models/" + modelId + ":generateContent"));
+                    assert.deepEqual(body.generationConfig.thinkingConfig, { thinkingBudget: 0 });
+                    assert.match(JSON.stringify(body.contents), /Synthetic input/);
+                    return Response.json({candidates:[{content:{role:"model",parts:[{text:"ok"}]}}]});
+                }
+                assert.equal(body.model, "gpt-4o-mini");
+                assert.equal(body.reasoning, undefined);
+                assert.equal(body.input, "Synthetic input");
+                return Response.json({output_text:"ok"});
+            };
+            await executeCrmRouteStep(route.steps[0], "System", "Synthetic input", {locationId:app, thinkingBudget:0});
+            assert.equal(calls, 1);
+            const screenshot = { locationId: app, operation: "crm_extraction" as const, screenshotJpeg: "YQ==" };
+            if (google) {
+                global.fetch = async (url, init) => {
+                    calls++;
+                    assert.ok(String(url).includes("/models/" + modelId + ":generateContent"));
+                    const { contents } = JSON.parse(String(init?.body));
+                    assert.deepEqual(contents[0].parts.at(-1).inlineData, { mimeType: "image/jpeg", data: "YQ==" });
+                    return Response.json({ candidates: [{ content: { role: "model", parts: [{ text: "ok" }] } }] });
+                };
+                await executeCrmRouteStep(route.steps[0], "System", "Fixture", screenshot);
+                await assert.rejects(executeCrmRouteStep({ ...route.steps[0], model: "gemini-flash-latest" }, "System", "Fixture", screenshot), /image input/);
+            } else {
+                await assert.rejects(executeCrmRouteStep(route.steps[0], "System", "Fixture", screenshot), /image input/);
+            }
+            const media = (requestedModel: string) => resolvePropertyImageGenerationModel({locationId:app,requestedModel});
+            assert.equal((await media(image))?.model, image);
+            assert.equal(await media(modelId), null);
+            assert.equal(await media("chatgpt_subscription:removed"), null);
+            await settingsService.setSecret({ ...key, plaintext: "replacement-" + app });
+            assert.deepEqual((await plan()).steps, []);
+            assert.equal(await media(image), null);
+            await assert.rejects(executeCrmRouteStep(route.steps[0], "System", "Synthetic input", { locationId: app }), /unavailable/);
+            assert.equal(calls, google ? 2 : 1, "an older plan cannot use a replacement key");
+        }
+    } finally { global.fetch = original; }
 });

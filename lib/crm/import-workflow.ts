@@ -123,9 +123,8 @@ async function getCrmCredentials(context: Awaited<ReturnType<typeof getImportCon
     };
 }
 
-import { DEFAULT_MODEL } from "@/lib/ai/pricing";
 
-export async function* runImportWorkflow(notionUrl: string, aiModel: string = DEFAULT_MODEL, clerkId: string, userHints?: string, maxImages: number = 50): AsyncGenerator<ImportStatus> {
+export async function* runImportWorkflow(notionUrl: string, aiModel: string, clerkId: string, userHints?: string, maxImages: number = 50): AsyncGenerator<ImportStatus> {
     try {
         yield { type: 'status', step: 'INIT', message: 'Checking permissions and credentials...' };
 
@@ -147,13 +146,9 @@ export async function* runImportWorkflow(notionUrl: string, aiModel: string = DE
 
         let notionData;
         try {
-            // Fetch API Key for AI services
-            const apiKey = await resolveLocationGoogleAiApiKey(context.access.locationId);
-
             if (notionUrl.includes("notion.site")) {
                 notionData = await scrapeNotionProperty(notionUrl, aiModel, context.access.locationId);
             } else {
-                if (!apiKey) throw new Error("No AI API Key found for Crawl4AI scraping.");
 
                 // 1a. Fetch persistent rules for this domain
                 let effectiveHints = userHints || "";
@@ -187,7 +182,7 @@ export async function* runImportWorkflow(notionUrl: string, aiModel: string = DE
 
                 // Use Crawl4AI for Altia and all other generic sites
                 yield { type: 'status', step: 'SCRAPING', message: `Crawling site with Crawl4AI (Python)...` };
-                notionData = await scrapePropertyWithCrawl4AI(notionUrl, apiKey, aiModel, effectiveHints, interactionSelector, context.access.locationId);
+                notionData = await scrapePropertyWithCrawl4AI(notionUrl, aiModel, effectiveHints, interactionSelector, context.access.locationId);
 
                 if (appliedRuleTexts.length > 0) {
                     notionData.appliedRules = appliedRuleTexts;
@@ -219,7 +214,7 @@ export async function* runImportWorkflow(notionUrl: string, aiModel: string = DE
 
                 if (apiKey) {
                     const { scrapeAddressFromMaps } = await import("@/lib/crm/notion-scraper");
-                    const mapAddress = await scrapeAddressFromMaps(notionData.mapUrl, apiKey, aiModel, context.access.locationId);
+                    const mapAddress = await scrapeAddressFromMaps(notionData.mapUrl, aiModel, context.access.locationId);
 
                     if (mapAddress.addressLine1 || mapAddress.city) {
                         // Merge results
@@ -307,7 +302,7 @@ export async function* runImportWorkflow(notionUrl: string, aiModel: string = DE
     }
 }
 
-export async function* runPasteImportWorkflow(text: string, analysisImageIds: string[], galleryImageIds: string[], aiModel: string = DEFAULT_MODEL, clerkId: string, userHints?: string): AsyncGenerator<ImportStatus> {
+export async function* runPasteImportWorkflow(text: string, analysisImageIds: string[], galleryImageIds: string[], aiModel: string, clerkId: string, userHints?: string): AsyncGenerator<ImportStatus> {
     try {
         yield { type: 'status', step: 'INIT', message: 'Verifying credentials...' };
 

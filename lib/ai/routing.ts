@@ -1,3 +1,5 @@
+import { CODEX_EFFORTS, type CodexEffort, DEFAULT_API_TEXT_MODEL, modelFacts, STUDIO_STRUCTURED, supportsIO, UPLOAD_TRANSCRIPTION_MODEL } from "./model-policy";
+import { GEMINI_FLASH_LATEST_ALIAS } from "./models";
 import { z } from "zod";
 import { AI_MODEL_ID_PATTERN, type AiConnection } from "./connections-model";
 import {
@@ -13,7 +15,10 @@ import {
  */
 export const AI_ROUTING_VERSION = 1;
 const model = z.string().trim().max(120).regex(AI_MODEL_ID_PATTERN, "Use a model id such as gpt-5.5 or sonnet.");
-export const aiRouteStepSchema = z.object({ kind: z.enum(AI_CONNECTION_KINDS), model: model.nullish().transform(v => v ?? null) }).strict();
+export const aiRouteStepSchema = z.object({ kind: z.enum(AI_CONNECTION_KINDS), model: model.nullish().transform(v => v ?? null),
+  reasoning: z.enum(CODEX_EFFORTS).optional(),
+}).strict().refine(step => !step.reasoning || (step.kind === "chatgpt_subscription" && !!step.model),
+  "Choose a Location ChatGPT model before setting its reasoning level.");
 export type AiRouteStep = z.infer<typeof aiRouteStepSchema>;
 export const aiRoutingSettingsSchema = z.object({
   version: z.literal(AI_ROUTING_VERSION).default(AI_ROUTING_VERSION),
@@ -40,7 +45,7 @@ export const AI_KIND_LABELS: Record<AiConnectionKind, string> = {
 };
 export type AiRouteBudget = Partial<Pick<import("./routing-store").AiRoutingBudget, "limits" | "knowledge" | "heldMicros" | "todaySpentMicros" | "openaiUsedMicros" | "geminiUsedMicros">>
   & { capMicros: number; usedMicros: number; estimateMicros: number };
-export type AiRouteCandidate = { kind: AiConnectionKind; model: string | null; connectionId: string; deviceId?: string; delegated?: boolean; paid: boolean; label: string };
+export type AiRouteCandidate = { reasoning?: CodexEffort; kind: AiConnectionKind; model: string | null; connectionId: string; deviceId?: string; delegated?: boolean; paid: boolean; label: string };
 export type AiRouteSkip = { kind: AiConnectionKind; reason: string };
 export type AiRouteDecision = {
   operation: AiRoutedOperation;
@@ -54,8 +59,29 @@ export type AiRouteDecision = {
   stopReason: string | null;
 };
 
-const modelFor = (step: AiRouteStep, family: AiTaskFamily, taskDefaults: AiRoutingSettings["taskDefaults"], connection: AiConnection) =>
-  taskDefaults[family]?.[step.kind] ?? step.model ?? connection.defaultModel;
+const meteredStudio = new Set<AiRoutedOperation>(["knowledge_extract", "idea_review", "script_brief", "video_template", "source_assist", "knowledge_code", "knowledge_curate"]);
+/** The value returned here is what the adapter must receive. Never choose a catalog row by position. */
+function resolveStepModel(operation: AiRoutedOperation, step: AiRouteStep, settings: AiRoutingSettings, connection?: AiConnection) {
+  const spec = AI_ROUTED_OPERATIONS[operation];
+  const selected = settings.taskDefaults[spec.family]?.[step.kind] ?? step.model;
+  const paidOpenAI = step.kind === "openai_key";
+  const fixed = paidOpenAI && meteredStudio.has(operation) ? STUDIO_STRUCTURED.model
+    : paidOpenAI && operation === "audio_transcription" ? UPLOAD_TRANSCRIPTION_MODEL : null;
+  const value = selected ?? fixed ?? connection?.defaultModel ??
+    (paidOpenAI ? DEFAULT_API_TEXT_MODEL : step.kind === "gemini_key" ? GEMINI_FLASH_LATEST_ALIAS : null);
+  const model = value && paidOpenAI ? value.replace(/^openai:/, "") : value;
+  if (fixed && model !== fixed) return { model, reason: "This operation requires " + fixed + ". Choose that model or another connection." };
+  if (!model) return { model: null, reason: step.kind === "device_ollama" ? "choose an installed model in Research settings" : null };
+  if (connection && !connection.models.some(m => m.id === model)) return { model, reason: "model " + model + " isn't available" };
+  if (step.reasoning && model === step.model && !connection?.models.find(m => m.id === model)?.efforts?.includes(step.reasoning))
+    return { model, reason: "This model no longer reports the selected reasoning level. Choose the provider default in AI settings." };
+  if (paidOpenAI || step.kind === "gemini_key") {
+    const id = paidOpenAI ? "openai:" + model : model;
+    if (!supportsIO(id, [spec.modality], "text") || (spec.modality !== "audio" && !modelFacts(id)?.structured))
+      return { model, reason: "Choose a model with confirmed " + spec.modality + " input and compatible text output." };
+  }
+  return { model, reason: null };
+}
 const capabilityReason = (kind: AiConnectionKind, modality: string, operation: string) =>
   modality !== "text" && !PAID_CONNECTION_KINDS.includes(kind)
     ? `${AI_KIND_LABELS[kind]} can't handle ${modality}`
@@ -102,7 +128,10 @@ export function resolveAiRoute(input: {
     const local = step.kind === "device_ollama";
     // Never a teammate's Mac unless that teammate opted in: only the requester's connections and opted-in owners are considered.
     const pool = input.connections.filter(c => c.kind === step.kind && (local ? !!input.requester && c.ownerUserId === input.requester.userId : !personal || (!!c.ownerUserId && owners.has(c.ownerUserId))));
-    const firstModel = pool[0] ? modelFor(step, spec.family, input.settings.taskDefaults, pool[0]) : step.model;
+    const resolve = (connection?: AiConnection) => resolveStepModel(input.operation, step, input.settings, connection);
+    const firstModel = resolve(pool[0]).model;
+    const pinnedSubscription = (personal || step.kind === "chatgpt_subscription") && !!(input.settings.taskDefaults[spec.family]?.[step.kind] ?? step.model);
+    if (pinnedSubscription && !pool.some(c => c.status === "ready" && !resolve(c).reason)) missingSubscriptionModel = true;
     requested ??= { kind: step.kind, model: firstModel ?? null };
     if (input.localOnly && !local) { skip(step.kind, `${label}: unavailable for local-only evidence`); continue; }
     if (personal && !owners.size) { skip(step.kind, `${label}: this job has no authorised subscription owner`); continue; }
@@ -137,18 +166,15 @@ export function resolveAiRoute(input: {
     if (!available.length) { skip(step.kind, `${label}: unavailable on the required device`); continue; }
     const ready = available.filter(c => c.status === "ready").sort((a, b) => own(b) - own(a) || (b.remainingPercent ?? 50) - (a.remainingPercent ?? 50));
     if (!ready.length) { const why = statusReason(available[0]); skip(step.kind, why.startsWith(label) ? why : `${label}: ${why.charAt(0).toLowerCase()}${why.slice(1)}`); continue; }
-    const connection = ready.find(c => {
-      const chosen = modelFor(step, spec.family, input.settings.taskDefaults, c);
-      return (!local && !chosen) || !!chosen && (c.modelsSource !== "reported" || c.models.some(m => m.id === chosen));
-    });
+    const connection = ready.find(c => !resolve(c).reason);
     if (!connection) {
-      const chosen = modelFor(step, spec.family, input.settings.taskDefaults, ready[0]);
-      if (chosen && personal && ready.some(c => c.scope === "device")) missingSubscriptionModel = true;
-      skip(step.kind, chosen ? `${label}: model ${chosen} isn't available` : `${label}: choose an installed model in Research settings`);
+      const problem = resolve(ready[0]);
+      if (problem.model && (personal || local || step.kind === "chatgpt_subscription")) missingSubscriptionModel = true;
+      skip(step.kind, label + ": " + problem.reason);
       continue;
     }
-    const chosen = modelFor(step, spec.family, input.settings.taskDefaults, connection);
-    candidates.push({ kind: step.kind, model: chosen ?? null, connectionId: connection.id, ...(connection.deviceId ? { deviceId: connection.deviceId } : {}),
+    const chosen = resolve(connection).model;
+    candidates.push({ kind: step.kind, model: chosen ?? null, ...(step.reasoning && chosen === step.model ? { reasoning: step.reasoning } : {}), connectionId: connection.id, ...(connection.deviceId ? { deviceId: connection.deviceId } : {}),
       ...(personal && !own(connection) ? { delegated: true } : {}), paid: PAID_CONNECTION_KINDS.includes(step.kind), label });
   }
   const first = candidates[0];

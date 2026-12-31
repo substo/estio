@@ -1,5 +1,4 @@
 import { withAiWorkflowInstructions } from "../../ai/workflow-capabilities";
-import { MAC_MODEL_REPORT_TTL_MS } from "../devices-policy";
 import { mkdir, mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -45,7 +44,6 @@ export interface TextRequest<T> {
   /** A closed, per-run MCP inventory for the Knowledge comparison pilot. */
   knowledgeAgent?: { command: string; args: string[]; tools: readonly string[]; skill: string; scheduledComparison?: boolean; libraryComparison?: boolean };
   onCliEvents?: (trace: CliEventTrace) => void;
-  quickDerivation?: boolean;
   onTiming?: (timing: { startupMs: number | null; generationMs: number; validationMs: number; providerMs: number | null }) => void;
   onUsage?: (usage: NativeUsage) => void;
   onActualModel?: (model: string) => void;
@@ -57,7 +55,7 @@ export interface LocalTextAdapter {
   quotaRetryAt?(): number;
   /** Optional verified whole-evidence budget for the admitted model. */
   knowledgeContextBytes?(model: string | undefined, signal: AbortSignal): number | Promise<number>;
-  /** `listModels` adds the advisory model list (capability reports only; job readiness checks skip it). */
+  /** `listModels` adds the current login model list for reports and pinned jobs. */
   readiness(signal?: AbortSignal, options?: { listModels?: boolean }): Promise<CliReadiness>;
   generate<T>(request: TextRequest<T>): Promise<T>;
 }
@@ -102,7 +100,7 @@ const findModelListReply = (stdout: string) => stdout.split("\n").map(line => { 
 export function parseCodexModelList(stdout: string): string[] {
   const reply = findModelListReply(stdout);
   if (!reply) return [];
-  const ids = reply.result.data.filter(m => m.hidden !== true).map(m => m.id).filter((id): id is string => typeof id === "string" && modelPattern.test(id));
+  const ids = reply.result.data.filter(m => m.hidden !== true && (m.inputModalities === undefined || Array.isArray(m.inputModalities) && m.inputModalities.includes("text"))).map(m => m.id).filter((id): id is string => typeof id === "string" && modelPattern.test(id));
   return [...new Set(ids)].slice(0, MAX_MODELS);
 }
 async function isolated<T>(work: (cwd: string) => Promise<T>) {
@@ -136,7 +134,6 @@ export function createLocalTextAdapter(provider: LocalProvider, run: ProcessRunn
     } catch { return []; }
   };
   // Each adapter belongs to one signed-in worker. Only retain model IDs, never account or CLI details.
-  let catalog: { version: string; at: number; models: string[] } | undefined;
   const readiness = (signal?: AbortSignal, options: { listModels?: boolean } = {}): Promise<CliReadiness> => isolated(async cwd => {
     const result: CliReadiness = { installed: false, authenticated: false, ready: false, models: [] };
     try {
@@ -156,10 +153,8 @@ export function createLocalTextAdapter(provider: LocalProvider, run: ProcessRunn
         result.models = await listModels(cwd, signal);
         const at = Date.now();
         result.modelsCheckedAt = new Date(at).toISOString();
-        catalog = { version: result.version, at, models: [...result.models] };
       }
     } catch { /* No raw CLI output or credential-bearing auth data leaves this function. */ }
-    if (!result.ready || result.version !== catalog?.version) catalog = undefined;
     return result;
   });
   let quotaRetryAt = 0;
@@ -181,10 +176,10 @@ export function createLocalTextAdapter(provider: LocalProvider, run: ProcessRunn
       const webSearch = request.webSearch === true;
       const maxResultBytes = Math.min(Math.max(request.maxResultBytes ?? 4096, 1), 64 * 1024);
       const timeoutMs = Math.min(Math.max(request.timeoutMs ?? 90_000, 1000), 15 * 60_000);
-      const status = await readiness(request.signal, { listModels: Boolean(request.model && !catalog) });
+      const status = await readiness(request.signal, { listModels: Boolean(request.model) });
       if (!status.ready) throw new Error("provider_not_ready");
       // A pinned model must still exist on this Mac. Never replace it with a paid route or another model.
-      if (request.model && (!catalog || Date.now() - catalog.at >= MAC_MODEL_REPORT_TTL_MS || !catalog.models.includes(request.model))) {
+      if (request.model && !status.models?.includes(request.model)) {
         throw new StudioJobError("subscription_model_unavailable", "Choose a model reported by this Mac or use its default.", false);
       }
       if (pilot && !await knowledgeAdmitted(status.version, request.model, request.signal)) throw new Error("provider_not_ready");
@@ -205,7 +200,6 @@ export function createLocalTextAdapter(provider: LocalProvider, run: ProcessRunn
             ...(request.model ? ["--model", request.model] : []), "--json", ...(pilot ? [] : ["--output-schema", schemaPath]),
             "-c", 'model_provider="openai"', "-c", 'forced_login_method="chatgpt"', "-c", 'approval_policy="never"',
             "-c", webSearch ? 'web_search="live"' : 'web_search="disabled"',
-            ...(request.quickDerivation ? ["-c", 'model_reasoning_effort="low"'] : []),
             ...(request.repositoryRoot ? [] : ["-c", "features.shell_tool=false", "-c", "features.unified_exec=false"]),
             "-c", "features.apps=false", "-c", "features.plugins=false", "-c", "features.hooks=false", "-c", "features.multi_agent=false",
             "-c", "features.code_mode=false", "-c", "features.skill_search=false", "-c", "features.skip_host_skill_discovery=true",
@@ -221,7 +215,7 @@ export function createLocalTextAdapter(provider: LocalProvider, run: ProcessRunn
         } else {
           const repositoryTools = "Read,Grep,Glob,Bash(git log:*),Bash(git show:*)";
           args = ["-p", "--output-format", "stream-json", "--verbose", ...(request.model ? ["--model", request.model] : []),
-            ...(pilot ? [] : ["--safe-mode"]), ...(request.quickDerivation ? ["--effort", "low"] : []), "--restricted", "--tools", request.repositoryRoot ? repositoryTools : webSearch ? claudeResearchTools : "", ...(pilot ? ["--allowedTools", pilot.tools.map(name => `mcp__knowledge__${name}`).join(",")] : (request.repositoryRoot || webSearch) ? ["--allowedTools", request.repositoryRoot ? repositoryTools : claudeResearchTools] : []), "--permission-mode", "dontAsk", "--permission-prompts", "none",
+            ...(pilot ? [] : ["--safe-mode"]), "--restricted", "--tools", request.repositoryRoot ? repositoryTools : webSearch ? claudeResearchTools : "", ...(pilot ? ["--allowedTools", pilot.tools.map(name => `mcp__knowledge__${name}`).join(",")] : (request.repositoryRoot || webSearch) ? ["--allowedTools", request.repositoryRoot ? repositoryTools : claudeResearchTools] : []), "--permission-mode", "dontAsk", "--permission-prompts", "none",
             "--strict-mcp-config", "--mcp-config", JSON.stringify({ mcpServers: pilot ? { knowledge: { command: pilot.command, args: pilot.args } } : {} }),
             "--setting-sources", "", "--no-session-persistence", "--disable-slash-commands", "--no-chrome",
             ...(pilot ? ["--settings", '{"disableAllHooks":true,"autoMemoryEnabled":false}', "--system-prompt", pilot.skill]

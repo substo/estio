@@ -29,7 +29,7 @@ test("missing usage and unknown models are unavailable, subscription is distinct
     assert.notEqual(formatQuickAssistCost(.00015), "$0.00");
 });
 test("explicit model selection never falls back to a different provider", () => {
-    const models = quickAssistModelOptions({ google: true, openai: true, codex: {
+    const models = quickAssistModelOptions({ google: ["gemini-2.5-flash"], openai: ["openai:gpt-4o-mini-transcribe"], codex: {
         defaultModel: "chatgpt_subscription:fresh",
         models: [{ value: "chatgpt_subscription:other" }, { value: "chatgpt_subscription:fresh" }],
     } });
@@ -39,7 +39,7 @@ test("explicit model selection never falls back to a different provider", () => 
     assert.deepEqual(quickAssistModelOptions({ google: false, openai: false, codex: { defaultModel: "", models: [] } }).assistant, []);
     assert.equal(selectQuickAssistModel(models.transcribe, "gpt-4o-mini-transcribe").provider, "OpenAI API");
     assert.equal(models.transcribe.some(o => o.provider === "ChatGPT/Codex"), false);
-    assert.throws(() => selectQuickAssistModel(quickAssistModelOptions({ google: true, openai: false, codex: false }).assistant, "openai:gpt-4o-mini"));
+    assert.throws(() => selectQuickAssistModel(quickAssistModelOptions({ google: ["gemini-2.5-flash"], openai: false, codex: false }).assistant, "openai:gpt-4o-mini"));
 });
 test("live response token field and cached audio receive the correct rates", () => {
     const counts = googleUsageCounts({ promptTokenCount: 1000, responseTokenCount: 100, totalTokenCount: 1100, cachedContentTokenCount: 500, promptTokensDetails: [{ modality: "AUDIO", tokenCount: 1000 }], cacheTokensDetails: [{ modality: "AUDIO", tokenCount: 500 }] }, true);

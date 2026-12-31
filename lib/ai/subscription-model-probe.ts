@@ -1,3 +1,4 @@
+import { reportedEfforts, type CodexEffort } from "./model-policy";
 import { spawn } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -10,7 +11,7 @@ type Credential = {
     accessToken?: string | null;
     persistAuthCache?: (next: string) => Promise<void>;
 };
-type Model = { id: string; label: string; isDefault: boolean };
+type Model = { id: string; label: string; isDefault: boolean; efforts?: CodexEffort[] };
 const pageSize = 50;
 const pageSchema = z.object({
     data: z.array(z.object({
@@ -18,6 +19,7 @@ const pageSchema = z.object({
         displayName: z.string(),
         isDefault: z.boolean(),
         hidden: z.boolean(),
+        supportedReasoningEfforts: z.unknown().optional(),
         inputModalities: z.array(z.string()).optional(),
     })).max(pageSize),
     nextCursor: z.string().min(1).max(4096).nullish(),
@@ -80,7 +82,8 @@ async function listModels(home: string, accessToken: string, onAuthenticated: ()
                         ids.add(row.id);
                         const label = /^[A-Za-z0-9][A-Za-z0-9 ._:/()+-]{0,119}$/.test(row.displayName)
                             ? row.displayName : row.id;
-                        models.push({ id: row.id, label, isDefault: row.isDefault });
+                        const efforts = reportedEfforts(row.supportedReasoningEfforts);
+                        models.push({ id: row.id, label, isDefault: row.isDefault, ...(efforts.length ? { efforts } : {}) });
                     }
                     if (page.nextCursor == null) {
                         if (!models.length || models.filter(m => m.isDefault).length > 1) throw new Error();

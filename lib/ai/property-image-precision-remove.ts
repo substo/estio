@@ -1,3 +1,4 @@
+import { supportsIO } from "./model-policy";
 import sharp from "sharp";
 import { DEFAULT_EDITOR_MAX_LONG_EDGE, resolveEditorDimensions } from "@/lib/ai/property-image-editor";
 import { resolveLocationGoogleAiApiKey } from "@/lib/ai/location-google-key";
@@ -7,7 +8,7 @@ import {
 import type { ImageOutputIntent } from "@/lib/ai/property-image-enhancement-types";
 
 const GEMINI_API_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models";
-const GEMINI_PRECISION_REMOVE_MODEL = "gemini-2.5-flash-image";
+
 const PRECISION_MASK_EXPANSION_RADIUS = 2;
 
 export type PrecisionRemoveMaskMode = "user_provided" | "background" | "foreground" | "semantic";
@@ -448,6 +449,8 @@ export async function removeImageContentWithPrecisionMask(
 ): Promise<PrecisionRemoveResult> {
     await assertPrecisionRemoveEnabledForLocation(input.locationId);
 
+    const selectedModel = input.generationModel?.trim();
+    if (!selectedModel || selectedModel.includes(":") || !supportsIO(selectedModel, ["text", "image"], "image")) throw new Error("Select an available Gemini image editing model.");
     const apiKey = await resolveLocationGoogleAiApiKey(input.locationId);
     if (!apiKey) {
         throw new Error("Google AI API key is not configured for this location.");
@@ -493,7 +496,7 @@ export async function removeImageContentWithPrecisionMask(
 
     const geminiResult = await callGeminiPrecisionRemove({
         apiKey,
-        model: String(input.generationModel || "").trim() || GEMINI_PRECISION_REMOVE_MODEL,
+        model: selectedModel,
         sourceImageBase64: preparedSource.imageBuffer.toString("base64"),
         sourceImageMimeType: preparedSource.mimeType,
         maskImageBase64: rawMaskPngBuffer?.toString("base64"),
@@ -532,7 +535,7 @@ export async function removeImageContentWithPrecisionMask(
         imageBuffer: outputBuffer,
         mimeType: "image/png",
         actionLog,
-        model: String(input.generationModel || "").trim() || GEMINI_PRECISION_REMOVE_MODEL,
+        model: selectedModel,
         maskCoverage,
         usageMetadata: geminiResult.usageMetadata,
     };

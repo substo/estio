@@ -1,3 +1,5 @@
+import { AiRouteUnavailableError } from "./route-errors";
+import { currentCatalogDate } from "./model-policy";
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import db from "@/lib/db";
@@ -102,7 +104,9 @@ function toStoredProviderModel(row: RawProviderModelRow): StoredProviderModel {
         modelId: row.modelId,
         displayName: row.displayName,
         description: row.description,
-        capabilities: normalizeCapabilities(row.capabilities),
+        capabilities: Array.isArray(metadataRecord.supportedGenerationMethods)
+            && !metadataRecord.supportedGenerationMethods.includes("generateContent")
+            ? [] : classifyProviderModelCapabilities({provider: row.provider as AiProviderModelProvider, modelId: row.modelId}),
         status: normalizeStatus(row.status),
         source: row.source,
         rawMetadata,
@@ -130,10 +134,8 @@ function mergeRawMetadataWithPricing(rawMetadata: unknown, pricing: unknown): un
 }
 
 function storedModelSupportsTask(record: StoredProviderModel, taskId: AiTaskId): boolean {
-    const task = AI_TASK_DEFINITIONS[taskId];
-    if (!task) return true;
-    const capabilities = new Set(record.capabilities);
-    return task.requiredCapabilities.every((capability) => capabilities.has(capability));
+    return modelSupportsTask({ value: record.modelId }, taskId)
+        && AI_TASK_DEFINITIONS[taskId].requiredCapabilities.every(cap => record.capabilities.includes(cap));
 }
 
 function isMissingCatalogTableError(error: unknown): boolean {
@@ -147,34 +149,10 @@ export function classifyProviderModelCapabilities(input: {
     label?: string | null;
     description?: string | null;
 }): AiModelCapability[] {
-    if (input.provider === "google_gemini") {
-        return getModelCapabilities({
-            value: input.modelId,
-            label: input.label || undefined,
-            description: input.description || undefined,
-        });
-    }
-
-    const id = input.modelId.toLowerCase();
-    if (input.provider === "openai_api") {
-        if (id.includes("image") || id.includes("dall-e")) {
-            return ["imageGeneration", "imageEdit"];
-        }
-        if (id.includes("embedding")) return ["embedding"];
-        if (id.includes("audio") || id.includes("transcribe") || id.includes("whisper")) return ["audioInput"];
-        if (id.startsWith("openai:gpt-") || id.startsWith("gpt-") || id.startsWith("openai:o") || id.startsWith("o")) {
-            return ["text", "json", "vision", "streaming"];
-        }
-    }
-
-    if (input.provider === "chatgpt_subscription") {
-        if (id.includes("image")) {
-            return [];
-        }
-        return ["text", "json", "streaming"];
-    }
-
-    return [];
+    const value = input.modelId.trim();
+    if (input.provider === "chatgpt_subscription") return []; // Requires the bound login's own report.
+    if (input.provider === "google_gemini" && value.includes(":")) return [];
+    return getModelCapabilities({ value: input.provider === "openai_api" && !value.startsWith("openai:") ? "openai:" + value : value });
 }
 
 export function calculateMissingProviderModelStatus(input: {
@@ -193,6 +171,7 @@ export async function getStoredProviderModels(input: {
     scopeType?: AiProviderModelScopeType;
     scopeId?: string;
     includeUnavailable?: boolean;
+    currentCredential?: boolean;
     tx?: Prisma.TransactionClient;
 } = {}): Promise<StoredProviderModel[]> {
     try {
@@ -218,11 +197,20 @@ export async function getStoredProviderModels(input: {
                 last_seen_at AS "lastSeenAt",
                 last_checked_at AS "lastCheckedAt",
                 unavailable_since AS "unavailableSince"
-            FROM ai_provider_models
+            FROM ai_provider_models m
             WHERE (${provider}::text IS NULL OR provider = ${provider})
               AND (${scopeType}::text IS NULL OR scope_type = ${scopeType})
               AND (${scopeId}::text IS NULL OR scope_id = ${scopeId})
               AND (${includeUnavailable}::boolean OR status <> 'unavailable')
+              AND (${input.currentCredential !== true}::boolean OR m.scope_type = 'GLOBAL' OR EXISTS (
+                  SELECT 1 FROM settings_secrets s
+                  WHERE s.scope_type::text = m.scope_type AND s.scope_id = m.scope_id
+                    AND ((m.scope_type = 'LOCATION' AND s.domain = 'location.ai')
+                      OR (m.scope_type = 'USER' AND m.provider = 'openai_api' AND s.domain = 'user.integrations.openai'))
+                    AND s.updated_at <= m.last_seen_at
+                    AND s.secret_key = CASE m.provider WHEN 'google_gemini' THEN 'google_ai_api_key'
+                      WHEN 'openai_api' THEN 'openai_api_key' END
+              ))
             ORDER BY status ASC, display_name DESC NULLS LAST, model_id DESC
         `);
 
@@ -243,10 +231,12 @@ export async function getStoredProviderModelOptions(input: {
         provider: input.provider,
         scopeType: input.scopeType,
         scopeId: input.scopeId,
+        currentCredential: true,
     });
 
     return records
-        .filter((record) => record.status === "active")
+        .filter((record) => record.status === "active" && currentCatalogDate(record.lastSeenAt))
+        .filter(record => record.capabilities.length > 0)
         .filter((record) => !input.taskId || storedModelSupportsTask(record, input.taskId))
         .map((record) => ({
             value: record.modelId,
@@ -330,6 +320,7 @@ export async function refreshProviderModelCatalog(input: {
                 last_checked_at = EXCLUDED.last_checked_at,
                 unavailable_since = NULL,
                 updated_at = EXCLUDED.updated_at
+            WHERE ai_provider_models.last_checked_at <= EXCLUDED.last_checked_at
         `);
     }
 
@@ -365,7 +356,7 @@ export async function refreshProviderModelCatalog(input: {
                     ELSE unavailable_since
                 END,
                 updated_at = ${checkedAt}
-            WHERE id = ${record.id}
+            WHERE id = ${record.id} AND last_checked_at <= ${checkedAt}
         `);
     }
 
@@ -386,7 +377,6 @@ export async function resolveProviderModelForTask(input: {
     scopeId: string;
     taskId: AiTaskId;
     requestedModel?: string | null;
-    fallbackModels?: ModelOption[];
 }): Promise<ResolvedProviderModel | null> {
     const requested = String(input.requestedModel || "").trim();
     const records = await getStoredProviderModels({
@@ -394,11 +384,12 @@ export async function resolveProviderModelForTask(input: {
         scopeType: input.scopeType,
         scopeId: input.scopeId,
         includeUnavailable: true,
+        currentCredential: true,
     });
 
-    const active = records.filter((record) => record.status === "active");
+    const active = records.filter((record) => record.status === "active" && currentCatalogDate(record.lastSeenAt));
     const requestedRecord = requested
-        ? records.find((record) => record.modelId === requested)
+        ? active.find((record) => record.modelId === requested)
         : null;
     if (requestedRecord?.status === "active" && storedModelSupportsTask(requestedRecord, input.taskId)) {
         return {
@@ -409,29 +400,14 @@ export async function resolveProviderModelForTask(input: {
         };
     }
 
-    const fallbackRecord = active.find((record) => storedModelSupportsTask(record, input.taskId));
-    if (fallbackRecord) {
-        return {
-            modelId: fallbackRecord.modelId,
-            provider: fallbackRecord.provider,
-            status: fallbackRecord.status,
-            capabilities: fallbackRecord.capabilities,
-            fallbackReason: requested
-                ? `Requested model ${requested} is unavailable or incompatible.`
-                : undefined,
-        };
-    }
-
-    const fallbackOption = (input.fallbackModels || []).find((model) => modelSupportsTask(model, input.taskId));
-    if (fallbackOption) {
-        return {
-            modelId: fallbackOption.value,
-            provider: input.provider,
-            status: "active",
-            capabilities: getModelCapabilities(fallbackOption),
-            fallbackReason: "Using curated fallback because no active provider catalog models are stored.",
-        };
-    }
-
     return null;
+}
+
+/** Check again after loading the key. A cached plan can outlive a reconnect or a model withdrawal. */
+export async function requireCurrentTextModel(locationId: string, model: string) {
+    const current = await resolveProviderModelForTask({
+        provider: model.startsWith("openai:") ? "openai_api" : "google_gemini",
+        scopeType: "LOCATION", scopeId: locationId, taskId: "general.text", requestedModel: model,
+    });
+    if (!current) throw new AiRouteUnavailableError("The selected API model is unavailable. Refresh the catalog in AI settings.");
 }

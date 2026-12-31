@@ -22,9 +22,9 @@ test("localRoute walks this Mac's leading device steps and stops at the first se
   // Another of the requester's Macs, or a teammate's, is never run here: the server moves the job.
   assert.deepEqual(localRoute(job({ candidates: [{ kind: "device_codex", deviceId: me }, { kind: "device_claude", deviceId: other }] }), { deviceId: me }),
     { steps: [{ provider: "codex", model: undefined }], serverNext: true });
-  // The route may also ride in the payload.
-  assert.deepEqual(localRoute({ payload: { route: { candidates: [{ kind: "device_claude", model: "bad model" }, { kind: "device_codex" }] } } }),
-    { steps: [{ provider: "codex", model: undefined }], serverNext: false });
+  // An invalid pin cannot silently select another provider.
+  assert.throws(() => localRoute({ payload: { route: { candidates: [{ kind: "device_claude", model: "bad model" }, { kind: "device_codex" }] } } }),
+    /Choose a model reported/);
 });
 
 test("runLocalRoute switches only before generation and never replays a started run", async () => {
@@ -110,7 +110,7 @@ test("model lists: Codex app-server model/list (validated, hidden dropped), Clau
     return models(r);
   };
   const listed: string[] = [];
-  const codex = createLocalTextAdapter("codex", fake(async r => { listed.push(r.command); return { stdout: reply, stderr: "" }; }));
+  const codex = createLocalTextAdapter("codex", fake(async r => { listed.push(r.command); return { stdout: listed.length === 1 ? reply : reply.replaceAll("gpt-6.2-sol", "new-login"), stderr: "" }; }));
   assert.deepEqual((await codex.readiness(undefined, { listModels: true })).models, ["gpt-6.2-sol"]);
   assert.deepEqual((await codex.readiness()).models, []); assert.equal(listed.length, 1); // Job readiness checks never list.
   const broken = await createLocalTextAdapter("codex", fake(async () => { throw new Error("cli_timeout"); })).readiness(undefined, { listModels: true });
@@ -118,8 +118,9 @@ test("model lists: Codex app-server model/list (validated, hidden dropped), Clau
   const request = { model: "removed", prompt: "fictional", jsonSchema: {}, signal: new AbortController().signal, validate: (v: unknown) => v };
   await assert.rejects(codex.generate(request), /reported by this Mac/);
   await assert.rejects(claude.generate(request), /reported by this Mac/);
-  assert.equal(listed.length, 1);
-  assert.equal(metadata, 1);
+  await assert.rejects(codex.generate({ ...request, model: "gpt-6.2-sol" }), /reported by this Mac/);
+  assert.equal(listed.length, 3);
+  assert.equal(metadata, 2);
 });
 test("held-stdin runs stop once the answer arrives", async () => {
   const script = 'process.stdin.on("data",d=>{if(String(d).includes("ping"))process.stdout.write("{\\"id\\":2,\\"result\\":{}}\\n")});setInterval(()=>{},1000)';

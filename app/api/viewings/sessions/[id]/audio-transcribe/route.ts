@@ -1,3 +1,4 @@
+import { scopedQuickAssistOptions } from "@/lib/viewings/sessions/quick-assist-catalog";
 import { NextRequest, NextResponse } from "next/server";
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import db from "@/lib/db";
@@ -7,7 +8,7 @@ import { resolveLocationOpenAiApiKey } from "@/lib/ai/location-openai-key";
 import { securelyRecordAiUsage } from "@/lib/ai/usage-metering";
 import { resolveViewingSessionRequestContext } from "@/lib/viewings/sessions/auth";
 
-import { quickAssistModelOptions, selectQuickAssistModel } from "@/lib/viewings/sessions/quick-assist-models";
+import { selectQuickAssistModel } from "@/lib/viewings/sessions/quick-assist-models";
 import { estimateQuickAssistCost, googleUsageCounts } from "@/lib/viewings/sessions/quick-assist-cost";
 
 export const runtime = "nodejs";
@@ -71,7 +72,7 @@ export async function POST(
     }
 
     try {
-        const selected = selectQuickAssistModel(quickAssistModelOptions({ google: !!apiKey, openai: !!openaiKey, codex: false }).transcribe, asString(formData?.get("model")) || "automatic");
+        const selected = selectQuickAssistModel((await scopedQuickAssistOptions(session.locationId, apiKey, openaiKey, false)).transcribe, asString(formData?.get("model")) || "automatic");
         if (selected.provider === "OpenAI API" && openaiKey) {
             const body = new FormData();
             body.set("file", file);

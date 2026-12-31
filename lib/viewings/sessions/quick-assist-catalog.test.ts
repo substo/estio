@@ -20,7 +20,11 @@ test("quick assist rechecks the exact current account catalog before save and an
     }
     stub("@/lib/viewings/sessions/auth", { resolveViewingSessionRequestContext: async () => context });
     stub("@/lib/viewings/sessions/translation-engines", { getLocationTranslationEngines: async () => [] });
-    stub("@/lib/ai/provider-model-catalog", { getStoredProviderModels: async () => [] });
+    stub("@/lib/ai/provider-model-catalog", { getStoredProviderModels: async () => [],
+        getStoredProviderModelOptions: async (scope: unknown) => {
+            assert.deepEqual(scope, { provider: "openai_api", scopeType: "LOCATION", scopeId: locationId });
+            return [{ value: "openai:gpt-4o-mini" }];
+        } });
     stub("@/lib/ai/usage-metering", { securelyRecordAiUsage: async () => undefined });
     stub("@/lib/ai/location-google-key", { resolveLocationGoogleAiApiKey: async () => null });
     stub("@/lib/ai/location-openai-key", { resolveLocationOpenAiApiKey: async () => "private-test-key" });

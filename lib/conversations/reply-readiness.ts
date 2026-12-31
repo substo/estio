@@ -4,7 +4,7 @@ import { isChatGptSubscriptionTransportEnabled } from "@/lib/ai/chatgpt-subscrip
 
 export async function replyReadiness(locationId: string, userId: string) {
     try {
-        const plan = await loadCrmRoutePlan({ locationId, operation: "crm_text", interactive: true });
+        const plan = await loadCrmRoutePlan({ locationId, operation: "crm_text", interactive: true, requesterDbUserId: userId });
         for (const step of plan.steps) {
             if ((step.personal || step.kind === "chatgpt_subscription") && !isChatGptSubscriptionTransportEnabled()) continue;
             if (step.personal && !await loadPersonalChatGptConnection(userId)) continue;
@@ -14,7 +14,7 @@ export async function replyReadiness(locationId: string, userId: string) {
                     (plan.steps.some(s => s.paid) && !step.paid ? " A paid fallback may apply." : ""),
             };
         }
-        return { state: "unavailable" as const, label: "No connection", reason: "Connect an AI service for inbox drafts. A paired Mac alone cannot draft customer replies." };
+        return { state: "unavailable" as const, label: "No connection", reason: plan.stopReason || "Connect an AI service for inbox drafts. A paired Mac alone cannot draft customer replies." };
     } catch {
         return { state: "verify" as const, label: "Check connection", reason: "We could not check the current AI settings. No usage was started." };
     }

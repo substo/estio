@@ -2,8 +2,6 @@ import db from "@/lib/db";
 import { createStudioDb } from "@/lib/studio/db";
 import { loadAiConnections } from "./connections-store";
 import { planCrmRoute, runCrmRoute, type CrmRoutedOperation, type CrmRoutePlan, type CrmRouteStep } from "./crm-routing";
-import { GEMINI_FLASH_LATEST_ALIAS } from "./models";
-import { OPENAI_DEFAULT_TEXT_MODEL } from "./openai-models";
 import { calculateAiCost } from "./pricing-engine";
 import { calculateRunCost } from "./pricing";
 import { AiRouteUnavailableError, classifyAiAttemptFailure } from "./route-errors";
@@ -14,19 +12,21 @@ const MIN_RESERVATION_MICROS = 10_000;
 export const CRM_DEFAULT_OUTPUT_TOKENS = 4096;
 
 export async function loadCrmRoutePlan(input: {
-  locationId: string; operation?: CrmRoutedOperation; interactive: boolean; hintModel?: string | null; explicitModel?: boolean;
+  locationId: string; operation?: CrmRoutedOperation; interactive: boolean; requesterDbUserId?: string; hintModel?: string | null; explicitModel?: boolean;
   routing?: Awaited<ReturnType<typeof readLocationAiRouting>>;
 }): Promise<CrmRoutePlan> {
   const [routing, connections] = await Promise.all([input.routing ?? readLocationAiRouting(input.locationId), loadAiConnections(input.locationId)]);
   const budget = routing.settings.chain.some(step => step.kind === "openai_key" || step.kind === "gemini_key")
     ? await getLocationAiBudget(input.locationId, studio).catch(() => null)
     : null;
+  const personalConnection = input.interactive && input.requesterDbUserId && (input.operation ?? "crm_text").startsWith("crm_")
+    ? await (await import("./connections-store")).personalCrmConnection(input.locationId, input.requesterDbUserId) : null;
   return planCrmRoute({
+    personalConnection,
     operation: input.operation ?? "crm_text", settings: routing.settings, payload: routing.payload,
     connections: connections.connections ?? [], interactive: input.interactive,
     hintModel: input.hintModel, explicitModel: input.explicitModel,
     budget: budget && toAiRouteBudget(budget, MIN_RESERVATION_MICROS),
-    defaults: { gemini_key: GEMINI_FLASH_LATEST_ALIAS, openai_key: OPENAI_DEFAULT_TEXT_MODEL },
   });
 }
 

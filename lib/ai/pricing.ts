@@ -71,7 +71,6 @@ export const AI_PRICING = {
     }
 };
 
-export const DEFAULT_MODEL = 'gemini-3-flash-preview';
 
 export type CostEstimateMethod =
     | 'explicit_usage_fields'

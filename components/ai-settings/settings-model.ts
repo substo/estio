@@ -84,7 +84,7 @@ export const removeStep = (chain: AiRouteStep[], index: number) => chain.filter(
 export const addStep = (chain: AiRouteStep[], kind: AiConnectionKind): AiRouteStep[] =>
   chain.some(s => s.kind === kind) ? chain : orderAiRouteSteps([...chain, { kind, model: null }]);
 export const setStepModel = (chain: AiRouteStep[], index: number, model: string | null) =>
-  chain.map((s, i) => (i === index ? { ...s, model: model || null } : s));
+  chain.map((s, i) => (i === index ? { kind: s.kind, model: model || null } : s));
 export const missingKinds = (chain: AiRouteStep[]) => AI_CONNECTION_KINDS.filter(kind => !chain.some(s => s.kind === kind));
 export const defaultChain = (): AiRouteStep[] => DEFAULT_AI_ROUTING.chain.map(s => ({ ...s }));
 
@@ -99,7 +99,7 @@ export function setTaskModel(taskDefaults: TaskDefaults, family: AiTaskFamily, k
 
 /** The body for PUT /api/studio/ai-routing (chain, per-task models, optimistic version). */
 export const routingPayload = (chain: AiRouteStep[], taskDefaults: TaskDefaults, version: number) =>
-  ({ chain: chain.map(s => ({ kind: s.kind, model: s.model ?? null })), taskDefaults, version });
+  ({ chain: chain.map(s => ({ ...s, model: s.model ?? null })), taskDefaults, version });
 
 export const sameRouting = (a: { chain: AiRouteStep[]; taskDefaults: TaskDefaults }, b: { chain: AiRouteStep[]; taskDefaults: TaskDefaults }) =>
   JSON.stringify(routingPayload(a.chain, a.taskDefaults, 0)) === JSON.stringify(routingPayload(b.chain, b.taskDefaults, 0));

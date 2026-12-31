@@ -1,3 +1,4 @@
+import { CRM_THINKING_BUDGET } from "@/lib/ai/model-policy";
 import { randomUUID } from "crypto";
 import { Prisma } from "@prisma/client";
 import db from "@/lib/db";
@@ -610,7 +611,7 @@ async function maybePolishReminderDraft(
             {
                 temperature: 0.2,
                 maxOutputTokens: 260,
-                thinkingBudget: 0,
+                thinkingBudget: CRM_THINKING_BUDGET.short,
                 locationId: locationId || undefined,
             }
         );

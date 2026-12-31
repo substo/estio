@@ -143,8 +143,7 @@ export async function generateContentFromUrl(url: string, locationId?: string, b
         // Existing design preferences supply a model hint for Locations without a task model.
         const activeModel = extractionModelOverride
             || await resolveAiModelDefault(targetLocationId, "design")
-            || configAny.googleAiModelDesign
-            || "gemini-2.5-flash";
+            || configAny.googleAiModelDesign;
 
         console.log(`Legacy or requested design model: ${activeModel}`);
         console.log(`Brand Voice: ${finalBrandVoice}`);
@@ -281,8 +280,7 @@ export async function regeneratePageDesign(currentBlocks: any[], locationId: str
 
         const model = designModelOverride
             || await resolveAiModelDefault(locationId, "design")
-            || configAny.googleAiModelDesign
-            || "gemini-2.5-flash";
+            || configAny.googleAiModelDesign;
         const theme = (configAny.theme as any) || {};
         const brandName = theme.logo?.textTop || "Brand";
         const brandTagline = theme.logo?.textBottom || "";
@@ -490,8 +488,7 @@ export async function generateBrandVoiceFromSite(locationId: string, websiteUrl?
 
         // 2. AI Research & Generation
         const model = await resolveAiModelDefault(locationId, "general")
-            || configAny.googleAiModel
-            || "gemini-2.5-flash";
+            || configAny.googleAiModel;
 
         // Use provided URL or domain as the search anchor
         const searchQuery = targetUrl || configAny.domain || "Brand Name";
@@ -565,8 +562,7 @@ export async function refineBlockContent(currentBlock: any, instruction: string,
 
         const model = await resolveAiModelDefault(locationId, "design")
             || configAny.googleAiModelDesign
-            || configAny.googleAiModel
-            || "gemini-2.5-flash";
+            || configAny.googleAiModel;
 
         const theme = (configAny.theme as any) || {};
         const primaryColor = theme.primaryColor || "#000000";
@@ -658,8 +654,7 @@ export async function generateSiteTheme(
 
         const model = await resolveAiModelDefault(locationId, "design")
             || configAny.googleAiModelDesign
-            || configAny.googleAiModel
-            || "gemini-2.5-flash";
+            || configAny.googleAiModel;
 
         let scrapedContext = "";
         if (researchUrl) {
@@ -791,8 +786,7 @@ export async function generateSectionFromPrompt(
 
         const model = modelOverride
             || await resolveAiModelDefault(locationId, "design")
-            || configAny.googleAiModelDesign
-            || "gemini-2.5-flash";
+            || configAny.googleAiModelDesign;
 
         const theme = (configAny.theme as any) || {};
         const primaryColor = theme.primaryColor || "#000000";

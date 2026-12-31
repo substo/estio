@@ -4,8 +4,6 @@ import { getStudioAccess } from "@/lib/studio/access";
 import { studioDb } from "@/lib/studio/studio-db";
 import { readDeviceConfig, safeDeviceCapabilities, type StudioDeviceConfig } from "@/lib/studio/devices-policy";
 import { deviceTextReadiness } from "@/lib/studio/text-readiness";
-import { settingsService } from "@/lib/settings/service";
-import { SETTINGS_DOMAINS, SETTINGS_SECRET_KEYS } from "@/lib/settings/constants";
 import { resolveLocationAiRoute } from "@/lib/ai/routing-service";
 import { describeTextRoute } from "@/lib/ai/routing";
 import { MAC_SUBSCRIPTION_KINDS } from "@/lib/studio/text-route";
@@ -42,8 +40,8 @@ export const GET = withStudioRoute(async (request, { params }) => {
     : workflow === "video_template" ? "video_template"
       : workflow === "selected_idea" || workflow === "source_assist" ? "source_assist"
         : workflow === "knowledge_outline" ? "knowledge_extract" : "idea_review";
-  const [apiKeyPresent, route, macRoute] = await Promise.all([
-    settingsService.hasSecret({ scopeType: "LOCATION", scopeId: access.locationId, domain: SETTINGS_DOMAINS.LOCATION_AI, secretKey: SETTINGS_SECRET_KEYS.OPENAI_API_KEY }),
+  const [paid, route, macRoute] = await Promise.all([
+    resolveLocationAiRoute(access.locationId, operation, { access, only: ["openai_key"] }),
     resolveLocationAiRoute(access.locationId, operation, { access }),
     resolveLocationAiRoute(access.locationId, operation, { access, only: MAC_SUBSCRIPTION_KINDS }),
   ]);
@@ -59,7 +57,7 @@ export const GET = withStudioRoute(async (request, { params }) => {
       ? { ready: true, reason: `${describeTextRoute(route)} Readiness is checked when queued.` }
       : { ready: false, reason: route.stopReason ?? "Check the Location AI order and connection status." },
     subscription: mac,
-    openai: { ready: apiKeyPresent, label: `${IDEA_REVIEW_MODEL} · OpenAI API (paid)`,
-      reason: apiKeyPresent ? "Location API key saved. Budget is checked at execution." : "Add a Location OpenAI API key in Settings → Connections → OpenAI API." },
+    openai: { ready: !!paid.candidates.length, label: IDEA_REVIEW_MODEL + " · OpenAI API (paid)",
+      reason: describeTextRoute(paid) ?? paid.stopReason ?? "Check OpenAI access and spending limits in AI settings." },
   }, { headers: { "Cache-Control": "private, no-store" } });
 });

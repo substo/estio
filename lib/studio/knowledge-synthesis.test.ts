@@ -63,7 +63,7 @@ test("background skips personal devices and applies the Location summaries model
     connections: [{ id: "device_codex:mac", kind: "device_codex", scope: "device", label: "Codex", status: "ready",
       deviceId: "mac", ownerUserId: "other-member", paid: false, models: [], modelsSource: "reported", defaultModel: null },
     { id: "hosted", kind: "chatgpt_subscription", scope: "location", label: "ChatGPT", status: "ready",
-      paid: false, models: [], modelsSource: "curated", defaultModel: null }],
+      paid: false, models: [{ id: "summary-model", label: "Summary" }], modelsSource: "catalog", defaultModel: null }],
   });
   assert.deepEqual(result.candidates.map(c => [c.kind, c.model]), [["chatgpt_subscription", "summary-model"]]);
   assert.match(result.skipped.find(s => s.kind === "device_codex")?.reason ?? "", /no authorised subscription owner/);

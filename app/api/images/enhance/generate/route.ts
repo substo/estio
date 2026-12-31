@@ -92,11 +92,10 @@ export async function POST(req: Request) {
         const modelResolution = await resolvePropertyImageGenerationModel({
             locationId,
             requestedModel: requestedGenerationModel || modelCatalog.defaults.generation,
-            fallbackModels: modelCatalog.generationModels,
         });
         if (!modelResolution?.model) {
             return NextResponse.json(
-                { error: "No compatible image generation models are available for this location." },
+                { error: "The selected image model is unavailable. Refresh the list or choose another compatible model." },
                 { status: 400 }
             );
         }

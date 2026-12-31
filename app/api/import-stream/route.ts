@@ -1,5 +1,5 @@
 
-import { getLocationConfig } from "@/lib/location-config/service";
+import { resolveAiModelDefault } from "@/lib/ai/fetch-models";
 import { NextRequest } from "next/server";
 import { runImportWorkflow, runPasteImportWorkflow } from "@/lib/crm/import-workflow";
 import { currentUser } from "@clerk/nextjs/server";
@@ -16,10 +16,7 @@ const handlers = createImportStreamHandlers({
         return user ? { id: user.id } : null;
     },
     getActiveLocationId: async () => (await requireAuthenticatedLocationContext()).locationId,
-    getDefaultModel: async (locationId) => {
-        const config = await getLocationConfig(locationId) as any;
-        return config?.googleAiModel || "gemini-2.0-flash";
-    },
+    getDefaultModel: locationId => resolveAiModelDefault(locationId, "extraction"),
     runUrlImport: ({ notionUrl, model, clerkUserId, hints, maxImages }) => (
         runImportWorkflow(notionUrl, model, clerkUserId, hints, maxImages)
     ),

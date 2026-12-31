@@ -47,20 +47,10 @@ export function resolvePreferredPropertyImageEnhancementModel(params: {
     const allowed = new Set(params.allowedValues.map((value) => normalizeModelId(value)).filter(Boolean));
     if (allowed.size === 0) return "";
 
-    const candidates = [
-        params.currentValue,
-        params.persistedValue,
-        params.defaultValue,
-        params.fallbackValue,
-    ]
-        .map((value) => normalizeModelId(value))
-        .filter(Boolean);
-
-    for (const candidate of candidates) {
-        if (allowed.has(candidate)) return candidate;
-    }
-
-    return normalizeModelId(params.allowedValues[0]);
+    const saved = normalizeModelId(params.currentValue) || normalizeModelId(params.persistedValue);
+    if (saved) return allowed.has(saved) ? saved : "";
+    const preferred = normalizeModelId(params.defaultValue) || normalizeModelId(params.fallbackValue);
+    return allowed.has(preferred) ? preferred : "";
 }
 
 export function readPropertyImageEnhancementModelPreference(

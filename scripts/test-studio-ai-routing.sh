@@ -27,7 +27,7 @@ test_reply_setup() {
   "${routing_psql[@]}" --dbname="$1" --file=studio/tests/reply-device-assertions.sql
   node_modules/.bin/tsx --test lib/studio/reply-device.test.ts lib/studio/companion/reply-setup.test.ts
 }
-if [[ "${1:-}" == --reply-setup ]]; then
+if [[ "${1:-}" == --reply-setup || "${1:-}" == --model-selection ]]; then
   # Apply the scheduler's prerequisites without starting unrelated suites or live acceptance.
   "${routing_psql[@]}" --command='CREATE TABLE public.settings_documents(scope_type text,scope_id text,domain text,payload jsonb,version int);
     CREATE SCHEMA test_vector; CREATE EXTENSION vector WITH SCHEMA test_vector'
@@ -39,6 +39,22 @@ if [[ "${1:-}" == --reply-setup ]]; then
   for migration in prisma/migrations/202612192{0,[1-3],4[0-7]}*_knowledge_v2_*/migration.sql; do
     "${routing_psql[@]}" --single-transaction --file="$migration" >>"$routing_test_dir/setup.log"
   done
+  if [[ "$1" == --model-selection ]]; then
+    # Exercise the final route function, including the later video and reply changes.
+    for migration in prisma/migrations/202612192{4[89],[56],7[0-6]}*/migration.sql \
+        prisma/migrations/20261218610000_studio_slide_occurrences/migration.sql \
+        prisma/migrations/202612192{7[7-9],8,9[0-3]}*/migration.sql; do
+      case "$migration" in
+        *platform_*|*studio_schedule_location_time_zone*) continue ;;
+        *knowledge_v2_website_publication*) "${routing_psql[@]}" --file=studio/tests/knowledge-phase7-website-fixture.sql ;;
+      esac
+      "${routing_psql[@]}" --single-transaction --file="$migration" >>"$routing_test_dir/setup.log"
+    done
+    test_reply_setup postgres
+    "${routing_psql[@]}" --single-transaction --file=prisma/migrations/20261231150000_ai_model_admission/migration.sql
+    "${routing_psql[@]}" --file=studio/tests/knowledge-agent-fixture-functions.sql --file=studio/tests/model-selection-assertions.sql
+    exit 0
+  fi
   test_reply_setup postgres
   shift
   env -i PATH="$PATH" HOME="$HOME" TMPDIR=/tmp NODE_ENV=test REPLY_SOCKET="$routing_test_dir/socket" \
@@ -332,6 +348,8 @@ STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/knowledge_vid
   --file=prisma/migrations/20261219293000_studio_verified_video_context/migration.sql \
   2>&1 | sed -E 's#postgres(ql)?://[^ ]+#[redacted]#g'
 test_reply_setup knowledge_video_allowance
+"${routing_psql[@]}" --dbname=knowledge_video_allowance --single-transaction --file=prisma/migrations/20261231150000_ai_model_admission/migration.sql
+"${routing_psql[@]}" --dbname=knowledge_video_allowance --file=studio/tests/model-selection-assertions.sql
 "${routing_psql[@]}" --dbname=knowledge_video_allowance \
   --file=studio/tests/video-synthesis-assertions.sql \
   --file=studio/tests/video-remember-assertions.sql \

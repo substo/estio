@@ -1,3 +1,4 @@
+import { CRM_THINKING_BUDGET, geminiThinkingBudget } from "../ai/model-policy";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
@@ -144,7 +145,7 @@ test("customer drafts still consume existing CRM learning and exclude the staff 
     },
     outreachHoldReason: async () => null,
     GEMINI_DRAFT_FAST_DEFAULT: "fixture-model",
-    DRAFT_THINKING_BUDGET_SIMPLE: 0,
+    CRM_THINKING_BUDGET, geminiThinkingBudget,
     DRAFT_STATIC_CONTEXT_VERSION: "test",
     DRAFT_STATIC_CONTEXT_PROMPT: "Fixture system prompt",
     TIMELINE_FAST_FETCH_TAKE: 10,

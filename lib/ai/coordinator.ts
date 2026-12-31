@@ -1,3 +1,5 @@
+import { requireCurrentTextModel } from "./provider-model-catalog";
+import { CRM_THINKING_BUDGET, geminiThinkingBudget } from "./model-policy";
 import { STAFF_REPLY } from "./calendar-review";
 import { withAiWorkflowInstructions } from "./workflow-capabilities";
 import { getLocationConfig } from "@/lib/location-config/service";
@@ -5,8 +7,6 @@ import db from "@/lib/db";
 import { getMessages, getConversation } from "@/lib/ghl/conversations";
 import {
     GEMINI_DRAFT_FAST_DEFAULT,
-    GEMINI_FLASH_LATEST_ALIAS,
-    GEMINI_FLASH_STABLE_FALLBACK,
 } from "@/lib/ai/models";
 import { executeCrmRouteStep } from "@/lib/ai/llm";
 import { loadCrmRoutePlan, runLocationCrmRoute } from "@/lib/ai/crm-route-loader";
@@ -157,9 +157,9 @@ function getDraftGenerationProvider(modelName: string): DraftGenerationProvider 
 /** A chain step as the draft helpers' model value: `openai:…`, `chatgpt_subscription:…` (own or Location ChatGPT) or a Gemini id. */
 function draftRouteModelValue(step: { kind: string; model: string | null }): string {
     const model = String(step.model || "").trim();
-    if (step.kind === "openai_key") return `openai:${model || OPENAI_DEFAULT_TEXT_MODEL}`;
+    if (step.kind === "openai_key") return `openai:${model}`;
     if (step.kind === "chatgpt_subscription" || step.kind === "device_codex") return `chatgpt_subscription:${model}`;
-    return model || GEMINI_DRAFT_FAST_DEFAULT;
+    return model;
 }
 
 function getDraftGenerationTool(provider: DraftGenerationProvider): string {
@@ -267,8 +267,7 @@ export function buildContactRequirementGuide(contact: {
     ].join("\n");
 }
 
-const DRAFT_THINKING_BUDGET_SIMPLE = 0;
-const DRAFT_THINKING_BUDGET_COMPLEX = 128;
+
 const DRAFT_STATIC_CONTEXT_VERSION = "v1";
 
 const DRAFT_STATIC_CONTEXT_PROMPT = `You are an expert real-estate message drafting assistant.
@@ -317,13 +316,8 @@ export function buildGeminiDraftGenerationConfig(args: {
         maxOutputTokens: args.maxOutputTokens,
     };
 
-    // Numeric thinkingBudget is a Gemini 2.5 setting. Moving `-latest` aliases
-    // may advance to Gemini 3+, where sending it can reject the whole request.
-    if (/^gemini-2\.5(?:-|$)/i.test(args.modelName.trim())) {
-        generationConfig.thinkingConfig = {
-            thinkingBudget: args.thinkingBudget,
-        };
-    }
+    const thinkingBudget = geminiThinkingBudget(args.modelName, args.thinkingBudget);
+    if (thinkingBudget !== undefined) generationConfig.thinkingConfig = { thinkingBudget };
 
     return generationConfig;
 }
@@ -721,7 +715,7 @@ export async function generateDraft(context: CoordinationContext) {
             fallbackUsed: false,
             streamed: false,
             maxOutputTokens: 0, // Updated after model resolution
-            thinkingBudget: DRAFT_THINKING_BUDGET_SIMPLE,
+            thinkingBudget: CRM_THINKING_BUDGET.short,
             finishReason: null,
             truncated: false,
         },
@@ -746,7 +740,6 @@ export async function generateDraft(context: CoordinationContext) {
         // 0. Fetch Config
         const siteConfig = await getLocationConfig(context.locationId);
         const configAny = siteConfig as any;
-        const apiKey = await resolveLocationGoogleAiApiKey(context.locationId);
         const brandVoice = typeof configAny?.brandVoice === "string" ? configAny.brandVoice.trim() : "";
         const websiteDomain = typeof configAny?.domain === "string" && configAny.domain.trim()
             ? configAny.domain.trim()
@@ -768,10 +761,10 @@ export async function generateDraft(context: CoordinationContext) {
         const interactiveDraft = context.executionMode === "interactive";
         const requesterDbUserId = interactiveDraft ? await resolveAuthenticatedDbUserId() || undefined : undefined;
         const loadDraftRoute = (hintModel: string) => loadCrmRoutePlan({
-            locationId: context.locationId, operation: "crm_text", interactive: interactiveDraft && !!requesterDbUserId,
+            locationId: context.locationId, operation: "crm_text", interactive: interactiveDraft && !!requesterDbUserId, requesterDbUserId,
             hintModel, explicitModel: !!explicitRequestedModel,
         });
-        let draftRoute = await loadDraftRoute(requestedModelName);
+        const draftRoute = await loadDraftRoute(requestedModelName);
         if (!draftRoute.steps.length) {
             return {
                 draft: "",
@@ -1060,14 +1053,6 @@ export async function generateDraft(context: CoordinationContext) {
             );
         telemetry.prompt.complexDraft = isComplexDraft;
 
-        if (!explicitRequestedModel && !configuredDraftModel && isComplexDraft) {
-            // Complex drafts hint the stable Flash model; the chain still decides the connection.
-            draftRoute = await loadDraftRoute(GEMINI_FLASH_STABLE_FALLBACK);
-            if (draftRoute.requested) requestedModelName = draftRouteModelValue(draftRoute.requested);
-            if (draftRoute.steps[0]) actualModelName = draftRouteModelValue(draftRoute.steps[0]);
-            telemetry.model.requested = requestedModelName;
-        }
-
         const outputLength = normalizeDraftOutputLength(context.outputLength);
         const useControlledOutputBudget = isFastDraft || context.outputLength !== undefined;
         const maxOutputTokens = useControlledOutputBudget
@@ -1080,14 +1065,12 @@ export async function generateDraft(context: CoordinationContext) {
             })
             : getModelMaxOutputTokens(actualModelName);
         const thinkingBudget = isFastDraft
-            ? DRAFT_THINKING_BUDGET_SIMPLE
+            ? CRM_THINKING_BUDGET.short
             : isComplexDraft
-            ? DRAFT_THINKING_BUDGET_COMPLEX
-            : DRAFT_THINKING_BUDGET_SIMPLE;
+            ? CRM_THINKING_BUDGET.complexDraft
+            : CRM_THINKING_BUDGET.short;
         telemetry.model.maxOutputTokens = maxOutputTokens;
-        telemetry.model.thinkingBudget = /^gemini-2\.5(?:-|$)/i.test(actualModelName)
-            ? thinkingBudget
-            : null;
+        telemetry.model.thinkingBudget = geminiThinkingBudget(actualModelName, thinkingBudget) ?? null;
 
         // 3. Construct Prompt
         let runtimeInstruction = `Runtime Context:
@@ -1269,14 +1252,14 @@ ${brandVoice ? `- Brand Voice: ${brandVoice}` : "- Brand Voice: Not provided"}
 
         // 4. Call selected provider. Gemini keeps cached-context streaming; OpenAI routes through the shared Responses API wrapper.
         let geminiStreamAccepted = false;
-        const generateWithModel = async (candidateModel: string) => {
+        const generateWithModel = async (candidateModel: string, apiKey: string) => {
             const generationConfig = buildGeminiDraftGenerationConfig({
                 modelName: candidateModel,
                 maxOutputTokens,
                 thinkingBudget,
             });
             const cacheModel = await getDraftModelWithCachedContext({
-                apiKey: apiKey ?? "",
+                apiKey,
                 modelName: candidateModel,
                 generationConfig,
                 cacheKey: [
@@ -1348,6 +1331,7 @@ ${brandVoice ? `- Brand Voice: ${brandVoice}` : "- Brand Voice: Not provided"}
         const runDraftStep = async (step: CrmRouteStep): Promise<typeof generationResult> => {
             actualModelName = draftRouteModelValue(step);
             telemetry.model.actual = actualModelName;
+            telemetry.model.thinkingBudget = geminiThinkingBudget(actualModelName, thinkingBudget) ?? null;
             if (step.kind !== "gemini_key") {
                 const routedResult = await executeCrmRouteStep(
                     step,
@@ -1389,9 +1373,11 @@ ${brandVoice ? `- Brand Voice: ${brandVoice}` : "- Brand Voice: Not provided"}
                     },
                 };
             }
+            const apiKey = await resolveLocationGoogleAiApiKey(context.locationId);
             if (!apiKey) throw new AiRouteUnavailableError("No AI API Key found");
+            await requireCurrentTextModel(context.locationId, actualModelName);
             try {
-                return { ...await generateWithModel(actualModelName), provider: "google_gemini", fundingScope: "location_gemini" };
+                return { ...await generateWithModel(actualModelName, apiKey), provider: "google_gemini", fundingScope: "location_gemini" };
             } catch (error) {
                 if (geminiStreamAccepted) throw new Error("The draft stream stopped after it started.", { cause: error });
                 throw error;

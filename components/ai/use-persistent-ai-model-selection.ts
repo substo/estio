@@ -54,7 +54,7 @@ export function usePersistentAiModelSelection({
 
         const storedModel = readStoredModel(usageKey);
         if (storedModel && (modelValues.has(storedModel) ||
-            (usageKey.startsWith("conversation.draft.") && storedModel.startsWith("chatgpt_subscription:")))) {
+            usageKey.startsWith("conversation.draft."))) {
             hasUserSelectedModelRef.current = true;
             setHasUserSelectedModel(true);
             setSelectedModel(storedModel);

@@ -10,7 +10,7 @@ const mac = (id: string, createdBy: string, capacity: { codex?: boolean; claude?
   capabilities: { codex: signedIn("chatgpt"), claude: signedIn("claudeai"), capacity, ...extra },
 });
 const base: AiConnectionInputs = { geminiKey: true, openAiKey: true, chatGpt: { enabled: true, health: "connected", hasCredential: true }, devices: [],
-  catalogs: { openai_key: [{ id: "gpt-5.4", label: "GPT-5.4" }], gemini_key: [{ id: "gemini-flash-latest", label: "Gemini Flash" }] } };
+  catalogs: { openai_key: ["gpt-4o-mini", "gpt-6-luna", "whisper-1"].map(id => ({id, label: id})), gemini_key: [{ id: "gemini-flash-latest", label: "Gemini Flash" }] } };
 const chain = (...kinds: AiRoutingSettings["chain"][number]["kind"][]): AiRoutingSettings => ({ version: 1, chain: kinds.map(kind => ({ kind, model: null })), taskDefaults: {} });
 const budget = { capMicros: 25_000_000, usedMicros: 0, estimateMicros: 10_000 };
 const me = { userId: "user_me" };
@@ -41,7 +41,7 @@ test("paid steps need a monthly cap and room under it", () => {
   const settings = chain("openai_key");
   assert.equal(resolveAiRoute({ operation: "script_brief", settings, connections: list, requester: me, budget: null }).stopReason, "OpenAI API: no monthly cap set");
   assert.equal(resolveAiRoute({ operation: "script_brief", settings, connections: list, requester: me, budget: { ...budget, usedMicros: 24_995_000 } }).stopReason, "OpenAI API: monthly cap reached");
-  assert.deepEqual(resolveAiRoute({ operation: "script_brief", settings, connections: list, requester: me, budget }).candidates.map(c => [c.kind, c.model, c.paid]), [["openai_key", "gpt-5.4", true]]);
+  assert.deepEqual(resolveAiRoute({ operation: "script_brief", settings, connections: list, requester: me, budget }).candidates.map(c => [c.kind, c.model, c.paid]), [["openai_key", "gpt-6-luna", true]]);
 });
 
 test("a teammate's Mac is never used, even when it is the only ready subscription", () => {
@@ -142,10 +142,10 @@ test("Curator uses the research model on the authorizing Mac before opt-in paid 
   const settings = { ...chain("openai_key", "device_claude", "device_codex"), taskDefaults: { research: { device_claude: "sonnet" } } };
   const input = { operation: "knowledge_curate" as const, settings, connections: list, requester: me, budget };
   assert.deepEqual(resolveAiRoute(input).candidates.map(c => [c.kind, c.deviceId, c.model]),
-    [["device_claude", "d1", "sonnet"], ["device_codex", "d1", null], ["openai_key", undefined, "gpt-5.4"]]);
+    [["device_claude", "d1", "sonnet"], ["device_codex", "d1", null], ["openai_key", undefined, "gpt-6-luna"]]);
   assert.deepEqual(resolveAiRoute({ ...input, budget: { ...budget, usedMicros: budget.capMicros } }).candidates.map(c => c.kind),
     ["device_claude", "device_codex"]);
-  assert.deepEqual(resolveAiRoute({ ...input, requester: null }).candidates.map(c => c.kind), ["openai_key"]);
+  assert.deepEqual(resolveAiRoute({ ...input, requester: null }).candidates, [], "a pinned subscription without an owner cannot trigger paid execution");
   assert.deepEqual(resolveAiRoute({ ...input, settings: DEFAULT_AI_ROUTING }).candidates.map(c => c.kind), ["device_codex", "device_claude"]);
 });
 

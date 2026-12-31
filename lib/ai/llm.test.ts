@@ -10,7 +10,7 @@ test("buildGenerationConfig preserves zero Gemini thinking budget", () => {
         temperature: 0,
         maxOutputTokens: 512,
         thinkingBudget: 0,
-    });
+    }, "gemini-2.5-flash");
 
     assert.deepEqual(config, {
         responseMimeType: "application/json",

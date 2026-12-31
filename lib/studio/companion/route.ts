@@ -37,7 +37,8 @@ export function localRoute(job: Pick<StudioJob, "payload"> & { route?: unknown }
     if (!provider || (s.deviceId !== undefined && s.deviceId !== options.deviceId)) return { steps, serverNext: true };
     if (steps.some(x => x.provider === provider)) continue;
     const model = s.model === null && s.deviceId !== undefined ? undefined : s.model ?? options.defaultModel?.(provider);
-    if (model !== undefined && !modelPattern.test(model)) continue; // Not runnable here; the next step may be.
+    if (model !== undefined && !modelPattern.test(model))
+      throw new StudioJobError("subscription_model_unavailable", "Choose a model reported by this Mac.", false);
     steps.push({ provider, model });
   }
   return { steps, serverNext: false };

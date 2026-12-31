@@ -107,6 +107,7 @@ for (const provider of ["codex", "claude"] as const) {
     assert.deepEqual(output, { ok: true, workerId: context.workerId, checkedAt: output.checkedAt, provider, model: "selected-model", summary: diagnosticMessage });
     const invocation = calls.at(-1)!;
     assert.equal(invocation.args[invocation.args.indexOf("--model") + 1], "selected-model");
+    assert.ok(!invocation.args.some(flag => flag.includes("reasoning_effort") || flag === "--effort"));
     assert.ok(!invocation.input?.includes("arbitrary"));
     assert.ok(invocation.cwd.startsWith(join(tmpdir(), "studio-companion-")));
     await assert.rejects(access(invocation.cwd));

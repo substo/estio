@@ -25,8 +25,12 @@ export async function resolveStudioTextCommand<T extends { provider: StudioTextP
       throw error;
     }
   }
-  if (command.provider === "openai") return command;
   try {
+    if (command.provider === "openai") {
+      const paid = await resolveLocationAiRoute(access.locationId, operation, { access, only: ["openai_key"] });
+      if (!paid.candidates.length) throw new StudioCommandError(paid.stopReason ?? "Check OpenAI access and spending limits in AI settings.", 409);
+      return command;
+    }
     if (command.provider === "subscription") {
       // Admitted through the same ordered route as the Location order, limited to this Mac's subscriptions. A limit on Codex
       // (or Claude) moves the work to the other one before generation starts; it never reaches a paid API.

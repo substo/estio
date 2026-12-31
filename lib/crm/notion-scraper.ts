@@ -1,3 +1,4 @@
+import { callLLMWithMetadata } from "@/lib/ai/llm";
 import { recordPropertyImportUsage } from "@/lib/ai/import-usage";
 import { puppeteerService } from './puppeteer-service';
 import { Page } from 'puppeteer';
@@ -5,7 +6,6 @@ import fs from 'fs';
 import path from 'path';
 
 import { extractPropertyDataWithAI, AIPropertyData } from '@/app/(main)/admin/properties/import/ai-property-extraction';
-import { DEFAULT_MODEL } from "@/lib/ai/pricing";
 
 export async function scrapeNotionProperty(url: string, aiModel?: string, locationId?: string): Promise<AIPropertyData> {
     // Use existing Puppeteer service instance
@@ -366,7 +366,7 @@ export async function resolveGoogleMapsLocation(query: string): Promise<{ mapUrl
     }
 }
 
-export async function scrapeAddressFromMaps(mapUrl: string, apiKey: string, model: string = DEFAULT_MODEL, locationId?: string): Promise<{ addressLine1?: string, city?: string, postalCode?: string, country?: string, shortLink?: string }> {
+export async function scrapeAddressFromMaps(mapUrl: string, model: string, locationId?: string): Promise<{ addressLine1?: string, city?: string, postalCode?: string, country?: string, shortLink?: string }> {
     if (!locationId) throw new Error('A Location is required for paid map extraction.');
     // 1. Convert URL to Browser-Friendly Format
     const targetUrl = convertMapUrl(mapUrl);
@@ -432,10 +432,6 @@ export async function scrapeAddressFromMaps(mapUrl: string, apiKey: string, mode
             quality: 80
         });
 
-        // Call Gemini Vision
-        // Use the passed model (or default) to avoid 404s if a specific model works for the user.
-        const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
-
         const prompt = `
         You are a Geolocation Data Extractor.
         TASK: Analyze this Google Maps screenshot to extract the precise location details.
@@ -459,29 +455,13 @@ export async function scrapeAddressFromMaps(mapUrl: string, apiKey: string, mode
         `;
 
 
-        const response = await fetch(geminiUrl, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-                contents: [{
-                    parts: [
-                        { text: prompt },
-                        { inline_data: { mime_type: "image/jpeg", data: screenshotBase64 } }
-                    ]
-                }]
-            })
+        const result = await callLLMWithMetadata(model, prompt, undefined, {
+            locationId, operation: "crm_extraction", jsonMode: true, screenshotJpeg: screenshotBase64,
         });
-
-        if (!response.ok) {
-            console.error("[MAP_SCRAPE] Gemini API Error:", await response.text());
-            return {};
-        }
-
-        const data = await response.json();
-        await recordPropertyImportUsage({ locationId, stage: 'map_extract', provider: 'google_gemini', model,
-            inputTokens: data.usageMetadata?.promptTokenCount,
-            outputTokens: data.usageMetadata ? (data.usageMetadata.candidatesTokenCount || 0) + (data.usageMetadata.thoughtsTokenCount || 0) : undefined });
-        const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
+        await recordPropertyImportUsage({ locationId, stage: "map_extract", provider: result.provider, model: result.model,
+            inputTokens: result.usage.promptTokens, outputTokens: result.usage.completionTokens + result.usage.thoughtsTokens,
+            fundingScope: result.fundingScope, executionMode: result.executionMode });
+        const text = result.text;
 
         if (!text) return {};
 
