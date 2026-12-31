@@ -1,10 +1,8 @@
 # AI Configuration & Integration
 
-**Last Updated:** 2026-06-28
+**Subscription guidance updated 31 December 2026**
 
-Estio uses Google Gemini models across conversation drafting, selection actions, content generation, import flows, and audio transcription. OpenAI can be configured as a text-generation alternative, but live/audio transcript paths remain Google-specific until a dedicated quality and latency evaluation proves otherwise.
-
-Estio also has an experimental ChatGPT subscription text provider based on the OpenClaw/Codex auth design. It is intentionally separate from the OpenAI Platform API-key provider because ChatGPT subscription auth is not a general `/v1/responses` API credential.
+Estio and Substo share the [AI workflow contract](ai-workflows.md). Check the operation, account, permission, funding and available models before choosing a connection. A hosted ChatGPT login, a paired Mac and an OpenAI API key have separate model catalogs.
 
 For canonical AI automation runtime architecture (policies, decisions, jobs, suggested response queue), use:
 - `documentation/ai-skills-runtime-implementation.md`
@@ -15,7 +13,7 @@ The shared AI page at `/settings/ai` manages Location connections, task models, 
 
 CRM feature controls have separate pages under Settings, linked from their features:
 
-- `/settings/conversations` holds default reply language, WhatsApp transcription and retention, and the Skill Runtime controls.
+- `/settings/conversations` sets the audience, tone, reply guidance and approved answers. Estio also exposes advanced language and automation controls.
 - `/settings/contacts` holds contact classification, requirements intelligence, and outreach.
 - `/settings/live-assist` holds session disclosure, audio, transcript and model options.
 - `/settings/property-media` holds property import and design models and Precision Remove.
@@ -23,25 +21,18 @@ CRM feature controls have separate pages under Settings, linked from their featu
 
 The Skill Runtime section manages per-skill policies, decision simulation, manual execution, and runtime job summaries. Its UI is in `app/(main)/settings/_components/crm-features/skill-runtime-settings.tsx`.
 
-## OpenAI Integration Page
+## Where to connect a subscription
 
-**Path:** `/settings/integrations/chatgpt-subscription`
+| Goal | Page | What to check |
+| --- | --- | --- |
+| Choose the order, task models and paid limits | `/settings/ai` | Select a current option or use the provider default. A saved name can remain visible after removal. |
+| Connect a Mac | `/settings/computer` | Pair each app account separately. Keep the companion online and check processing permissions. |
+| Use ChatGPT on the server | `/settings/integrations/chatgpt-subscription` | Sign in to your personal account and enable the interactive preference, or ask a Location administrator to connect a dedicated account. |
+| Check a reply | `/settings/conversations` | Check the selected audience and style. Mac setup and rehearsal have separate permission from live inbox generation. |
 
-This is the canonical UI for all OpenAI-related setup:
+Personal hosted sign-in stores an encrypted `chatgpt_codex_auth_cache` in the USER scope under `user.integrations.chatgpt_subscription`. A dedicated Location connection uses `location.integrations` and its own encrypted login or eligible workspace access token. A paired Mac keeps its provider login on the Mac. Never copy a personal login into the shared Location.
 
-- ChatGPT subscription provider sign-in/connect flow.
-- Optional per-user ChatGPT/Codex access token.
-- Personal OpenAI Platform API key and personal default text model.
-- Location/admin OpenAI Platform API key and organization default text model.
-
-Underlying storage remains:
-
-- Location/admin OpenAI API key: `LOCATION` / `location.ai` / `openai_api_key`
-- Location/admin OpenAI model: `LOCATION` / `location.ai` / `openAiTextModel`
-- Personal OpenAI API key: `USER` / `user.integrations.openai` / `openai_api_key`
-- Personal OpenAI preferences: `USER` / `user.integrations.openai` with `enabled` and `defaultTextModel`
-- Personal ChatGPT subscription preferences: `USER` / `user.integrations.chatgpt_subscription` with `enabled` and `defaultTextModel`
-- ChatGPT subscription access token: `USER` / `user.integrations.chatgpt_subscription` / `chatgpt_codex_access_token`
+If a named model disappears, check the last report and the signed-in account. Select the provider default or an available model. Check the subscription counts in the scheduled report before treating an HTTP success as a full refresh. A model refusal alone does not require replacing the connection.
 
 ## Core Fields in `location.ai`
 
@@ -68,8 +59,6 @@ At runtime, OpenAI text calls resolve credentials in this order:
 1. Current authenticated user’s enabled personal OpenAI key.
 2. Location/admin OpenAI key.
 3. `OPENAI_API_KEY` environment variable.
-
-Personal keys, the user’s preferred OpenAI text model, location/admin keys, the location OpenAI text model, and ChatGPT subscription settings are configured from `/settings/integrations/chatgpt-subscription`.
 
 OpenAI server API calls use bearer API keys or short-lived access tokens; consumer ChatGPT login is not an API authentication mechanism for this app. See OpenAI’s API authentication and model-list references:
 - https://developers.openai.com/api/reference/overview#authentication
