@@ -75,7 +75,9 @@ test("workspace restrictions survive retries, a new database session and a delay
     assert.match(await outreachHoldReason(substo) || "", /email/);
     for (const channel of ["SMS", "WhatsApp"]) assert.equal(await outreachHoldReason({ ...substo, channel }), null);
     await inbound("copy-many", "Remove me from your email, SMS and WhatsApp lists.", "copy");
-    for (const channel of ["SMS", "WhatsApp"]) assert.ok(await outreachHoldReason({ ...substo, channel }));
+    for (const channel of ["email", "SMS", "WhatsApp", null]) {
+        assert.match(await outreachHoldReason({ ...substo, channel }) || "", /email, SMS and WhatsApp/);
+    }
     assert.equal(await outreachHoldReason({ ...substo, channel: "call" }), null);
     await inbound("copy-stop", "Stop contacting me", "copy");
     assert.ok(await outreachHoldReason(substo));
@@ -140,7 +142,7 @@ test("workspace restrictions survive retries, a new database session and a delay
     assert.equal(sweep.sent, 0);
     const held = await db.scheduledMessage.findUniqueOrThrow({ where: { id } });
     assert.equal(held.status, "held");
-    assert.match(held.reviewReason || "", /sms/);
+    assert.match(held.reviewReason || "", /email, SMS and phone calls/);
     assert.equal((await scheduled.sendScheduledMessageNow({ locationId: "estate", id })).success, false);
     assert.equal((await scheduled.dispatchDueScheduledMessages()).dueCount, 0);
     assert.equal(await db.smsRelayOutbox.count(), 3);

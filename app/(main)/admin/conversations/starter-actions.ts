@@ -66,6 +66,8 @@ export async function getConversationStarter(input: StarterRequest) {
         const message = enquiry ?? chat.messages[0]?.body ?? "";
         const issue = /\b(?:track(?:ing)?|parcel|shipment|missing order)\b/i.test(message)
             ? "Check order tracking internally."
+            : /\b(?:invoice|billing|payment)\b/i.test(message)
+            ? "Review the billing issue internally."
             : /\b(?:account|broken|log in|sign in|password|error)\b/i.test(message)
             ? "Review the account issue with support."
             : null;
@@ -106,6 +108,6 @@ export async function getConversationStarter(input: StarterRequest) {
     const { reply, next, missing } = replyStarter(realm, rules, sample);
     return {
         reply, next, revision, blocked: null, skillId: job?.id ?? null,
-        brief: { missing: missing ?? brief.missing, next: reply ? next : brief.next, proposal: brief.proposal },
+        brief: { missing: missing ?? brief.missing, next: reply ? next : brief.next, proposal: job?.id === "viewing_management" && realm === "estio" ? "viewing" as const : brief.proposal },
     };
 }

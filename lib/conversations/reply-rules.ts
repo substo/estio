@@ -1,3 +1,4 @@
+import { replyClarification } from "./reply-clarification";
 import { outreachDecision, stopsOutreach } from "./outreach";
 export { stopsOutreach };
 
@@ -30,7 +31,7 @@ const estio: Skill[] = [
       sample: "Hi, can I book a viewing for Friday?",
       example: "Which time on Friday would work for the viewing?",
       procedure: "Identify the property and requested time. Ask for the missing detail. Treat times as proposals until verified.",
-      match: /\b(viewings?|property tour|tour (?:the|this) (?:home|property)|see (?:the|this) (?:villa|apartment|property))\b/i },
+      match: /\b(viewings?|(?:view|see) (?:the |this |a |an )?(?:villa|apartment|property|flat|unit|house|listing)|property tour|tour (?:the|this) (?:home|property)|see (?:the|this) (?:villa|apartment|property))\b/i },
     { id: "property_search", title: "Find suitable properties", summary: "Clarify the search before suggesting listings.",
       sample: "Can you find a two-bedroom apartment with a balcony?",
       example: "Which areas would you consider for a two-bedroom home?",
@@ -40,7 +41,7 @@ const estio: Skill[] = [
       sample: "Could you explain the reservation agreement?",
       example: "Which part of the agreement would you like the team to check?",
       procedure: "Describe verified steps. Leave legal advice, payment instructions and signing decisions to the team.",
-      match: /\b(contract|reservation agreement|deposit|signing|signature|paperwork)\b/i },
+      match: /\b(contract|reservation agreement|deposit|cleaning (?:fee|charge)|signing|signature|paperwork)\b/i },
     { id: "negotiator", title: "Discuss an offer", summary: "Acknowledge an offer and clarify its terms.",
       sample: "I would like to make an offer of €275,000.",
       example: "Does your offer include the furniture?",
@@ -55,7 +56,7 @@ const estio: Skill[] = [
       sample: "Is this villa still available?",
       example: "Which listing would you like to check?",
       procedure: "Check the listing reference and the customer's exact question. Ask for the link if unclear. Never imply availability without confirmation.",
-      match: /\b(?:interested in|is|enquiring about)\s+(?:this|the|your)\s+(?:listing|apartment|villa|property|house)\b/i },
+      match: /\b(?:on the market|still (?:available|for (?:sale|rent))|(?:allow|accept)s? (?:(?:a|one|two|three|my|our|\d+) )?(?:pets?|dogs?|cats?)|pet policy)\b|\b(?:interested in|is|enquiring about)\s+(?:this|the|your)\s+(?:listing|apartment|villa|property|house)\b/i },
     { id: "lead_qualification", title: "Buyer and tenant needs", summary: "Identify the next missing search constraint.",
       sample: "We are looking to rent near the university.",
       example: "When would you like to move in?",
@@ -83,11 +84,11 @@ const substo: Skill[] = [
       sample: "Hi, can we schedule a call for Friday?",
       example: "What time on Friday would suit you for a call?",
       procedure: "Clarify the purpose and time zone when needed. Suggest a time window without claiming a confirmed booking.",
-      match: /\b(call me|book (?:an? )?appointment|(?:schedule|book|arrange|have|set up)\b.{0,30}\b(?:call|meeting|demo|session))\b/i },
+      match: /\b(call me|fit (?:me|us) in|(?:an? |any |open |available )slots?|book (?:an? )?appointment|(?:schedule|book|arrange|have|set up)\b.{0,30}\b(?:call|meeting|demo|session))\b/i },
     { id: "partnership", title: "Creator partnerships", summary: "Clarify the brief before agreeing to a collaboration.",
       sample: "Are you open to a paid collaboration for our new collection?",
-      example: "What deliverables and usage rights do you have in mind?",
-      procedure: "Identify the audience, deliverables, rights and deadline. Ask for the most important missing detail. Do not agree to terms.",
+      example: "What content do you have in mind for the collaboration?",
+      procedure: "Acknowledge known deliverables and the usage period. Ask about at most one missing detail in one short question. Prioritize deliverables, then usage period, then whether usage includes paid ads. Never request a list of details or agree to terms.",
       match: /\b(collab(?:oration)?|partnership|sponsor(?:ship|ed)?|media kit|brand deal)\b/i },
     { id: "support", title: "Customer support", summary: "Find the next safe troubleshooting step.",
       sample: "I cannot log in to my account.",
@@ -98,7 +99,7 @@ const substo: Skill[] = [
       sample: "Could you send a quote for a workshop?",
       example: "How many people should the quote cover?",
       procedure: "Use only confirmed prices and terms. Ask one question about scope if needed. Do not promise discounts.",
-      match: /\b(how much|pricing|price list|quote|estimate|your rates|cost of)\b/i },
+      match: /\b(how much|pricing|price list|quote|estimate|your rates|cost of)\b|^(?:hi[,! ]+)?(?:prices?|cost|rates?)[?!. ]*$/i },
     { id: "enquiry", title: "New business enquiry", summary: "Clarify the goal before recommending a service.",
       sample: "We would like to hire you for a website redesign.",
       example: "What outcome would make this project a success?",
@@ -181,6 +182,34 @@ const rateQuestion = /^(?:and )?(?:what(?:'s| is| are) (?:your|the) rates?|how m
 const creatorFact = /^(?:(?:one|two|three|\d{1,3}) (?:videos?|reels?)|\d{1,3}[ -]days? (?:of )?(?:usage(?: rights)?|rights)|organic only|paid ads?)$/i;
 const propertyReference = /^(?:villa|property|listing|apartment|house|ref) #?\d{1,9}[.!]?$/i;
 
+const listing = /\b(?:villa|property|listing|apartment|flat|unit|house|ref) #?\d{1,9}\b(?![-/])/gi;
+const days = /\b(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|tomorrow|today)\b/gi;
+const times = /\b(?:noon|midnight|(?:[01]?\d|2[0-3])(?::[0-5]\d\s*(?:am|pm)?|\s*(?:am|pm)))\b/gi;
+const correction = /^(?:(?:sorry|actually)[, ]+)?(?:correction[:,]?|make (?:that|it)|i meant|change (?:it|that) to|could we do|can we do)\s+(.+?)(?:,? (?:instead|please))?[?.! ]*$/i;
+const refundFollowUp = /^(?:(?:also|and)[, ]+)?(?:is (?:it|that|the deposit) refundable|(?:do|will|can) (?:i|we) get (?:it|that|the deposit) back(?: when (?:i|we) (?:leave|move out))?)[?.! ]*$/i;
+const invoiceFollowUp = /^(?:(?:also|and)[, ]+)?(?:i (?:still )?need|(?:can|could|would) you (?:please )?(?:send|resend)(?: me)?) (?:a copy of )?(?:my|our|the) (?:last |latest |most recent )?invoice(?: as well| too)?[?.! ]*$/i;
+const durationQuote = /^(?:(?:can|could|would) you (?:please )?(?:send (?:me |us )?a )?)?(?:quote|estimate) for (?:one|two|three|four|five|six|seven|eight|nine|ten|\d{1,2}) hours?[?.! ]*$/i;
+
+// Only a single, unambiguous change can supersede an earlier viewing request.
+// Carry the listing and omitted day, never a superseded time or free-form notes.
+function revisedViewing(previous: string, text: string) {
+    const change = correction.exec(text)?.[1];
+    if (!change || (!change.match(days) && !change.match(times)) || change.replace(days, "").replace(times, "").replace(/\b(on|at)\b/gi, "").trim()) return null;
+    const refs = previous.match(listing);
+    const day = change.match(days) ?? previous.match(days);
+    const time = change.match(times);
+    if (refs?.length !== 1 || day?.length !== 1 || (time && time.length !== 1) ||
+        /\b(?:not|except|instead|cancel|ignore|or|call|meeting|also|appointment)\b/i.test(previous)) return null;
+    return "Viewing " + refs[0] + " on " + day[0] + (time ? " at " + time[0] : "");
+}
+
+export function mayContinueEnquiry(realm: ReplyRealm, rules: ReplyRules, text: string) {
+    if (!rules.enabled || rules.setup?.role === "other") return false;
+    return realm === "estio"
+        ? correction.test(text) || refundFollowUp.test(text) || chooseReplySkill(realm, rules, text)?.id === "viewing_management"
+        : rules.setup?.role === "creator" || invoiceFollowUp.test(text) || durationQuote.test(text);
+}
+
 // Only a narrow continuation can inherit facts. A different task, a staff
 // reply, another email thread, or an ambiguous order ends the exchange.
 export function replyEnquiry(realm: ReplyRealm, rules: ReplyRules, newestFirst: readonly EnquiryPart[]) {
@@ -190,13 +219,27 @@ export function replyEnquiry(realm: ReplyRealm, rules: ReplyRules, newestFirst: 
         (/email/i.test(latest.type) && !latest.emailThreadId)) return text;
     const viewing = realm === "estio" && chooseReplySkill(realm, rules, text)?.id === "viewing_management";
     const rates = realm === "substo" && rules.setup?.role === "creator" && rateQuestion.test(text);
-    if (!viewing && !rates) return text;
+    if (!mayContinueEnquiry(realm, rules, text) || stopsOutreach(text)) return text;
     const parts = [text];
     for (const [index, row] of newestFirst.slice(1, 3).entries()) {
         const prior = row.body?.trim();
         if (!prior || row.direction !== "inbound" || row.type !== latest.type ||
             row.conversationId !== latest.conversationId || row.emailThreadId !== latest.emailThreadId ||
             row.createdAt >= newestFirst[index].createdAt || latest.createdAt.getTime() - row.createdAt.getTime() > continuationWindowMs) break;
+        if (stopsOutreach(prior) || outreachDecision(prior).quoteDeclined) break;
+        if (!viewing && !rates) {
+            const previous = chooseReplySkill(realm, rules, prior)?.id;
+            if (previous === "viewing_management" && realm === "estio") return revisedViewing(prior, text) ?? text;
+            // Accept only a dependent question, never a new service or a reversal.
+            if (previous === "closer" && /\bdeposit\b/i.test(prior) && refundFollowUp.test(text))
+                return prior + "\n" + text;
+            if (previous === "cancellation" && invoiceFollowUp.test(text) &&
+                /^(?:please )?cancel (?:my|our|the) (?:plan|subscription)[.! ]*$/i.test(prior))
+                return prior + "\n" + text;
+            if (realm === "substo" && durationQuote.test(text) && /\b(?:photograph(?:y|er|ers)|photo shoot|photoshoot)\b/i.test(prior))
+                return prior + "\n" + text;
+            break;
+        }
         if (viewing) {
             if (propertyReference.test(prior)) parts.unshift(prior);
             break;
@@ -218,8 +261,27 @@ export function replyStarter(realm: ReplyRealm, rules: ReplyRules, sample: strin
     if (rules.enabled && /^do you (?:have information in|speak) greek\?$/i.test(sample.trim())) {
         return { recognized: "Language request", missing: "Topic", reply: "Which topic would you like information about in Greek?", next: "Check which materials are available in Greek." };
     }
+    if (!skill && rules.enabled && rules.setup?.role !== "other" && !rules.disabledSkills.length) {
+        const choices = sample.match(days);
+        if (choices?.length === 2 && /\bor\b/i.test(sample) && !/\b(?:not|except|never|cancel)\b/i.test(sample)) {
+            return { reply: "Which works better for you, " + choices[0] + " or " + choices[1] + "?",
+                missing: "Preferred day", next: "Clarify the preferred day before checking availability." };
+        }
+        const vague = /^(?:(?:can|could|would) (?:you|we) (?:do|arrange|manage) (?:that|it|this)|is (?:that|it|this) (?:possible|an option))[?.! ]*$/i.test(sample.trim());
+        const day = sample.match(days)?.[0];
+        const time = sample.match(times)?.[0];
+        const timing = sample.trim().replace(days, "#").replace(times, "@");
+        const onlyTime = /^(?:(?:can|could|would) (?:you|we) (?:do|arrange|manage) (?:on )?(?:next )?#(?: at @)?|(?:would|does) (?:next )?#(?: at @)? work(?: for you)?)[?.! ]*$/i.test(timing);
+        if (vague || (onlyTime && day)) return {
+            reply: day ? "What would you like to arrange for " + day + (time ? " at " + time : "") + "?" : "Could you clarify what you’d like us to do?",
+            missing: "What the customer needs", next: "Check the earlier exchange before offering a time or service.",
+        };
+    }
     if (!skill) return manual;
     if (outreachDecision(sample).quoteDeclined) return { ...manual, next: "Review the support request separately. Do not send a quote." };
+    const clarification = sample.trim() === skill.sample ? null
+        : replyClarification(realm, rules.setup?.role, skill.id, sample);
+    if (clarification) return clarification;
     if (skill.id === "product_help") {
         if (!skill.match.test(sample) && !/\b(setup|sign up|error|account|script|workflow|password|viewings?|login|reference)\b/i.test(sample)) return manual;
         const reference = /\b(?:reference|script)\b/i.test(sample);
@@ -238,9 +300,12 @@ export function replyStarter(realm: ReplyRealm, rules: ReplyRules, sample: strin
         const known = [videos, rights].filter(Boolean).join(", ");
         if (!known && sample.trim() !== skill.sample) return manual;
         const paid = /\b(?:paid ads?|paid media|advertising|organic only)\b/i.test(sample);
+        const question = !videos ? "What content do you have in mind?"
+            : !rights ? "How long would you like to use the content?"
+            : !paid ? "Would the usage include paid ads?" : "Could we review the terms before quoting?";
         return { recognized: known || "Partnership enquiry", next: "Review usage rights and the quote with the team.",
             missing: !videos ? "Deliverables" : !rights ? "Usage period" : !paid ? "Whether usage includes paid ads" : "Team approval",
-            reply: known ? "Thanks for the brief on " + known + ". " + (paid ? "Could we review the terms before quoting?" : "Would the usage include paid ads?")
+            reply: known ? "Thanks for the brief on " + known + ". " + question
                 : skill.example };
     }
     if (skill.id === "appointment" || skill.id === "viewing_management") {
@@ -248,11 +313,11 @@ export function replyStarter(realm: ReplyRealm, rules: ReplyRules, sample: strin
         const next = viewing ? "Check access and availability with the agent." : "Check the time zone and availability.";
         if (/να δω το/iu.test(sample)) return { reply: "Θα χρειαστεί να επιβεβαιώσουμε τη διαθεσιμότητα με τον υπεύθυνο.", next };
         if (/\b(?:not|except|instead|cancel|ignore)\b/i.test(sample)) return manual;
-        const properties = viewing ? sample.match(/\b(?:villa|property|listing|apartment|house|ref) #?\d{1,9}\b/gi) : null;
-        const days = sample.match(/\b(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|tomorrow|today)\b/gi);
-        const times = sample.match(/\b(?:[01]?\d|2[0-3])(?::[0-5]\d\s*(?:am|pm)?|\s*(?:am|pm))\b/gi);
-        if (viewing && [properties, days, times].some(matches => matches && matches.length > 1)) return manual;
-        const property = properties?.at(-1), day = days?.at(-1), time = times?.at(-1);
+        const properties = viewing ? sample.match(listing) : null;
+        const requestedDays = sample.match(days);
+        const requestedTimes = sample.match(times);
+        if ([properties, requestedDays, requestedTimes].some(matches => matches && matches.length > 1)) return manual;
+        const property = properties?.[0], day = requestedDays?.[0], time = requestedTimes?.[0];
         const when = [day, time].filter(Boolean).join(" at ");
         const recognized = [property, when].filter(Boolean).join(" · ");
         const missing = !day ? "Preferred day" : !time ? "Preferred time" : viewing && !property ? "Property reference" : "Availability";

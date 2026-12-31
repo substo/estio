@@ -148,6 +148,16 @@ export async function outreachHoldReason(context: OutreachContext): Promise<stri
             if (tagged) scopes.add(tagged[1]);
         }
         if (scopes.has("all")) return restricted;
+        // The channel decides whether to hold. The explanation must include every declined channel.
+        if (!channel || scopes.has(channel)) {
+            const names = (["email", "sms", "whatsapp", "call"] as const)
+                .filter(key => scopes.has(key))
+                .map(key => ({ email: "email", sms: "SMS", whatsapp: "WhatsApp", call: "phone calls" })[key]);
+            if (names.length) {
+                const list = new Intl.ListFormat("en-GB").format(names);
+                return `Outreach held. The contact declined ${list}.`;
+            }
+        }
         for (const scope of scopes) {
             if (scope === "quote") {
                 if (context.automated || /\b(?:quot(?:e|ation|ing)s?|estimates?)\b/i.test(context.body || "")) {
@@ -155,8 +165,6 @@ export async function outreachHoldReason(context: OutreachContext): Promise<stri
                 }
             } else if (scope === "review" || !outreachChannel(scope)) {
                 return uncertain;
-            } else if (!channel || scope === channel) {
-                return `Outreach held. The contact requested no further ${scope} contact.`;
             }
         }
         return null;

@@ -136,7 +136,13 @@ for (const { app, role, skill, messages } of scenarios) {
             assert.equal(data.currentDraft, baseDraft);
             if (baseDraft) assert.match(data.operatorRequest, /Make this shorter/);
             if (role === "product") assert.match(prompt, /support software users/);
-            if (role === "creator") assert.match(prompt, /represent a creator/);
+            if (role === "creator") {
+                assert.match(prompt, /represent a creator/);
+                if (!baseDraft) {
+                    assert.match(prompt, /at most one missing detail/);
+                    assert.match(prompt, /whether usage includes paid ads/);
+                }
+            }
         }
         assert.equal(prompts().length, before + 2);
         assert.equal(await db.aiUsage.count({ where: { userId: memberId, locationId: id, provider: "chatgpt_subscription", estimatedCostUsd: 0 } }), 2);

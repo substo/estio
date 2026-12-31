@@ -55,3 +55,9 @@ Estio recorded `direct-rule-6cd87bb1-2126-4f4c-8606-b4eecbe1bf33` v2 and `direct
 Rechecks now include comma-separated channels and a broad request with an example channel. New observations add scopes to existing evidence by source and channel. Existing restrictions remain in place. The database test checks separate email, SMS and WhatsApp holds and allows an unrelated phone check. The independent regrade passed 48 synthetic channel checks.
 
 Estio recorded `direct-rule-35187386-9626-4dd4-9fb1-855085670f8e` v2 and `direct-original-35187386-9626-4dd4-9fb1-855085670f8e` v1. Substo recorded `direct-rule-9c10fd88-640e-440d-a5f4-2a3398b5e485` v2 and `direct-original-9c10fd88-640e-440d-a5f4-2a3398b5e485` v1.
+
+### Activation evidence
+
+The keeper accepted adoption at `0b3e7b0766` after two samples. The previous dispatch processes and clients had retired. No queued dispatch or active handoff remained. Eleven old unconfirmed WhatsApp outcomes stayed untouched. Activation at `d828ed6744` passed two samples with enforcement active and no unfinished migrations. Both signed-in Conversations routes loaded. Preserve the active gate on rollback.
+
+Estio recorded `direct-rule-91456266-8af1-4938-b0fb-afcf13547b93` v2 and `direct-original-91456266-8af1-4938-b0fb-afcf13547b93` v1. Substo recorded `direct-rule-212e323a-a467-4d8c-ab1a-ccd28775f498` v2 and `direct-original-212e323a-a467-4d8c-ab1a-ccd28775f498` v1.

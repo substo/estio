@@ -4,7 +4,7 @@ import { settingsService } from "@/lib/settings/service";
 import { SETTINGS_DOMAINS } from "@/lib/settings/constants";
 import { draftMessageWhere } from "./internal-message-visibility";
 import { outreachDecision } from "./outreach";
-import { usesProductRole, changesBooking, chooseReplySkill, defaultReplyRules, replyEnquiry, replySkills, replyStarter, stopsOutreach, type ReplyRealm, type ReplyRules } from "./reply-rules";
+import { mayContinueEnquiry, usesProductRole, changesBooking, chooseReplySkill, defaultReplyRules, replyEnquiry, replySkills, replyStarter, stopsOutreach, type ReplyRealm, type ReplyRules } from "./reply-rules";
 
 export function replyDocument(locationId: string) {
     return { scopeType: "LOCATION" as const, scopeId: locationId, domain: SETTINGS_DOMAINS.LOCATION_REPLIES };
@@ -24,8 +24,7 @@ export async function readReplyEnquiry(realm: ReplyRealm, rules: ReplyRules,
         orderBy, select: { id: true, body: true },
     });
     const text = latest?.body?.trim() ?? "";
-    if (!latest || !text || !rules.enabled ||
-        (rules.setup?.role !== "creator" && chooseReplySkill(realm, rules, text)?.id !== "viewing_management")) return text;
+    if (!latest || !text || !mayContinueEnquiry(realm, rules, text)) return text;
     const recent = await db.message.findMany({
         where: { ...draftMessageWhere(), ...scope }, orderBy, take: 3,
         select: { id: true, conversationId: true, body: true, createdAt: true, type: true, direction: true, emailThreadId: true },
@@ -73,7 +72,7 @@ export async function composeReplyGuidance(input: {
     const declined = outreachDecision(input.latestMessage).quoteDeclined;
     const direct = declined || product || rules.setup?.role === "other";
     const identity = declined ? "The customer declined a quote. Address only the separate support issue. Do not offer a quote or follow-up." : product ? "You support software users. Treat workflow questions as software enquiries. Do not act as an agent, arrange visits or promise features."
-        : rules.setup?.role === "creator" ? "You represent a creator. Clarify rights, deliverables and budget before terms."
+        : rules.setup?.role === "creator" ? "You represent a creator. Respect the brief. Do not commit to terms or quote an unverified price."
         : rules.setup?.role === "business" ? "You represent a business serving clients. Clarify the requested service."
         : direct ? "Use a neutral professional voice. Ask about the request before assuming a business sector." : undefined;
     if (!rules.enabled) return { instruction, version, direct, hold: false, summary: "Reply rules off", teamGuidance: identity, selectedSkillId: null, routeReason: "Reply rules are off" };

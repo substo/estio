@@ -173,6 +173,7 @@ test("an outreach hold preserves the separate service request without preparing 
     for (const [body, expected] of [
         ["Stop texting me. Is there a way to track the parcel online instead?", /tracking/],
         ["Please stop emailing me. My account is broken.", /account issue/],
+        ["Please stop contacting me by SMS, email and phone. My invoice needs correcting.", /billing issue/],
     ] as const) {
         const { get, state } = fixture("substo", [{ ...incoming, body }]);
         state.blocked = true;
