@@ -13,7 +13,7 @@ import {useBuildRequests} from "./access-boundary";
 
 type Props={
   savedOnly:boolean; edition?:"estio"|"substo"; tracked:TrackedThread[]; busy:boolean;
-  tasks:WorkRow[]; toolbar:ReactNode; importThread:(value:string)=>Promise<boolean|undefined>; details:(t:TrackedThread,newer:boolean,settled:boolean,auto:boolean|null|undefined,actions:ReactNode,eligible:boolean,paused:boolean)=>ReactNode;
+  tasks:WorkRow[]; toolbar:ReactNode; importThread:(value:string)=>Promise<boolean|undefined>; details:(t:TrackedThread,newer:boolean,settled:boolean,auto:boolean|null|undefined,actions:ReactNode,eligible:boolean,paused:boolean,inputNeeded:boolean)=>ReactNode;
   refresh:()=>void; resume:(id:string,summary:{title:string;app:"estio"|"substo";updated:string})=>void;
 };
 const button="rounded-full bg-form-soft px-3 py-2 text-sm font-medium disabled:opacity-50";
@@ -187,7 +187,9 @@ export function ThreadCenter({savedOnly,edition,tracked,busy,tasks,toolbar,detai
     const s=row.snapshot;
     const item=listed && (!s || Date.parse(listed.updated)>=Date.parse(s.updated))?listed:undefined;
     const settled=item?.settled??s?.settled;
-    const waiting=item?item.state==="waiting":s?.waiting||s?.pending;
+    // A snapshot's waiting flag also locks active runs and child work.
+    // Inventory distinguishes those from an actual request for input.
+    const waiting=item?item.state==="waiting":s?.status==="waiting" && !!s.pending;
     const finished=item?item.state==="finished":s?.status==="completed";
     const failed=item?.state==="failed"||row.outcome==="blocked";
     const done=settled||row.outcome==="done";
@@ -224,7 +226,7 @@ export function ThreadCenter({savedOnly,edition,tracked,busy,tasks,toolbar,detai
           <button disabled={locked||!!confirmation} className="min-h-10 text-form-accent underline" onClick={()=>{refresh();void request({kind:"scan"});}}>Refresh T3</button>
           <span role="status">{data?.pending?"Checking T3…":data?.result==="verified"?"T3 confirmed the change.":
             data?.result==="review"?"Change unconfirmed. Check T3 before trying again.":""}</span>
-        </div>,!!item && canSettle(item,row) && !data?.pending,!!row.historical && !data?.backfill?.enabled)});
+        </div>,!!item && canSettle(item,row) && !data?.pending,!!row.historical && !data?.backfill?.enabled,waiting)});
   }
   return <OwnerPanels view="work" app={edition} pipeline={{rows:[...rows.values()],t3:savedOnly?undefined:{
     importThread,busy,refresh:()=>{

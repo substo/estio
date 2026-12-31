@@ -98,4 +98,15 @@ test("owner upgrades a capped analysis, resumes one section, verifies Product an
   await button("Create follow-up").click();
   assert.equal(await page.getByLabel("Next step").inputValue(),"Check the revised labels");
   assert.equal(await worker(),null);
+  // The relay's waiting flag also protects an active run from settlement.
+  // It cannot tell the owner that there is a question to answer.
+  for(const [status,pending,headline] of [["running",0,"Working"],["waiting",1,"Input needed"]] as const){
+    const live={...snapshot,runs:18,status,pending,waiting:true};
+    sql("-c",`UPDATE "BuildTrackedThread" SET revision=gen_random_uuid(),snapshot='${JSON.stringify(live)}'`);
+    await page.reload();
+    await page.getByRole("heading",{name:headline,exact:true}).waitFor();
+    assert.equal(await page.getByText("Answer the pending request in T3 Code.").count(),pending);
+    assert.equal(await button("Settle in T3").count(),0);
+    assert.equal(await button("Check full conversation").count(),0);
+  }
 });

@@ -99,16 +99,16 @@ export function TrackedThreads({savedOnly,findKnowledge,app,prepare,draftBusy,re
     return read(command);
   };
   return <ThreadCenter savedOnly={savedOnly} edition={app} tracked={rows} busy={busy} resume={resume} tasks={tasks}
-    importThread={importThread} details={(item,newer,settled,auto,actions,eligible,paused)=><>
+    importThread={importThread} details={(item,newer,settled,auto,actions,eligible,paused,inputNeeded)=><>
       {error && <span role="alert">{error}</span>}
-      <ExternalTask findKnowledge={findKnowledge} key={item.threadId} {...{item,auto,read,actions,eligible,paused,busy:busy||savedOnly,draftBusy,prepare,app,newer,settled}}/>
+      <ExternalTask findKnowledge={findKnowledge} key={item.threadId} {...{item,auto,read,actions,eligible,paused,inputNeeded,busy:busy||savedOnly,draftBusy,prepare,app,newer,settled}}/>
     </>}
     toolbar={<>{toolbar}{error && <span role="alert">{error}</span>}</>}
     refresh={()=>{void read({kind:"list"});onSync();}}/>;
 }
 
-function ExternalTask({findKnowledge,auto,item,actions,eligible,paused,read,busy,draftBusy,prepare,app,newer,settled}:Pick<Props,"findKnowledge"|"prepare"|"draftBusy"|"app"> & {
-  actions:ReactNode;eligible:boolean;paused:boolean;auto?:boolean|null;newer:boolean;settled:boolean;item:TrackedThread;read:(command:TrackCommand)=>Promise<boolean|undefined>;busy:boolean
+function ExternalTask({findKnowledge,auto,item,actions,eligible,paused,inputNeeded,read,busy,draftBusy,prepare,app,newer,settled}:Pick<Props,"findKnowledge"|"prepare"|"draftBusy"|"app"> & {
+  actions:ReactNode;eligible:boolean;paused:boolean;inputNeeded:boolean;auto?:boolean|null;newer:boolean;settled:boolean;item:TrackedThread;read:(command:TrackCommand)=>Promise<boolean|undefined>;busy:boolean
 }) {
   const {threadId,revision,snapshot:s}=item;
   const [editing,setEditing]=useState<Pick<TrackedThread,"note"|"outcome"|"revision">>();
@@ -159,9 +159,9 @@ function ExternalTask({findKnowledge,auto,item,actions,eligible,paused,read,busy
     },60000);
     return ()=>clearTimeout(timer);
   },[s,editing,remove,busy,item,read,threadId,revision]);
-  const state=s?.pending || s?.waiting?"Input needed":s?.status==="completed"?"Run finished":s?.status.replaceAll("_"," ");
+  const state=inputNeeded?"Input needed":s?.status==="completed"?"Run finished":s?.status.replaceAll("_"," ");
   return <article className="space-y-2 border-t border-form-line pt-3 text-sm [overflow-wrap:anywhere]">
-    <ThreadKnowledge {...{item,auto,newer,settled,findKnowledge,actions,eligible,paused,read,draft,proof}} edition={app} busy={busy||!!checking||!!editing}/>
+    <ThreadKnowledge {...{item,auto,newer,settled,findKnowledge,actions,eligible,paused,inputNeeded,read,draft,proof}} edition={app} busy={busy||!!checking||!!editing}/>
     {s && <ThreadEvidence key={threadId} item={item} disabled={busy||!!checking} onProof={setProof} onLinked={()=>void read({kind:"list"})}/>}
     {s && <details ref={notes} className="rounded-xl border border-form-line px-4 py-3">
       <summary className="cursor-pointer font-semibold">Continue work or add a note</summary>
