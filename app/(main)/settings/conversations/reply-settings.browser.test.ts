@@ -40,7 +40,7 @@ window.refresh = () => {
 const saved = JSON.parse(sessionStorage.getItem(locationId) ?? "null");
 root.render(<main className="form-scope mx-auto max-w-3xl p-4">
     <ReplySettings realm={realm} locationId={locationId} accountId={window.account ?? "admin"}
-        setupProfile={location.search.includes("profile") ? {name:location.search.includes("long") ? "Q".repeat(150) : "Fixture", summary:"We make videos.", audience:"Local brands", tone:"Friendly", style:"Keep it simple.", version:4} : undefined}
+        setupProfile={location.search.includes("profile") ? {name:location.search.includes("long") ? "Q".repeat(150) : "Fixture", summary:"We make videos.", audience:location.search.includes("broad") ? "Families ".repeat(80) : "Local brands", tone:"Friendly", style:"Keep it simple.", version:4} : undefined}
         readiness={location.search.includes("offline") ? offline : location.search.includes("unknown") ? undefined : location.search.includes("verify") ? verify : ready}
         inboxReadiness={offline}
         blockedSkills={location.search.includes("blocked") ? ["viewing_management"] : []} initial={saved?.rules ?? ${JSON.stringify(initial)}} version={saved?.version ?? 5} />
@@ -699,5 +699,18 @@ for (const realm of ["estio", "substo"] as const) {
         assert.equal(await practice.count(), 0);
         assert.equal(await page.evaluate(() => (window as unknown as FixtureWindow).practiceCalls), undefined);
         assert.deepEqual(await calls(page), []);
+    });
+}
+
+for (const width of [390, 663]) {
+    test("long profile keeps the audience choice in view at " + width, async t => {
+        const page = await open(t, "substo", width, "profile&broad&offline");
+        const audience = page.getByText(/^Business profile · Families/);
+        const box = await audience.boundingBox();
+        assert.ok(box && box.height <= 44, "Keep the profile teaser within two lines");
+        const choice = await page.getByRole("button", { name: "Software users" }).boundingBox();
+        assert.ok(choice && choice.y + choice.height <= 480);
+        assert.equal(await page.getByRole("link", { name: /Review business profile/ }).getAttribute("target"), "_blank");
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     });
 }

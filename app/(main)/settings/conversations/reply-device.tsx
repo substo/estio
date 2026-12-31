@@ -174,7 +174,12 @@ function DeviceSession({ locationId, version, profileVersion, dirty, busy, onApp
     if (!receipt && !offer) return null;
     const terminal = result?.status === "failed" || result?.status === "cancelled";
     return <details className="min-w-0 space-y-2 text-sm [overflow-wrap:anywhere]" open={receipt ? true : undefined}>
-        <summary className="cursor-pointer font-medium">Use your paired Mac</summary>
+        <summary className="cursor-pointer rounded-lg bg-form-soft px-3 py-2 font-medium">
+            Use your paired Mac
+            {!receipt && offer && <span className="fm-meta ml-2">{offer.operations.includes("style")
+                ? offer.operations.includes("rehearsal") ? "Suggest a style or try an example" : "Suggest a style"
+                : "Try an example"}</span>}
+        </summary>
         {receipt ? <div className="space-y-2 rounded-xl bg-form-soft p-3">
             <p className="fm-meta">{receipt.operation === "style" ? "Writing style" : "Fictional practice"}
                 {!terminal && <> · Expires at {new Date(receipt.expiresAt).toLocaleTimeString()}</>}</p>

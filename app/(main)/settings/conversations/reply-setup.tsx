@@ -126,8 +126,8 @@ export function ReplySetup({ accountId, version, dirty, realm, locationId, rules
         <div className="flex flex-wrap items-start justify-between gap-2">
             <div className="min-w-0 flex-1 basis-44">
                 <h2 className="text-lg font-semibold tracking-tight text-form-ink">{profile?.name || "Team replies"}</h2>
-                {profile?.summary && <p className="line-clamp-3 text-sm text-form-body">{profile.summary}</p>}
-                <p className="fm-meta">{profile?.summary || profile?.audience || profile?.name
+                {profile?.summary && <p className="line-clamp-2 text-sm text-form-body">{profile.summary}</p>}
+                <p className="fm-meta line-clamp-2">{profile?.summary || profile?.audience || profile?.name
                     ? ["Business profile", profile.audience].filter(Boolean).join(" · ") : "No business details yet. You can still set up replies."}</p>
             </div>
             <a className={link} href={profileHref} target="_blank" rel="noopener noreferrer">
@@ -195,8 +195,10 @@ export function ReplySetup({ accountId, version, dirty, realm, locationId, rules
         </div>
 
         <div className="space-y-2 border-t border-form-line pt-3">
+            <ReplyDevice realm={realm} locationId={locationId} accountId={accountId} version={version}
+                profileVersion={profileVersion} dirty={dirty} busy={busy} onApply={choose} />
             <div className="flex flex-wrap justify-between gap-x-4 gap-y-1">
-                <p className="fm-meta">AI setup and practice · <strong>{routeLabel(readiness)}</strong></p>
+                <p className="fm-meta">Standard AI setup · <strong>{routeLabel(readiness)}</strong></p>
                 <p className="fm-meta">Inbox drafts · <strong>{routeLabel(inboxReadiness)}</strong></p>
             </div>
             <p className="fm-meta">{readiness?.state !== "ready" && "You can set up replies and try examples for free. "}{readiness?.reason || "Check the AI connection."}</p>
@@ -212,8 +214,6 @@ export function ReplySetup({ accountId, version, dirty, realm, locationId, rules
                 </FormButton>
                 {error && <p className="fm-set-status fm-set-status--error" role="alert">{error}</p>}
             </details>}
-            <ReplyDevice realm={realm} locationId={locationId} accountId={accountId} version={version}
-                profileVersion={profileVersion} dirty={dirty} busy={busy} onApply={choose} />
         </div>
     </div>;
 }
