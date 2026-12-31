@@ -148,11 +148,19 @@ function isSupersededReminderJob(idempotencyKey: string, taskSyncVersion: number
   return version < taskSyncVersion;
 }
 
-function getReminderTimezone(task: Pick<ReminderTaskRecord, 'location' | 'assignedUser'>) {
+type ReminderScheduleTask = Pick<ReminderTaskRecord,
+  'id' | 'locationId' | 'assignedUserId' | 'dueAt' | 'status' | 'deletedAt' |
+  'syncVersion' | 'reminderMode' | 'reminderOffsets'
+> & {
+  location: { timeZone: string | null };
+  assignedUser: Pick<NonNullable<ReminderTaskRecord['assignedUser']>, 'id' | 'timeZone' | 'taskReminderPreference'> | null;
+};
+
+function getReminderTimezone(task: ReminderScheduleTask) {
   return String(task.assignedUser?.timeZone || task.location?.timeZone || 'UTC');
 }
 
-function getTaskReminderEligibility(task: ReminderTaskRecord | ReminderJobRecord['task'] | null): ReminderEligibilityResult {
+function getTaskReminderEligibility(task: ReminderScheduleTask | null): ReminderEligibilityResult {
   if (!task) return { eligible: false, reason: 'missing_task' };
   if (task.deletedAt) return { eligible: false, reason: 'deleted' };
   if (String(task.status || '').toLowerCase() !== 'open') return { eligible: false, reason: 'not_open' };
@@ -169,7 +177,7 @@ function getTaskReminderEligibility(task: ReminderTaskRecord | ReminderJobRecord
   return { eligible: true };
 }
 
-function getReminderOffsetsForTask(task: ReminderTaskRecord | ReminderJobRecord['task']) {
+function getReminderOffsetsForTask(task: ReminderScheduleTask) {
   if (String(task.reminderMode || 'default').toLowerCase() === 'custom') {
     return normalizeReminderOffsets(task.reminderOffsets);
   }
@@ -180,7 +188,7 @@ function getReminderOffsetsForTask(task: ReminderTaskRecord | ReminderJobRecord[
   );
 }
 
-function buildReminderJobRows(task: ReminderTaskRecord) {
+export function buildReminderJobRows(task: ReminderScheduleTask) {
   const eligibility = getTaskReminderEligibility(task);
   if (!eligibility.eligible || !task.assignedUser?.id || !task.dueAt) {
     return [];

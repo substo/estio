@@ -9,6 +9,9 @@ import { z } from 'zod';
 import db from '@/lib/db';
 import { auth } from '@clerk/nextjs/server';
 import { getLocationContext } from '@/lib/auth/location-context';
+import {
+  reviewNextStep, createNextStep, type ConversationTaskReviewInput, type ReviewedConversationTaskInput,
+} from '@/lib/tasks/conversation-task-review';
 import { isLocalDateTimeWithoutZone } from '@/lib/tasks/datetime-local';
 import { normalizeReminderOffsets } from '@/lib/tasks/reminder-config';
 import { rebuildTaskReminderJobs } from '@/lib/tasks/reminders';
@@ -455,6 +458,16 @@ export async function getTaskDetail(taskId: string) {
   }
 
   return { success: true as const, task };
+}
+
+export async function reviewConversationTask(input: ConversationTaskReviewInput) {
+  await assertCrmActionAllowed("tasks/actions.ts", "reviewConversationTask");
+  return reviewNextStep(input);
+}
+
+export async function createReviewedConversationTask(input: ReviewedConversationTaskInput) {
+  await assertCrmActionAllowed("tasks/actions.ts", "createReviewedConversationTask");
+  return createNextStep(input);
 }
 
 export async function createContactTask(input: z.input<typeof createTaskSchema>) {

@@ -22,6 +22,7 @@ const ALLOWED: Record<string, readonly string[]> = {
     "getUserProfileStatus"
   ],
   "tasks/actions.ts": [
+    "reviewConversationTask", "createReviewedConversationTask",
     "listContactTasks",
     "listLocationTasks",
     "listTaskAssignableUsers",

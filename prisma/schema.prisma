@@ -4995,3 +4995,15 @@ model BuildChatTurn {
   @@index([projectId, userId, ownerVersion, updated(sort: Desc)], map: "BuildChatTurn_owner")
   @@index([projectId, status, created], map: "BuildChatTurn_queue")
 }
+
+// One Next steps task per operator and inbound message. Keep the receipt on task deletion.
+model ConversationTaskReview {
+  operationKey String   @id
+  reviewId     String   @unique @db.Uuid
+  revision     String
+  payloadHash  String
+  reviewedAt   DateTime @default(now())
+  taskId       String?  @unique
+  reminders    Int      @default(0)
+  sync         Int      @default(0)
+}

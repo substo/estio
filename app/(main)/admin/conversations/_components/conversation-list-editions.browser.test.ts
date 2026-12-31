@@ -95,6 +95,24 @@ createRoot(document.getElementById("root")).render(<Fixture />);
 
 const ownershipActions = `
 const params = new URLSearchParams(location.search);
+export async function reviewConversationTask(input) {
+    if (input.accountId !== "account" || input.locationId !== "brand" || input.latestMessageId !== "request") throw Error();
+    if (input.title) {
+        window.fixtureCalls.push("bind");
+        if (input.reviewId !== "source") throw Error();
+        if (params.has("delayTask")) await new Promise(resolve => window.finishTask = resolve);
+        window.reviewedFields = { ...input, reviewId:"bound" };
+    }
+    const taskId = sessionStorage.getItem("saved-" + input.contactId);
+    return { success:true, reviewId:input.title ? "bound" : "source", taskId, reminders:0, sync:taskId ? 1 : 0 };
+}
+export async function createReviewedConversationTask(input) {
+    window.fixtureCalls.push("createReviewedConversationTask");
+    if (JSON.stringify(input) !== JSON.stringify(window.reviewedFields)) throw Error();
+    sessionStorage.setItem("saved-" + input.contactId, "task");
+    if (params.has("lostTask")) throw Error("Lost response");
+    return { success:true, taskId:"task", reminders:0, sync:1, replayed:false };
+}
 export async function fetchChatOwnership() {
     window.fixtureCalls.push("fetchChatOwnership");
     const moved = sessionStorage.getItem("transfer");
@@ -111,7 +129,6 @@ export async function transferChatOwnership(input) {
 `;
 
 const actions: Record<string, unknown> = {
-    createContactTask: { success: true },
     fetchConversationAttention: { rows: [{ conversation: {
         id: "off-page", contactId: "other", locationId: "brand", contactName: "Outside Page",
         lastMessageDate: Date.now(), lastMessageBody: "Synthetic question", unreadCount: 0, type: "TYPE_EMAIL",
@@ -374,20 +391,61 @@ test("keyboard users can open a read conversation beyond the first page", async 
 test("an inbound action only drafts on request and requires review before task creation", async t => {
     const { page } = await open(t, "inbound");
     const button = (name: string) => page.getByRole("button", { name, exact: true });
-    await button("Create task").waitFor();
+    await button("Review task").focus();
     assert.deepEqual(await calls(page), []);
-    await button("Create task").click();
+    await page.keyboard.press("Enter");
     assert.equal(await page.getByLabel("Task description").inputValue(), "Which days are free?");
+    assert.equal(await page.getByLabel("Task title").evaluate(el => el === document.activeElement), true);
+    assert.equal(await page.getByLabel("Owner").inputValue(), "me");
+    await page.keyboard.press("Shift+Tab");
+    assert.ok(await page.getByRole("dialog").evaluate(el => el.contains(document.activeElement)));
     await page.keyboard.press("Escape");
+    await page.waitForFunction(() => document.activeElement?.textContent === "Review task");
     assert.deepEqual(await calls(page), []);
-    await button("Create task").click();
+    await button("Review task").click();
     await page.getByLabel("Task title").fill("Check availability");
-    await button("Save task").click();
-    await page.getByText("Task created", { exact: true }).waitFor();
+    await page.getByLabel("Owner").selectOption("unassigned");
+    await page.getByText("Unassigned tasks have no reminders.", { exact:false }).waitFor();
+    assert.ok(await page.getByRole("dialog").evaluate(el => el.scrollWidth <= el.clientWidth));
+    await button("Create task").click();
+    await page.getByText("Task saved", { exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => (window as any).reviewedFields.owner), "unassigned");
     await button("Draft a reply").click();
     await page.getByRole("textbox", { name: "Reply" }).fill("Would Friday work?");
     await button("Use in composer").click();
-    assert.deepEqual(await calls(page), ["createContactTask", "draft", "Would Friday work?"]);
+    assert.deepEqual(await calls(page), ["bind", "createReviewedConversationTask", "draft", "Would Friday work?"]);
+});
+
+test("a lost task response survives reload without a second create", async t => {
+    const { page } = await open(t, "inbound&brief&realm=estio&lostTask", 1440);
+    await page.getByRole("button", { name: "Review task" }).click();
+    assert.equal(await page.getByLabel("Task title").inputValue(), "Check property access and availability");
+    await page.getByText(/GoHighLevel/).waitFor();
+    await page.getByLabel(/Due date/).fill("2030-07-12T10:00");
+    await page.getByRole("button", { name: "Create task" }).click();
+    await page.getByRole("alert").waitFor();
+    assert.equal(await page.getByLabel(/Due date/).inputValue(), "2030-07-12T10:00");
+    assert.deepEqual(await calls(page), ["bind", "createReviewedConversationTask"]);
+    await page.reload();
+    await page.getByText("Task saved", { exact:true }).waitFor();
+    assert.equal(await page.getByRole("button", { name: "Review task" }).count(), 0);
+    assert.equal(await page.getByRole("link", { name: "Open task" }).getAttribute("href"),
+        "/admin/conversations?view=tasks&task=task&id=thread");
+    await page.getByText("Queued at creation · 0 reminder jobs · 1 sync job").waitFor();
+    assert.deepEqual(await calls(page), []);
+});
+
+test("a participant switch cancels a late approval before task creation", async t => {
+    const { page } = await open(t, "inbound&delayTask&quote&request=Quote%20for%2012%3F%0A%3E%20old%20thread");
+    await page.getByRole("button", { name: "Review task" }).click();
+    assert.equal(await page.getByLabel("Task title").inputValue(), "Check the scope and prepare a quote");
+    assert.equal(await page.getByLabel("Task description").inputValue(), "Quote for 12?");
+    await page.getByRole("button", { name: "Create task" }).click();
+    await page.waitForFunction(() => !!(window as any).finishTask);
+    await page.evaluate(() => (window as any).changeContact("other"));
+    await page.getByRole("dialog").waitFor({ state:"detached" });
+    await page.evaluate(() => (window as any).finishTask());
+    assert.deepEqual(await calls(page), ["bind"]);
 });
 
 test("inbound preview protects a previously typed reply", async t => {
