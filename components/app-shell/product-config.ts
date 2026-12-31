@@ -82,6 +82,8 @@ export function settingsNavGroup(product: ProductKey, sections: SettingsSection[
       href: `${href}?from=${product}`,
       label,
       icon: settingsIcons[href] ?? Settings,
+      // Keep unsaved reply setup in its original tab, just like the editor's AI settings link.
+      openInNewTabFrom: href === "/settings/ai" ? "/settings/conversations" : undefined,
       activePath: pathname => pathname === href || (href !== "/settings" && pathname.startsWith(`${href}/`))
         || (href === automationHref && (pathname === studioSchedulesHref || pathname.startsWith(`${studioSchedulesHref}/`))),
     })),

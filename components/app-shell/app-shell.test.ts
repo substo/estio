@@ -236,3 +236,32 @@ test("Mac control requires an authorized admin membership on the current edition
     assert.equal(calls.length, 1);
   }
 });
+
+test("AI settings keeps the Conversations editor open from both menus only on that page", () => {
+  let pathname = "/settings/conversations";
+  const { settingsNavGroup } = uiModule("components/app-shell/product-config.ts", {});
+  const { AdminNavigationGroups } = uiModule("app/(main)/admin/_components/admin-navigation.tsx", {
+    "./crm-realm": { useCrmRealm: () => "estio" },
+    "next/navigation": { usePathname: () => pathname }, "next/link": "a", clsx: () => "",
+  });
+  for (const product of ["crm", "studio"]) {
+    const group = settingsNavGroup(product, [{ href: "/settings/ai", label: "AI" }]);
+    for (const variant of ["desktop", "mobile"]) {
+      const tree = AdminNavigationGroups({ variant, groups: [{ items: group.items }] });
+      const links: any[] = [];
+      walk(tree, node => { if (node.type.name === "AdminNavLink") links.push(node); });
+      assert.equal(links.length, 2);
+      for (const link of links) {
+        for (pathname of ["/settings/conversations", "/settings/team"]) {
+          const href = link.props.item.href;
+          const keep = pathname === "/settings/conversations" && href === "/settings/ai?from=" + product;
+          const anchors: any[] = [];
+          walk(link.type(link.props), node => { if (node.type === "a") anchors.push(node.props); });
+          assert.equal(anchors.length, 1);
+          assert.equal(anchors[0].target, keep ? "_blank" : undefined);
+          assert.equal(anchors[0].rel, keep ? "noopener noreferrer" : undefined);
+        }
+      }
+    }
+  }
+});
