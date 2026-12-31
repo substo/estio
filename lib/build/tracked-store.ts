@@ -23,6 +23,12 @@ const historyConsent=Prisma.sql`EXISTS (SELECT FROM "BuildThreadSync" sync
   WHERE sync."projectId"="BuildTrackedThread"."projectId" AND sync."userId"="BuildTrackedThread"."userId"
   AND sync."ownerVersion"="BuildTrackedThread"."ownerVersion"
   AND sync."accountVersion"="BuildTrackedThread"."accountVersion" AND sync."historyEnabled")`;
+// A project choice applies only to this owner generation. Before a choice,
+// keep following individual threads whose owners already requested analysis.
+const launchConsent=Prisma.sql`coalesce((SELECT sync."launchAnalysis" FROM "BuildThreadSync" sync
+  WHERE sync."projectId"="BuildTrackedThread"."projectId" AND sync."userId"="BuildTrackedThread"."userId"
+  AND sync."ownerVersion"="BuildTrackedThread"."ownerVersion"
+  AND sync."accountVersion"="BuildTrackedThread"."accountVersion"),knowledge IS NOT NULL)`;
 const eligible=Prisma.sql`snapshot->>'status'='completed' AND snapshot->>'runs'<>'0'
   AND snapshot->>'pending'='0' AND coalesce(snapshot->>'waiting','false')='false'
   AND coalesce(snapshot->>'background','0')='0'
@@ -194,7 +200,7 @@ export async function trackedPoll(tx:Tx,project:string,owner:(tx:Tx,p:string,u:s
       AND "claimAt">clock_timestamp()-CASE WHEN analysis='queued' THEN interval '150 seconds' ELSE interval '60 seconds' END`
     : Prisma.sql`(${roots} OR "launchId" IS NULL) AND (NOT historical OR (${canBackfill} AND ${historyConsent})) AND
       ((requested IS NULL AND ${canAnalyze} AND analysis IS NULL AND
-       ("launchId" IS NULL OR knowledge IS NOT NULL) AND
+       ("launchId" IS NULL OR ${launchConsent}) AND
        ((${ready}) OR (${canBackfill} AND ${historyConsent} AND ${legacy}))) OR (requested IS NOT NULL
       AND CASE WHEN analysis='queued' THEN ${canAnalyze} AND claim IS NULL AND requested>clock_timestamp()-interval '3 minutes'
         ELSE claim IS NULL OR "claimAt"<clock_timestamp()-interval '60 seconds' END))`;

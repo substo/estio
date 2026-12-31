@@ -24,7 +24,17 @@ export async function POST(request: Request) {
       const input = await readOwnerRequest(request, z.union([chatRequest,trackingRequest,syncRequest,contextAction])).catch(() => null);
       if (!input) return fail(400);
       if (input.action==="project-context") return Response.json(await manageContext(input.command,actor,check),{headers});
-      if (input.action==="threads") return Response.json(await ownerTracking({sync:input.command},actor,check,config,false,false,false,request.headers.get(rootHeader)==="v1"),{headers});
+      if (input.action==="threads") {
+        const version=request.headers.get(rootHeader);
+        if(input.command.kind==="launch-analysis" && version!=="v2") return fail(400);
+        const result=await ownerTracking({sync:input.command},actor,check,config,false,false,false,version==="v1"||version==="v2");
+        // Older Work clients validate strict sync responses.
+        if(version!=="v2" && result && typeof result==="object" && "launchAnalysis" in result) {
+          const {launchAnalysis,...legacy}=result;
+          return Response.json(legacy,{headers});
+        }
+        return Response.json(result,{headers});
+      }
       if (input.action==="tracked") {
         const recall=request.headers.get(taskRecallHeader);
         const current=recall==="v2" || recall==="v3";

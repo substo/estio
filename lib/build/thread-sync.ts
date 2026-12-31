@@ -34,11 +34,12 @@ export const syncCheck=z.object({action:z.literal("sync-check"),sync:uuid}).stri
 export const syncResult=z.object({action:z.literal("sync-result"),sync:uuid,items:inventory.nullable(),verified:z.boolean(),backfill:historyPage.optional()}).strict();
 export const syncRequest=z.object({action:z.literal("threads"),command:z.discriminatedUnion("kind",[
   z.object({kind:z.enum(["read","scan"])}).strict(),
-  z.object({kind:z.literal("backfill"),enabled:z.boolean(),revision:uuid}).strict(),
+  z.object({kind:z.enum(["backfill","launch-analysis"]),enabled:z.boolean(),revision:uuid}).strict(),
   z.object({kind:z.enum(["settle","reopen"]),id:uuid,version,revision:uuid,replacement:head.optional()}).strict()
 ])}).strict();
 export type SyncCommand=z.infer<typeof syncRequest>["command"];
 export const syncView=z.object({
+  launchAnalysis:z.boolean().nullable().optional(),
   backfill:z.object({enabled:z.boolean(),complete:z.boolean(),scanned:z.number().int().nonnegative(),
     imported:z.number().int().nonnegative(),pending:z.number().int().nonnegative(),failed:z.number().int().nonnegative()}).strict().optional(),
   revision:uuid, pending:z.boolean(), checked:stamp.nullable(),result:z.enum(["verified","review","unavailable"]).nullable(),

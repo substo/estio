@@ -10,7 +10,7 @@ test("independent roots survive a full legacy queue, replay, refresh, private hi
   const {post,relay,session,poll,sql,secret,web,db}=await taskWorkspace(t,bin!);
   for(const name of ["20261224090000_dearbuild_tracked_threads","20261224150000_dearbuild_thread_sync",
     "20261224170000_dearbuild_project_threads","20261224180000_dearbuild_thread_knowledge","20261226090000_dearbuild_history",
-    "20261231160000_dearbuild_launch_import"]) sql("-f","prisma/migrations/"+name+"/migration.sql");
+    "20261231160000_dearbuild_launch_import","20261231170000_dearbuild_launch_outcomes"]) sql("-f","prisma/migrations/"+name+"/migration.sql");
   const {POST}=await import("../../api/build/chat-relay/route");
   const worker=async(sync=false,legacy=false,analysis=false)=>{
     const response=await POST(new Request("https://estio.co/api/build/chat-relay",{method:"POST",
@@ -85,13 +85,39 @@ test("independent roots survive a full legacy queue, replay, refresh, private hi
   await page.getByRole("button",{name:/Back to Work/}).click();
   await page.getByLabel("Find a thread").fill(title);
   assert.equal(await page.getByRole("button",{name:new RegExp(title)}).count(),1);
+  const search=page.getByLabel("Find a thread");
+  const encoded="https://app.t3.codes/threads/"+environment+"/"+encodeURIComponent(id);
+  await search.fill(encoded);
+  assert.equal(await page.getByRole("button",{name:new RegExp(title)}).count(),1);
+  await search.fill("Missing conversation");
+  await page.getByText("No matching work.").waitFor();
+  await page.getByRole("button",{name:"Import T3 thread"}).press("Enter");
+  await page.getByLabel("T3 thread ID or link").press("Escape");
+  assert.ok(await page.getByRole("button",{name:"Import T3 thread"}).evaluate(e=>e===document.activeElement));
+  await search.fill(encoded);
+  await page.getByRole("button",{name:"Import T3 thread"}).click();
+  assert.equal(await page.getByLabel("T3 thread ID or link").inputValue(),encoded);
+  await page.getByRole("button",{name:"Import and open"}).click();
+  await page.getByRole("heading",{name:title}).waitFor();
+  await page.getByRole("button",{name:/Back to Work/}).click();
+  await page.getByText("Agent thread outcomes · Per thread").click();
+  await page.getByRole("button",{name:"Enable automatic outcomes"}).click();
+  await page.getByText("Agent thread outcomes · Automatic").waitFor();
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+  await page.getByRole("button",{name:"Pause automatic outcomes"}).click();
+  await page.getByText("Agent thread outcomes · Paused").waitFor();
+  assert.equal(await worker(false,false,true),null,"Paused analysis cannot claim a new launch");
+  await page.getByRole("button",{name:"Enable automatic outcomes"}).click();
+  await page.getByText("Agent thread outcomes · Automatic").waitFor();
+  assert.equal(await worker(false,true,true),null,"Legacy relays cannot claim a launch");
   const filed=(await command({kind:"list"})).data.find((r:{threadId:string})=>r.threadId===id);
-  assert.equal((await command({kind:"analyze",threadId:id,revision:filed.revision})).status,200);
+  assert.equal(filed.app,"estio");
   const analysis=await worker(false,false,true);
   assert.equal(analysis.inspect,id);
   const knowledge={updated,analyzed:updated,runs:3,messages:2,agentBrief:true,ownerMessages:0,partial:false,
     model:"gpt-6.2-sol",intent:{position:0,text:"Project navigation"},decisions:[],stages:[],open:[],outcomes:[]};
   assert.deepEqual(await relay({action:"tracked-result",...analysis,snapshot,knowledge}),{ok:true});
+  assert.equal(await worker(false,false,true),null,"No repeat analysis for the same run");
   const recall=await command({kind:"recall",app:"estio"});
   assert.equal(recall.data[0].threadId,id);
   assert.doesNotMatch(JSON.stringify(recall.data),/Private report/);

@@ -10,7 +10,7 @@ import {inventory,syncJob,syncView,type SyncView,type SyncCommand,type SyncJob,t
 
 type Tx=Prisma.TransactionClient;
 type Owner={projectId:string;userId:string;ownerVersion:string;accountVersion:string};
-type Row=Owner & {historyEnabled:boolean;historyClaim:string|null;historyCursor:number;historySeen:bigint;historyComplete:boolean;
+type Row=Owner & {launchAnalysis:boolean|null;historyEnabled:boolean;historyClaim:string|null;historyCursor:number;historySeen:bigint;historyComplete:boolean;
   revision:string;inventory:unknown;requested:Date|null;checked:Date|null;result:string|null;
   claim:string|null;released:boolean;instruction:SyncJob["instruction"];replacements:Record<string,string>};
 const scope=(o:Owner)=>Prisma.sql`"projectId"=${o.projectId} AND "userId"=${o.userId} AND "ownerVersion"=${o.ownerVersion}::uuid AND "accountVersion"=${o.accountVersion}`;
@@ -75,7 +75,7 @@ async function progress(tx:Tx,r:Row) {
   const [counts]=await tx.$queryRaw<{imported:number;pending:number;failed:number}[]>`
     SELECT count(*) FILTER(WHERE historical)::int AS imported,
       count(*) FILTER(WHERE analysis IS DISTINCT FROM 'failed' AND
-        (requested IS NOT NULL OR (snapshot->>'status'='completed' AND ("launchId" IS NULL OR knowledge IS NOT NULL) AND
+        (requested IS NOT NULL OR (snapshot->>'status'='completed' AND ("launchId" IS NULL OR coalesce(${r.launchAnalysis}::boolean,knowledge IS NOT NULL)) AND
           (knowledge IS NULL OR NOT knowledge ? 'outcomes' OR (knowledge->>'runs')::bigint < (snapshot->>'runs')::bigint))))::int AS pending,
       count(*) FILTER(WHERE analysis='failed' OR (snapshot IS NULL AND requested IS NULL))::int AS failed
     FROM "BuildTrackedThread" WHERE ${scope(r)} AND (historical OR (knowledge IS NOT NULL AND NOT knowledge ? 'outcomes'))`;
@@ -88,13 +88,19 @@ export async function syncOwner(tx:Tx,o:Owner,policy:string,c:SyncCommand,roots=
       (${o.projectId},${o.userId},${o.ownerVersion}::uuid,${o.accountVersion})
       ON CONFLICT ("projectId","userId","ownerVersion") DO UPDATE SET "accountVersion"=EXCLUDED."accountVersion",
         revision=gen_random_uuid(),inventory='[]',requested=NULL,claim=NULL,instruction=NULL,released=false,checked=NULL,result=NULL,
-        "historyEnabled"=false,"historyClaim"=NULL,"historyCursor"=0,"historySeen"=0,"historyComplete"=false
+        "launchAnalysis"=NULL,"historyEnabled"=false,"historyClaim"=NULL,"historyCursor"=0,"historySeen"=0,"historyComplete"=false
       WHERE "BuildThreadSync"."accountVersion"<>EXCLUDED."accountVersion"`;
   const [r]=await tx.$queryRaw<Row[]>`SELECT * FROM "BuildThreadSync" WHERE ${scope(o)} FOR UPDATE`;
   if(!r) return null;
   const ctx=await context(tx,r,policy);
   let pending=!!fresh(r.requested,90000);
   const expired=!!r.requested&&!pending;
+  if(c.kind==="launch-analysis") {
+    if(!roots || r.revision!==c.revision || r.instruction || r.launchAnalysis===c.enabled) return null;
+    r.launchAnalysis=c.enabled;
+    r.revision=randomUUID();
+    await tx.$executeRaw`UPDATE "BuildThreadSync" SET "launchAnalysis"=${c.enabled},revision=${r.revision}::uuid WHERE ${scope(r)}`;
+  }
   if(c.kind==="backfill") {
     // Pausing invalidates discovery in flight. Never cancel or retry an organization action.
     if(r.revision!==c.revision || r.instruction || c.enabled===r.historyEnabled) return null;
@@ -118,7 +124,7 @@ export async function syncOwner(tx:Tx,o:Owner,policy:string,c:SyncCommand,roots=
   const external=visible.filter(i=>i.source==="external" && launchId.safeParse(i.id).success);
   const bound=external.length ? await tx.$queryRaw<{id:string}[]>`SELECT DISTINCT "t3Thread" AS id FROM "BuildChatTurn"
     WHERE "projectId"=${r.projectId} AND "t3Thread"=ANY(${external.map(i=>i.id)}::text[])` : [];
-  return syncView.parse({revision:r.revision,backfill:await progress(tx,r),pending,checked:r.checked?.toISOString()??null,
+  return syncView.parse({launchAnalysis:r.launchAnalysis,revision:r.revision,backfill:await progress(tx,r),pending,checked:r.checked?.toISOString()??null,
     result:expired?"unavailable":r.result,items:visible.filter(i=>!bound.some(row=>row.id===i.id)),apps:ctx.apps});
 }
 

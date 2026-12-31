@@ -9,7 +9,10 @@ export function workTarget(hash:string){
 }
 export function parseThreadLink(input:string) {
   const raw=/^\[.*\]\(((?:t3-thread|https):\/\/[^()]+)\)$/.exec(input)?.[1] ?? input;
-  const canonical=raw.replace(/^https:\/\/app\.t3\.codes\/threads\//, "t3-thread://v2/");
+  const canonical=raw.replace(/^https:\/\/app\.t3\.codes\/threads\//, "t3-thread://v2/")
+    // T3 desktop and MCP web links encode both launch separators. Only
+    // normalize that exact segment. Never decode paths, queries or fragments.
+    .replace(/\/mcp%3[aA]launch%3[aA]([a-f0-9]{64})$/, "/mcp:launch:$1");
   const match=/^t3-thread:\/\/v2\/([a-f0-9-]+)\/([a-z0-9:-]+)$/.exec(canonical);
   if (!match || !z.string().uuid().safeParse(match[1]).success || !externalId.safeParse(match[2]).success) return;
   return {environment:match[1],threadId:match[2]};

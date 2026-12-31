@@ -12,7 +12,7 @@ import {useBuildRequests} from "./access-boundary";
 
 type Props={
   savedOnly:boolean; edition?:"estio"|"substo"; tracked:TrackedThread[]; busy:boolean;
-  tasks:WorkRow[]; toolbar:ReactNode; details:(t:TrackedThread,newer:boolean,settled:boolean)=>ReactNode;
+  tasks:WorkRow[]; toolbar:ReactNode; importThread:(value:string)=>Promise<boolean|undefined>; details:(t:TrackedThread,newer:boolean,settled:boolean,auto?:boolean|null)=>ReactNode;
   refresh:()=>void; resume:(id:string,summary:{title:string;app:"estio"|"substo";updated:string})=>void;
 };
 const button="rounded-full bg-form-soft px-3 py-2 text-sm font-medium disabled:opacity-50";
@@ -26,7 +26,7 @@ function historyStatus(history:NonNullable<SyncView["backfill"]>) {
   ].filter(Boolean);
   return " · " + (states.length ? states.join(" · ") : history.complete ? "First scan complete" : "Scanning");
 }
-export function ThreadCenter({savedOnly,edition,tracked,busy,tasks,toolbar,details,refresh,resume}:Props){
+export function ThreadCenter({savedOnly,edition,tracked,busy,tasks,toolbar,details,importThread,refresh,resume}:Props){
   const {denyAccess,isDenied}=useBuildRequests();
   const [data,setData]=useState<SyncView>();
   const [confirmation,setConfirmation]=useState<Confirm>();
@@ -43,7 +43,7 @@ export function ThreadCenter({savedOnly,edition,tracked,busy,tasks,toolbar,detai
     setError("");
     try{
       const response=await fetch("/api/build/owner-chat",{method:"POST",mode:"same-origin",cache:"no-store",
-        redirect:"error",headers:{[rootHeader]:"v1","Content-Type":"application/json"},
+        redirect:"error",headers:{[rootHeader]:"v2","Content-Type":"application/json"},
         signal:AbortSignal.any([c.signal,AbortSignal.timeout(12000)]),
         body:JSON.stringify(syncRequest.parse({action:"threads",command}))});
       if(response.status===401 || response.status===403) {denyAccess();return;}
@@ -51,7 +51,7 @@ export function ThreadCenter({savedOnly,edition,tracked,busy,tasks,toolbar,detai
       const result=syncView.parse(await response.json());
       if(c.signal.aborted || isDenied()) return;
       setData(result);
-      if(!savedOnly && !result.pending && command.kind==="read") onFresh.current();
+      if(!savedOnly && !result.pending && (command.kind==="read" || command.kind==="scan")) onFresh.current();
     }catch{
       if(!c.signal.aborted && !isDenied()) {
         setError("Could not verify the latest status. Refresh T3 before taking action.");
@@ -183,16 +183,18 @@ export function ThreadCenter({savedOnly,edition,tracked,busy,tasks,toolbar,detai
     const findings=available ? available+(available===1?" outcome":" outcomes") : k?.outcomes?.length?"Outside edition":
       k?.decisions.length ? k.decisions.length+(k.decisions.length===1?" decision":" decisions") : "Summary only";
     const summary=row.analysis==="queued"?"Analyzing":row.analysis==="failed"?"Check analysis":
-      ready?findings+(k?.partial?" · Partial evidence":""):finished?(!k && launchId.safeParse(row.threadId).success?"Analysis available":"Analysis pending"):undefined;
+      ready?findings+(k?.partial?" · Partial evidence":""):finished?(launchId.safeParse(row.threadId).success && !(data?.launchAnalysis??!!k)?"Analyze outcomes":"Outcomes pending"):undefined;
     rows.set(row.threadId,{id:row.threadId,source:"T3 Code",title:newer?item!.title:s?.title??item?.title??row.threadId,
       at:item?.updated??s?.updated??row.requested??row.checked??new Date(0).toISOString(),
       lane:waiting?"attention":done?"results":failed?"blockers":review?"attention":"progress",
       status:waiting?"Input needed":settled?"Settled":done?"Done":failed?"Blocked":review?"Review result":
         item?.state==="protected"?"Protected":s?"In progress":"Checking T3",
-      detail:true,summary,settledKnowledge,search:[row.note,k?.intent.text,...(k?.decisions.flatMap(d=>[d.text,d.reason])??[]),
+      detail:true,summary,settledKnowledge,
+      report:ready ? k?.outcomes?.find(o=>outcomeView(row,o,edition)==="here")?.summary : undefined,
+      search:[row.note,k?.intent.text,...(k?.decisions.flatMap(d=>[d.text,d.reason])??[]),
         ...(k?.outcomes?.flatMap(o=>[o.area,o.feature,o.topic,o.summary,...o.pages])??[])].join(" "),
       content:<>
-        {details(row,newer,!!settled)}
+        {details(row,newer,!!settled,data?.launchAnalysis)}
         {savedOnly ? savedNotice : <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-form-line pt-3">
           {item&&s&&controls(item,"external",row.app)}
           {error&&<span role="alert">{error}</span>}
@@ -202,14 +204,30 @@ export function ThreadCenter({savedOnly,edition,tracked,busy,tasks,toolbar,detai
         </div>}
       </>});
   }
-  return <OwnerPanels view="work" app={edition} pipeline={{rows:[...rows.values()],leave:()=>setConfirmation(undefined),toolbar:<>
+  return <OwnerPanels view="work" app={edition} pipeline={{rows:[...rows.values()],t3:savedOnly?undefined:{
+    importThread,busy,refresh:()=>{
+      // Reload saved outcomes even if the Mac is already scanning.
+      refresh();
+      void request({kind:data?.pending?"read":"scan"});
+    },locked:busy||loading||!!confirmation
+  },leave:()=>setConfirmation(undefined),toolbar:<>
     {toolbar}
     {savedOnly ? <>{savedNotice}<ProjectContext savedOnly/></> : <>
-    <button className="underline" disabled={locked||!!confirmation} onClick={()=>void request({kind:"scan"})}>Refresh T3</button>
     {error && <span role="alert">{error}</span>}
     <span role="status">{data?.pending?"Checking T3…":data?.result==="verified"?"T3 confirmed the change.":
       data?.result==="review"?"Change unconfirmed. Check T3 before trying again.":
       data?.result==="unavailable"?"The Mac did not confirm the status. Refresh T3.":data?.checked?"Synced "+new Date(data.checked).toLocaleTimeString():""}</span>
+    {data && data.launchAnalysis!==undefined && <details className="min-w-0 text-sm">
+      <summary className="cursor-pointer underline">Agent thread outcomes · {data.launchAnalysis?"Automatic":data.launchAnalysis===false?"Paused":"Per thread"}</summary>
+      <div className="my-2 max-w-lg space-y-2 rounded-xl border border-form-line p-3">
+        <p>Include all independent agent threads in this project. The Mac sends selected messages from completed runs to Sol using your subscription. Redaction is partial.</p>
+        <p>Settled history has a separate control. Pausing stops new automatic analyses after current work finishes. Private message imports stay separate.</p>
+        <button type="button" className={button} disabled={loading||!!confirmation}
+          onClick={()=>void request({kind:"launch-analysis",enabled:!data.launchAnalysis,revision:data.revision})}>
+          {data.launchAnalysis?"Pause automatic outcomes":"Enable automatic outcomes"}
+        </button>
+      </div>
+    </details>}
     <ProjectContext/>
     {data?.backfill && <details className="min-w-0 text-sm">
       <summary className="cursor-pointer underline">Settled thread history{historyStatus(data.backfill)}</summary>
@@ -225,7 +243,7 @@ export function ThreadCenter({savedOnly,edition,tracked,busy,tasks,toolbar,detai
         </div>}
         <p>DearBuild links eligible settled project conversations started by you or an agent. It skips pinned threads, subagents and tasks already in DearBuild.</p>
         {data.backfill.complete && data.backfill.enabled && <p>The Mac keeps checking for changes. The first scan count stays fixed.</p>}
-        <p>For agent-created threads, choose Analyze outcomes in the thread first. The Mac sends selected messages to Sol through your ChatGPT subscription. Redaction is partial. This uses model allowance.</p>
+        <p>Agent thread outcomes follow your project setting. The Mac sends selected messages to Sol through your ChatGPT subscription. Redaction is partial. This uses model allowance.</p>
         <p>Threads stay settled. Pausing stops new historical jobs after current work finishes.</p>
         <button type="button" className={button} disabled={loading||!!confirmation||(!data.backfill.enabled&&locked)}
           onClick={()=>void request({kind:"backfill",enabled:!data.backfill!.enabled,revision:data.revision})}>

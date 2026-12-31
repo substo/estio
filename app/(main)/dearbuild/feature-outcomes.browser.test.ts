@@ -91,6 +91,8 @@ for(const width of [390,1440]) test("Product links Work to the latest cross-thre
         return route.fulfill({json:{revision,pending:false,checked:update,result:"verified",items:inventory,apps:[],backfill}});
       }
       case "tracked":
+        if(input.command.kind==="recent") return route.fulfill({json:[]});
+        if(input.command.kind==="detail") return route.fulfill({json:{state:"none",updated:null,page:null,count:0,omitted:0,links:null}});
         if(input.command.kind==="list") return route.fulfill({json:[...coverage,project]});
         assert.equal(input.command.kind,"recall");
         if(input.command.app===projectEdition) return route.fulfill({json:[
@@ -255,6 +257,7 @@ test("A confirmed feature keeps its permanent ID across a rename and isolates ea
       json:{mode:"lookup-only",app:null,view:"home",attention:group,blockers:group}});
     assert.equal(url.pathname,"/api/build/owner-chat");
     if(input.action==="list") return route.fulfill({json:{online:true,models:["gpt-6.2-sol"],routes:["sol-medium"],threads:[],thread:null}});
+    if(input.command.kind==="recent") return route.fulfill({json:[]});
     assert.equal(input.command.kind,"recall");
     return route.fulfill({json:[source]});
   }});
@@ -298,6 +301,7 @@ for(const width of [390,1440]) test("Product separates current behavior from pla
     if(url.pathname==="/api/build") return route.fulfill({json:{mode:"lookup-only",products:[]}});
     if(url.pathname==="/api/build/owner-panels") return route.fulfill({json:{mode:"lookup-only",app:null,view:"home",attention:group,blockers:group}});
     if(input.action==="list") return route.fulfill({json:{online:true,models:["gpt-6.2-sol"],routes:["sol-medium"],threads:[],thread:null}});
+    if(input.command.kind==="recent") return route.fulfill({json:[]});
     assert.equal(input.command.kind,"recall");
     return route.fulfill({json:rows});
   }});
@@ -327,6 +331,7 @@ test("an unsent question shows a published task without unrelated release mentio
     if(url.pathname==="/api/build/owner-panels") return route.fulfill({
       json:{mode:"lookup-only",app:null,view:"home",attention:group,blockers:group}});
     if(input.action==="list") return route.fulfill({json:{online:true,models:["gpt-6.2-sol"],routes:["sol-medium"],threads:[],thread:null}});
+    if(input.command.kind==="recent") return route.fulfill({json:[]});
     assert.equal(input.command.kind,"recall");
     return route.fulfill({json:{sources:[source],tasks:[task]}});
   }});
@@ -354,6 +359,7 @@ test("an unsent question shows why an old provider matched even without its orig
     if(url.pathname==="/api/build/owner-panels") return route.fulfill({
       json:{mode:"lookup-only",app:null,view:"home",attention:group,blockers:group}});
     if(input.action==="list") return route.fulfill({json:{online:true,models:["gpt-6.2-sol"],routes:["sol-medium"],threads:[],thread:null}});
+    if(input.command.kind==="recent") return route.fulfill({json:[]});
     assert.equal(input.command.kind,"recall");
     return route.fulfill({json:[{...base,outcomes:[unrelated,routing]}]});
   }});

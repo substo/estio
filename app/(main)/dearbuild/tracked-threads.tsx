@@ -1,6 +1,6 @@
 "use client";
 import {ThreadEvidence} from "./thread-evidence";
-import {rootHeader,launchId} from "@/lib/build/thread-identity";
+import {rootHeader,launchId,workLink} from "@/lib/build/thread-identity";
 import type {ReactNode} from "react";
 import type {WorkRow} from "./work-pipeline";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -21,7 +21,6 @@ const waiting=(row:TrackedThread)=>row.requested && Date.now()-Date.parse(row.re
 export function TrackedThreads({savedOnly,findKnowledge,app,prepare,draftBusy,resume,onSync,rows:tasks,toolbar}:Props) {
   const {denyAccess,isDenied}=useBuildRequests();
   const [rows,setRows]=useState<TrackedThread[]>([]);
-  const [value,setValue]=useState("");
 
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
@@ -45,18 +44,25 @@ export function TrackedThreads({savedOnly,findKnowledge,app,prepare,draftBusy,re
       }
       if(response.status===401 || response.status===403) { denyAccess();return; }
       if(response.status===409) {
-        if(!controller.signal.aborted) setError("Check the edition and existing tasks. Reload the list before trying again.");
+        if(!controller.signal.aborted) setError("Check the edition, existing tasks and T3 link. Refresh T3 before trying again.");
         return;
       }
       if(!response.ok) throw Error();
       const list=trackingList.parse(await response.json());
       if(!controller.signal.aborted && !isDenied()) {
         setRows(list);
-        if(command.kind==="add") setValue("");
+        if(command.kind==="add"){
+          const row=list.find(r=>r.threadId===command.threadId);
+          if(!row || (app && row.app!=="project" && app!==row.app)){
+            setError("This thread is outside the selected edition. Choose All editions.");
+            return false;
+          }
+          window.location.hash=workLink(row.threadId);
+        }
         return true;
       }
     } catch {
-      if(!controller.signal.aborted && !isDenied()) setError("Could not confirm the result. Reload the list before trying again.");
+      if(!controller.signal.aborted && !isDenied()) setError("Could not confirm the result. Refresh T3 before trying again.");
     } finally {
       if(active.current===controller) {active.current=null;setBusy(false);}
     }
@@ -70,33 +76,24 @@ export function TrackedThreads({savedOnly,findKnowledge,app,prepare,draftBusy,re
     const timer=setTimeout(()=>void read({kind:"list"}),4500);
     return ()=>clearTimeout(timer);
   },[rows,busy,error,read,savedOnly]);
-  const manual=<details>
-    <summary className="cursor-pointer underline">Find older T3 thread</summary>
-    <form className="mt-2 flex flex-wrap gap-2" onSubmit={event=>{
-      event.preventDefault();
-      const link=parseThreadLink(value.trim());
-      const threadId=link?.threadId ?? value.trim();
-      const command={kind:"add",threadId,app:"project",...(link?{environment:link.environment}:{})} as const;
-      if(!trackingRequest.safeParse({action:"tracked",command}).success) {setError("Paste a T3 thread ID or link.");return;}
-      void read(command);
-    }}>
-      <input className={field+" flex-auto"} aria-label="T3 thread ID or link" placeholder="Paste T3 thread ID or link" maxLength={1024}
-        disabled={busy} value={value} onChange={event=>setValue(event.target.value)}/>
-      <button className={button} disabled={!value.trim() || busy}>Track task</button>
-      <button type="button" className={button} disabled={busy} onClick={()=>void read({kind:"list"})}>Reload list</button>
-    </form>
-  </details>;
+  const importThread=async(value:string)=>{
+    const link=parseThreadLink(value.trim());
+    const threadId=link?.threadId ?? value.trim();
+    const command={kind:"add",threadId,app:"project",...(link?{environment:link.environment}:{})} as const;
+    if(!trackingRequest.safeParse({action:"tracked",command}).success) {setError("Paste a T3 thread ID or link.");return;}
+    return read(command);
+  };
   return <ThreadCenter savedOnly={savedOnly} edition={app} tracked={rows} busy={busy} resume={resume} tasks={tasks}
-    details={(item,newer,settled)=><>
+    importThread={importThread} details={(item,newer,settled,auto)=><>
       {error && <span role="alert">{error}</span>}
-      <ExternalTask findKnowledge={findKnowledge} key={item.threadId} {...{item,read,busy:busy||savedOnly,draftBusy,prepare,app,newer,settled}}/>
+      <ExternalTask findKnowledge={findKnowledge} key={item.threadId} {...{item,auto,read,busy:busy||savedOnly,draftBusy,prepare,app,newer,settled}}/>
     </>}
-    toolbar={<>{toolbar}{!savedOnly && manual}{error && <span role="alert">{error}</span>}</>}
+    toolbar={<>{toolbar}{error && <span role="alert">{error}</span>}</>}
     refresh={()=>{void read({kind:"list"});onSync();}}/>;
 }
 
-function ExternalTask({findKnowledge,item,read,busy,draftBusy,prepare,app,newer,settled}:Pick<Props,"findKnowledge"|"prepare"|"draftBusy"|"app"> & {
-  newer:boolean;settled:boolean;item:TrackedThread;read:(command:TrackCommand)=>Promise<boolean|undefined>;busy:boolean
+function ExternalTask({findKnowledge,auto,item,read,busy,draftBusy,prepare,app,newer,settled}:Pick<Props,"findKnowledge"|"prepare"|"draftBusy"|"app"> & {
+  auto?:boolean|null;newer:boolean;settled:boolean;item:TrackedThread;read:(command:TrackCommand)=>Promise<boolean|undefined>;busy:boolean
 }) {
   const {threadId,revision,snapshot:s}=item;
   const [editing,setEditing]=useState<Pick<TrackedThread,"note"|"outcome"|"revision">>();
@@ -121,10 +118,10 @@ function ExternalTask({findKnowledge,item,read,busy,draftBusy,prepare,app,newer,
   // Until the first automatic result arrives, follow the server queue without
   // creating any additional analysis request or changing the task revision.
   useEffect(()=>{
-    if(!s || busy || checking || item.analysis || usable || s.status!=="completed" || (!k && launchId.safeParse(threadId).success)) return;
+    if(!s || busy || checking || item.analysis || usable || s.status!=="completed" || (launchId.safeParse(threadId).success && !(auto??!!k))) return;
     const timer=setTimeout(()=>{if(document.visibilityState==="visible") void read({kind:"list"});},10000);
     return ()=>clearTimeout(timer);
-  },[s,busy,checking,item.analysis,usable,read]);
+  },[s,busy,checking,item.analysis,usable,read,auto,k,threadId]);
   function followUp(){
     if(!target) return;
     prepare(target,current.note.trim()+"\n\nRelated T3 thread ID for reference only: "+threadId+
@@ -172,7 +169,7 @@ function ExternalTask({findKnowledge,item,read,busy,draftBusy,prepare,app,newer,
         onClick={()=>filing && void read({kind:"file",threadId,revision,app:filing})}>Save edition</button>
     </details>}
     {s && <ThreadEvidence key={threadId} item={item} disabled={busy||!!checking}/>}
-    <ThreadKnowledge edition={app} findKnowledge={findKnowledge} item={item} newer={newer} settled={settled} busy={busy||!!checking||!!editing}
+    <ThreadKnowledge auto={auto} edition={app} findKnowledge={findKnowledge} item={item} newer={newer} settled={settled} busy={busy||!!checking||!!editing}
       recheck={()=>void read({kind:"refresh",threadId,revision})}
       retry={()=>void read({kind:"analyze",threadId,revision})}/>
     {s && <>
