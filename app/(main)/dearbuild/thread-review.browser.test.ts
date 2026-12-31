@@ -34,13 +34,19 @@ test("owner upgrades a capped analysis, resumes one section, verifies Product an
   page.setDefaultTimeout(10500);
   const cmd=async(command:object)=>page.evaluate(async command=>{
     const response=await fetch("/api/build/owner-chat",{method:"POST",headers:{"Content-Type":"application/json",
-      "x-dearbuild-roots":"v2","x-dearbuild-coverage":"v1"},body:JSON.stringify({action:"tracked",command})});
+      "x-dearbuild-roots":"v2","x-dearbuild-coverage":"v1","x-dearbuild-background":"v1"},body:JSON.stringify({action:"tracked",command})});
     return {status:response.status,data:await response.json()};
   },command);
   const row=async()=>(await cmd({kind:"list"})).data[0];
   const recall=async()=>(await cmd({kind:"recall",app:"estio"})).data;
   await page.getByRole("link",{name:new RegExp(title)}).click();
   const button=(name:string)=>page.getByRole("button",{name,exact:true});
+  await button("Process next").press("Enter");
+  await page.getByRole("dialog").getByText(/up to 8 analyses/).waitFor();
+  await page.keyboard.press("Escape");
+  assert.ok(await button("Process next").evaluate(e=>e===document.activeElement));
+  assert.equal((await row()).requested,null);
+  await button("Analyze one section").click();
   await button("Check full conversation").click();
   await page.getByText("Waiting for your Mac…").waitFor();
   assert.equal((await cmd({kind:"coverage",mode:"restart",threadId:id,revision})).status,409);
@@ -58,6 +64,17 @@ test("owner upgrades a capped analysis, resumes one section, verifies Product an
   assert.equal((await row()).knowledge.coverage,undefined);
   await page.reload();
   await page.getByText(/40 of 74 eligible/).waitFor();
+  await button("Process next").click();
+  const confirm=page.getByRole("dialog");
+  await confirm.getByText(/up to 1 analysis/).waitFor();
+  await confirm.getByRole("button",{name:"Process next"}).click();
+  await button("Pause analysis").waitFor();
+  assert.equal((await row()).background,1);
+  await page.reload();
+  await button("Pause analysis").click();
+  await page.getByText("Paused",{exact:true}).first().waitFor();
+  assert.equal((await row()).background,-1);
+  await button("Analyze one section").click();
   await button("Analyze next section").click();
   await page.getByText("Waiting for your Mac…").waitFor();
   const interrupted=await worker();
@@ -67,6 +84,7 @@ test("owner upgrades a capped analysis, resumes one section, verifies Product an
   assert.equal((await row()).progress.coverage.included,40);
   assert.equal(await worker(),null);
   await page.reload();
+  await button("Analyze one section").click();
   await button("Retry missing section").click();
   await page.getByText("Waiting for your Mac…").waitFor();
   const next=await worker();
@@ -79,7 +97,7 @@ test("owner upgrades a capped analysis, resumes one section, verifies Product an
   assert.equal((await recall())[0].outcomes.length,80);
   await page.reload();
   await page.getByText(/80 of 80 accounted for/).waitFor();
-  await page.locator("summary").filter({hasText:"1 chat · 83 messages"}).press("Enter");
+  await page.getByText(/1 chat · 83 messages/).waitFor();
   await page.getByText(/65 assistant replies/).waitFor();
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   const before=await row();
@@ -87,7 +105,7 @@ test("owner upgrades a capped analysis, resumes one section, verifies Product an
   await page.getByText("Next steps · 0 to review").waitFor();
   assert.equal((await cmd({kind:"review",threadId:id,revision:before.revision,index:0,state:"dismissed"})).status,409);
   await page.reload();
-  await page.getByText("Next steps · 0 to review").click();
+  await page.getByText("Next steps · 0 to review").waitFor();
   await button("Restore").click();
   await button("Dismiss").click();
   await page.getByText("Next steps · 0 to review").waitFor();
@@ -106,7 +124,8 @@ test("owner upgrades a capped analysis, resumes one section, verifies Product an
     await page.reload();
     await page.getByRole("heading",{name:headline,exact:true}).waitFor();
     assert.equal(await page.getByText("Answer the pending request in T3 Code.").count(),pending);
-    assert.equal(await button("Settle in T3").count(),0);
+    assert.ok(await button("Finish & settle").isDisabled());
+    assert.equal(await page.locator("[data-thread-detail] summary:visible").count(),0);
     assert.equal(await button("Check full conversation").count(),0);
   }
 });

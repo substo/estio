@@ -49,13 +49,14 @@ export function WorkPipeline({rows,toolbar,leave,t3}:{t3?:T3Controls;rows:WorkRo
     };
     window.addEventListener("hashchange",changed);
     return ()=>window.removeEventListener("hashchange",changed);
-  },[rows]);
+  },[rows,leave]);
   const current=selected?rows.find(r=>keyFor(r)===selected&&(r.detail||r.taskApp||r.exitDeliveryReview)):undefined;
+  const currentId=current?.id;
   const opener=useRef<HTMLElement|null>(null);
   const title=useRef<HTMLHeadingElement>(null);
   const search=useRef<HTMLInputElement>(null);
   useEffect(()=>{
-    if(current) {
+    if(currentId) {
       title.current?.focus({preventScroll:true});
       title.current?.closest("section")?.scrollIntoView({block:"start"});
     } else if(selected) select(undefined);
@@ -63,7 +64,7 @@ export function WorkPipeline({rows,toolbar,leave,t3}:{t3?:T3Controls;rows:WorkRo
       (opener.current.isConnected?opener.current:search.current)?.focus();
       opener.current=null;
     }
-  },[selected,current?.id]);
+  },[selected,currentId]);
   const [includeSettled,showSettled]=useState(false);
   const [queue,setQueue]=useState<QueueState>();
   const [board,setBoard]=useState(false);
@@ -98,18 +99,20 @@ export function WorkPipeline({rows,toolbar,leave,t3}:{t3?:T3Controls;rows:WorkRo
     </span>;
   }
   return <section aria-label="Active tasks" className="min-w-0 space-y-3">
-    {current&&<section data-thread-detail="" aria-label="Thread overview" key={keyFor(current)} className="mx-auto max-w-5xl scroll-mt-32 space-y-4 text-sm [overflow-wrap:anywhere]">
-      <button className="font-medium text-form-accent" onClick={()=>{
+    {current&&<section data-thread-detail="" aria-label="Thread overview" key={keyFor(current)} className="mx-auto max-w-5xl scroll-mt-32 space-y-3 text-sm [overflow-wrap:anywhere]">
+      <div className="flex flex-wrap items-center justify-between gap-x-3">
+      <button className="min-h-10 font-medium text-form-accent" onClick={()=>{
         if(current.exitDeliveryReview){opener.current=search.current;current.exitDeliveryReview();}
         if(destination(location.hash)?.view==="work") location.hash="#!work";
         leave?.();select(undefined);
       }}>← Back to Work</button>
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <h2 tabIndex={-1} ref={title} className="min-w-0 flex-1 basis-64 text-xl font-semibold">{current.title}</h2>
-        {current.source!=="T3 Code" && <span className={"rounded-md px-2 py-1 "+tone[current.lane]}>{current.status}</span>}
-      </div>
       {(current.source==="T3 Code" || current.source==="DearBuild") &&
         <ConversationLinks key={current.id} source={current.source==="T3 Code"?"t3":"chat"} view="work" id={current.id}/>}
+      </div>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <h2 tabIndex={-1} ref={title} className="min-w-0 max-w-full text-xl font-semibold focus:outline-none">{current.title}</h2>
+        {current.source!=="T3 Code" && <span className={"rounded-md px-2 py-1 "+tone[current.lane]}>{current.status}</span>}
+      </div>
       {current.content}
       {current.taskApp && <WorkTask key={current.taskApp+current.at} id={current.id} app={current.taskApp}/>}
     </section>}

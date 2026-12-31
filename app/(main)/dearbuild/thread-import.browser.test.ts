@@ -13,7 +13,7 @@ test("independent roots survive a full legacy queue, replay, refresh, private hi
   const worker=async(sync=false,legacy=false,analysis=false,input:object=poll,modern=false)=>{
     const response=await POST(new Request("https://estio.co/api/build/chat-relay",{method:"POST",
       headers:{host:"estio.co",authorization:"Bearer "+secret,"content-type":"application/json",[trackingHeader]:"v1",
-        ...(modern?{[rootSettlementHeader]:"v1"}:{}),...(analysis?{"x-dearbuild-analysis":"v1"}:{}),...(!legacy?{[rootHeader]:"v1"}:{}),...(sync?{[syncHeader]:"v1"}:{})},body:JSON.stringify(input)}));
+        ...(modern?{[rootSettlementHeader]:"v2"}:{}),...(analysis?{"x-dearbuild-analysis":"v1"}:{}),...(!legacy?{[rootHeader]:"v1"}:{}),...(sync?{[syncHeader]:"v1"}:{})},body:JSON.stringify(input)}));
     assert.equal(response.status,200);return response.json();
   };
   const id="mcp:launch:"+"d".repeat(64),environment=randomUUID(),updated="2026-12-30T12:00:00Z";
@@ -60,7 +60,8 @@ test("independent roots survive a full legacy queue, replay, refresh, private hi
   assert.equal(await page.getByText("Close and settle").count(),0);
   await page.getByText(/Message history ·/).click();
   await page.getByText("Import message history",{exact:true}).click();
-  await page.getByText(/Message history · Importing/).waitFor();
+  const history=page.getByRole("dialog",{name:"Private message history"});
+  await history.getByText(/Message history · Importing/).waitFor();
   const first=await worker();
   assert.equal(first.archive.cursor,-1);
   const send=(ticket:object,position:number,next:number|null)=>relay({action:"tracked-result",...ticket,snapshot:null,
@@ -74,12 +75,14 @@ test("independent roots survive a full legacy queue, replay, refresh, private hi
   const link={kind:"link",threadId:id,app:"estio",revision,links:{commit:release.revision,rules:[]}};
   assert.equal((await command({...link,links:{...link.links,commit:"9".repeat(40)}})).status,409);
   assert.equal((await command(link)).status,200);
-  await page.getByText(/Message history · Imported/).waitFor();
+  await history.getByText(/Message history · Imported/).waitFor();
   await page.getByText("Private report 2",{exact:true}).waitFor();
   await page.getByText("Next messages",{exact:true}).click();
   await page.getByText("Private report 18",{exact:true}).waitFor();
+  await page.keyboard.press("Escape");
   await page.getByText(/^Release history ·/).click();
   await page.getByText(/Published in 777777777/).waitFor();
+  await page.keyboard.press("Escape");
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   await page.evaluate(()=>Object.defineProperty(navigator,"clipboard",{value:undefined}));
   await page.getByRole("button",{name:"Copy work link"}).click();
@@ -161,13 +164,13 @@ test("independent roots survive a full legacy queue, replay, refresh, private hi
   await page.reload();
   await page.getByRole("button",{name:new RegExp(title)}).click();
   await sync();
-  const settle=page.getByRole("button",{name:"Settle in T3",exact:true});
+  const settle=page.getByRole("button",{name:"Finish & settle",exact:true});
   await settle.click();
   await page.getByRole("button",{name:"Cancel",exact:true}).click();
   assert.equal((await control({kind:"read"})).data.pending,false);
   await settle.click();
-  const sent=page.waitForResponse(r=>r.request().postData()?.includes("settle-launch")===true);
-  await page.getByRole("button",{name:"Confirm settlement"}).click();
+  const sent=page.waitForResponse(r=>r.request().postData()?.includes('"kind":"finish"')===true);
+  await page.getByRole("button",{name:"Settle only"}).click();
   assert.equal((await sent).status(),200);
   const modern=(input:object)=>worker(true,false,false,input,true);
   const job=await modern(poll);

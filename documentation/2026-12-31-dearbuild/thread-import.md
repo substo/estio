@@ -59,11 +59,23 @@ The follow-up migration adds a nullable owner setting. Old clients retain their 
 
 ## Review one conversation in Work
 
-Open a T3 record in Work. The first panel shows the current step, reported changes and the action available now. A T3 run can finish while a report still needs review. Settlement requires a separate confirmation and live T3 checks. It does not import history, approve a suggestion, publish a change or resolve a question.
+Open a T3 record in Work. The page shows the current task, the next action, message counts, analysis progress, Product coverage and follow-ups. Older reports can lack a total. A new T3 run can make the last report stale.
+
+### Finish and leave the page
+
+Choose **Finish & settle** for a finished independent T3 conversation. Confirm the title and the analysis allowance. Wait for the request to reach DearBuild. You can then leave the page. The Mac verifies the selected run, project, thread family and current T3 state. If T3 confirms settlement, Work hides the record from active lists. Search and the original link still find it. Background analysis can then run without an open browser.
+
+* **Settle only** skips the new analysis allowance. Existing automatic settings stay unchanged. A completed report does not require another analysis.
+* **Process next** gives this conversation priority over routine analysis. The current call can finish. You can process the thread without settling it. Use the pause action to prevent further sections. A running section can still finish.
+* **Refresh T3** includes the selected tracked conversation in the next scan, even outside the first 50. It cannot settle a conversation or grant model access. Check the Mac connection if live updates are unavailable.
+* **Analyze one section** offers a single call instead. Select **Check full conversation** there to start checking an older report. The latest section runs first. Continue earlier sections with **Analyze next section** or authorize a background pass.
+
+The Mac uses Sol through the owner's subscription. Background processing can use up to eight calls per confirmation. It can stop earlier after completion, a changed source or an error. Each section needs a separate claim. A lost model response cannot trigger an automatic retry. A paused or incomplete result stays visible in Work. Select **Process next** again if more sections remain. Settlement can change the source timestamp and require a fresh pass. Product uses the final validated report. An analysis cannot approve guidance, verify a release or save a private archive.
+
+### Read the result
 
 * **Conversation** counts local messages in one conversation. The count includes replies and progress updates, incoming agent messages and system entries. T3 activity positions include tools and can have gaps. They are not message counts. Child and inherited conversations are outside this record.
 * **Analysis** shows how many eligible messages reached the model and how many sections finished. The Mac joins fragments before redaction. The model receives the launch brief, eligible owner messages and assistant replies. Incoming notices can identify possible release references locally. They cannot establish owner intent or authorize actions.
-* **Check full conversation** upgrades an older report with unknown coverage. An automatic check still uses one model call. The first section starts with recent work. For a long conversation, select **Analyze next section** for each additional call. Each section uses one Sol analysis. A failed section can be retried explicitly. If the source changes, refresh the record before starting again.
 * **Product** checks the same private, edition-scoped reports that Product reads. Expand one topic to check its sources or open it in Product. A report can be current, combined with another, kept in history, awaiting another analysis or unavailable. A matching topic alone cannot prove that Product used this report. An idea or plan is not delivered work.
 * **Next steps** contains possible missing work. Mark an item resolved, dismiss it or restore it. A changed suggestion reappears. Create a follow-up to edit an unsent draft. Independent T3 conversations stay read-only in Chats.
 * **Release history** groups edits by publication. Check each release against the current deployment. Confirm a suggested revision or enter an exact implementation commit to link it. A message mentioning deployment is insufficient. Approved decisions retain their existing identities and require a current journal entry.
@@ -73,6 +85,9 @@ A completed count measures input coverage. It cannot certify that a model found 
 
 ### Deployment and checks
 
-Apply the thread review migration with the web release. After acceptance, update the idle Mac relay. The coverage capability is negotiated separately. Legacy clients cannot resume a section. A continuation requires a current owner, revision, source fingerprint and section number. No raw messages go into a checkpoint.
+Apply the thread review and background migrations with the web release. After acceptance, update the idle Mac relay. The relay negotiates coverage, background analysis and v2 settlement separately. A legacy relay cannot receive a combined finish request. Legacy clients cannot resume a section. A continuation requires a current owner, revision, source fingerprint and section number. No raw messages go into a checkpoint.
 
 The [review journey](../../app/%28main%29/dearbuild/thread-review.browser.test.ts) exercises a legacy upgrade, a lost result, an interrupted section, replay, a changed fingerprint, an 80-outcome Product read, resolution, dismissal and a changed suggestion. The [release journey](../../app/%28main%29/dearbuild/thread-releases.browser.test.ts) checks rollback, private history and duplicate links. The [relay tests](../../scripts/build/thread-knowledge.test.ts) inspect synthetic outbound prompts and split messages. These tests use no live conversation or model allowance.
+
+
+The [finish test](../../app/%28main%29/dearbuild/thread-finish.browser.test.ts) checks both thread ID formats, stale confirmations, older relays, a full scan window and completion after closing the phone page. The [background test](../../app/%28main%29/dearbuild/thread-background.browser.test.ts) checks priority, revocation, pausing, a lost response, the call limit and final Product visibility. These checks use synthetic conversations and model receipts.

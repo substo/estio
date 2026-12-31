@@ -76,7 +76,7 @@ export async function taskHarness(t: TestContext, {request, sql}:Pick<Awaited<Re
       const handler = routes.get(incoming.method() + " " + url.pathname);
       assert.ok(handler, url.pathname);
       const response = await handler(request({ url: origin + url.pathname + url.search, method: incoming.method(),
-        headers:{...headers,"x-dearbuild-coverage":incoming.headers()["x-dearbuild-coverage"]??null,"x-dearbuild-roots":incoming.headers()["x-dearbuild-roots"]??null,[taskRecallHeader]:incoming.headers()[taskRecallHeader] ?? null, [importCheckHeader]:incoming.headers()[importCheckHeader] ?? null, [playbookSourcesHeader]:incoming.headers()[playbookSourcesHeader] ?? null,
+        headers:{...headers,"x-dearbuild-background":incoming.headers()["x-dearbuild-background"]??null,"x-dearbuild-coverage":incoming.headers()["x-dearbuild-coverage"]??null,"x-dearbuild-roots":incoming.headers()["x-dearbuild-roots"]??null,[taskRecallHeader]:incoming.headers()[taskRecallHeader] ?? null, [importCheckHeader]:incoming.headers()[importCheckHeader] ?? null, [playbookSourcesHeader]:incoming.headers()[playbookSourcesHeader] ?? null,
           "x-dearbuild-routing":incoming.headers()["x-dearbuild-routing"] ?? null,
           [freshnessHeader]:incoming.headers()[freshnessHeader] ?? null,
           [fullRequestHeader]:incoming.headers()[fullRequestHeader] ?? null,
@@ -132,5 +132,5 @@ export async function taskHarness(t: TestContext, {request, sql}:Pick<Awaited<Re
 export function trackingTables(sql:(...args:string[])=>unknown){
   for(const name of ["20261224090000_dearbuild_tracked_threads","20261224150000_dearbuild_thread_sync",
     "20261224170000_dearbuild_project_threads","20261224180000_dearbuild_thread_knowledge","20261226090000_dearbuild_history",
-    "20261231160000_dearbuild_launch_import","20261231170000_dearbuild_launch_outcomes","20261231190000_dearbuild_thread_review"]) sql("-f","prisma/migrations/"+name+"/migration.sql");
+    "20261231160000_dearbuild_launch_import","20261231170000_dearbuild_launch_outcomes","20261231190000_dearbuild_thread_review","20261231200000_dearbuild_background"]) sql("-f","prisma/migrations/"+name+"/migration.sql");
 }

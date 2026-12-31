@@ -6,7 +6,7 @@ import { z } from "zod";
 import {digest,readerHeader} from "../../lib/build/context-api";
 import {summaryProvider} from "./thread-knowledge";
 import {rootSettlementHeader,syncHeader} from "../../lib/build/thread-sync";
-import { trackingHeader } from "../../lib/build/tracked-threads";
+import { backgroundHeader, trackingHeader } from "../../lib/build/tracked-threads";
 import { chatModel, reopenHeader, settlementDetailHeader, taskAccessHeader, type TaskAccess } from "../../lib/build/owner-chat-api";
 import { checkRelay, PreflightError } from "./chat-preflight";
 import { buildId, type RelayRequest, type PreflightRequest } from "../../lib/build/owner-chat-protocol";
@@ -105,7 +105,7 @@ async function main() {
       const stage = "web " + input.action;
       const response = await fetch("https://estio.co/api/build/chat-relay", {
         method: "POST", redirect: "error", cache: "no-store", signal,
-        headers: { ...((input.action==="poll" && settle || input.action==="sync-check" || input.action==="sync-result") ? {[rootSettlementHeader]:"v1"} : {}), ...(input.action==="poll" ? {...(reader ? {[readerHeader]:reader} : {}),[rootHeader]:"v1",[trackingHeader]:"v1","x-dearbuild-coverage":"v1","x-dearbuild-analysis":"v1","x-dearbuild-backfill":"v1",[syncHeader]:"v1"} : {}), ...(access ? {[taskAccessHeader]:access} : {}), Authorization: "Bearer " + key, "Content-Type": "application/json" }, body: JSON.stringify(input),
+        headers: { ...((input.action==="poll" && settle || input.action==="sync-check" || input.action==="sync-result") ? {[rootSettlementHeader]:"v2"} : {}), ...(input.action==="poll" ? {...(reader ? {[readerHeader]:reader} : {}),[rootHeader]:"v1",[trackingHeader]:"v1",[backgroundHeader]:"v1","x-dearbuild-coverage":"v1","x-dearbuild-analysis":"v1","x-dearbuild-backfill":"v1",[syncHeader]:"v1"} : {}), ...(access ? {[taskAccessHeader]:access} : {}), Authorization: "Bearer " + key, "Content-Type": "application/json" }, body: JSON.stringify(input),
       }).catch(error => failure(error, stage + (signal.aborted ? " (timeout)" : " (connection failed)")));
       if (response.status !== 200) failure(new Error("Relay rejected the request"), stage + " (HTTP " + response.status + ")");
       try {

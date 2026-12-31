@@ -13,6 +13,12 @@ const pages=[{thread,hasMore:true,nextPosition:11,items:[owner,{...owner,creatio
   {thread,hasMore:false,items:[{...owner,position:20,creationSource:"web",text:"Use SES for notifications"}]}];
 const brief={intent:{text:"Control access",position:0},decisions:[{position:20,text:"Use SES",reason:null}],
   stages:[{position:11,text:"Implementation reported"}],open:[]};
+test("background consent never follows a later run with an identical timestamp",async()=>{
+  let calls=0;
+  await assert.rejects(analyzeThread(projectId,id,env,updated,async(_,a)=>pages[a.afterPosition===-1?0:1],
+    async()=>{calls++;return brief;},[],undefined,thread.runCount-1),/Source changed/);
+  assert.equal(calls,0);
+});
 test("read every page, separate owner follow-ups from agent runs, and send only a structured brief",async()=>{
   let model=0;
   const k=await analyzeThread(projectId,id,env,updated,async(name,args)=>{

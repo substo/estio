@@ -23,7 +23,7 @@ test("owner pairs the read-only T3 context tool on a phone, checks both editions
   const {post,relay,poll,session,sql,prepare,digest,decisions,secret,web,model,db}=await taskWorkspace(t,bin!);
   for(const name of ["20261224090000_dearbuild_tracked_threads","20261224150000_dearbuild_thread_sync",
     "20261224170000_dearbuild_project_threads","20261224180000_dearbuild_thread_knowledge",
-    "20261226090000_dearbuild_history","20261231160000_dearbuild_launch_import","20261231170000_dearbuild_launch_outcomes","20261231190000_dearbuild_thread_review","20261226100000_dearbuild_context"])
+    "20261226090000_dearbuild_history","20261231160000_dearbuild_launch_import","20261231170000_dearbuild_launch_outcomes","20261231190000_dearbuild_thread_review","20261231200000_dearbuild_background","20261226100000_dearbuild_context"])
     sql("-f","prisma/migrations/"+name+"/migration.sql");
   const {POST}=await import("../../api/build/context/route");
   const probe=(key:string,extra:Record<string,string>={})=>POST(new Request(contextUrl,{method:"POST",

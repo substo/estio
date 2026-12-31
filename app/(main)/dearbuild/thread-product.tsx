@@ -1,5 +1,6 @@
 "use client";
-import {createContext,useContext,useMemo} from "react";
+import {createContext,useContext,useMemo,useState} from "react";
+import {FormDialog} from "@/components/form";
 import {canCheckProduct,checkProduct} from "@/lib/build/thread-product";
 import {matchesCompletedRun,type TrackedThread} from "@/lib/build/tracked-threads";
 import {useThreadMemory} from "./use-thread-memory";
@@ -33,43 +34,63 @@ const scope={estio:"Estio",substo:"Substo",both:"Estio and Substo",unknown:"Edit
 
 export function ThreadProduct({item,newer,verification,findKnowledge}:Props) {
   const {knowledge:k,snapshot:s}=item;
-  const {label,rows,retry}=verification;
+  const {state,rows,retry}=verification;
+  const [all,showAll]=useState(false);
+  const [source,showSource]=useState<number>();
+  const visible=useContext(WorkVisibility);
   if(!k?.outcomes?.length) return null;
   const canOpen=!!findKnowledge && !newer && !item.requested && !item.analysis && !item.progress &&
     (!k.coverage || k.coverage.section===k.coverage.sections) && matchesCompletedRun(s,k) && s;
   const destinations=Array.from(new Set(rows.flatMap(r=>r.destination?[r.destination]:[])));
-  const link="min-h-10 text-left text-sm text-form-accent underline";
-  return <section aria-label="Product check" className="min-w-0 rounded-xl border border-form-line px-4 py-2 text-sm [overflow-wrap:anywhere]">
-    <details>
-      <summary className="cursor-pointer py-2 font-semibold">
-        Product <span className="ml-1 font-normal text-form-muted" role="status">{label}</span>
-      </summary>
-      <p className="pb-2 text-xs text-form-muted">These are reports. They do not approve guidance or confirm a release.</p>
-      <ul className="divide-y divide-form-line">
-        {k.outcomes.map((o,i)=>{
-          const row=rows[i];
-          return <li key={i}>
-            <details>
-              <summary className="cursor-pointer py-2 font-medium">
-                {o.topic} <span className="ml-1 text-xs font-normal text-form-muted">· {row.label}</span>
-              </summary>
-              <p>{row.reason}</p>
-              <p className="my-2">{o.summary}</p>
-              <p className="pb-2 text-xs text-form-muted">{o.area} → {o.feature} · {scope[o.edition]} · {status[o.status]} · Message #{o.position}</p>
-              {findKnowledge && canOpen && row.topicKey && <button type="button" className={link} aria-label={"Open "+o.topic+" in Product"}
-                onClick={()=>findKnowledge(canOpen.title,item.threadId,undefined,row.topicKey)}>Open in Product</button>}
-            </details>
-          </li>;
-        })}
-      </ul>
-    </details>
-    <div className="flex flex-wrap items-center justify-between gap-x-3">
-      {findKnowledge && canOpen && destinations.map(destination=><button key={destination} type="button" className={link}
-        onClick={()=>findKnowledge(canOpen.title,item.threadId,destination==="here"?undefined:destination)}>
-        {destination==="here"?"View outcomes in Product":"View in "+scope[destination]+" Product"}
-      </button>)}
-      {rows.some(r=>r.retry) &&
-        <button type="button" onClick={retry} className={link}>Retry Product check</button>}
+  const link="min-h-10 text-left text-sm font-medium text-form-accent hover:underline";
+  // Pair each report with the checked source before sorting. Reports can
+  // share both the same topic and the same message number.
+  const reports=k.outcomes.map((outcome,index)=>({outcome,index,row:rows[index]}))
+    .sort((a,b)=>Number(!!a.row.accounted)-Number(!!b.row.accounted));
+  const commonReason=reports.every(({row})=>!row.accounted && row.reason===rows[0].reason) ? rows[0].reason : undefined;
+  const earlier=state==="pending";
+  return <section aria-label="Product check" className="min-w-0 border-t border-form-line pt-4 text-sm [overflow-wrap:anywhere]">
+    <div className="flex flex-wrap items-center justify-between gap-x-4">
+      <h3 className="text-base font-semibold">{earlier?"Earlier outcomes":"Outcomes"} <span className="font-normal text-form-muted">({reports.length})</span></h3>
+      <div className="flex flex-wrap gap-x-4">
+        {rows.some(r=>r.retry) &&
+          <button type="button" onClick={retry} className={link}>Retry Product check</button>}
+        {findKnowledge && canOpen && destinations.map(destination=><button key={destination} type="button" className={link}
+          onClick={()=>findKnowledge(canOpen.title,item.threadId,destination==="here"?undefined:destination)}>
+          {destination==="here"?"View outcomes in Product":"View in "+scope[destination]+" Product"}
+        </button>)}
+      </div>
     </div>
+    {commonReason && <p className="mb-1 text-form-muted">{commonReason}</p>}
+    <ul className="divide-y divide-form-line">
+      {(all?reports:reports.slice(0,3)).map(({outcome:o,index,row})=><li key={index}
+        className="flex flex-col gap-x-5 py-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-baseline gap-x-2">
+            <h4 className="font-medium">{o.topic}</h4>
+            {!commonReason && <span className={"text-xs "+(row.accounted?"text-form-muted":"font-medium text-form-notice")}>{row.label}</span>}
+          </div>
+          {!row.accounted && !commonReason && <p>{row.reason}</p>}
+          <p className="mt-1 line-clamp-2 text-form-muted">{o.summary}</p>
+        </div>
+        <div className="flex shrink-0 flex-wrap items-center gap-x-4">
+          {findKnowledge && canOpen && row.topicKey && <button type="button" className={link} aria-label={"Open "+o.topic+" in Product"}
+            onClick={()=>findKnowledge(canOpen.title,item.threadId,undefined,row.topicKey)}>Open in Product</button>}
+          <FormDialog key={k.analyzed} open={visible && source===index} onOpenChange={open=>showSource(open?index:undefined)}
+            title="Outcome source" description={scope[o.edition]+" · "+status[o.status]+" · Message #"+o.position}
+            trigger={<button type="button" className="min-h-10 text-form-muted underline" aria-label={"Source for "+o.topic}>Source</button>}>
+            <div className="min-w-0 space-y-3 text-sm [overflow-wrap:anywhere]">
+              <h4 className="font-semibold">{o.topic}</h4>
+              <p>{o.summary}</p>
+              <p>{row.reason}</p>
+              <p className="text-form-muted">{o.area} → {o.feature}</p>
+              <p className="text-form-muted">A conversation report does not approve guidance or confirm a release.</p>
+            </div>
+          </FormDialog>
+        </div>
+      </li>)}
+    </ul>
+    {reports.length>3 && <button type="button" className={link} aria-expanded={all}
+      onClick={()=>showAll(!all)}>{all?"Show first 3 outcomes":"Show all "+reports.length+" outcomes"}</button>}
   </section>;
 }

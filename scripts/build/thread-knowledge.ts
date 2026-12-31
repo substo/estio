@@ -40,10 +40,10 @@ async function summarize(prompt:string,signal:AbortSignal){
 // path can read a transcript but cannot create or send a turn in T3.
 export async function analyzeThread(projectId:string,id:string,environment:string,updated:string,read:Read,
   generate:(prompt:string,signal:AbortSignal)=>Promise<unknown>=summarize,
-  hints:{area:string;feature:string;topic:string}[]=[],previous?:ThreadKnowledge){
+  hints:{area:string;feature:string;topic:string}[]=[],previous?:ThreadKnowledge,analysisRuns?:number){
   const signal=AbortSignal.timeout(105000);
   const {runs,source,ownerCount,messages,launch,verify,coverage}=await readSection(
-    projectId,id,environment,updated,read,signal,previous);
+    projectId,id,environment,updated,read,signal,previous,analysisRuns);
   // Reserve space for evidence before optional naming suggestions.
   let labels=hints;
   while(Buffer.byteLength(JSON.stringify(labels))>8000) labels=labels.slice(0,-1);

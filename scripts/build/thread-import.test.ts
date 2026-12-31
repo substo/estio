@@ -97,3 +97,32 @@ test("owner-confirmed launch settlement rechecks the root, environment and compl
     assert.equal(confirmed,scenario==="idle",scenario);
   }
 });
+
+test("finish accepts only verified settled zero-run children and fences changes after the postcondition",async()=>{
+  for(const root of [id,randomUUID()]){
+    const external=root===id?thread:{...thread,threadId:root,createdBy:"user",creationSource:"web",link:thread.link.replace(id,root)};
+    for(const scenario of ["idle","missing run count","pending request","unsettled","active","changed after settlement","changed during final scan"]){
+      let writes=0,confirmed=false;
+      const current={...external};
+      const child={...thread,parentThreadId:root,relationshipToParent:"subagent",threadId:randomUUID(),
+        settled:scenario!=="unsettled",status:"idle",latestRunId:null,runCount:0};
+      const [item]=await scanThreads(config,job,async()=>listing(current));
+      const input={...job,tracked:[root],instruction:{operation:"settle" as const,item,revision:randomUUID(),independent:environment}};
+      await syncThreads({...config,settle:async target=>{
+        assert.equal(target,root);writes++;current.settled=true;
+        if(scenario==="changed after settlement") current.latestRunId="other";
+      }},input,async(name,args)=>{
+        if(name==="t3_thread_read")return {thread:args.threadId===root?current:{...child,
+          runCount:scenario==="missing run count"?undefined:0,pendingRequestCount:scenario==="pending request"?1:0,
+          activeRunId:scenario==="active"?"new":null}};
+        if(!args.includeSubagents && scenario==="changed during final scan") current.latestRunId="third";
+        return {projectId,threads:[{...current},child],nextCursor:null,total:2};
+      },async message=>{
+        if(message.action==="sync-check")return input;
+        if(message.action==="sync-result")confirmed=message.verified;
+      });
+      assert.equal(writes,scenario==="idle"||scenario.startsWith("changed")?1:0,scenario);
+      assert.equal(confirmed,scenario==="idle",scenario);
+    }
+  }
+});

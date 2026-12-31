@@ -80,16 +80,29 @@ export async function scanHistory(projectId:string,cursor:number,call:Call) {
 
 // A settled review is not an active dependency. Do not organize any child.
 // Block incomplete, protected or active families, including nested work.
-function finishedFamily(rows:Row[],id:string){
+async function finishedFamily(rows:Row[],id:string,call:Call){
   const family=new Set([id]);
   for(let n=0;n<rows.length;n++){
     const children=rows.filter(t=>t.parentThreadId && family.has(t.parentThreadId) && !family.has(t.threadId));
     if(!children.length) return;
     for(const child of children){
-      check(child.relationshipToParent==="subagent" && child.settled===true && child.status==="completed" &&
+      check(child.relationshipToParent==="subagent" && child.settled===true &&
         child.pinned===false && child.snoozed===false && child.waitingForInput===false &&
         !child.activeRunId && child.blockedOnThreadWait===false && !child.pendingRequestCount && !child.queuedMessageCount &&
         Array.isArray(child.pendingBackgroundTasks) && !child.pendingBackgroundTasks.length);
+      if(child.status==="idle"){
+        // T3 represents a settled native subagent with no T3 runs as idle.
+        // The list alone omits run count, active run and pending requests.
+        const {thread:t}=z.object({thread:row}).parse(await call("t3_thread_read",{
+          threadId:child.threadId,view:"messages",limit:1,runLimit:1,maxCharsPerItem:1
+        }));
+        check(!child.latestRunId && t.threadId===child.threadId && t.projectId===child.projectId &&
+          t.parentThreadId===child.parentThreadId && t.relationshipToParent==="subagent" &&
+          t.updatedAt===child.updatedAt && t.settled===true && t.status==="idle" && t.archived===false &&
+          t.runCount===0 && t.latestRunId===null && t.activeRunId===null && t.pendingRequestCount===0 &&
+          t.snoozed===false && !t.pinned && !t.waitingForInput && !t.queuedMessageCount && !t.blockedOnThreadWait &&
+          (!t.pendingBackgroundTasks || z.tuple([]).safeParse(t.pendingBackgroundTasks).success));
+      } else check(child.status==="completed");
       family.add(child.threadId);
     }
   }
@@ -98,7 +111,7 @@ function finishedFamily(rows:Row[],id:string){
 // Organization never starts a run. Revalidate the exact idle root.
 async function idle(config:Config,cmd:NonNullable<SyncJob["instruction"]>,call:Call) {
   const a=cmd.target,id=a?.thread??cmd.item.id;
-  const independent=!a && launchId.safeParse(id).success;
+  const independent=!a && (!!cmd.independent || launchId.safeParse(id).success);
   check(independent ? cmd.independent && cmd.operation==="settle" && !cmd.replacement : !cmd.independent);
   const family:Row[]=[];
   check((cmd.item.source==="app")===!!a && (!a || a.id===cmd.item.id));
@@ -120,7 +133,7 @@ async function idle(config:Config,cmd:NonNullable<SyncJob["instruction"]>,call:C
   check(cursor===null && (total===undefined || total===seen.size) && found);
   if(independent){
     check(total===seen.size && externalRoot(found,id)?.environment===cmd.independent);
-    finishedFamily(family,id);
+    await finishedFamily(family,id,call);
   }
   const current=item(found,a);
   check(current?.state==="finished" && typeof found.latestRunId==="string");
@@ -145,6 +158,7 @@ async function idle(config:Config,cmd:NonNullable<SyncJob["instruction"]>,call:C
 
 export async function syncThreads(config:Config,job:SyncJob,call:Call,relay:(input:RelayRequest)=>Promise<unknown>){
   let verified=false,items:InventoryItem[]|null=null;
+  let receipt:InventoryItem|undefined;
   try {
     const cmd=job.instruction;
     if(cmd){
@@ -157,9 +171,13 @@ export async function syncThreads(config:Config,job:SyncJob,call:Call,relay:(inp
       check(isDeepStrictEqual(cmd,release.instruction) && release.sync===job.sync && Date.now()-start<40000);
       await apply(before.id).catch(()=>undefined);
       const after=await idle(config,cmd,call);
-      verified=after.run===before.run && after.current.settled===settling;
+      if(after.run===before.run && after.current.settled===settling && after.current.title===before.current.title &&
+        Date.parse(after.current.updated)>=Date.parse(before.current.updated)) receipt=after.current;
     }
     items=await scanThreads(config,job,call);
+    // The final inventory may already describe a different run. Never
+    // spend a confirmation or start analysis against a newer conversation.
+    verified=!!receipt && items.some(t=>isDeepStrictEqual(t,receipt));
   } catch { /* No automatic retry of an uncertain organization action. */ }
   const backfill=items && !job.instruction && job.backfill!==undefined
     ? await scanHistory(config.projectId,job.backfill,call).catch(()=>undefined) : undefined;

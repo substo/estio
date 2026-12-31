@@ -1,11 +1,13 @@
 "use client";
+import {FormDialog} from "@/components/form";
+import {textButton} from "./thread-finish";
 import {destination} from "@/lib/build/conversation-links";
 import {ThreadEvidence} from "./thread-evidence";
 import {rootHeader,launchId,workLink} from "@/lib/build/thread-identity";
 import type {ReactNode} from "react";
 import type {WorkRow} from "./work-pipeline";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { coverageHeader,parseThreadLink, trackingList, trackingRequest, type TrackCommand, type TrackedThread } from "@/lib/build/tracked-threads";
+import { backgroundHeader,coverageHeader,parseThreadLink, trackingList, trackingRequest, type TrackCommand, type TrackedThread } from "@/lib/build/tracked-threads";
 import {taskRecallHeader} from "@/lib/build/thread-recall";
 import {withhold} from "@/lib/build/briefing-safety";
 import type {FindKnowledge} from "./thread-product";
@@ -35,8 +37,9 @@ export function TrackedThreads({savedOnly,findKnowledge,app,prepare,draftBusy,re
     setError("");
     try {
       const request=(command:TrackCommand)=>fetch("/api/build/owner-chat",{method:"POST",mode:"same-origin",cache:"no-store",
-        redirect:"error",headers:{[coverageHeader]:"v1",[rootHeader]:"v2","Content-Type":"application/json",[taskRecallHeader]:"v2"},
-        signal:AbortSignal.any([controller.signal,AbortSignal.timeout(12000)]),
+        redirect:"error",headers:{[coverageHeader]:"v1",[backgroundHeader]:"v1",[rootHeader]:"v2","Content-Type":"application/json",[taskRecallHeader]:"v2"},
+        keepalive:command.kind==="background",
+        signal:command.kind==="background"?AbortSignal.timeout(12000):AbortSignal.any([controller.signal,AbortSignal.timeout(12000)]),
         body:JSON.stringify(trackingRequest.parse({action:"tracked",command}))});
       let response=await request(command);
       // A phone and a desktop can check the same revision simultaneously.
@@ -46,7 +49,7 @@ export function TrackedThreads({savedOnly,findKnowledge,app,prepare,draftBusy,re
       }
       if(response.status===401 || response.status===403) { denyAccess();return; }
       if(response.status===409) {
-        if(!controller.signal.aborted) setError(command.kind==="review" || command.kind==="coverage" ?
+        if(!controller.signal.aborted) setError(command.kind==="review" || command.kind==="coverage" || command.kind==="background" ?
           "The thread changed or analysis is paused. Refresh T3 and check the latest result.":
           "Check the edition, existing tasks and T3 link. Refresh T3 before trying again.");
         return;
@@ -87,7 +90,7 @@ export function TrackedThreads({savedOnly,findKnowledge,app,prepare,draftBusy,re
     return ()=>window.removeEventListener("hashchange",follow);
   },[savedOnly,read]);
   useEffect(()=>{
-    if(savedOnly || busy || error || !rows.some(waiting)) return;
+    if(savedOnly || busy || error || !rows.some(row=>waiting(row) || (row.background??0)>0)) return;
     const timer=setTimeout(()=>void read({kind:"list"}),4500);
     return ()=>clearTimeout(timer);
   },[rows,busy,error,read,savedOnly]);
@@ -115,12 +118,11 @@ function ExternalTask({findKnowledge,auto,item,actions,eligible,paused,inputNeed
   const [remove,setRemove]=useState(false);
   const current=editing ?? item;
   const [proof,setProof]=useState<"included"|"unknown"|"excluded"|"none">();
-  const notes=useRef<HTMLDetailsElement>(null);
+  const [dialog,show]=useState<"note"|"settings">();
   const noteField=useRef<HTMLTextAreaElement>(null);
   function draft(text:string){
     if(!editing) setEditing({revision,outcome:item.outcome,note:text});
-    if(notes.current) notes.current.open=true;
-    noteField.current?.focus();
+    show("note");
   }
   const [choice,choose]=useState<Edition|"">("");
   const target=app??(item.app==="project"?choice:item.app);
@@ -141,12 +143,13 @@ function ExternalTask({findKnowledge,auto,item,actions,eligible,paused,inputNeed
   // Until the first automatic result arrives, follow the server queue without
   // creating any additional analysis request or changing the task revision.
   useEffect(()=>{
-    if(!s || busy || checking || item.progress || item.analysis || usable || s.status!=="completed" || (launchId.safeParse(threadId).success && !(auto??!!k))) return;
+    if(!s || busy || checking || item.progress || item.analysis || usable || s.status!=="completed" || (launchId.safeParse(threadId).success && !(auto??(!!k && !item.oneTime)))) return;
     const timer=setTimeout(()=>{if(document.visibilityState==="visible") void read({kind:"list"});},10000);
     return ()=>clearTimeout(timer);
-  },[s,busy,checking,item.progress,item.analysis,usable,read,auto,k,threadId]);
+  },[s,busy,checking,item.progress,item.analysis,usable,read,auto,k,threadId,item.oneTime]);
   function followUp(){
     if(!target) return;
+    show(undefined);
     prepare(target,current.note.trim()+"\n\nRelated T3 thread ID for reference only: "+threadId+
       ". Review the current code before proposing changes. Do not send messages to that thread."+(legacy?"\n"+legacy:""));
   }
@@ -160,12 +163,14 @@ function ExternalTask({findKnowledge,auto,item,actions,eligible,paused,inputNeed
     return ()=>clearTimeout(timer);
   },[s,editing,remove,busy,item,read,threadId,revision]);
   const state=inputNeeded?"Input needed":s?.status==="completed"?"Run finished":s?.status.replaceAll("_"," ");
-  return <article className="space-y-2 border-t border-form-line pt-3 text-sm [overflow-wrap:anywhere]">
-    <ThreadKnowledge {...{item,auto,newer,settled,findKnowledge,actions,eligible,paused,inputNeeded,read,draft,proof}} edition={app} busy={busy||!!checking||!!editing}/>
+  return <article className="min-w-0 text-sm [overflow-wrap:anywhere]">
+    <ThreadKnowledge {...{item,auto,newer,settled,findKnowledge,actions,eligible,paused,inputNeeded,read,draft,proof}} edition={app} busy={busy||!!editing}/>
     {s && <ThreadEvidence key={threadId} item={item} disabled={busy||!!checking} onProof={setProof} onLinked={()=>void read({kind:"list"})}/>}
-    {s && <details ref={notes} className="rounded-xl border border-form-line px-4 py-3">
-      <summary className="cursor-pointer font-semibold">Continue work or add a note</summary>
-      <p className="my-2">Edit your next step before creating a draft. Saving a note does not start work.</p>
+    <footer className="flex flex-wrap gap-x-5 border-t border-form-line pt-2">
+    {s && <FormDialog open={dialog==="note"} onOpenChange={v=>show(v?"note":undefined)} initialFocus={noteField}
+      trigger={<button className={textButton}>{editing?"Continue editing note":"Continue work or add a note"}</button>}
+      title="What remains?" description="Edit your next step before creating a draft. Saving a note does not start work.">
+      <span>{item.app==="project"?"Project":item.app==="estio"?"Estio":"Substo"} · {outcomes[item.outcome]}</span>
       <div className="flex flex-wrap gap-2">
         <select className={field} disabled={busy} aria-label="Task status" value={current.outcome} onChange={e=>setEditing({revision:current.revision,note:current.note,outcome:e.target.value as TrackedThread["outcome"]})}>
           {Object.entries(outcomes).map(([key,label])=><option key={key} value={key}>{label}</option>)}
@@ -184,9 +189,11 @@ function ExternalTask({findKnowledge,auto,item,actions,eligible,paused,inputNeed
       </div>
       {draftBusy && <p>Finish your open Home draft first.</p>}
       <p className="text-form-muted">A follow-up opens a new Review plan draft. {legacy?"The draft includes the goal, decisions and open questions. Review them before sending.":"Only your next step and thread ID carry over."}</p>
-    </details>}
-    <details className="space-y-2 rounded-xl border border-form-line px-4 py-3">
-      <summary className="cursor-pointer font-medium">Thread details and settings</summary>
+    </FormDialog>}
+    <FormDialog open={dialog==="settings"} onOpenChange={v=>{show(v?"settings":undefined);setRemove(false);}}
+      trigger={<button className={textButton}>Thread details and settings</button>}
+      title="Thread details" description={s?.title} wide>
+      <div className="space-y-3 text-sm [overflow-wrap:anywhere]">
       <span>{item.app==="project"?"Project":item.app==="estio"?"Estio":"Substo"} · {outcomes[item.outcome]}</span>
     {/* Keep the disclosure open through a refresh, but remove the old results
         until the new snapshot arrives. Each new run starts collapsed. */}
@@ -222,7 +229,7 @@ function ExternalTask({findKnowledge,auto,item,actions,eligible,paused,inputNeed
       </p>}
       <p className="text-form-muted">{s.branch ?? "No branch reported"} · Last activity {new Date(s.updated).toLocaleString()}</p>
       <p className="text-form-muted">Checked {item.checked && new Date(item.checked).toLocaleString()}. A finished run does not confirm deployment.</p>
-      <a className="inline-block underline" href={`t3-thread://v2/${s.environment}/${threadId}`}>Open in T3 Code</a>
+      {checking && <p role="status">Checking with the Mac…</p>}
       {s.recent?.length ? <details>
         <summary className="cursor-pointer font-medium">Run history · Latest {s.recent.length} of {s.runs}</summary>
         {s.recent.map(r=><p key={r.ordinal}>Run {r.ordinal} · {r.status.replaceAll("_"," ")} · {new Date(r.at).toLocaleString()}</p>)}
@@ -234,6 +241,8 @@ function ExternalTask({findKnowledge,auto,item,actions,eligible,paused,inputNeed
         <button className={button} disabled={busy} onClick={()=>void read({kind:"remove",threadId,revision})}>Remove task, summary and note from DearBuild</button></>
         : <button className={button} onClick={()=>setRemove(true)}>Stop tracking</button>}
     </div>
-    </details>
+      </div>
+    </FormDialog>
+    </footer>
   </article>;
 }

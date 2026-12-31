@@ -4927,6 +4927,8 @@ model BuildThreadPage {
 }
 
 model BuildTrackedThread {
+  oneTime Boolean @default(false)
+  background Int?
   progress Json?
   review Json?
   pages BuildThreadPage[]
