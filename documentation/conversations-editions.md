@@ -14,6 +14,8 @@ Reviewed on 31 December 2026 for `/admin/conversations`. Both editions use one p
 | Selection | Translate, find contacts, propose tasks, run custom prompts, summarize, import leads and suggest viewings. | Translate, find contacts, propose tasks, run custom prompts and summarize business or creator commitments. |
 | Internal notes | Keep specific requirements, exclusions and viewing details. | Keep project facts, constraints, commitments and next steps. Ignore property workflows. |
 
+Open **Draft options** in the composer to change the model or reply length. The toolbar shows the reply language. Estio keeps the delivery channel and warns when it translates before sending. Substo copies the reviewed reply.
+
 Drafts use session storage scoped to account, workspace and conversation. The app leaves older unowned drafts in their original storage key. It cannot safely assign them to the next user.
 
 Single and batch summaries share one save action. Check the original contact again before saving. Ignore deleted entries when checking recent duplicates. If the response lacks confirmation, check the activity log before retrying. The client does not retry the write automatically.
@@ -45,7 +47,13 @@ Use **Draft a reply** under the latest incoming text message to review an altern
 
 ## How teams guide AI replies
 
-Administrators using their own account can open **Conversation settings** from the inbox. Members and people using impersonation do not see the link. The settings page also checks access directly. Set a writing style, select a procedure, add team instructions and try a made-up message. The offline preview checks English phrases and shows a fixed example. It does not generate a reply or contact a model. Other languages can still use the normal draft and translation paths. Each workspace stores its own versioned settings and audit trail. A conflicting save preserves the local edits for review.
+Administrators using their own account can open **Conversation settings** from the inbox. Members and people using impersonation do not see the link. The settings page also checks access directly.
+
+**Set up with AI** prepares a proposed writing style and a fictional exchange. The CRM text route receives confirmed business summary, offer, audience, tone, writing preferences and preferred or avoided words. It does not read customer chats, phone fields or the contact directory. The request uses the workspace AI connection and may incur charges. Without profile guidance, AI proposes a general style. The business profile link opens the existing onboarding flow for the current edition.
+
+**Friendly**, **Professional** and **Brief** show instant examples without a model call. Compare a proposed change with the current style or undo the change before saving. Save reply settings applies the writing style to future drafts. It keeps existing skill choices, extra instructions, reminders and the guidance switch unless the administrator changes them. Version history can restore an earlier style. An invalid response or a loss of access cannot save or apply a proposal.
+
+Open **Customize style, skills and follow-ups** for manual controls. Set a writing style, select a procedure, add team instructions and try a made-up message. The offline preview checks English phrases and shows a fixed example. It does not generate a reply or contact a model. Other languages can still use the normal draft and translation paths. Each workspace stores its own versioned settings and audit trail. A conflicting save preserves the local edits for review.
 
 - Estio supports viewings, property search, objections, offers, paperwork and cancellations. Advanced policies can disable a matching skill. Language, voice, background policies and team learning remain separate controls.
 - Substo supports calls, partnerships, support, quotes and cancellations. It uses the brand’s CRM text route. A deal draft uses only the chosen participant.
@@ -116,6 +124,10 @@ The [DearBuild](https://estio.co/dearbuild) project is `estio-pilot`. Open the C
 | Substo | Inbox settings access | `direct-rule-0807f89e-bc37-4344-bae6-53a20984145a` v2 | `direct-original-0807f89e-bc37-4344-bae6-53a20984145a` v1 |
 | Estio | Compact inbox and administrator scope | `direct-rule-f6b3195a-e74d-4526-9bf6-68f5aa028ad4` v2 | `direct-original-f6b3195a-e74d-4526-9bf6-68f5aa028ad4` v1 |
 | Substo | Compact inbox and administrator scope | `direct-rule-95faf3db-ad7b-44bb-871d-95d4e22da7e5` v2 | `direct-original-95faf3db-ad7b-44bb-871d-95d4e22da7e5` v1 |
+| Estio | Guided reply setup and tone choices | `direct-rule-f29f5286-c7ff-4850-8a2b-611658d4046a` v2 | `direct-original-f29f5286-c7ff-4850-8a2b-611658d4046a` v1 |
+| Substo | Guided reply setup and tone choices | `direct-rule-1c63f40e-14a2-4a0c-ade6-01bc81994107` v2 | `direct-original-1c63f40e-14a2-4a0c-ade6-01bc81994107` v1 |
+| Estio | Compact reply composer | `direct-rule-431a3918-9b85-48f0-851d-43ac3d822977` v2 | `direct-original-431a3918-9b85-48f0-851d-43ac3d822977` v1 |
+| Substo | Compact reply composer | `direct-rule-50bef9d0-e37b-4ae5-8f5e-358c2f4a3199` v2 | `direct-original-50bef9d0-e37b-4ae5-8f5e-358c2f4a3199` v1 |
 
 The AI briefing may omit records when space runs out. Use Decisions and feedback to see the full history for each edition.
 

@@ -29,7 +29,7 @@ export function SuggestionBubbles({ suggestions, onSelect, disabled, className }
     return (
         <TooltipProvider delayDuration={200}>
             <div className={cn(
-                "flex min-w-0 items-center gap-1.5 bg-gradient-to-r from-[color:color-mix(in_srgb,var(--form-soft)_60%,var(--form-surface))] to-transparent border-t border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] motion-safe:animate-in motion-safe:slide-in-from-bottom-1 motion-safe:fade-in motion-safe:duration-200",
+                "flex min-w-0 items-center gap-1.5 motion-safe:animate-in motion-safe:slide-in-from-bottom-1 motion-safe:fade-in motion-safe:duration-200",
                 className || "px-2 py-1"
             )}>
                 {/* Single sparkle icon with tooltip */}

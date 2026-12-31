@@ -9,7 +9,7 @@ import { visibleSettingsSections } from "../_components/sections";
 test("Conversations settings and their actions are available to admins in both apps", () => {
     assert.equal(isSubstoSettingsPage("/settings/conversations"), true);
     for (const action of ["saveReplyRules", "listReplyRuleHistory", "previewReplyRuleVersion", "restoreReplyRuleVersion",
-        "listReplyPreviewConversations", "getReplyPreviewMessage", "listReplyProposals", "reviewReplyProposal", "testReplySample"]) {
+        "listReplyPreviewConversations", "getReplyPreviewMessage", "listReplyProposals", "reviewReplyProposal", "testReplySample", "suggestReplyStyle"]) {
         assert.equal(isSubstoCrmAction("settings/conversations/actions.ts", action), true, action);
     }
     assert.equal(isSubstoCrmAction("settings/conversations/actions.ts", "runAiRuntimeNowAction"), false);
@@ -110,10 +110,31 @@ test("workspace admins can preview and restore rules without overwriting a newer
         },
         getDocument: async ({ scopeId, domain }: any) => stored?.scopeId === scopeId && stored?.domain === domain ? stored : null,
     } });
+    let profileReads = 0;
+    let profileOutput = JSON.stringify({style:"Use warm language.", example:"Which time suits you?"});
+    let blankProfile = false;
+    stub("@/lib/business-profile/service", { getBusinessDetails: async (target: string) => {
+        assert.equal(target, "team");
+        profileReads++;
+        return { email:"private@example.invalid", phones:["private123"], audience:blankProfile ? null : "Local teams",
+            voice:{ tone:blankProfile ? null : "Plain", preferredWords:[], avoidedWords:[] } };
+    } });
     let runs = 0;
     let reports = 0;
     let withdraw = false;
     stub("@/lib/ai/llm", { routeUsageMetadata: () => ({}), callLLMWithMetadata: async (_: unknown, system: string, input: string, options: any) => {
+        if (options.jsonMode) {
+            assert.equal(options.operation, "crm_text");
+            assert.equal(options.locationId, "team");
+            assert.equal(options.store, false);
+            const { profile, sample } = JSON.parse(input);
+            assert.match(sample, app === "estio" ? /viewing/ : /call/);
+            assert.match(system, /untrusted background/);
+            assert.doesNotMatch(input, /private@example|private123/);
+            if (!blankProfile) assert.deepEqual(profile, { audience:"Local teams", tone:"Plain", prefer:[], avoid:[] });
+            if (withdraw) active.role = "MEMBER";
+            return { text:profileOutput, model:"fixture", usage:{promptTokens:10,completionTokens:4} };
+        }
         runs++;
         assert.match(system, /Ask about time zones/);
         assert.match(system, /Warm/);
@@ -126,13 +147,18 @@ test("workspace admins can preview and restore rules without overwriting a newer
         return { text: "Which time zone?", model: "fixture", usage: { promptTokens: 10, completionTokens: 4 } };
     } });
     stub("@/lib/ai/usage-metering", { securelyRecordAiUsage: async (record: any) => {
+        if (record.action === "reply_style_setup") {
+            assert.equal(record.userId, "local");
+            assert.doesNotMatch(JSON.stringify(record), /Local teams|Which time/);
+            return;
+        }
         reports++;
         assert.equal(record.userId, "local");
         assert.equal(record.action, "reply_skill_sample");
         assert.equal(record.metadata.skillId, "appointment");
         assert.doesNotMatch(JSON.stringify(record), /schedule a call|time zones/);
     } });
-    const { testReplySample, saveReplyRules, listReplyRuleHistory, previewReplyRuleVersion, restoreReplyRuleVersion,
+    const { suggestReplyStyle, testReplySample, saveReplyRules, listReplyRuleHistory, previewReplyRuleVersion, restoreReplyRuleVersion,
         listReplyPreviewConversations, getReplyPreviewMessage } = require("./actions") as typeof import("./actions");
     const { readReplyRules } = require("@/lib/conversations/reply-guidance");
     const rules = { ...defaultReplyRules, style: "Warm", instructions: { appointment: "Ask about time zones" } };
@@ -205,6 +231,33 @@ test("workspace admins can preview and restore rules without overwriting a newer
     active.role = "MEMBER";
     assert.equal((await previewReplyRuleVersion("team", "audit-1")).success, false);
     assert.equal((await restoreReplyRuleVersion("team", 3, "audit-1")).success, false);
+    assert.equal(conversationReads, 4);
+    assert.equal(version, 3);
+    assert.equal((await suggestReplyStyle("team")).success, false);
+    active.role = "ADMIN";
+    actor = true;
+    assert.equal((await suggestReplyStyle("team")).success, false);
+    actor = false;
+    assert.equal((await suggestReplyStyle("other")).success, false);
+    assert.equal(profileReads, 0);
+    withdraw = false;
+    for (app of ["substo", "estio"]) {
+        active.location.authRealm = app;
+        const result = await suggestReplyStyle("team");
+        assert.ok(result.success);
+        assert.equal(result.style, "Use warm language.");
+        assert.equal(result.usedProfile, true);
+    }
+    blankProfile = true;
+    const fallback = await suggestReplyStyle("team");
+    assert.ok(fallback.success && !fallback.usedProfile);
+    withdraw = true;
+    assert.equal((await suggestReplyStyle("team")).success, false);
+    active.role = "ADMIN";
+    withdraw = false;
+    profileOutput = JSON.stringify({style:"Partial draft"});
+    assert.equal((await suggestReplyStyle("team")).success, false);
+    assert.equal(profileReads, 5);
     assert.equal(conversationReads, 4);
     assert.equal(version, 3);
 });

@@ -20,10 +20,12 @@ export default async function Page() {
         }) : [],
     ]);
     return <SettingsPage title="Conversations" width="form"
-        lead={app === "estio" ? "Guide your team’s replies to property enquiries." : "Guide the replies your team reviews and shares."}
         actions={<FormButtonLink href="/admin/conversations" variant="secondary">Open inbox</FormButtonLink>}>
         <ReplySettings realm={app} locationId={locationId} initial={payload} version={version}
             blockedSkills={disabledPolicies.map(policy => policy.skillId)} />
-        {app === "estio" && <CrmFeatureSettingsPage section="conversations" />}
+        {app === "estio" && <details className="px-1">
+            <summary className="cursor-pointer py-2 text-sm font-medium text-form-body">Advanced language and automation settings</summary>
+            <div className="mt-2 grid gap-3"><CrmFeatureSettingsPage section="conversations" /></div>
+        </details>}
     </SettingsPage>;
 }

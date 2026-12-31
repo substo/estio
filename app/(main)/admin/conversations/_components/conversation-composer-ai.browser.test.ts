@@ -523,3 +523,20 @@ test("a current suggestion explains its sources and still opens for review", asy
     await undo.click();
     assert.equal(await reply.inputValue(), original);
 });
+
+for (const realm of ["estio", "substo"] as const) {
+    test(realm + " keeps model and length behind Draft options without changing the reply", async t => {
+        const { page, reply } = await openComposer(t, realm, 375);
+        const before = await reply.inputValue();
+        const trigger = page.getByRole("button", { name: "Draft options" });
+        const length = page.getByLabel("AI draft output length");
+        assert.equal(await length.count(), 0);
+        await trigger.press("Enter");
+        await length.waitFor();
+        await page.keyboard.press("Escape");
+        await trigger.and(page.locator(":focus")).waitFor();
+        assert.equal(await reply.inputValue(), before);
+        assert.equal(await page.evaluate(() => (window as any).fixture.calls.length), 0);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    });
+}

@@ -36,6 +36,11 @@ createRoot(document.getElementById("root")).render(<main className="form-scope m
 `;
 
 const actionFixture = `
+export async function suggestReplyStyle(locationId) {
+    window.setupCalls = (window.setupCalls ?? 0) + 1;
+    if (location.search.includes("failure")) throw new Error("Offline");
+    return { success: true, model: "fixture", style: "Keep one next step.", sample: "Can we meet?", example: "What day works for you?", usedProfile: true };
+}
 export async function testReplySample() { return { success: true, model: "fixture", text: "Which time zone?" }; }
 window.saveCalls = [];
 window.restoreCalls = [];
@@ -148,6 +153,10 @@ async function open(t: TestContext, realm: "estio" | "substo", width: number, fl
     await page.getByRole("heading", { name: "Reply settings", exact: true }).waitFor().catch(error => {
         assert.fail(errors.length ? errors.join("\n") : error.message);
     });
+    if (!flags.includes("simple")) {
+        await page.getByText("Customize style, skills and follow-ups").click();
+        await page.getByText("Team suggestions and version history").click();
+    }
     return page;
 }
 
@@ -176,7 +185,7 @@ for (const [realm, width] of [["substo", 320], ["estio", 1280]] as const) {
         await preview.focus();
         await page.keyboard.press("Enter");
         await page.keyboard.press("Tab");
-        const previewContents = page.locator("details").filter({ has: preview });
+        const previewContents = preview.locator("..");
         const sample = page.getByRole("textbox", { name: "Sample customer message" });
         assert.equal(await sample.evaluate(element => element === document.activeElement), true);
         const sampleText = await sample.inputValue();
@@ -246,6 +255,7 @@ test("save blocks duplicate submissions and preserves edits when a saved respons
     assert.equal(await style.inputValue(), "Use clear dates.");
 
     await page.reload();
+    await page.getByText("Customize style, skills and follow-ups").click();
     assert.equal(await style.inputValue(), "Use clear dates.");
     assert.equal(await days.inputValue(), "0");
 });
@@ -315,7 +325,9 @@ test("history previews without replacing edits, restores after confirmation and 
     assert.equal(await style.inputValue(), "Unsaved style");
 
     await page.reload();
+    await page.getByText("Customize style, skills and follow-ups").click();
     assert.equal(await style.inputValue(), "Newer style");
+    await page.getByText("Team suggestions and version history").click();
     await history.click();
     await page.getByLabel("Version to preview").selectOption("saved");
     await restore.click();
@@ -327,6 +339,7 @@ test("history previews without replacing edits, restores after confirmation and 
         { locationId: "estio-workspace", version: 6, historyId: "saved" },
     ]);
     await page.reload();
+    await page.getByText("Customize style, skills and follow-ups").click();
     assert.equal(await style.inputValue(), "Use the saved style.");
 });
 
@@ -404,3 +417,41 @@ for (const realm of ["estio", "substo"] as const) {
         assert.deepEqual(await calls(page), []);
     });
 }
+
+for (const realm of ["estio", "substo"] as const) {
+    test(realm + " offers one-click setup, a reviewed sample and explicit save without manual fields", async t => {
+        const page = await open(t, realm, realm === "estio" ? 880 : 375, "simple");
+        const setup = page.getByRole("button", { name: "Set up with AI" });
+        await setup.waitFor();
+        assert.equal(await page.locator("select:visible, textarea:visible, input:visible").count(), 0);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        assert.equal(await page.evaluate(() => (window as any).setupCalls || 0), 0);
+        await setup.press("Enter");
+        await page.getByText("What day works for you?").waitFor();
+        assert.equal(await page.evaluate(() => (window as any).setupCalls), 1);
+        assert.equal(await calls(page).then(rows => rows.length), 0);
+        await page.getByRole("button", { name: "Save reply settings" }).click();
+        assert.deepEqual((await calls(page))[0].rules, { ...initial, style: "Keep one next step." });
+        await settle(page, { success: true, version: 6 });
+        await page.getByText("Reply settings saved.").waitFor();
+        await page.reload();
+        await page.getByRole("paragraph").filter({hasText: "Keep one next step."}).waitFor();
+        await page.getByRole("button", { name: "Brief" }).click();
+        await page.getByText(/Saving replaces/).click();
+        await page.getByRole("paragraph").filter({hasText: "Keep one next step."}).waitFor();
+        await page.getByRole("button", { name: "Undo style change" }).click();
+        await page.getByText("Current style").waitFor();
+        assert.deepEqual(await calls(page), []);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    });
+}
+test("setup failure keeps changes and gives a no-model option", async t => {
+    const page = await open(t, "substo", 320, "simple&failure");
+    await page.getByRole("button", { name: "Professional" }).click();
+    await page.getByRole("button", { name: "Set up with AI" }).click();
+    await page.getByRole("alert").waitFor();
+    assert.equal(await page.getByRole("button", { name: "Professional" }).getAttribute("aria-pressed"), "true");
+    assert.deepEqual(await calls(page), []);
+    await page.getByRole("button", { name: "Save reply settings" }).click();
+    assert.match((await calls(page))[0].rules.style, /professional tone/);
+});

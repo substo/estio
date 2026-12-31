@@ -13,7 +13,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { CalendarClock, Check, ChevronsUpDown, Loader2, Send, Paperclip, Mic, Square, Sparkles, Wand2, PhoneOutgoing, X, RotateCcw, MessageSquare, NotebookPen, ShieldCheck } from "lucide-react";
+import { Languages, SlidersHorizontal, CalendarClock, Check, ChevronsUpDown, Loader2, Send, Paperclip, Mic, Square, Sparkles, Wand2, PhoneOutgoing, X, RotateCcw, MessageSquare, NotebookPen, ShieldCheck } from "lucide-react";
 import { SuggestionBubbles } from "./suggestion-bubbles";
 import { AiModelSelect } from "@/components/ai/ai-model-select";
 import { getSmsSegmentInfo } from "@/lib/sms/segments";
@@ -787,17 +787,8 @@ export function ConversationComposer({
 
     return (
         <div className={cn("w-full min-w-0 max-w-full overflow-x-hidden pb-[env(safe-area-inset-bottom)]", resolvedSurfaceTheme.composerContainerClassName)}>
-            {canGenerateDraft && (
-                <SuggestionBubbles
-                    suggestions={visibleSuggestionBubbles}
-                    onSelect={(text) => runAiDraftCommand(text === "Best next reply" ? undefined : text)}
-                    disabled={generatingDraft || aiDraftBusy}
-                    className={cn(composerContentClassName, "py-1")}
-                />
-            )}
-
             <div className={composerContentClassName}>
-                {(onAddActivityEntry || showSuggestedResponseToggle) && (
+                {(onAddActivityEntry || showSuggestedResponseToggle || canGenerateDraft) && (
                     <div className="flex items-center gap-1 px-1 pb-1">
                         {onAddActivityEntry && (
                             <>
@@ -845,6 +836,14 @@ export function ConversationComposer({
                                 AI ({suggestedResponseCount})
                             </Button>
                         )}
+                        {canGenerateDraft && (
+                            <SuggestionBubbles
+                                suggestions={visibleSuggestionBubbles}
+                                onSelect={(text) => runAiDraftCommand(text === "Best next reply" ? undefined : text)}
+                                disabled={generatingDraft || aiDraftBusy}
+                                className="ml-auto"
+                            />
+                        )}
                     </div>
                 )}
 
@@ -856,7 +855,7 @@ export function ConversationComposer({
 
                 {!canDeliver && !isNoteMode && !isUnavailable && (
                     <p className="px-1 pb-1 text-xs text-form-muted">
-                        Substo cannot send messages. Copy your reply and share it in another app.
+                        Copy the reply to share it in another app.
                     </p>
                 )}
                 {(isUnavailable || sendUnavailableReason || blockedSendReason) && (
@@ -1029,7 +1028,7 @@ export function ConversationComposer({
                         </div>
                     )}
 
-                    <div className="flex flex-col gap-1 px-2 pb-1.5">
+                    <div className="flex flex-wrap items-center gap-1 px-2 pb-1.5">
                         {isNoteMode ? (
                             <div className="flex min-w-0 w-full flex-wrap items-center justify-end gap-1.5">
                                 <Input
@@ -1066,7 +1065,7 @@ export function ConversationComposer({
                             </div>
                         ) : (
                             <>
-                        <div className="flex min-w-0 w-full flex-wrap items-center gap-1">
+                        <div className="flex min-w-0 flex-wrap items-center gap-1">
                             {canDeliver && <>
                             <Select
                                 value={selectedChannel}
@@ -1093,49 +1092,66 @@ export function ConversationComposer({
 
                             {onGenerateDraft && (
                                 <>
-                                    <div className="hidden h-4 w-px bg-form-soft-hover sm:block" />
-                                    <AiModelSelect
-                                        value={modelSelection}
-                                        onValueChange={handleModelChange}
-                                        disabled={isUnavailable}
-                                        triggerClassName={cn("h-7 w-[124px] text-xs border-0 px-2 sm:w-[122px]", resolvedSurfaceTheme.composerControlClassName)}
-                                        itemClassName="text-xs"
-                                        models={availableModels}
-                                    />
-                                    <Select
-                                        value={outputLength}
-                                        onValueChange={handleOutputLengthChange}
-                                        disabled={isUnavailable}
-                                    >
-                                        <SelectTrigger
-                                            className={cn("h-7 w-[108px] border-0 px-2 text-xs", resolvedSurfaceTheme.composerControlClassName)}
-                                            title="Choose how detailed the AI draft should be"
-                                            aria-label="AI draft output length"
-                                        >
-                                            <SelectValue />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                            {DRAFT_OUTPUT_LENGTH_OPTIONS.map((option) => (
-                                                <SelectItem
-                                                    key={option.value}
-                                                    value={option.value}
-                                                    className="text-xs"
-                                                    title={option.description}
+                                    <Popover>
+                                        <PopoverTrigger asChild>
+                                            <Button type="button" variant="ghost" size="icon" aria-label="Draft options"
+                                                title="Draft options" className="size-8 text-form-body">
+                                                <SlidersHorizontal className="size-4" />
+                                            </Button>
+                                        </PopoverTrigger>
+                                        <PopoverContent align="start" aria-label="Draft options" className="grid w-64 max-w-[calc(100vw-2rem)] gap-2 p-3">
+                                            <span className="text-xs font-medium">AI model</span>
+                                            <AiModelSelect
+                                                value={modelSelection}
+                                                onValueChange={handleModelChange}
+                                                disabled={isUnavailable}
+                                                triggerClassName={cn("h-9 w-full text-sm px-2", resolvedSurfaceTheme.composerControlClassName)}
+                                                itemClassName="text-xs"
+                                                models={availableModels}
+                                            />
+                                            <span className="mt-1 text-xs font-medium">Reply length</span>
+                                            <Select
+                                                value={outputLength}
+                                                onValueChange={handleOutputLengthChange}
+                                                disabled={isUnavailable}
+                                            >
+                                                <SelectTrigger
+                                                    className={cn("h-9 w-full px-2 text-sm", resolvedSurfaceTheme.composerControlClassName)}
+                                                    title="Choose how detailed the AI draft should be"
+                                                    aria-label="AI draft output length"
                                                 >
-                                                    {option.shortLabel}
-                                                </SelectItem>
-                                            ))}
-                                        </SelectContent>
-                                    </Select>
+                                                    <SelectValue />
+                                                </SelectTrigger>
+                                                <SelectContent>
+                                                    {DRAFT_OUTPUT_LENGTH_OPTIONS.map((option) => (
+                                                        <SelectItem
+                                                            key={option.value}
+                                                            value={option.value}
+                                                            className="text-xs"
+                                                            title={option.description}
+                                                        >
+                                                            {option.shortLabel}
+                                                        </SelectItem>
+                                                    ))}
+                                                </SelectContent>
+                                            </Select>
+                                            <p className="text-xs text-form-muted">
+                                                Drafts in {resolvedDraftLanguageLabel}. Viewing messages in {resolvedViewingLanguageLabel}.
+                                            </p>
+                                            <p className="text-xs text-form-muted">{replyLanguageSourceHint}</p>
+                                        </PopoverContent>
+                                    </Popover>
                                     <Popover open={replyLanguageOpen} onOpenChange={setReplyLanguageOpen}>
                                         <PopoverTrigger asChild>
                                             <Button
                                                 type="button"
                                                 variant="ghost"
-                                                className={cn("h-7 w-[min(100%,184px)] min-w-[160px] justify-between text-xs border-0 px-2 sm:w-[156px] sm:min-w-0", resolvedSurfaceTheme.composerControlClassName)}
+                                                className={cn("h-8 min-w-0 max-w-[160px] gap-1 text-xs border-0 px-1.5", resolvedSurfaceTheme.composerControlClassName)}
                                                 disabled={isUnavailable || !onSetReplyLanguageOverride || savingReplyLanguage}
                                             >
-                                                <span className="truncate">{canDeliver ? "Send replies in" : "Reply language"}: {selectedReplyLanguageLabel}</span>
+                                                <Languages className="size-3.5 shrink-0" />
+                                                <span className="sr-only">{canDeliver ? "Send replies in" : "Reply language"}</span>
+                                                <span className="truncate">{autoTranslateTargetLabel || selectedReplyLanguageLabel}</span>
                                                 {savingReplyLanguage ? (
                                                     <Loader2 className="ml-1 h-3 w-3 animate-spin shrink-0" />
                                                 ) : (
@@ -1176,7 +1192,7 @@ export function ConversationComposer({
                         </div>
 
                         {(onGenerateDraft || canUseWriteTranslation) && (
-                            <div className="flex min-w-0 w-full flex-wrap items-center gap-1">
+                            <div className="flex min-w-0 flex-wrap items-center gap-1">
                                 {canUseWriteTranslation && (
                                     <Button
                                         variant="ghost"
@@ -1318,7 +1334,7 @@ export function ConversationComposer({
                             </div>
                         )}
 
-                        <div className="ml-auto flex w-full min-w-0 flex-wrap items-center justify-end gap-2 pt-1 sm:gap-1.5 sm:pt-0">
+                        <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1.5">
                             {canDeliver && <span className="text-xs text-form-muted hidden sm:inline">⌘↵</span>}
                             {canDeliver && selectedChannel === "WhatsApp" && (
                                 <>
@@ -1566,12 +1582,9 @@ export function ConversationComposer({
                         )}
                     </div>
                 </div>
-                {!isNoteMode && onGenerateDraft && (
+                {!isNoteMode && onGenerateDraft && canDeliver && willAutoTranslate && (
                     <div className="px-1 pt-1 text-xs text-form-muted">
-                        {!canDeliver ? `Working draft: ${resolvedDraftLanguageLabel} · Reply language: ${autoTranslateTargetLabel}` : willAutoTranslate
-                            ? `View messages in: ${resolvedViewingLanguageLabel} · Working draft: ${resolvedDraftLanguageLabel} · Will send in: ${autoTranslateTargetLabel} · ${replyLanguageSourceHint}`
-                            : `View messages in: ${resolvedViewingLanguageLabel} · Working draft: ${resolvedDraftLanguageLabel} · Send replies in: ${autoTranslateTargetLabel} · ${replyLanguageSourceHint}`
-                        }
+                        Draft in {resolvedDraftLanguageLabel} · Sends in {autoTranslateTargetLabel}
                     </div>
                 )}
                 {showSmsRelaySegmentInfo && smsSegmentInfo.segments > 1 && (
