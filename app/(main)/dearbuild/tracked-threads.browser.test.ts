@@ -139,6 +139,7 @@ test("track outside work, verify receipt, save a blocker and draft a separate Re
   sql("-f","prisma/migrations/20261224170000_dearbuild_project_threads/migration.sql");
   sql("-f","prisma/migrations/20261224180000_dearbuild_thread_knowledge/migration.sql");
   sql("-f","prisma/migrations/20261226090000_dearbuild_history/migration.sql");
+  sql("-f","prisma/migrations/20261231160000_dearbuild_launch_import/migration.sql");
   const {POST}=await import("../../api/build/chat-relay/route");
   const inspect=async(analysis=false)=>await (await POST(new Request("https://estio.co/api/build/chat-relay",{
     method:"POST",headers:{host:"estio.co",authorization:"Bearer "+secret,"content-type":"application/json",[trackingHeader]:"v1",...(analysis?{"x-dearbuild-analysis":"v1"}:{})},

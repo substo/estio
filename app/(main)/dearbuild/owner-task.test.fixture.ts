@@ -76,7 +76,7 @@ export async function taskHarness(t: TestContext, {request, sql}:Pick<Awaited<Re
       const handler = routes.get(incoming.method() + " " + url.pathname);
       assert.ok(handler, url.pathname);
       const response = await handler(request({ url: origin + url.pathname + url.search, method: incoming.method(),
-        headers:{...headers,[taskRecallHeader]:incoming.headers()[taskRecallHeader] ?? null, [importCheckHeader]:incoming.headers()[importCheckHeader] ?? null, [playbookSourcesHeader]:incoming.headers()[playbookSourcesHeader] ?? null,
+        headers:{...headers,"x-dearbuild-roots":incoming.headers()["x-dearbuild-roots"]??null,[taskRecallHeader]:incoming.headers()[taskRecallHeader] ?? null, [importCheckHeader]:incoming.headers()[importCheckHeader] ?? null, [playbookSourcesHeader]:incoming.headers()[playbookSourcesHeader] ?? null,
           "x-dearbuild-routing":incoming.headers()["x-dearbuild-routing"] ?? null,
           [freshnessHeader]:incoming.headers()[freshnessHeader] ?? null,
           [fullRequestHeader]:incoming.headers()[fullRequestHeader] ?? null,

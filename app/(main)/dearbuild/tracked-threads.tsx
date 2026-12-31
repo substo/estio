@@ -1,4 +1,6 @@
 "use client";
+import {ThreadEvidence} from "./thread-evidence";
+import {rootHeader,launchId} from "@/lib/build/thread-identity";
 import type {ReactNode} from "react";
 import type {WorkRow} from "./work-pipeline";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -32,7 +34,7 @@ export function TrackedThreads({savedOnly,findKnowledge,app,prepare,draftBusy,re
     setError("");
     try {
       const request=(command:TrackCommand)=>fetch("/api/build/owner-chat",{method:"POST",mode:"same-origin",cache:"no-store",
-        redirect:"error",headers:{"Content-Type":"application/json",[taskRecallHeader]:"v2"},
+        redirect:"error",headers:{[rootHeader]:"v1","Content-Type":"application/json",[taskRecallHeader]:"v2"},
         signal:AbortSignal.any([controller.signal,AbortSignal.timeout(12000)]),
         body:JSON.stringify(trackingRequest.parse({action:"tracked",command}))});
       let response=await request(command);
@@ -72,8 +74,9 @@ export function TrackedThreads({savedOnly,findKnowledge,app,prepare,draftBusy,re
     <summary className="cursor-pointer underline">Find older T3 thread</summary>
     <form className="mt-2 flex flex-wrap gap-2" onSubmit={event=>{
       event.preventDefault();
-      const threadId=parseThreadLink(value.trim())?.threadId ?? value.trim().toLowerCase();
-      const command={kind:"add",threadId,app:"project"} as const;
+      const link=parseThreadLink(value.trim());
+      const threadId=link?.threadId ?? value.trim();
+      const command={kind:"add",threadId,app:"project",...(link?{environment:link.environment}:{})} as const;
       if(!trackingRequest.safeParse({action:"tracked",command}).success) {setError("Paste a T3 thread ID or link.");return;}
       void read(command);
     }}>
@@ -102,6 +105,7 @@ function ExternalTask({findKnowledge,item,read,busy,draftBusy,prepare,app,newer,
   const [choice,choose]=useState<Edition|"">("");
   const target=app??(item.app==="project"?choice:item.app);
   const checking=waiting(item);
+  const [filing,file]=useState<Edition|"">("");
   const contextHold=newer || item.requested
     ? checking ? "Checking…" : "Update needed" : undefined;
   const k=item.knowledge;
@@ -117,7 +121,7 @@ function ExternalTask({findKnowledge,item,read,busy,draftBusy,prepare,app,newer,
   // Until the first automatic result arrives, follow the server queue without
   // creating any additional analysis request or changing the task revision.
   useEffect(()=>{
-    if(!s || busy || checking || item.analysis || usable || s.status!=="completed") return;
+    if(!s || busy || checking || item.analysis || usable || s.status!=="completed" || (!k && launchId.safeParse(threadId).success)) return;
     const timer=setTimeout(()=>{if(document.visibilityState==="visible") void read({kind:"list"});},10000);
     return ()=>clearTimeout(timer);
   },[s,busy,checking,item.analysis,usable,read]);
@@ -158,6 +162,16 @@ function ExternalTask({findKnowledge,item,read,busy,draftBusy,prepare,app,newer,
           {(s.context.estio || s.context.substo) && " Earlier results from this run may be included."}</p>}
       </> : <p>Use Check T3 status to look for a context read.</p>}
     </details>}
+    {s && item.app==="project" && launchId.safeParse(threadId).success && <details>
+      <summary className="cursor-pointer underline">File under one edition</summary>
+      <p>Choose only when this work applies to one edition. This limits future searches and cannot be reversed here.</p>
+      <select aria-label="File under edition" className={field} value={filing} onChange={e=>file(e.target.value as Edition|"")}>
+        <option value="">Choose edition</option><option value="estio">Estio</option><option value="substo">Substo</option>
+      </select>
+      <button className={button} disabled={!filing || busy || !!item.requested || !!editing}
+        onClick={()=>filing && void read({kind:"file",threadId,revision,app:filing})}>Save edition</button>
+    </details>}
+    {s && <ThreadEvidence key={threadId} item={item} disabled={busy||!!checking}/>}
     <ThreadKnowledge edition={app} findKnowledge={findKnowledge} item={item} newer={newer} settled={settled} busy={busy||!!checking||!!editing}
       recheck={()=>void read({kind:"refresh",threadId,revision})}
       retry={()=>void read({kind:"analyze",threadId,revision})}/>

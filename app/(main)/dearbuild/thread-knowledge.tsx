@@ -1,4 +1,5 @@
 "use client";
+import {launchId} from "@/lib/build/thread-identity";
 import type {TrackedThread} from "@/lib/build/tracked-threads";
 import type {ExtractedOutcome} from "@/lib/build/thread-knowledge";
 
@@ -18,6 +19,7 @@ export function ThreadKnowledge({item,busy,retry,newer,settled,findKnowledge,edi
   const stale=!!k && (!s || k.runs!==s.runs || newer || Date.parse(s.updated)<Date.parse(k.updated));
   const processing=item.analysis==="queued" && item.requested && Date.now()-Date.parse(item.requested)<180000;
   const failed=item.analysis==="failed" || (item.analysis==="queued" && !processing);
+  const needsConsent=!k && launchId.safeParse(item.threadId).success;
   const outcomes=k?.outcomes ?? [];
   const views=outcomes.map(o=>outcomeView(item,o,edition));
   const destination=views.includes("here")?"here":views.find(view=>view!=="conflict");
@@ -25,8 +27,12 @@ export function ThreadKnowledge({item,busy,retry,newer,settled,findKnowledge,edi
   return <section aria-label="Thread knowledge" className="space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-form-muted" role="status">
       <span>{processing?"Analyzing on your Mac…":failed?"Analysis unavailable. Your previous notes are safe.":
-        !s?"Waiting for T3 status":live?"Analysis updates after the run finishes.":!k||stale?"Waiting for automatic analysis":
+        !s?"Waiting for T3 status":live?needsConsent?"Analysis is available after this run finishes.":"Analysis updates after the run finishes.":needsConsent?"Agent-created thread":!k||stale?"Waiting for automatic analysis":
         "Analyzed "+new Date(k.analyzed).toLocaleString()}</span>
+      {needsConsent && s && !live && !!s.runs && !item.requested && !failed && <div>
+        <button type="button" className="font-medium text-form-accent underline" disabled={busy} onClick={retry}>Analyze outcomes</button>
+        <p>Sol will use selected messages from this thread and future completed runs. Redaction is partial. This uses your subscription.</p>
+      </div>}
       {s && !live && !!s.runs && !processing && !item.requested && !failed && k && <div>
         <button type="button" className="min-h-10 font-medium text-form-accent disabled:opacity-50" disabled={busy}
           onClick={recheck}>Analyze again</button>
@@ -70,9 +76,9 @@ export function ThreadKnowledge({item,busy,retry,newer,settled,findKnowledge,edi
           </button>}
       </div>}
       <div className="space-y-2 rounded-2xl bg-form-soft p-4">
-        <h3 className="text-sm font-semibold">Original goal</h3>
+        <h3 className="text-sm font-semibold">{k.agentBrief?"Original agent brief":"Original goal"}</h3>
         <p className="text-base leading-relaxed">{k.intent.text}</p>
-        <p className="text-xs text-form-muted">Message #{k.intent.position} · {k.ownerMessages-1} {k.ownerMessages===2?"follow-up":"follow-ups"} · {k.messages} messages</p>
+        <p className="text-xs text-form-muted">Message #{k.intent.position} · {k.agentBrief?k.ownerMessages+" owner messages":(k.ownerMessages-1)+(k.ownerMessages===2?" follow-up":" follow-ups")} · {k.messages} messages</p>
         {!outcomes.length && findKnowledge && s && !live && !stale && !item.requested && !item.analysis &&
           <button type="button" className="py-1 text-sm font-medium text-form-accent underline"
             onClick={()=>findKnowledge(s.title,item.threadId)}>Find related decisions in Product</button>}

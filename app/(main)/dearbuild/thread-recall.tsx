@@ -1,4 +1,5 @@
 "use client";
+import {rootHeader} from "@/lib/build/thread-identity";
 import {useEffect, useMemo, useState} from "react";
 import {singleTopic,matchingTasks, memoryResponse, taskRecallHeader, type PublishedTask, identityLabel, featureOutcomes, type FeatureOutcome, forAgentOutcomes, summaryContext, summaryForAgent, recall, recallSources} from "@/lib/build/thread-recall";
 import {useBuildRequests} from "./access-boundary";
@@ -43,7 +44,7 @@ export function ThreadRecall({showEmpty,confirmPage,app,query,product,preview,pr
     async function read() {
       const response=await fetch("/api/build/owner-chat",{
         method:"POST",mode:"same-origin",cache:"no-store",redirect:"error",
-        headers:{"Content-Type":"application/json",[taskRecallHeader]:preview?"v2":"v3",...(includeImport?{[importCheckHeader]:"v2"}:{})},
+        headers:{[rootHeader]:"v1","Content-Type":"application/json",[taskRecallHeader]:preview?"v2":"v3",...(includeImport?{[importCheckHeader]:"v2"}:{})},
         signal:AbortSignal.any([controller.signal,AbortSignal.timeout(12000)]),
         body:JSON.stringify({action:"tracked",command:{kind:"recall",app}})
       });

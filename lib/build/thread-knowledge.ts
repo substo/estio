@@ -36,7 +36,7 @@ export const messageDates=z.array(z.object({
 export const threadKnowledge=threadBrief.extend({
   messageDates,
   updated:z.string().datetime({offset:true}), analyzed:z.string().datetime(),
-  runs:z.number().int().positive(),messages:z.number().int().positive(), ownerMessages:z.number().int().positive(),
+  runs:z.number().int().positive(),messages:z.number().int().positive(), ownerMessages:z.number().int().nonnegative(),agentBrief:z.literal(true).optional(),
   partial:z.boolean(),model:z.literal("gpt-6.2-sol")
-}).refine(k=>k.ownerMessages<=k.messages);
+}).refine(k=>k.ownerMessages<=k.messages && (!!k.ownerMessages || (k.agentBrief && !k.decisions.length)));
 export type ThreadKnowledge=z.infer<typeof threadKnowledge>;

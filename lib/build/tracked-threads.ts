@@ -1,4 +1,7 @@
 import {threadKnowledge,outcomeSchema} from "./thread-knowledge";
+import {externalId} from "./thread-identity";
+import {archivePage,archiveTicket,workLinks} from "./thread-pages";
+export {parseThreadLink} from "./thread-identity";
 import { z } from "zod";
 
 export const trackingHeader = "x-dearbuild-track";
@@ -9,13 +12,18 @@ const taskFields = {
   outcome:z.enum(["open","blocked","review","done"]),
   note:z.string().max(1200).regex(/^[^\x00]*$/)
 };
-const selected = {threadId:uuid, revision:uuid};
+const selected = {threadId:externalId, revision:uuid};
 export const trackingRequest = z.object({
   action:z.literal("tracked"),
   command:z.discriminatedUnion("kind",[
     z.object({kind:z.literal("recall"),app:z.enum(["estio","substo"]).optional()}).strict(),
+    z.object({kind:z.literal("recent"),app:z.enum(["estio","substo"]).optional()}).strict(),
+    z.object({kind:z.literal("detail"),threadId:externalId,cursor:z.number().int().min(-1)}).strict(),
+    z.object({kind:z.literal("archive"),...selected}).strict(),
+    z.object({kind:z.literal("file"),...selected,app:z.enum(["estio","substo"])}).strict(),
+    z.object({kind:z.literal("link"),...selected,app:z.enum(["estio","substo"]),links:workLinks}).strict(),
     z.object({kind:z.literal("list")}).strict(),
-    z.object({kind:z.literal("add"),threadId:uuid,app:edition}).strict(),
+    z.object({kind:z.literal("add"),threadId:externalId,app:edition,environment:uuid.optional()}).strict(),
     z.object({kind:z.literal("analyze"),...selected}).strict(),
     z.object({kind:z.literal("refresh"),...selected}).strict(),
     z.object({kind:z.literal("remove"),...selected}).strict(),
@@ -82,12 +90,5 @@ export function matchesCompletedRun(s:Snapshot|null|undefined,k:{runs:number;upd
     s.runs===k.runs && Date.parse(s.updated)>=Date.parse(k.updated);
 }
 export const namingHints=z.array(outcomeSchema.pick({area:true,feature:true,topic:true})).max(32);
-export const trackTicket = z.object({inspect:uuid,claim:uuid,hints:namingHints.optional(),analyze:z.string().datetime({offset:true}).optional()}).strict();
-export const trackResult = trackTicket.extend({action:z.literal("tracked-result"),knowledge:threadKnowledge.optional(),snapshot:threadSnapshot.nullable()}).strict();
-export function parseThreadLink(input:string) {
-  const raw=/^\[.*\]\((t3-thread:\/\/[^()]+)\)$/.exec(input)?.[1] ?? input;
-  const canonical=raw.replace(/^https:\/\/app\.t3\.codes\/threads\//, "t3-thread://v2/");
-  const match=/^t3-thread:\/\/v2\/([a-f0-9-]+)\/([a-f0-9-]+)$/.exec(canonical);
-  if (!match || !uuid.safeParse(match[1]).success || !uuid.safeParse(match[2]).success) return;
-  return {environment:match[1],threadId:match[2]};
-}
+export const trackTicket = z.object({inspect:externalId,environment:uuid.optional(),archive:archiveTicket.optional(),claim:uuid,hints:namingHints.optional(),analyze:z.string().datetime({offset:true}).optional()}).strict();
+export const trackResult = trackTicket.extend({action:z.literal("tracked-result"),page:archivePage.optional(),knowledge:threadKnowledge.optional(),snapshot:threadSnapshot.nullable()}).strict();

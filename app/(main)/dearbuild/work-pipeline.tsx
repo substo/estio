@@ -1,4 +1,5 @@
 "use client";
+import {workLink,workTarget} from "@/lib/build/thread-identity";
 import {useEffect,useRef,useState,type ReactNode} from "react";
 import {Columns3,List,Search} from "lucide-react";
 import {WorkTask} from "./work-task";
@@ -19,6 +20,15 @@ const time=new Intl.DateTimeFormat(undefined,{month:"short",day:"numeric",hour:"
 
 export function WorkPipeline({rows,toolbar,leave}:{rows:WorkRow[];toolbar:ReactNode;leave?:()=>void}){
   const [selected,select]=useState(()=>rows.find(r=>r.exitDeliveryReview)?.id);
+  useEffect(()=>{
+    const follow=()=>{
+      const id=workTarget(window.location.hash);
+      if(id && rows.some(r=>r.id===id && r.source==="T3 Code" && r.detail)) select(id);
+    };
+    follow();
+    window.addEventListener("hashchange",follow);
+    return ()=>window.removeEventListener("hashchange",follow);
+  },[rows]);
   const current=selected?rows.find(r=>r.id===selected&&(r.detail||r.taskApp||r.exitDeliveryReview)):undefined;
   const opener=useRef<HTMLElement|null>(null);
   const title=useRef<HTMLHeadingElement>(null);
@@ -57,6 +67,7 @@ export function WorkPipeline({rows,toolbar,leave}:{rows:WorkRow[];toolbar:ReactN
     {current&&<section data-thread-detail="" aria-label="Thread overview" key={current.id} className="mx-auto max-w-5xl scroll-mt-32 space-y-4 text-sm [overflow-wrap:anywhere]">
       <button className="font-medium text-form-accent" onClick={()=>{
         if(current.exitDeliveryReview){opener.current=search.current;current.exitDeliveryReview();}
+        if(workTarget(location.hash)) window.history.replaceState(window.history.state,"",location.pathname+location.search);
         leave?.();select(undefined);
       }}>← Back to Work</button>
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -105,7 +116,9 @@ export function WorkPipeline({rows,toolbar,leave}:{rows:WorkRow[];toolbar:ReactN
           <ul className={board?"space-y-2":"divide-y divide-form-line"}>
             {entries.map(t=><li key={t.id} className={board?"rounded-xl bg-form-surface p-3":"py-2"}>
               {t.detail||t.taskApp||t.exitDeliveryReview?<button type="button" className="w-full py-1 text-left text-sm [overflow-wrap:anywhere]"
-                onClick={e=>{opener.current=e.currentTarget;select(t.id);}}>{label(t)}</button>:t.open?<div role={t.pending?"region":undefined} aria-label={t.pending?"Pending chats":undefined}>
+                onClick={e=>{opener.current=e.currentTarget;
+                  if(t.source==="T3 Code") window.history.replaceState(window.history.state,"",workLink(t.id));
+                  select(t.id);}}>{label(t)}</button>:t.open?<div role={t.pending?"region":undefined} aria-label={t.pending?"Pending chats":undefined}>
                 <button type="button" className="w-full py-1 text-left text-sm [overflow-wrap:anywhere]"
                   aria-label={t.pending?t.status+" · "+t.title:undefined} onClick={t.open}>{label(t)}</button>
               </div>:<details className="min-w-0 text-sm [overflow-wrap:anywhere]">

@@ -4912,7 +4912,27 @@ model BuildThreadKnowledgeRevision {
   @@id([projectId, userId, ownerVersion, threadId, revision])
 }
 
+model BuildThreadPage {
+  projectId String
+  userId String
+  ownerVersion String @db.Uuid
+  accountVersion String
+  threadId String @db.Uuid
+  generation String @db.Uuid
+  cursor Int
+  payload Json
+  tracked BuildTrackedThread @relation(fields: [projectId, userId, ownerVersion, threadId], references: [projectId, userId, ownerVersion, threadId], onDelete: Cascade, onUpdate: Restrict)
+
+  @@id([projectId,userId,ownerVersion,threadId,generation,cursor])
+}
+
 model BuildTrackedThread {
+  pages BuildThreadPage[]
+  launchId String?
+  expectedEnvironment String? @db.Uuid
+  workLinks Json?
+  archiveRequest Json?
+  @@unique([projectId,userId,ownerVersion,launchId], map: "BuildTrackedThread_launch")
   revisions BuildThreadKnowledgeRevision[]
   historical Boolean @default(false)
   knowledge Json?

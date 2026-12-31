@@ -1,3 +1,4 @@
+import {externalId} from "./thread-identity";
 import { withhold } from "./briefing-safety";
 import { z } from "zod";
 import {id,primaryArea,productName,featureId as productId} from "./contract";
@@ -29,7 +30,7 @@ export const recallSources = z.array(threadBrief.omit({open:true}).extend({
   outcomes:z.array(projectedOutcome).max(8).optional(),
   title:z.string().min(1).max(320).regex(/^[^\x00-\x1f\x7f]+$/),
   app:z.enum(["project","estio","substo"]),
-  environment:z.string().uuid(), threadId:z.string().uuid(),
+  environment:z.string().uuid(), threadId:externalId,
   updated:z.string().datetime({offset:true}),messageDates,
   prior:z.array(priorFinding).optional(),
   pendingTopics:z.array(z.string().max(800)).max(8).optional(),
@@ -296,7 +297,7 @@ function namesChoice(value:string|null,wanted:Set<string>,phrase?:string) {
 export function featureOutcomes(sources:Source[],app:"estio"|"substo"|undefined,query:string,product="",productId?:string|null,
   matchedReports?:readonly PublishedTask[], mode:"question"|"topic"="question"):FeatureOutcome[] {
   const groups=new Map<string,{subject:NonNullable<ReturnType<typeof outcomeIdentity>>; entries:Evidence[]; past:Match[]}>();
-  const wanted=terms(query),related=query.match(/Related T3 thread ID for reference only: ([0-9a-f-]{36})/)?.[1];
+  const wanted=terms(query),related=query.match(/Related T3 thread ID for reference only: (mcp:launch:[0-9a-f]{64}|[0-9a-f-]{36})(?=[.\s]|$)/)?.[1];
   const title=normalize(query);
   for(const source of sources) {
     for(const item of source.outcomes??[]) {
