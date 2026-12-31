@@ -38,16 +38,13 @@ stub("@/lib/auth/active-location", { resolveActiveLocation: async () => ({
   user: { id: app + ":" + owner, clerkId: owner },
 }) });
 stub("@/lib/studio/access", { getStudioAccess: async () => ({ app, locationId, userId: owner, role: "ADMIN" }) });
-stub("@/lib/ai/location-ai-route", { resolveLocationAiRoute: async () => ({
-  candidates: [{ deviceId, kind: "device_codex", label: "Codex", paid: false, delegated: false, model: null }],
-}) });
-stub("@/lib/ai/routing-store", { readLocationAiRouting: async () => ({ version: 0 }) });
 stub("@/lib/business-profile/service", { getBusinessProfile: async () => ({
   version: 0, profile: applyDetailsPatch(null, {
     summary: profile().business, audience: profile().audience, voice: { tone: profile().tone }, email: "private@example.test",
   }, owner),
 }) });
 stub("@/lib/settings/service", { settingsService: {
+  hasSecret: async () => false,
   getDocument: async ({ scopeId, domain }: { scopeId: string; domain: string }) =>
     (await db.$queryRaw`SELECT version,payload FROM public.settings_documents
       WHERE scope_type='LOCATION' AND scope_id=${scopeId} AND domain=${domain}` as unknown[])[0],
@@ -75,12 +72,43 @@ async function journey(edition: "estio" | "substo") {
     "codex":{"installed":true,"ready":true,"authenticated":true,"loginMethod":"chatgpt"},"capacity":{"codex":true}}',
     true,'{"features":{"text":true},"textProvider":"codex"}',1,1,'applied')`;
 
+  // An owner-selected task model must come from this app's current device report.
+  const selectedModel = native ? null : "fictional-" + app;
+  if (selectedModel) {
+    const aiRouting = {version: 1, chain: [{kind: "device_codex", model: null}], taskDefaults: {text: {device_codex: selectedModel}}};
+    await db.$executeRaw`INSERT INTO public.settings_documents(scope_id,scope_type,domain,version,payload)
+      VALUES(${locationId},'LOCATION','location.ai',1,${JSON.stringify({aiRouting})}::jsonb)`;
+    assert.equal(await actions.getReplyDeviceOffer(locationId), null, "no model report");
+    const report = async (models: string[], at = new Date()) => {
+      const fields = JSON.stringify({ models, modelsCheckedAt: at.toISOString() });
+      await db.$executeRaw`UPDATE studio.studio_devices SET report=jsonb_set(report,'{codex}',(report->'codex') || ${fields}::jsonb)
+        WHERE id=${deviceId}::uuid`;
+    };
+    await report([selectedModel],new Date(0));
+    assert.equal(await actions.getReplyDeviceOffer(locationId),null,"expired report");
+    await report([selectedModel]);
+    const current = await actions.getReplyDeviceOffer(locationId);
+    const { getAiConnections } = require("@/lib/ai/connections") as typeof import("@/lib/ai/connections");
+    const { toClientConnection } = await import("@/lib/ai/connections-model");
+    const { summarizeKinds } = await import("@/components/ai-settings/settings-model");
+    const connections = (await getAiConnections(locationId)).connections ?? [];
+    const modelIds = (viewer: string) => summarizeKinds(connections.map(c => toClientConnection(c, viewer)))
+      .device_codex.models.map(m => m.id);
+    assert.deepEqual(modelIds(owner), [selectedModel]);
+    assert.deepEqual(modelIds("another-member"), []);
+    assert.ok(current && current.provider.includes(selectedModel), "review the chosen model");
+    await report(["a-different-model"]);
+    assert.equal(await actions.getReplyDeviceOffer(locationId), null, "retired model");
+    const rejected = await actions.startReplyDeviceRequest(locationId, { operation: "style", requestId: randomUUID(), token: current.token, consent: true });
+    assert.equal(rejected.status, "failed");
+    await report([selectedModel]);
+  }
   const workerId = "mac:fixture";
   const commands: string[] = [];
   const queue = createDeviceStudioQueue({ origin: "https://example.test", token }, {
     replySetupVersion: 1, textReady: () => true,
     fetcher: async (url, init) => {
-      const op = String(url).split("/").at(-1)! as "claim_scheduled" | "extend" | "complete";
+      const op = String(url).split("/").at(-1)! as "claim_scheduled" | "extend" | "complete" | "fail";
       const body = readDeviceCommand(op, JSON.parse(String(init?.body)));
       assert.equal(body.replySetupVersion, 1);
       const data = await devices.executeStudioDeviceCommand(token, app, op, body,
@@ -90,7 +118,10 @@ async function journey(edition: "estio" | "substo") {
     },
   });
   let savedStyle: string | undefined;
-  for (const operation of ["style", "rehearsal"] as const) {
+  // Only the simulated CLI loses a model between approval and the local preflight.
+  const cases = native ? ["style", "rehearsal"] as const : ["withdrawn", "style", "rehearsal"] as const;
+  for (const scenario of cases) {
+    const operation = scenario === "withdrawn" ? "style" : scenario;
     const offer = await actions.getReplyDeviceOffer(locationId);
     assert.ok(offer, app + " " + operation + " missing offer");
     assert.equal(offer.sample, sample.sample);
@@ -102,10 +133,14 @@ async function journey(edition: "estio" | "substo") {
     const [job] = await queue.claim(workerId, 1, 120, "normal");
     assert.equal(job.payload.requestId, requestId);
     assert.equal(job.payload.provider, "codex");
+    assert.equal(job.payload.model, selectedModel);
     let generations = 0;
     const adapter = createLocalTextAdapter("codex", async request => {
       assert.equal(request.command, "codex");
       if (!request.subscriptionGeneration) {
+        if (selectedModel && request.args[0] === "app-server") {
+          return {stderr: "", stdout: JSON.stringify({id: 2, result: {data: [{id: scenario === "withdrawn" ? "replacement" : selectedModel, hidden: false}]}})};
+        }
         const probe = request.args.join(" ");
         assert.ok(["--version", "exec --help", "login status"].includes(probe));
         if (native) return runNativeProcess(request);
@@ -113,6 +148,7 @@ async function journey(edition: "estio" | "substo") {
           ? "Logged in using ChatGPT" : "--ignore-user-config --ignore-rules --ephemeral --output-schema --json" };
       }
       assert.equal(++generations, 1);
+      if (selectedModel) assert.equal(request.args[request.args.indexOf("--model") + 1], selectedModel);
       assert.deepEqual(commands, ["claim_scheduled", "extend"]);
       assert.ok(request.args.includes('forced_login_method="chatgpt"') && request.args.includes('web_search="disabled"'));
       assert.ok(request.input?.includes("reply_device_" + operation));
@@ -120,7 +156,7 @@ async function journey(edition: "estio" | "substo") {
       if (savedStyle) assert.ok(request.input?.includes(JSON.stringify(savedStyle)));
       assert.doesNotMatch(request.input!, /fixture-owner|private@example|fixture-estio|fixture-substo/);
       if (native) return runNativeProcess(request);
-      const output = { example: "Which date works for you?", ...(savedStyle ? {} : { style: "Keep it short for " + profile().audience }) };
+      const output = { example: app === "estio" ? "Which property would you like to view on Friday?" : "What deliverables do you have in mind?", ...(savedStyle ? {} : { style: "Keep it short for " + profile().audience }) };
       return { stderr: "", stdout: [
         { type: "item.completed", item: { type: "agent_message", text: JSON.stringify(output) } }, { type: "turn.completed" },
       ].map(event => JSON.stringify(event)).join("\n") };
@@ -130,7 +166,23 @@ async function journey(edition: "estio" | "substo") {
       adapter: provider => { assert.equal(provider, "codex"); return adapter; },
       usage: async () => native ? readNativeUsage() : {},
     });
-    const result = replyCompletion.parse(await handler(job, { workerId, signal: AbortSignal.timeout(105000) }));
+    const context = { workerId, signal: AbortSignal.timeout(105000) };
+    if (scenario === "withdrawn") {
+      let failureCode = "";
+      await assert.rejects(handler(job, context), (error: {code: string}) => {
+        failureCode = error.code;
+        return Boolean(failureCode);
+      });
+      assert.equal(generations, 0);
+      assert.equal(failureCode, "reply_unavailable");
+      assert.equal(await queue.fail(job.id, workerId, {code: failureCode, message: "Unavailable", retryable: false}, job.lease_token), "failed");
+      assert.deepEqual(commands.splice(0), ["claim_scheduled", "fail"]);
+      const receipt = await actions.readReplyDeviceRequest(locationId, requestId);
+      assert.equal(receipt.status, "failed", "a missing model before generation has a known result");
+      assert.match(receipt.error ?? "", /model/i);
+      continue;
+    }
+    const result = replyCompletion.parse(await handler(job, context));
     assert.equal(generations, 1);
     assert.equal(result.executionUsage.provider, "codex");
     assert.equal(result.executionUsage.funding, "subscription");
@@ -138,6 +190,7 @@ async function journey(edition: "estio" | "substo") {
     assert.deepEqual(commands.splice(0), ["claim_scheduled", "extend", "complete"]);
     const receipt = await actions.readReplyDeviceRequest(locationId, requestId);
     assert.equal(receipt.status, "completed");
+    if (selectedModel) assert.equal(receipt.model, "Codex · " + selectedModel);
     assert.equal(receipt.example, result.output.example);
     if (operation === "style") {
       assert.ok("style" in result.output && receipt.style === result.output.style);

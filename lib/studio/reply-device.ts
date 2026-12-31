@@ -84,7 +84,7 @@ export async function replyRequest(actor: ReplyDeviceActor, requestId: string, a
     return { status: "completed", ...result.output, model: (provider === "codex" ? "Codex" : "Claude") + " · " + model };
   }
   if (reply.status === "failed") return { status: "failed", error: reply.reason === "reply_unavailable"
-    ? "Reconnect your Mac subscription and check its allowance." : "This request is no longer valid. Review the current settings." };
+    ? "Your Mac could not start this request. Check the selected model in AI settings, then check sign-in and subscription limits." : "This request is no longer valid. Review the current settings." };
   if (reply.status === "queued" || reply.status === "running" || reply.status === "cancelled") return { status: reply.status };
   return uncertain;
 }

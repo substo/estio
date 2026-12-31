@@ -27,8 +27,10 @@ The Skill Runtime section manages per-skill policies, decision simulation, manua
 | --- | --- | --- |
 | Choose the order, task models and paid limits | `/settings/ai` | Select a current option or use the provider default. A saved name can remain visible after removal. |
 | Connect a Mac | `/settings/computer` | Pair each app account separately. Keep the companion online and check processing permissions. |
-| Use ChatGPT on the server | `/settings/integrations/chatgpt-subscription` | Sign in to your personal account and enable the interactive preference, or ask a Location administrator to connect a dedicated account. |
+| Connect hosted ChatGPT in Estio | `/settings/connections/chatgpt-subscription` | Sign in to your personal account and enable the interactive preference, or ask a Location administrator to connect a dedicated account. |
 | Check a reply | `/settings/conversations` | Check the selected audience and style. Mac setup and rehearsal have separate permission from live inbox generation. |
+
+Substo currently offers Mac pairing for this setup. Its AI page omits the Estio hosted sign-in link.
 
 Personal hosted sign-in stores an encrypted `chatgpt_codex_auth_cache` in the USER scope under `user.integrations.chatgpt_subscription`. A dedicated Location connection uses `location.integrations` and its own encrypted login or eligible workspace access token. A paired Mac keeps its provider login on the Mac. Never copy a personal login into the shared Location.
 

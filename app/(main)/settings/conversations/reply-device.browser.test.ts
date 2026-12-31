@@ -38,6 +38,7 @@ export async function getReplyDeviceOffer(locationId) {
 }
 export async function startReplyDeviceRequest(locationId, input) {
     window.calls.push(["start",locationId,input]);
+    if (window.mode === "withdrawn") return {status:"queued"};
     if (window.mode === "lost") throw Error("Lost response");
     if (window.mode === "wait") return new Promise(resolve => window.finish = () => resolve(completed));
     if (input.operation === "rehearsal") return {...completed,style:undefined};
@@ -47,6 +48,7 @@ export async function readReplyDeviceRequest(locationId, id, cancel = false) {
     window.calls.push(["read",locationId,id,cancel]);
     if (cancel && window.mode === "lost-cancel") throw Error("Lost cancellation");
     if (cancel) return {status:"cancelled"};
+    if (window.mode === "withdrawn") return {status:"failed", error:"Check the selected model in AI settings."};
     if (window.mode === "lost") return {status:"running"};
     if (window.mode === "revoked") return {status:"failed", error:"Review current access."};
     if (window.mode === "hold") return new Promise(resolve => window.finish = () => resolve(completed));
@@ -152,6 +154,21 @@ test("unavailable offers have no controls and practice cannot change the style",
     assert.equal(await button(page, "Apply style").count(), 0);
     assert.equal(await page.locator("output").innerText(), "Original style");
     assert.equal(((await calls(page))[1][2] as { operation: string }).operation, "rehearsal");
+});
+
+test("a withdrawn model stops polling and preserves the style until an explicit new request", async t => {
+    const page = await open(t, "withdrawn", "substo", 320);
+    await approve(page);
+    await page.getByText("Waiting for your Mac.").waitFor();
+    await page.clock.fastForward(2100);
+    await page.getByText("Check the selected model in AI settings.").waitFor();
+    await page.clock.fastForward(12_000);
+    assert.deepEqual((await calls(page)).map(call => call[0]), ["offer", "start", "read"]);
+    assert.equal(await button(page, "Apply style").count(), 0);
+    assert.equal(await page.locator("output").innerText(), "Original style");
+    await button(page, "Close").press("Enter");
+    await page.getByText("Use your paired Mac").press("Enter");
+    assert.ok(await button(page, "Suggest a style").isDisabled());
 });
 
 test("lost start response polls the same UUID, reload reconciles and cancel never restarts", async t => {
