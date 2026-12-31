@@ -2,6 +2,7 @@
 # Exercise the private Studio lease against a disposable CRM database.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+[[ $# == 0 || ( $# == 1 && "${1:-}" == --use-subscription ) ]] || exit 2
 unset DIRECT_URL NODE_OPTIONS PGHOSTADDR PGSERVICE PGSERVICEFILE PGOPTIONS
 tmp=$(mktemp -d /tmp/mac-draft.XXXXXX)
 export PGHOST="$tmp" PGUSER=draft_test PGPORT=57346 PGDATABASE=postgres
@@ -29,5 +30,9 @@ sed -n '/^CREATE TABLE studio.studio_jobs (/,/^);/p; /^CREATE TABLE studio.studi
 sed -n '2,4p' prisma/migrations/20261214100000_studio_source_details/migration.sql | psql -X -v ON_ERROR_STOP=1
 psql -X -v ON_ERROR_STOP=1 -c 'ALTER TABLE studio.studio_jobs ADD UNIQUE(location_id,idempotency_key)'
 psql -X -v ON_ERROR_STOP=1 -f prisma/migrations/20261231133000_reviewed_mac_reply/migration.sql
-env -i SUBSTO_APP_HOSTS=substo.com PATH="$PATH" HOME="$tmp" TMPDIR="$tmp" NODE_ENV=test DATABASE_URL="$DATABASE_URL" DIRECT_URL="$DATABASE_URL" \
-  node_modules/.bin/tsx --test lib/studio/mac-reply.postgres.ts
+# Only an explicit operator run uses the installed Codex login. Never inherit provider keys.
+fixture_home="$tmp"
+if [[ $# == 1 ]]; then fixture_home="$HOME"; fi
+mkdir "$tmp/cli"
+env -i SUBSTO_APP_HOSTS=substo.com PATH="$PATH" HOME="$fixture_home" TMPDIR="$tmp/cli" NODE_ENV=test DATABASE_URL="$DATABASE_URL" DIRECT_URL="$DATABASE_URL" \
+  node_modules/.bin/tsx lib/studio/mac-reply.postgres.ts "$@"
