@@ -1,3 +1,4 @@
+import { STAFF_REPLY } from "./calendar-review";
 import { withAiWorkflowInstructions } from "./workflow-capabilities";
 import { getLocationConfig } from "@/lib/location-config/service";
 import db from "@/lib/db";
@@ -56,6 +57,7 @@ interface CoordinationContext {
     businessName?: string;
     instruction?: string;
     teamGuidance?: string;
+    requiresCalendarReview?: boolean;
     replyHistory?: { skillName: string | null; summary: string };
     baseDraft?: string;
     model?: string;
@@ -728,6 +730,15 @@ export async function generateDraft(context: CoordinationContext) {
             name: null,
         },
     };
+
+    // Manual Estio viewing drafts have no verified calendar evidence. Do not
+    // stream, persist or charge for a model-generated confirmation.
+    if (context.requiresCalendarReview || context.replyHistory?.skillName === "viewing_management") {
+        return {
+            draft: STAFF_REPLY, requiresHumanApproval: true, truncated: false, telemetry,
+            reasoning: "Availability and property access need a staff check.",
+        };
+    }
 
     try {
         const contextAssemblyStartedAt = Date.now();

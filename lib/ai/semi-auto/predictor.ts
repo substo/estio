@@ -1,3 +1,4 @@
+import { savedDraft } from "../calendar-review";
 import db from "@/lib/db";
 import { runAiSkillDecision } from "../runtime/engine";
 
@@ -115,15 +116,17 @@ export async function predictAndDraft(input: PredictionInput): Promise<Predictio
                     orderBy: { createdAt: "desc" },
                     take: 1,
                     select: {
-                        body: true,
+                        body: true, metadata: true,
                     },
                 },
             },
         })
         : null;
 
-    const draftReply = runtime.draftBody || decision?.suggestedResponses?.[0]?.body || null;
+    const suggestion = decision?.suggestedResponses?.[0];
+    const body = runtime.draftBody || suggestion?.body || null;
     const selectedSkill = runtime.selectedSkillId || decision?.selectedSkillId || null;
+    const draftReply = body && savedDraft({ selectedSkillId: selectedSkill, metadata: suggestion?.metadata }, body);
     const selectedObjective = decision?.selectedObjective || objectiveHint || "nurture";
 
     // ── Build Suggested Actions ──
@@ -136,7 +139,7 @@ export async function predictAndDraft(input: PredictionInput): Promise<Predictio
     // Add intent-specific suggestions
     switch (selectedObjective) {
         case "book_viewing":
-            suggestedActions.push("propose_viewing_slots");
+            suggestedActions.push("check_with_agent");
             break;
         case "deal_progress":
             suggestedActions.push("review_offer_strategy");

@@ -1,3 +1,4 @@
+import { STAFF_REPLY, isSavedCalendarReview } from "./calendar-review";
 import { callLLMWithMetadata } from "./llm";
 import db from "@/lib/db";
 import * as tools from "./tools";
@@ -175,13 +176,24 @@ HISTORY:
 
         const result = await callLLMWithMetadata(null, finalSystemPrompt, context, { jsonMode: true, locationId, executionMode: "interactive" });
         const responseText = result.text;
-        console.log("Executor Response:", responseText);
+
 
         let parsed;
         try {
             parsed = JSON.parse(responseText);
         } catch (e) {
             return { success: false, message: "Agent failed to think." };
+        }
+
+        // This legacy executor has no authenticated calendar scope. Never execute
+        // a plan containing a calendar action or reuse its pre-tool draft.
+        if (isSavedCalendarReview({ toolCalls: parsed.tool_calls, draftReply: parsed.final_response }) ||
+            /\b(?:viewing|appointment|availability|calendar|booking)\b/i.test(currentTask.title)) {
+            return {
+                success: true, thoughtSummary: "Staff must check availability.", thoughtSteps: [],
+                actions: [], draft: STAFF_REPLY, taskCompleted: false, taskResult: "Staff review required.",
+                usage: geminiShapedUsage(result)
+            };
         }
 
         // Execute Tools

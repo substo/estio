@@ -95,7 +95,7 @@ export async function prepareReviewedDraft(
             : await generateDraft({
                 conversationId: target.conversationId, contactId: target.contactId,
                 locationId: location.id, accessToken: location.ghlAccessToken || "",
-                agentName, businessName: location.name || undefined,
+                agentName, businessName: location.name || undefined, requiresCalendarReview: guidance.requiresCalendarReview,
                 instruction: guidance.instruction, replyHistory, teamGuidance: guidance.teamGuidance, baseDraft, model: explicitModel,
                 mode, dealId: options.dealId, draftLanguage: options.draftLanguage,
                 channel: options.channel, outputLength: normalizeDraftOutputLength(options.outputLength),
@@ -120,6 +120,7 @@ export async function prepareReviewedDraft(
                     idempotencyKey: `reviewed-draft:${result.agentExecutionId ?? randomUUID()}`,
                     metadata: {
                         model: result.model || null, replyRulesVersion: guidance.version, guidanceSummary: guidance.summary,
+                        calendarReviewOnly: guidance.requiresCalendarReview || guidance.selectedSkillId === "viewing_management",
                         skillId: guidance.selectedSkillId, routeReason: guidance.routeReason,
                         requiresHumanApproval: true, agentExecutionId: result.agentExecutionId,
                     },

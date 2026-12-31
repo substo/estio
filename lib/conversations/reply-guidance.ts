@@ -26,7 +26,7 @@ export async function resolveReplyGuidance(input: {
         rules.setup?.role === "other" || usesProductRole(realm, rules, planned.latestInbound) || stopsOutreach(planned.latestInbound) ||
         changesBooking(planned.latestInbound) ||
         rules.disabledSkills.includes(planned.skillId));
-    if (stop) return { instruction, version, hold: true, direct: false, summary: "Follow-up paused", teamGuidance: undefined, selectedSkillId: null, routeReason: "Follow-up paused" };
+    if (stop) return { instruction, version, hold: true, direct: false, requiresCalendarReview: false, summary: "Follow-up paused", teamGuidance: undefined, selectedSkillId: null, routeReason: "Follow-up paused" };
 
     const latest = planned ? null : await db.message.findFirst({
         where: {
@@ -35,8 +35,13 @@ export async function resolveReplyGuidance(input: {
         },
         orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { body: true },
     });
-    return composeReplyGuidance({ locationId, realm, rules, instruction, version, planned, contactId: input.contactId,
+    const result = await composeReplyGuidance({ locationId, realm, rules, instruction, version, planned, contactId: input.contactId,
         latestMessage: latest?.body ?? "", baseDraft: input.baseDraft });
+    // Editing a draft or turning off optional writing rules never certifies a booking.
+    const requiresCalendarReview = !planned && !result.direct && realm === "estio" &&
+        [latest?.body, input.baseDraft, instruction].some(text => !!text &&
+            chooseReplySkill("estio", defaultReplyRules, text)?.id === "viewing_management");
+    return { ...result, requiresCalendarReview };
 }
 
 // The settings rehearsal supplies sample text and validated unsaved rules. It never loads a chat.

@@ -6,6 +6,7 @@ import vm from "node:vm";
 import matter from "gray-matter";
 import ts from "typescript";
 import { z } from "zod";
+import * as calendarReview from "../calendar-review";
 import * as communicationPolicy from "../prompts/communication-policy";
 import type { LoadedSkill, SkillExecutionContext } from "./loader";
 
@@ -31,7 +32,7 @@ function fixture(toolCalls: Array<{ name: string; arguments?: Record<string, unk
     const invoked: Array<{ name: string; args: any; context: any }> = [];
     let promptTools: string[] = [];
     const llmCalls: Array<{ model: string; options: any }> = [];
-    const registry = ["declared", "required", "undeclared", "resolve_viewing_property_context", "check_availability", "propose_slots"].map(name => ({
+    const registry = ["search_properties", "declared", "required", "undeclared", "resolve_viewing_property_context", "check_availability", "propose_slots"].map(name => ({
         name, description: name, inputSchema: {},
         handler: async (args: any, handlerContext: any) => {
             invoked.push({ name, args, context: handlerContext });
@@ -42,6 +43,7 @@ function fixture(toolCalls: Array<{ name: string; arguments?: Record<string, unk
     }));
     const dependencies: Record<string, unknown> = {
         fs, path, "gray-matter": matter, zod: { z },
+        "../calendar-review": calendarReview,
         "../mcp/registry": { toolRegistry: registry },
         "../prompts/communication-policy": communicationPolicy,
         "../pricing": { calculateRunCostFromUsage: () => ({ amount: 0, method: "fixture", confidence: "high" }) },
@@ -71,8 +73,8 @@ function fixture(toolCalls: Array<{ name: string; arguments?: Record<string, unk
 }
 
 test("selected interactive model reaches planning and tool-result synthesis; traces retain actual route", async () => {
-    const f = fixture([{ name: "propose_slots" }]);
-    const result = await f.execute(skill({ tools: ["propose_slots"] }), {
+    const f = fixture([{ name: "search_properties" }]);
+    const result = await f.execute(skill({ tools: ["search_properties"] }), {
         ...context, textExecution: { model: "selected-model", executionMode: "interactive" }
     });
     assert.equal(f.llmCalls.length, 2);
@@ -158,7 +160,7 @@ test("automatic requested-time availability lookup obeys the same skill permissi
             ? ["resolve_viewing_property_context", "check_availability"] : ["resolve_viewing_property_context"]);
         const automatic = result.toolCalls.find((call: any) => call.name === "check_availability");
         assert.equal(automatic.synthetic, true);
-        if (authorized) assert.equal(automatic.result.ok, true);
+        if (authorized) assert.equal(automatic.result.status, "unknown", "a generic OK is not calendar evidence");
         else assert.match(automatic.error, /Blocked: tool is not declared/);
     }
 });

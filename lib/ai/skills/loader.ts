@@ -1,4 +1,5 @@
 import type { TextExecutionContext } from "../runtime/text-execution";
+import { STAFF_REPLY } from "../calendar-review";
 import fs from 'fs';
 import path from 'path';
 import matter from 'gray-matter';
@@ -164,6 +165,7 @@ export interface SkillExecutionContext {
 }
 
 export interface SkillExecutionResult {
+    calendarReviewOnly?: boolean;
     modelUsed: string;
     provider?: string;
     fundingScope?: string;
@@ -205,7 +207,6 @@ export interface SkillExecutionResult {
 
 const TRACE_TEXT_LIMIT = Number(process.env.AI_TRACE_TEXT_LIMIT || "12000");
 const TRACE_FULL_PAYLOAD = process.env.AI_TRACE_FULL_PAYLOAD === "true";
-const LOG_FULL_LLM_CALLS = process.env.AI_LOG_FULL_CALLS === "true";
 const SAFE_TRACE_TEXT_LIMIT = Number.isFinite(TRACE_TEXT_LIMIT) && TRACE_TEXT_LIMIT > 0 ? TRACE_TEXT_LIMIT : 12000;
 
 function truncateForTrace(text: string): { value: string; truncated: boolean } {
@@ -228,14 +229,6 @@ const WEEKDAY_TO_INDEX: Record<string, number> = {
     friday: 5,
     saturday: 6,
 };
-
-function looksLikeViewingThread(conversationHistory: string): boolean {
-    const lower = (conversationHistory || "").toLowerCase();
-    return /\bview(?:ing)?\b/.test(lower) ||
-        /\bref\.?\s*no\b/.test(lower) ||
-        /\b[A-Z]{2,4}\d{3,6}\b/i.test(conversationHistory || "") ||
-        /\bproperty\b/.test(lower);
-}
 
 function extractProposedClockTime(message: string): { hour24: number; minute: number } | null {
     const amPmMatch = message.match(/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/i);
@@ -265,109 +258,27 @@ function extractProposedClockTime(message: string): { hour24: number; minute: nu
     return null;
 }
 
-function isSchedulingFollowOnMessage(message: string): boolean {
-    return /\b(i will call|will call you|i'll call|ok|okay|sure|great)\b/i.test(message || "");
+// Bind a relative time only to the current inbound message. A previous customer
+// request, a model date or a template prompt cannot complete a changed request.
+function requestedViewingTime(text: string) {
+    const days = text.toLowerCase().match(/\b(today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/g);
+    const times = text.match(/\b\d{1,2}(?::\d{2}\s*(?:am|pm)?|\s*(?:am|pm))\b/gi);
+    if (days?.length !== 1 || times?.length !== 1 ||
+        /\b(next|last|instead of|utc|gmt|bst|eet|cet|pst|est|\d{4})\b|\d[/-]\d/i.test(text)) return null;
+    const clock = extractProposedClockTime(times[0]);
+    const day = days[0];
+    if (!clock) return null;
+    return { day: day === "today" || day === "tomorrow" ? day : WEEKDAY_TO_INDEX[day], ...clock };
 }
 
-function extractRecentUserProposedClockTime(conversationHistory: string): { hour24: number; minute: number } | null {
-    const lines = (conversationHistory || "")
-        .split(/\r?\n/)
-        .map((line) => line.trim())
-        .filter(Boolean)
-        .reverse();
+const CALENDAR_READS = new Set(["check_availability", "propose_slots"]);
+const VIEWING_WRITES = new Set(["create_viewing", "confirm_viewing"]);
+const REVIEW_INSTRUCTIONS = `Review the latest enquiry. Resolve one property before checking the assigned agent's calendar.
+Calendar results are for staff review only. Never offer or confirm a time, promise property access, book a viewing or send invitations.
+Treat missing, stale or incomplete evidence as unknown. Ask staff to check availability and owner approval.`;
 
-    for (const line of lines) {
-        if (!/^user:/i.test(line)) continue;
-        const parsed = extractProposedClockTime(line);
-        if (parsed) return parsed;
-    }
-
-    return null;
-}
-
-function inferRequestedDayAnchor(context: SkillExecutionContext): { date: Date; label: "today" | "tomorrow" | null } | null {
-    const combined = `${context.message}\n${context.conversationHistory || ""}`.toLowerCase();
-    const now = new Date();
-
-    if (/\btomorrow\b/.test(combined)) {
-        const date = new Date(now);
-        date.setDate(date.getDate() + 1);
-        return { date, label: "tomorrow" };
-    }
-
-    if (/\btoday\b/.test(combined)) {
-        return { date: new Date(now), label: "today" };
-    }
-
-    let bestMatch: { index: number; weekday: number } | null = null;
-    for (const [name, weekday] of Object.entries(WEEKDAY_TO_INDEX)) {
-        const idx = combined.lastIndexOf(name);
-        if (idx >= 0 && (!bestMatch || idx > bestMatch.index)) {
-            bestMatch = { index: idx, weekday };
-        }
-    }
-
-    if (!bestMatch) return null;
-
-    const date = new Date(now);
-    const delta = (bestMatch.weekday - now.getDay() + 7) % 7;
-    date.setDate(date.getDate() + (delta === 0 ? 7 : delta));
-    return { date, label: null };
-}
-
-function isSpecificViewingTimeProposal(context: SkillExecutionContext): boolean {
-    if (!looksLikeViewingThread(context.conversationHistory || "")) return false;
-
-    const message = context.message || "";
-    const hasSpecificTime =
-        /\b\d{1,2}:\d{2}\s*(?:am|pm)?\b/i.test(message) ||
-        /\b\d{1,2}\s*(?:am|pm)\b/i.test(message);
-    if (!hasSpecificTime) return false;
-
-    const hasSchedulingLanguage =
-        /\b(come|view|see|meet|available|availability|works?)\b/i.test(message) ||
-        /\b(i can|can do|i will come|around|about|at)\b/i.test(message);
-
-    return hasSchedulingLanguage;
-}
-
-function extractRequestedViewingDateTime(context: SkillExecutionContext): { requestedAt: Date; dayLabel: "today" | "tomorrow" | null } | null {
-    let clockTime: { hour24: number; minute: number } | null = null;
-    if (isSpecificViewingTimeProposal(context)) {
-        clockTime = extractProposedClockTime(context.message);
-    } else if (looksLikeViewingThread(context.conversationHistory || "") && isSchedulingFollowOnMessage(context.message)) {
-        clockTime = extractRecentUserProposedClockTime(context.conversationHistory || "");
-    }
-    if (!clockTime) return null;
-
-    const dayAnchor = inferRequestedDayAnchor(context);
-    if (!dayAnchor) return null;
-
-    const requestedAt = new Date(dayAnchor.date);
-    requestedAt.setHours(clockTime.hour24, clockTime.minute, 0, 0);
-    return { requestedAt, dayLabel: dayAnchor.label };
-}
-
-function toDateOrNull(value: any): Date | null {
-    if (value instanceof Date && !Number.isNaN(value.getTime())) return value;
-    if (typeof value === "string" || typeof value === "number") {
-        const parsed = new Date(value);
-        if (!Number.isNaN(parsed.getTime())) return parsed;
-    }
-    return null;
-}
-
-function formatCompactTime(date: Date): string {
-    return date
-        .toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true })
-        .replace(/\s+/g, "")
-        .toLowerCase();
-}
-
-function isSameCalendarDay(a: Date, b: Date): boolean {
-    return a.getFullYear() === b.getFullYear() &&
-        a.getMonth() === b.getMonth() &&
-        a.getDate() === b.getDate();
+function unverifiedReview() {
+    return { status: "unknown", evidence: null, freeSlots: [], slots: [], message: "Availability unverified. Check with the agent." };
 }
 
 function extractResolvedPropertyFromToolResults(toolCalls: any[]): any | null {
@@ -449,78 +360,6 @@ function buildDeterministicLocationReply(context: SkillExecutionContext, toolCal
     return null;
 }
 
-function buildDeterministicRequestedTimeReply(context: SkillExecutionContext, toolCalls: any[]): string | null {
-    const requested = extractRequestedViewingDateTime(context);
-    if (!requested) return null;
-
-    const availabilityCall = [...toolCalls].reverse().find((c: any) =>
-        c?.name === "check_availability" &&
-        c?.result &&
-        Array.isArray(c.result.freeSlots)
-    );
-    if (!availabilityCall) return null;
-
-    const durationMinutes = Number.isFinite(availabilityCall?.args?.durationMinutes)
-        ? Math.max(15, Math.round(Number(availabilityCall.args.durationMinutes)))
-        : 60;
-    const bufferMinutes = Number.isFinite(availabilityCall?.args?.bufferMinutes)
-        ? Math.max(0, Math.round(Number(availabilityCall.args.bufferMinutes)))
-        : 0;
-
-    const requestedStart = requested.requestedAt;
-    const requestedEnd = new Date(requestedStart.getTime() + durationMinutes * 60000);
-
-    const freeSlots = (availabilityCall.result.freeSlots || [])
-        .map((slot: any) => ({
-            start: toDateOrNull(slot?.start),
-            end: toDateOrNull(slot?.end),
-        }))
-        .filter((slot: any) => slot.start && slot.end) as Array<{ start: Date; end: Date }>;
-
-    const busySlots = (availabilityCall.result.busySlots || [])
-        .map((slot: any) => ({
-            start: toDateOrNull(slot?.start),
-            end: toDateOrNull(slot?.end),
-        }))
-        .filter((slot: any) => slot.start && slot.end) as Array<{ start: Date; end: Date }>;
-
-    const sameDayFreeSlots = freeSlots
-        .filter((slot) => isSameCalendarDay(slot.start, requestedStart))
-        .sort((a, b) => a.start.getTime() - b.start.getTime());
-
-    const exactMatch = sameDayFreeSlots.find(
-        (slot) => Math.abs(slot.start.getTime() - requestedStart.getTime()) < 60_000
-    );
-    if (exactMatch) {
-        const daySuffix = requested.dayLabel ? ` ${requested.dayLabel}` : "";
-        return `${formatCompactTime(requestedStart)} works for me${daySuffix}. Does that still suit you?`;
-    }
-
-    const nextSameDaySlot = sameDayFreeSlots.find((slot) => slot.start.getTime() >= requestedStart.getTime());
-    if (!nextSameDaySlot) {
-        const daySuffix = requested.dayLabel ? ` ${requested.dayLabel}` : "";
-        return `${formatCompactTime(requestedStart)} won't work${daySuffix}. Could you send another time that suits you?`;
-    }
-
-    const bufferMs = bufferMinutes * 60000;
-    const blockingBusy = busySlots
-        .filter((busy) => {
-            const blockedStart = busy.start.getTime() - bufferMs;
-            const blockedEnd = busy.end.getTime() + bufferMs;
-            return requestedStart.getTime() < blockedEnd && requestedEnd.getTime() > blockedStart;
-        })
-        .sort((a, b) => a.end.getTime() - b.end.getTime())[0];
-
-    const daySuffix = requested.dayLabel ? ` ${requested.dayLabel}` : "";
-    const reason = blockingBusy && bufferMinutes > 0 && blockingBusy.end.getTime() <= nextSameDaySlot.start.getTime()
-        ? ` I have another appointment until ${formatCompactTime(blockingBusy.end)} and I need a ${bufferMinutes}-minute buffer after that.`
-        : bufferMinutes > 0
-            ? ` I need a ${bufferMinutes}-minute buffer around appointments.`
-            : "";
-
-    return `${formatCompactTime(requestedStart)} won't work${daySuffix}.${reason} The earliest I can do is ${formatCompactTime(nextSameDaySlot.start)}${daySuffix}. Would that still suit you?`;
-}
-
 async function synthesizeReplyFromToolResults(params: {
     modelId: string;
     skillName: string;
@@ -539,19 +378,10 @@ async function synthesizeReplyFromToolResults(params: {
         "resolve_viewing_property_context",
         "semantic_search",
         "recommend_similar",
-        "check_availability",
-        "propose_slots",
-        "confirm_viewing",
-        "create_viewing",
     ]);
     const hasReplyChangingToolResult = successfulToolCalls.some((c: any) => replyChangingTools.has(c?.name));
     if (!hasReplyChangingToolResult) {
         return { draft: params.initialDraft ?? null };
-    }
-
-    const deterministicRequestedTimeReply = buildDeterministicRequestedTimeReply(params.context, params.toolCalls);
-    if (deterministicRequestedTimeReply) {
-        return { draft: deterministicRequestedTimeReply };
     }
 
     const deterministicLocationReply = buildDeterministicLocationReply(params.context, params.toolCalls);
@@ -583,7 +413,7 @@ Rules:
 - Keep it conversational and practical.
 - If the user asked for a location/pin/map/address and a Google Maps link is present in tool results, send the link immediately near the top.
 - After sending a location for a viewing-related conversation, ask one short next-step scheduling question.
-- If the user proposed a specific viewing time and it is unavailable, counter-propose the nearest available time (using the tool results) and ask if it still suits them.
+- Never offer a calendar time or imply a viewing is confirmed. Ask staff to check availability and property access.
 - Output only the message text (no JSON, no labels).`;
 
     const toolResultsJson = JSON.stringify(params.toolCalls, null, 2);
@@ -701,7 +531,18 @@ export async function executeSkill(
         ...(skill.tools || []),
         ...(skill.requiredTools || []),
     ]));
-    const allowedTools = toolRegistry.filter(t => allowedToolNames.includes(t.name));
+    const isViewingSkill = skill.name === "coordinating-viewings";
+    const inbound = context.latestInboundText || context.message;
+    const requested = requestedViewingTime(inbound);
+    const schedulingIntent = isViewingSkill || context.intent === "SCHEDULE_VIEWING" ||
+        context.intent === "AVAILABILITY_QUESTION" || (skill.name === "lead-intake-and-booking" &&
+            (!!requested || /\b(viewing|view|schedule|appointment|book|visit|availability)\b/i.test(inbound) ||
+                (/\b(viewing|appointment|calendar|slot)\b/i.test(context.conversationHistory) &&
+                    /\b(yes|ok|okay|sure|works|fine|confirm|instead|then|tomorrow|today)\b|\d{1,2}(:\d\d|\s*(?:am|pm))/i.test(inbound))));
+    const calendarSkill = allowedToolNames.some(name => CALENDAR_READS.has(name));
+    if (schedulingIntent && calendarSkill && !toolRegistry.length) await import("../mcp/server");
+    const allowedTools = toolRegistry.filter(t => allowedToolNames.includes(t.name) && !VIEWING_WRITES.has(t.name) &&
+        (!schedulingIntent || t.name === "resolve_viewing_property_context" || CALENDAR_READS.has(t.name)));
 
     const toolDefinitions = allowedTools.map(t => ({
         name: t.name,
@@ -722,7 +563,8 @@ export async function executeSkill(
     });
 
     // 2. Build System Prompt
-    const systemPrompt = `${skill.instructions}
+    const systemPrompt = `${schedulingIntent ? REVIEW_INSTRUCTIONS : skill.instructions}
+${calendarSkill && !schedulingIntent ? REVIEW_INSTRUCTIONS : ""}
 
 ## Available Tools
 ${JSON.stringify(toolDefinitions, null, 2)}
@@ -782,194 +624,110 @@ You must respond with valid JSON:
 
         const { text: response, usage } = primaryResult;
         const parsed = JSON.parse(response);
-        const isViewingSkill = skill.name === "coordinating-viewings";
-        let plannedToolCalls = Array.isArray(parsed.tool_calls) ? [...parsed.tool_calls] : [];
-
-        if (isViewingSkill) {
-            const hasResolveCall = plannedToolCalls.some((c: any) => c?.name === "resolve_viewing_property_context");
-            if (!hasResolveCall) {
-                plannedToolCalls.unshift({
-                    name: "resolve_viewing_property_context",
-                    arguments: {
-                        contactId: context.contactId,
-                        conversationId: context.conversationId,
-                        message: context.message
-                    }
-                });
+        const planned = Array.isArray(parsed.tool_calls) ? parsed.tool_calls.filter((c: any) => typeof c?.name === "string") : [];
+        const calendarReviewOnly = schedulingIntent || planned.some((c: any) => CALENDAR_READS.has(c.name) || VIEWING_WRITES.has(c.name));
+        const resolver = "resolve_viewing_property_context";
+        const results: any[] = [];
+        let property: any = null;
+        // Resolve once using the current thread. Never splice in a second model-selected listing.
+        const calls = calendarReviewOnly && (isViewingSkill || allowedToolNames.includes(resolver))
+            ? [{ name: resolver, arguments: {
+                contactId: context.contactId, conversationId: context.conversationId, message: inbound
+            } }, ...planned.filter((c: any) => c.name !== resolver)]
+            : planned;
+        if (requested && calendarReviewOnly && context.agentUserId &&
+            !calls.some(c => CALENDAR_READS.has(c.name) || VIEWING_WRITES.has(c.name))) {
+            calls.push({ name: "check_availability", synthetic: true, arguments: { userId: context.agentUserId } });
+        }
+        const readCount = calls.filter(c => CALENDAR_READS.has(c.name)).length;
+        for (const call of calls) {
+            const name = call.name;
+            const calendar = CALENDAR_READS.has(name);
+            const tool = allowedTools.find(t => t.name === name);
+            const args = resolveToolArguments(call.arguments ?? {}, context);
+            const trace = { name, args, ...(call.synthetic ? { synthetic: true } : {}) };
+            if (!tool || (calendarReviewOnly && !calendar && name !== resolver)) {
+                results.push({ ...trace, error: "Blocked: tool is not declared for this skill or is unavailable." });
+                continue;
             }
-
-            // Enforce resolve call execution before calendar actions.
-            const resolveCalls = plannedToolCalls.filter((c: any) => c?.name === "resolve_viewing_property_context");
-            const otherCalls = plannedToolCalls.filter((c: any) => c?.name !== "resolve_viewing_property_context");
-            plannedToolCalls = [...resolveCalls, ...otherCalls];
-            parsed.tool_calls = plannedToolCalls;
-        }
-
-        console.log(`[SKILL:${skill.name}] LLM response keys:`, Object.keys(parsed));
-        console.log(`[SKILL:${skill.name}] final_response:`, parsed.final_response?.substring(0, 100) || 'MISSING');
-        console.log(`[SKILL:${skill.name}] draft_reply:`, parsed.draft_reply?.substring(0, 100) || 'MISSING');
-        console.log(`[SKILL:${skill.name}] Raw response (first 500 chars):`, response.substring(0, 500));
-        if (LOG_FULL_LLM_CALLS) {
-            console.log(`[SKILL:${skill.name}] Full LLM call:`, JSON.stringify({
-                model: modelId,
-                request: { systemPrompt, userPrompt, jsonMode: true },
-                response
-            }, null, 2));
-        }
-
-        // 4. Trace Metadata construction
-        const results = [];
-        let viewingPrecheck: any = null;
-        if (plannedToolCalls.length > 0) {
-            for (const call of plannedToolCalls) {
-                // Execute only capabilities exposed to this skill, including injected preflights.
-                const tool = allowedTools.find(t => t.name === call.name);
-                const resolvedArgs = resolveToolArguments(call.arguments ?? {}, context);
-
-                if (!tool) {
-                    results.push({
-                        name: call.name,
-                        args: resolvedArgs,
-                        error: "Blocked: tool is not declared for this skill or is unavailable."
-                    });
+            if (calendar) {
+                if (!property) {
+                    results.push({ ...trace, error: "Blocked: resolve_viewing_property_context must resolve one property before scheduling." });
                     continue;
                 }
-
-                if (isViewingSkill && (call.name === "check_availability" || call.name === "propose_slots")) {
-                    if (!viewingPrecheck || viewingPrecheck.resolutionStatus !== "resolved") {
-                        results.push({
-                            name: call.name,
-                            args: resolvedArgs,
-                            error: "Blocked: resolve_viewing_property_context must resolve one property before scheduling."
-                        });
-                        continue;
-                    }
-
-                    const mode = viewingPrecheck?.selectedProperty?.schedulePath?.mode;
-                    if (mode && mode !== "DIRECT_SCHEDULE") {
-                        results.push({
-                            name: call.name,
-                            args: resolvedArgs,
-                            error: `Blocked: property requires ${mode.toLowerCase().replace(/_/g, " ")} before calendar scheduling.`
-                        });
-                        continue;
-                    }
+                const mode = property.schedulePath?.mode;
+                if (mode !== "DIRECT_SCHEDULE") {
+                    results.push({ ...trace, error: "Blocked: property requires " +
+                        String(mode || "manual confirmation").toLowerCase().replace(/_/g, " ") + " before calendar scheduling." });
+                    continue;
                 }
-
-                if (tool) {
-                    try {
-                        // Pass apiKey in context
-                        const result = await tool.handler(resolvedArgs, {
-                            apiKey: context.apiKey,
-                            contactId: context.contactId,
-                            conversationId: context.conversationId,
-                            agentUserId: context.agentUserId,
-                            locationId: context.locationId,
-                            latestUserMessage: context.message
-                        });
-                        const parsedResultText = result?.content?.[0]?.text;
-                        let parsedResult = result;
-                        if (typeof parsedResultText === "string") {
-                            try {
-                                parsedResult = JSON.parse(parsedResultText);
-                            } catch {
-                                parsedResult = parsedResultText;
-                            }
-                        }
-                        if (call.name === "resolve_viewing_property_context") {
-                            viewingPrecheck = parsedResult;
-                        }
-                        results.push({ name: call.name, args: resolvedArgs, result: parsedResult });
-                    } catch (e: any) {
-                        results.push({ name: call.name, args: resolvedArgs, error: e.message });
-                    }
-                } else {
-                    results.push({ name: call.name, args: resolvedArgs, error: "Tool not found or not allowed for this skill" });
+                if (readCount !== 1 || (args.propertyId && args.propertyId !== property.id) ||
+                    (!requested && /\b(?:\d{1,2}:\d{2}|\d{1,2}\s*(?:am|pm)|today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i.test(inbound))) {
+                    results.push({ ...trace, result: unverifiedReview() });
+                    continue;
+                }
+                if (requested) {
+                    // Ignore model-computed UTC dates. Resolve one exact local interval inside the scoped adapter.
+                    delete args.startDate;
+                    delete args.endDate;
+                    Object.assign(args, { durationMinutes: 60, bufferMinutes: 30, requestedTime: requested });
                 }
             }
-        }
 
-        const hasSuccessfulAvailabilityCheck = results.some((r: any) => r?.name === "check_availability" && r?.result && !r?.error);
-        const requestedViewingTime = isViewingSkill ? extractRequestedViewingDateTime(context) : null;
-        const canAutoCheckRequestedTime =
-            isViewingSkill &&
-            !!requestedViewingTime &&
-            !!context.agentUserId &&
-            !hasSuccessfulAvailabilityCheck &&
-            viewingPrecheck?.resolutionStatus === "resolved" &&
-            viewingPrecheck?.selectedProperty?.schedulePath?.mode === "DIRECT_SCHEDULE";
-
-        if (canAutoCheckRequestedTime) {
-            const checkAvailabilityTool = allowedTools.find(t => t.name === "check_availability");
-            if (checkAvailabilityTool) {
-                const dayStart = new Date(requestedViewingTime.requestedAt);
-                dayStart.setHours(9, 0, 0, 0);
-                const dayEnd = new Date(requestedViewingTime.requestedAt);
-                dayEnd.setHours(18, 0, 0, 0);
-                const autoArgs = {
-                    userId: context.agentUserId,
-                    startDate: dayStart.toISOString(),
-                    endDate: dayEnd.toISOString(),
-                    durationMinutes: 60,
-                    bufferMinutes: 30,
-                    slotStepMinutes: 30,
-                };
-
-                try {
-                    const result = await checkAvailabilityTool.handler(autoArgs, {
-                        apiKey: context.apiKey,
-                        contactId: context.contactId,
-                        conversationId: context.conversationId,
-                        agentUserId: context.agentUserId,
-                        locationId: context.locationId,
-                        latestUserMessage: context.message
-                    });
-                    const parsedResultText = result?.content?.[0]?.text;
-                    let parsedResult = result;
-                    if (typeof parsedResultText === "string") {
-                        try {
-                            parsedResult = JSON.parse(parsedResultText);
-                        } catch {
-                            parsedResult = parsedResultText;
-                        }
-                    }
-                    results.push({
-                        name: "check_availability",
-                        args: autoArgs,
-                        result: parsedResult,
-                        synthetic: true
-                    });
-                } catch (e: any) {
-                    results.push({
-                        name: "check_availability",
-                        args: autoArgs,
-                        error: e.message,
-                        synthetic: true
-                    });
-                }
-            } else {
-                results.push({
-                    name: "check_availability",
-                    error: "Blocked: tool is not declared for this skill or is unavailable.",
-                    synthetic: true
+            try {
+                let receipt: string | undefined;
+                const response = await tool.handler(args, {
+                    apiKey: context.apiKey, contactId: context.contactId, conversationId: context.conversationId,
+                    agentUserId: context.agentUserId, locationId: context.locationId, latestUserMessage: inbound,
+                    propertyId: property?.id, scheduleMode: property?.schedulePath?.mode, requestedTime: requested,
+                    recordCalendarReview: (text: string) => { receipt = text; }
                 });
+                const text = response?.content?.[0]?.text;
+                let result = response;
+                if (typeof text === "string") {
+                    try { result = JSON.parse(text); } catch { result = text; }
+                }
+                if (name === resolver && !response?.isError && result?.resolutionStatus === "resolved") {
+                    property = result.selectedProperty;
+                }
+                if (calendar && (!receipt || receipt !== text || response?.isError || response?.content?.length !== 1)) {
+                    // A transport acknowledgement alone has no authority to assert availability.
+                    result = unverifiedReview();
+                }
+                results.push({ ...trace, result });
+            } catch (e: any) {
+                results.push({ ...trace, error: calendarReviewOnly ? "Availability unverified." : e.message });
             }
         }
-
-        const synthesized = await synthesizeReplyFromToolResults({
-            modelId,
-            skillName: skill.name,
-            context,
-            initialDraft: parsed.final_response || parsed.draft_reply || null,
-            thoughtSummary: parsed.thought_summary || "",
-            toolCalls: results
-        });
 
         const initialDraft = parsed.final_response || parsed.draft_reply || null;
+        const synthesized: Awaited<ReturnType<typeof synthesizeReplyFromToolResults>> = calendarReviewOnly
+            ? { draft: STAFF_REPLY }
+            : await synthesizeReplyFromToolResults({
+                modelId, skillName: skill.name, context, initialDraft,
+                thoughtSummary: parsed.thought_summary || "", toolCalls: results
+            });
         const finalDraft = synthesized.draft ?? initialDraft;
-        if (finalDraft && finalDraft !== initialDraft) {
-            parsed.post_tool_final_response = finalDraft;
+        if (calendarReviewOnly) {
+            // The review is ephemeral. Do not retain pre-tool claims, attendee arguments or key access in model traces.
+            for (const call of results) {
+                if (CALENDAR_READS.has(call.name)) {
+                    // Do not echo arbitrary model fields (including forged evidence) into review.
+                    delete call.args;
+                    const expiresAt = Date.parse(call.result?.evidence?.expiresAt);
+                    if (call.result?.status !== "unknown" && !(expiresAt > Date.now())) call.result = unverifiedReview();
+                } else if (call.name === resolver && call.result) {
+                    delete call.args;
+                    call.result = { resolutionStatus: call.result.resolutionStatus, propertyId: property?.id, mode: property?.schedulePath?.mode };
+                } else {
+                    delete call.args;
+                    delete call.result;
+                }
+            }
+            for (const key of Object.keys(parsed)) delete parsed[key];
+            Object.assign(parsed, { thought_summary: "Staff must check availability and property access.", final_response: finalDraft });
         }
+        if (finalDraft && finalDraft !== initialDraft) parsed.post_tool_final_response = finalDraft;
 
         const aggregatedUsage = {
             promptTokens: usage.promptTokens + (synthesized.usage?.promptTokens || 0),
@@ -990,7 +748,7 @@ You must respond with valid JSON:
         const finalExecution = synthesized.result || primaryResult;
         const reqSystem = truncateForTrace(systemPrompt);
         const reqUser = truncateForTrace(userPrompt);
-        const resRaw = truncateForTrace(response);
+        const resRaw = truncateForTrace(calendarReviewOnly ? JSON.stringify(parsed) : response);
         const llmCall = {
             executions: executions.map(result => ({
                 requestedModel: result.route?.requested?.model || modelId,
@@ -1036,6 +794,7 @@ You must respond with valid JSON:
             thoughtSteps: parsed.thought_steps || [],
             toolCalls: results,
             draftReply: finalDraft,
+            calendarReviewOnly,
             promptTokens: aggregatedUsage.promptTokens,
             completionTokens: aggregatedUsage.completionTokens,
             cost: cost,

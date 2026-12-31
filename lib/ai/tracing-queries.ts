@@ -1,5 +1,6 @@
 
 import type { Prisma } from "@prisma/client";
+import { STAFF_REPLY, isSavedCalendarReview } from "./calendar-review";
 import db from "@/lib/db";
 
 export interface TraceNode {
@@ -24,6 +25,7 @@ export async function getTrace(traceId: string, locationId: string, visibility: 
 
     if (spans.length === 0) return null;
 
+    const calendarReview = spans.some(isSavedCalendarReview);
     const parseJsonField = (value: any, fallback: any) => {
         if (value == null) return fallback;
         if (typeof value === "string") {
@@ -50,13 +52,13 @@ export async function getTrace(traceId: string, locationId: string, visibility: 
             latency: span.latencyMs,
             startTime: span.createdAt,
             metadata: {
-                output: span.draftReply,
+                output: calendarReview ? STAFF_REPLY : span.draftReply,
                 error: span.errorMessage,
-                toolCalls: parseJsonField(span.toolCalls, []),
+                toolCalls: calendarReview ? [] : parseJsonField(span.toolCalls, []),
                 model: span.model,
                 cost: span.cost,
                 tokens: span.totalTokens,
-                thoughtSummary: span.thoughtSummary
+                thoughtSummary: calendarReview ? null : span.thoughtSummary
             },
             children: []
         };
@@ -86,7 +88,7 @@ export async function getTrace(traceId: string, locationId: string, visibility: 
  */
 export async function getConversationTraces(conversationId: string, limit: number = 10) {
     // We only want root spans
-    return db.agentExecution.findMany({
+    const rows = await db.agentExecution.findMany({
         where: {
             conversationId,
             parentSpanId: null // or where spanId == traceId if we set it that way
@@ -94,4 +96,7 @@ export async function getConversationTraces(conversationId: string, limit: numbe
         orderBy: { createdAt: "desc" },
         take: limit
     });
+    return rows.map(row => isSavedCalendarReview(row)
+        ? { ...row, draftReply: STAFF_REPLY, thoughtSummary: null, thoughtSteps: [], toolCalls: [] }
+        : row);
 }

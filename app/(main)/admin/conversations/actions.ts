@@ -8,6 +8,7 @@ import { getRequestAuthRealm } from "@/lib/auth/request-realm";
 import { assertCrmActionAllowed } from "@/lib/auth/crm-action-guard";
 
 import { getConversations, getMessages, getConversation, sendMessage, getMessage, Conversation, Message } from "@/lib/ghl/conversations";
+import { STAFF_REPLY, isSavedCalendarReview, savedDraft } from "@/lib/ai/calendar-review";
 import { generateReviewedDraft } from "@/lib/conversations/reviewed-draft";
 import { refreshGhlAccessToken } from "@/lib/location";
 import db from "@/lib/db";
@@ -9024,6 +9025,7 @@ function parseAgentExecutionJsonField(value: any, fallback: any) {
 }
 
 function mapAgentExecutionSummary(e: any) {
+    const review = isSavedCalendarReview(e);
     return {
         id: e.id,
         traceId: e.traceId,
@@ -9034,8 +9036,8 @@ function mapAgentExecutionSummary(e: any) {
             e.taskStatus === "done" ? "success" :
                 e.taskStatus === "failed" ? "error" :
                     e.taskStatus || (e.status === "success" ? "success" : e.status === "error" ? "error" : e.status),
-        thoughtSummary: e.thoughtSummary,
-        draftReply: e.draftReply,
+        thoughtSummary: review ? null : e.thoughtSummary,
+        draftReply: review ? STAFF_REPLY : e.draftReply,
         usage: {
             promptTokenCount: e.promptTokens,
             candidatesTokenCount: e.completionTokens,
@@ -9046,7 +9048,7 @@ function mapAgentExecutionSummary(e: any) {
         latencyMs: e.latencyMs,
         errorMessage: e.errorMessage,
         createdAt: e.createdAt.toISOString(),
-        preview: {
+        preview: review ? { request: "", response: STAFF_REPLY, truncated: false } : {
             request: typeof e.promptPreview === "string" ? e.promptPreview : "",
             response: typeof e.responsePreview === "string" ? e.responsePreview : "",
             truncated: Boolean(e.promptPreviewTruncated || e.responsePreviewTruncated),
@@ -9055,6 +9057,7 @@ function mapAgentExecutionSummary(e: any) {
 }
 
 function mapAgentExecutionDetail(e: any) {
+    if (isSavedCalendarReview(e)) return { ...mapAgentExecutionSummary(e), thoughtSteps: [], toolCalls: [] };
     return {
         ...mapAgentExecutionSummary(e),
         thoughtSteps: parseAgentExecutionJsonField(e.thoughtSteps, []),
@@ -9102,6 +9105,9 @@ export async function getAgentExecutionHistoryPage(
             "spanId",
             "taskId",
             "taskTitle",
+            "skillName",
+            "intent",
+            COALESCE("toolCalls"::text, '') ~ '(check_availability|propose_slots|create_viewing|confirm_viewing|freeSlots|busySlots)' AS "calendarReviewOnly",
             "taskStatus",
             "status",
             "thoughtSummary",
@@ -14757,7 +14763,7 @@ export async function listSuggestedResponses(input: ListSuggestedResponsesInput)
     const allowed = await currentSuggestionPolicy(location.id, location.authRealm);
     return rows.filter(row => row.status !== "pending" || (isCurrentSuggestion(row) && allowed(row.metadata))).map((row) => ({
         id: row.id,
-        body: row.body,
+        body: savedDraft(row, row.body),
         source: row.source,
         status: row.status,
         createdAt: row.createdAt.toISOString(),
@@ -14876,7 +14882,7 @@ export async function acceptSuggestedResponse(
     return {
         success: true as const,
         mode,
-        body: suggestion.body,
+        body: suggestion.source || suggestion.metadata ? savedDraft(suggestion, suggestion.body) : suggestion.body,
         id: suggestion.id,
         status: "accepted" as const,
     };
@@ -15350,6 +15356,7 @@ export async function listAiDecisions(input?: ListAiDecisionsInput) {
                 select: {
                     id: true,
                     status: true,
+                    metadata: true,
                     body: true,
                     traceId: true,
                     createdAt: true,
@@ -15402,7 +15409,7 @@ export async function listAiDecisions(input?: ListAiDecisionsInput) {
         suggestedResponses: row.suggestedResponses.map((suggestion) => ({
             id: suggestion.id,
             status: suggestion.status,
-            body: suggestion.body,
+            body: savedDraft({ selectedSkillId: row.selectedSkillId, metadata: suggestion.metadata }, suggestion.body),
             traceId: suggestion.traceId || null,
             createdAt: suggestion.createdAt.toISOString(),
         })),

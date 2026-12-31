@@ -4,7 +4,7 @@ import * as tools from "../tools";
 import { updateLeadScore } from "../tools/lead-scoring";
 import { retrieveRebuttal } from "../tools/rebuttal";
 import { storeInsight } from "../memory";
-import { searchTools, initToolSearchIndex } from "./tool-search";
+import { searchTools } from "./tool-search";
 import { hybridPropertySearch } from "../search/hybrid-search";
 import { findSimilarProperties } from "../search/recommendations";
 import db from "@/lib/db";
@@ -52,35 +52,21 @@ function resolveAgentUserId(rawValue: any, context?: ToolHandlerContext): string
     return rawValue || fromContext;
 }
 
-function normalizeDateWindow(
-    rawStart: string,
-    rawEnd: string,
-    context?: ToolHandlerContext
-): { startDate: Date; endDate: Date; normalizedToFutureYear: boolean } {
-    const startDate = new Date(rawStart);
-    const endDate = new Date(rawEnd);
-    if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) {
-        throw new Error("Invalid date format. Use ISO date strings.");
-    }
+// The model supplies search parameters only. The skill owns the active conversation
+// and its resolved listing. External clients and legacy context-free dispatch fail closed.
+function calendarScope(context?: ToolHandlerContext) {
+    if (!context?.propertyId || context.scheduleMode !== "DIRECT_SCHEDULE") return undefined;
+    return {
+        agentUserId: context.agentUserId, locationId: context.locationId,
+        conversationId: context.conversationId, contactId: context.contactId, propertyId: context.propertyId
+    };
+}
 
-    const now = new Date();
-    const latestUserMessage = typeof context?.latestUserMessage === "string" ? context.latestUserMessage : "";
-    const hasExplicitYear = /\b20\d{2}\b/.test(latestUserMessage);
-    let normalizedToFutureYear = false;
-
-    if (endDate < now) {
-        if (hasExplicitYear) {
-            throw new Error("Requested viewing dates are in the past. Ask the lead to confirm the year.");
-        }
-
-        while (endDate < now) {
-            startDate.setFullYear(startDate.getFullYear() + 1);
-            endDate.setFullYear(endDate.getFullYear() + 1);
-            normalizedToFutureYear = true;
-        }
-    }
-
-    return { startDate, endDate, normalizedToFutureYear };
+function calendarResponse(result: unknown, context?: ToolHandlerContext) {
+    const text = JSON.stringify(result);
+    // The receipt belongs to this invocation only. A replayed JSON response has no receipt.
+    context?.recordCalendarReview?.(text);
+    return { content: [{ type: "text", text }] };
 }
 
 function normalizeInsightImportance(raw: any): number | undefined {
@@ -213,10 +199,10 @@ registerTool(
     },
     async (params: any, context?: ToolHandlerContext) => {
         const result = await tools.resolveViewingPropertyContext({
-            contactId: params.contactId || context?.contactId,
-            conversationId: params.conversationId || context?.conversationId,
+            contactId: context?.contactId || params.contactId,
+            conversationId: context?.conversationId || params.conversationId,
             locationId: context?.locationId,
-            message: params.message || context?.latestUserMessage,
+            message: context?.latestUserMessage || params.message,
             propertyReference: params.propertyReference,
             propertyUrl: params.propertyUrl
         });
@@ -333,76 +319,36 @@ registerTool(
     }
 );
 
-registerTool(
-    "create_viewing",
-    "Schedule a property viewing.",
-    {
-        contactId: z.string(),
-        propertyId: z.string(),
-        date: z.string().optional().describe("Preferred: ISO datetime with timezone offset, e.g. 2026-03-09T13:00:00+02:00"),
-        scheduledLocal: z.string().optional().describe("Alternative local datetime, e.g. 2026-03-09T13:00"),
-        scheduledTimeZone: z.string().optional().describe("IANA timezone for scheduledLocal, e.g. Europe/Nicosia"),
-        notes: z.string().optional()
-    },
-    async (params: any) => {
-        const result = await tools.createViewing(
-            params.contactId,
-            params.propertyId,
-            params.date || "",
-            params.notes,
-            {
-                scheduledLocal: params.scheduledLocal,
-                scheduledTimeZone: params.scheduledTimeZone,
-            }
-        );
-        return { content: [{ type: "text", text: JSON.stringify(result) }] };
-    }
-);
-
-// ── PHASE 4: COORDINATOR TOOLS ────────────────────
-
+// Calendar tools are read-only. Viewing creation and confirmation belong to
+// the separate staff workflow and are never registered for MCP or the agent.
 registerTool(
     "check_availability",
-    "Check calendar availability for a user to find free time slots.",
+    "Check the assigned agent’s calendar for staff review. Unknown requires a staff check. Never confirm a viewing.",
     {
         userId: z.string().describe("User ID to check availability for"),
-        startDate: z.string().describe("Start date (ISO string)"),
-        endDate: z.string().describe("End date (ISO string)"),
+        startDate: z.string().describe("Start instant (ISO with Z or UTC offset)"),
+        endDate: z.string().describe("End instant (ISO with Z or UTC offset)"),
         durationMinutes: z.number().optional().default(60).describe("Duration of each slot in minutes"),
         bufferMinutes: z.number().optional().default(0).describe("Buffer to apply before/after busy appointments (minutes)"),
         slotStepMinutes: z.number().optional().default(60).describe("Slot generation step size (minutes)")
     },
     async (params: any, context?: ToolHandlerContext) => {
-        const { checkAvailability } = await import("../tools/calendar");
+        const { checkAvailability, unknownAvailability } = await import("../tools/calendar");
         const userId = resolveAgentUserId(params.userId, context);
-        if (!userId) {
-            throw new Error("Could not resolve a valid userId for check_availability.");
-        }
-        const { startDate, endDate, normalizedToFutureYear } = normalizeDateWindow(
-            params.startDate,
-            params.endDate,
-            context
-        );
-        const result = await checkAvailability(
-            userId,
-            startDate,
-            endDate,
-            params.durationMinutes,
-            {
-                bufferMinutes: params.bufferMinutes,
-                slotStepMinutes: params.slotStepMinutes
-            }
-        );
-        const payload = normalizedToFutureYear
-            ? { ...result, normalizedToFutureYear, normalizedStartDate: startDate.toISOString(), normalizedEndDate: endDate.toISOString() }
-            : result;
-        return { content: [{ type: "text", text: JSON.stringify(payload) }] };
+        const scope = calendarScope(context);
+        const result = userId && scope && (!params.propertyId || params.propertyId === scope.propertyId)
+            ? await checkAvailability(userId, params.startDate, params.endDate, params.durationMinutes, {
+                scope, requestedTime: context?.requestedTime,
+                bufferMinutes: params.bufferMinutes, slotStepMinutes: params.slotStepMinutes
+            })
+            : unknownAvailability();
+        return calendarResponse(result, context);
     }
 );
 
 registerTool(
     "propose_slots",
-    "Propose 3 diverse time slots for a property viewing.",
+    "Find up to three agent calendar candidates for staff review. Owner approval is still required.",
     {
         agentUserId: z.string().describe("Agent user ID"),
         propertyId: z.string().describe("Property ID for the viewing"),
@@ -411,44 +357,16 @@ registerTool(
         slotStepMinutes: z.number().optional().describe("Slot generation step size (minutes)")
     },
     async (params: any, context?: ToolHandlerContext) => {
-        const { proposeSlots } = await import("../tools/calendar");
+        const { proposeSlots, unknownAvailability } = await import("../tools/calendar");
         const agentUserId = resolveAgentUserId(params.agentUserId, context);
-        if (!agentUserId) {
-            throw new Error("Could not resolve a valid agentUserId for propose_slots.");
-        }
-        const result = await proposeSlots(agentUserId, params.propertyId, params.daysAhead, {
-            bufferMinutes: params.bufferMinutes,
-            slotStepMinutes: params.slotStepMinutes
-        });
-        return { content: [{ type: "text", text: JSON.stringify(result) }] };
-    }
-);
-
-registerTool(
-    "confirm_viewing",
-    "Confirm a viewing and send calendar invitations to all parties.",
-    {
-        viewingId: z.string().describe("Viewing ID"),
-        slotStart: z.string().describe("Selected slot start time (ISO string)"),
-        slotEnd: z.string().describe("Selected slot end time (ISO string)"),
-        attendees: z.array(z.object({
-            email: z.string(),
-            name: z.string(),
-            role: z.enum(["agent", "lead", "owner"])
-        })).describe("List of attendees to invite")
-    },
-    async (params: any) => {
-        const { confirmViewing } = await import("../tools/calendar");
-        const result = await confirmViewing({
-            viewingId: params.viewingId,
-            selectedSlot: {
-                start: new Date(params.slotStart),
-                end: new Date(params.slotEnd),
-                available: true
-            },
-            attendees: params.attendees
-        });
-        return { content: [{ type: "text", text: JSON.stringify(result) }] };
+        const scope = calendarScope(context);
+        const result = agentUserId && scope
+            ? await proposeSlots(agentUserId, params.propertyId, params.daysAhead, {
+                scope, requestedTime: context?.requestedTime,
+                bufferMinutes: params.bufferMinutes, slotStepMinutes: params.slotStepMinutes
+            })
+            : unknownAvailability();
+        return calendarResponse(result, context);
     }
 );
 
@@ -704,7 +622,4 @@ server.resource(
     }
 );
 
-// Initialize the search index asynchronously
-// Note: In a real server context, we might await this or treat it as side-effect startup
-// For now, we'll kick it off.
-initToolSearchIndex(server).catch(e => console.error("Failed to init tool search index", e));
+// searchTools builds its index lazily. Registering read-only calendar tools must not call an embedding provider.

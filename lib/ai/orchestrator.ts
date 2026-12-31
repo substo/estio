@@ -37,6 +37,7 @@ export interface OrchestratorResult {
     actions: any[];
     draftReply: string | null;
     requiresHumanApproval: boolean;
+    calendarReviewOnly?: boolean;
     reasoning: string;
     policyResult?: any;
 }
@@ -118,7 +119,7 @@ export async function orchestrate(input: OrchestratorInput): Promise<Orchestrato
             // Fetch the agent identity.
             // Use assigned agent first; if missing, fall back to first user on the location.
             let agentName = "Agent";
-            let agentUserId = contactData?.leadAssignedToAgent ?? undefined;
+            let agentUserId = contactData?.leadAssignedToAgent ?? contactData?.assignedUserId ?? undefined;
             let agent: { id: string; firstName: string | null; lastName: string | null; name: string | null } | null = null;
 
             if (agentUserId) {
@@ -213,7 +214,8 @@ export async function orchestrate(input: OrchestratorInput): Promise<Orchestrato
     });
 
     // ── STEP 6: Reflexion (for high-risk only) ──
-    if (classification.risk === "high" && skillResult?.draftReply) {
+    const calendarReviewOnly = skillResult?.calendarReviewOnly === true;
+    if (!calendarReviewOnly && classification.risk === "high" && skillResult?.draftReply) {
         const reflexionSpan = await startSpan(trace, "Reflexion (Critic)", "thought");
         skillResult.draftReply = await reflectOnDraft(
             skillResult.draftReply,
@@ -253,7 +255,9 @@ export async function orchestrate(input: OrchestratorInput): Promise<Orchestrato
         trace.traceId,
         skillResult?.error ? "error" : "success",
         finalDraft,
-        skillResult?.toolCalls || [],
+        calendarReviewOnly
+            ? skillResult.toolCalls.map(({ name }: { name: string }) => ({ name, result: { status: "unknown", message: "Check with the agent again." } }))
+            : skillResult?.toolCalls || [],
         skillResult?.cost || 0,
         {
             prompt: promptTokens,
@@ -267,6 +271,18 @@ export async function orchestrate(input: OrchestratorInput): Promise<Orchestrato
         }
     );
 
+    // Policy checks and trace persistence can outlast the provider evidence.
+    // The returned actions are the only live review surface. Never replay an expired candidate.
+    if (calendarReviewOnly) {
+        for (const call of skillResult.toolCalls) {
+            if ((call.name === "check_availability" || call.name === "propose_slots") &&
+                !(Date.parse(call.result?.evidence?.expiresAt) > Date.now())) {
+                call.result = { status: "unknown", freeSlots: [], slots: [], evidence: null,
+                    message: "Availability unverified. Check with the agent." };
+            }
+        }
+    }
+
     return {
         traceId: trace.traceId,
         intent: resolvedIntent,
@@ -275,7 +291,8 @@ export async function orchestrate(input: OrchestratorInput): Promise<Orchestrato
         model: skillResult?.modelUsed,
         actions: skillResult?.toolCalls ?? [],
         draftReply: skillResult?.draftReply ?? null,
-        requiresHumanApproval: shouldRequireHumanApproval(classification.risk, policyResult),
+        calendarReviewOnly,
+        requiresHumanApproval: calendarReviewOnly || shouldRequireHumanApproval(classification.risk, policyResult),
         reasoning: skillResult?.thoughtSummary ?? "No specialist skill needed.",
         policyResult
     };

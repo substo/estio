@@ -11,13 +11,11 @@ export const ALWAYS_LOADED_TOOLS = [
     "draft_reply",            // Always needed (note: this is often a system instruction, not a tool, but listing for completeness)
     "log_activity",           // Always needed
     "retrieve_context",       // Memory retrieval — used every call
-    "create_viewing",         // Fairly common
     "semantic_search",        // Core searcher skill
     "recommend_similar",      // Core searcher skill
     // Phase 4: Coordinator tools
     "check_availability",     // Coordinator agent
     "propose_slots",          // Coordinator agent
-    "confirm_viewing",        // Coordinator agent
     "request_feedback",       // Post-viewing follow-up
     "submit_feedback",        // Process feedback
 ];

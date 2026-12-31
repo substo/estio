@@ -72,6 +72,10 @@ test("saved workspace rules reach the next draft without changing operator text 
     assert.equal(allowed({ replyRulesVersion: 1 }), false);
     assert.equal(allowed({ replyRulesVersion: 2, skillId: "viewing_management" }), false);
     assert.equal(allowed({ replyRulesVersion: 2, skillId: null }), true);
+    body = "Can I view it Friday at 3 pm?";
+    teamEnabled = false;
+    assert.equal((await resolveReplyGuidance({ ...args, baseDraft: "Already typed" })).requiresCalendarReview, true);
+    assert.equal((await resolveReplyGuidance({ ...args, realm: "substo" })).requiresCalendarReview, false);
     body = "I am not interested in a quote, but can you help me get back into my account?";
     for (teamEnabled of [true, false]) {
         const refined = await resolveReplyGuidance({ ...args, baseDraft: "Existing reply" });

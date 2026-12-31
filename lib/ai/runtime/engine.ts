@@ -6,6 +6,7 @@ import type { TextExecutionContext } from "./text-execution";
 import { Prisma } from "@prisma/client";
 import db from "@/lib/db";
 import { collectDealConversationReferences } from "@/lib/deals/conversation-links";
+import { savedDraft } from "@/lib/ai/calendar-review";
 import { orchestrate } from "@/lib/ai/orchestrator";
 import { SkillLoader } from "@/lib/ai/skills/loader";
 import { getTimeZoneDayKey, isWithinQuietHours } from "@/lib/ai/automation/config";
@@ -1318,6 +1319,7 @@ async function processClaimedRuntimeJob(job: Awaited<ReturnType<typeof claimNext
             policyVersion: decision.policyVersion || policy.version,
             scoreBreakdown: decision.scoreBreakdown || null,
             policyResult: orchestration.policyResult || null,
+            calendarReviewOnly: orchestration.calendarReviewOnly === true,
             requiresHumanApproval: true,
             runtimeSource: decision.source,
             replyRulesVersion: guidance.version,
@@ -1828,10 +1830,11 @@ export async function runAiSkillDecision(args: {
       suggestedResponses: {
         orderBy: { createdAt: "desc" },
         take: 1,
-        select: { body: true },
+        select: { body: true, metadata: true },
       },
     },
   });
+  const suggestion = decision?.suggestedResponses?.[0];
   const agentExecution = decision?.traceId
     ? await db.agentExecution.findFirst({
       where: {
@@ -1853,6 +1856,8 @@ export async function runAiSkillDecision(args: {
     score: Number(decision?.selectedScore ?? selected.evaluation.score),
     holdReason: decision?.holdReason || selected.evaluation.holdReason,
     traceId: decision?.traceId || null,
-    draftBody: decision?.suggestedResponses?.[0]?.body || null,
+    draftBody: suggestion?.body ? savedDraft({
+      selectedSkillId: decision?.selectedSkillId || selected.policy.skillId, metadata: suggestion.metadata,
+    }, suggestion.body) : null,
   };
 }
