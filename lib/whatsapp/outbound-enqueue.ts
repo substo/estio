@@ -1,3 +1,4 @@
+import { requireOutreachDelivery } from "@/lib/conversations/outreach-guard";
 import { randomUUID } from "crypto";
 import db from "@/lib/db";
 import { enqueueWhatsAppOutboundOutboxJob, initWhatsAppOutboundWorker } from "@/lib/queue/whatsapp-outbound";
@@ -19,6 +20,7 @@ type WhatsAppOutboundAttachmentInput = {
 };
 
 type EnqueueWhatsAppOutboundInput = {
+    actorUserId?: string;
     locationId: string;
     conversationInternalId: string;
     conversationGhlId: string;
@@ -213,6 +215,11 @@ export async function enqueueWhatsAppOutbound(input: EnqueueWhatsAppOutboundInpu
     });
     if (existingByClientMessageId) return existingByClientMessageId;
 
+    await requireOutreachDelivery({
+        locationId, conversationId: conversationInternalId, contactId, channel: "whatsapp",
+        actorUserId: source === "viewing_reminder" ? undefined : input.actorUserId ?? null,
+        automated: source !== "app_user" || kind !== "text", body: normalizedBody,
+    });
     const attachment = input.attachment;
     if (kind === "template") {
         if (!templateName || !templateLanguage) {
@@ -330,6 +337,7 @@ export async function enqueueWhatsAppOutbound(input: EnqueueWhatsAppOutboundInpu
                         idempotencyKey,
                         payload: {
                             ...existingPayload,
+                            actorUserId: input.actorUserId,
                             text: normalizedBody,
                             messageCreatedAt: messageCreatedAt.toISOString(),
                             typingPolicySnapshot: typing.snapshot,
@@ -389,6 +397,7 @@ export async function enqueueWhatsAppOutbound(input: EnqueueWhatsAppOutboundInpu
                     scheduledAt,
                     idempotencyKey,
                     payload: {
+                        actorUserId: input.actorUserId,
                         text: kind === "text" ? normalizedBody : undefined,
                         caption: input.caption ? String(input.caption) : undefined,
                         objectKey: attachment?.objectKey,

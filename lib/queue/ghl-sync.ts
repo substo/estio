@@ -1,3 +1,4 @@
+import { requireOutreachDelivery } from "@/lib/conversations/outreach-guard";
 import db from '@/lib/db';
 
 const REDIS_CONNECTION = {
@@ -79,6 +80,18 @@ export async function initGhlSyncWorker() {
                 ghlPayload.conversationProviderId = conversationProviderId;
             }
 
+            // Older mirror jobs carry only a remote ID. Resolve their original
+            // message and account before using the provider's send endpoint.
+            if (!wamId || !contactId || !accessToken) throw new Error("Missing mirror context.");
+            const message = await db.message.findFirst({
+                where: { wamId, conversation: { contact: { ghlContactId: contactId }, location: { ghlAccessToken: accessToken } } },
+                select: { conversationId: true, conversation: { select: { locationId: true, contactId: true } } },
+            });
+            if (!message) throw new Error("Mirror context changed.");
+            await requireOutreachDelivery({
+                ...message.conversation, conversationId: message.conversationId, expectedRemoteId: contactId,
+                channel: type === "Custom" ? "whatsapp" : type, automated: true, body,
+            });
             await sendMessage(accessToken, ghlPayload);
             console.log(`[Queue] Successfully synced message ${wamId} to GHL.`);
 

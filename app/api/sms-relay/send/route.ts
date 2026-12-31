@@ -1,3 +1,4 @@
+import { getActiveContactsAccess } from "@/lib/contacts/active-location-access";
 import { NextRequest, NextResponse } from "next/server";
 
 import { getLocationContext } from "@/lib/auth/location-context";
@@ -61,7 +62,8 @@ async function recordSmsRelayAgentFeedback(args: {
 
 export async function POST(req: NextRequest) {
     const location = await getLocationContext();
-    if (!location) {
+    const access = location && await getActiveContactsAccess(location.id);
+    if (!location || !access) {
         return NextResponse.json(
             { success: false, error: "Unauthorized", errorCode: "unauthorized" },
             { status: 401 }
@@ -80,6 +82,7 @@ export async function POST(req: NextRequest) {
 
     try {
         const result = await sendSmsRelayMessage({
+            actorUserId: access.internalUserId,
             locationId: location.id,
             conversationId: String(body?.conversationId || ""),
             contactId: String(body?.contactId || ""),

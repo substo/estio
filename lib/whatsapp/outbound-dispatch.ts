@@ -1,3 +1,4 @@
+import { OutreachHoldError, requireOutreachDelivery } from "@/lib/conversations/outreach-guard";
 import db from "@/lib/db";
 import {
     WHATSAPP_CLOUD_PROVIDER,
@@ -119,6 +120,25 @@ export async function dispatchWhatsAppOutbound(row: any, options?: {
         throw new Error("Contact phone is missing or invalid for WhatsApp send.");
     }
 
+    const verifyClaim = async () => {
+        await requireOutreachDelivery({
+            locationId: row.locationId, conversationId: row.conversationId, contactId: row.contactId,
+            channel: "whatsapp", expectedPhone: row.contact?.phone ?? null,
+            actorUserId: row.message?.source === "viewing_reminder" ? undefined : payload.actorUserId ?? null,
+            automated: row.message?.source !== "app_user" || row.kind !== "text",
+            body: payload.text || row.message?.body,
+        });
+        if (!row.id || !row.lockedBy || !row.lockedAt || !row.messageId || !await db.whatsAppOutboundOutbox.findFirst({
+            where: {
+                id: row.id, locationId: row.locationId, conversationId: row.conversationId, contactId: row.contactId,
+                status: "processing", lockedBy: row.lockedBy, lockedAt: row.lockedAt, messageId: row.messageId,
+                message: { conversationId: row.conversationId, direction: "outbound", status: { in: ["pending", "queued", "sending", "processing", "blocked_egress", "failed"] } },
+            },
+            select: { id: true },
+        })) throw new OutreachHoldError("WhatsApp claim or recipient changed. Check delivery before retrying.");
+    };
+    await verifyClaim();
+
     let wamId: string | null = null;
     let provider = "whatsapp_retired";
     let providerAccountId = "default";
@@ -135,7 +155,9 @@ export async function dispatchWhatsAppOutbound(row: any, options?: {
             if (!text.trim()) {
                 throw new Error("Cannot send empty WhatsApp message body.");
             }
+            await verifyClaim();
             const response = await sendWhatsAppCloudText(row.locationId, normalizedPhone, text, channelId, {
+                beforeSend: verifyClaim,
                 previewUrl: typeof payload?.linkPreviewRequested === "boolean" ? payload.linkPreviewRequested : null,
             });
             wamId = extractCloudWamId(response);
@@ -145,23 +167,25 @@ export async function dispatchWhatsAppOutbound(row: any, options?: {
             if (!templateName || !templateLanguage) {
                 throw new Error("WhatsApp template payload is missing name or language.");
             }
+            await verifyClaim();
             const response = await sendWhatsAppCloudTemplate(row.locationId, normalizedPhone, {
                 name: templateName,
                 language: templateLanguage,
                 category: payload?.templateCategory || null,
                 components: Array.isArray(payload?.templateComponents) ? payload.templateComponents : [],
-            }, channelId);
+            }, channelId, verifyClaim);
             wamId = extractCloudWamId(response);
         } else {
             const { signedMediaUrl, contentType, fileName } = await createSignedMediaUrl(payload);
             const caption = String(payload?.caption || "").trim() || undefined;
+            await verifyClaim();
             const response = await sendWhatsAppCloudMedia(row.locationId, normalizedPhone, {
                 mediaType: toMediaType(String(row.kind || "")),
                 mediaUrl: signedMediaUrl,
                 caption,
                 mimetype: contentType,
                 fileName,
-            }, channelId);
+            }, channelId, verifyClaim);
             wamId = extractCloudWamId(response);
         }
     } else if (transport === "web_bridge") {
@@ -188,10 +212,12 @@ export async function dispatchWhatsAppOutbound(row: any, options?: {
             if (!text.trim()) {
                 throw new Error("Cannot send empty WhatsApp message body.");
             }
+            await verifyClaim();
             const response = await sendWhatsAppWebBridgeMessage({
                 locationId: row.locationId,
                 to: webBridgeRecipient,
                 proofMessageId: row.messageId,
+                beforeSend: verifyClaim,
                 text,
                 linkPreview: typeof payload?.linkPreviewRequested === "boolean" ? payload.linkPreviewRequested : null,
             });
@@ -199,10 +225,12 @@ export async function dispatchWhatsAppOutbound(row: any, options?: {
         } else {
             const { signedMediaUrl, contentType, fileName } = await createSignedMediaUrl(payload);
             const caption = String(payload?.caption || "").trim() || undefined;
+            await verifyClaim();
             const response = await sendWhatsAppWebBridgeMessage({
                 locationId: row.locationId,
                 to: webBridgeRecipient,
                 proofMessageId: row.messageId,
+                beforeSend: verifyClaim,
                 mediaUrl: signedMediaUrl,
                 mimetype: contentType,
                 fileName,
@@ -218,7 +246,8 @@ export async function dispatchWhatsAppOutbound(row: any, options?: {
         if (!text.trim()) {
             throw new Error("Cannot send empty WhatsApp message body.");
         }
-        const response = await sendTwilioMessage(row.locationId, `+${normalizedPhone}`, { body: text });
+        await verifyClaim();
+        const response = await sendTwilioMessage(row.locationId, `+${normalizedPhone}`, { body: text }, verifyClaim);
         wamId = extractTwilioMessageId(response);
     } else {
         throw new Error(`Unsupported WhatsApp transport: ${transport}`);

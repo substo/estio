@@ -30,6 +30,7 @@ const moduleFile = "app/(main)/admin/conversations/actions.ts";
 const access = { locationId: "brand", internalUserId: "member", role: "MEMBER", contactAccessScope: "ASSIGNED_ONLY" };
 const location = { id: "brand", authRealm: "substo" };
 const ports = {
+    outreachHoldReason: async () => null,
     assertCrmActionAllowed: async () => {},
     getRequestAuthRealm: async () => "substo",
     getAuthenticatedConversationContext: async () => ({ access, location }),

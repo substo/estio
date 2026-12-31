@@ -1,3 +1,4 @@
+import { outreachHoldReason, OutreachHoldError, requireOutreachDelivery } from "./outreach-guard";
 import { randomUUID } from "crypto";
 
 import db from "@/lib/db";
@@ -14,7 +15,7 @@ export const SCHEDULED_MESSAGE_CHANNELS = ["WhatsApp", "SMS_RELAY"] as const;
 export type ScheduledMessageChannel = typeof SCHEDULED_MESSAGE_CHANNELS[number];
 
 const DISPATCHABLE_STATUSES = ["scheduled", "failed"];
-const TERMINAL_STATUSES = ["sent", "canceled"];
+const TERMINAL_STATUSES = ["queued", "sent", "canceled"];
 const STALE_LOCK_MS = 5 * 60 * 1000;
 const MAX_ATTEMPTS = 5;
 
@@ -112,7 +113,6 @@ async function resolveConversationContact(args: {
             OR: [
                 { id: requestedContactId },
                 { ghlContactId: requestedContactId },
-                { id: conversation.contactId },
             ],
         },
         select: {
@@ -120,7 +120,7 @@ async function resolveConversationContact(args: {
             phone: true,
             name: true,
             whatsappCustomerServiceExpiresAt: true,
-        } as any,
+        },
     });
     if (!contact) return { error: "Contact not found." as const };
     if (conversation.contactId !== contact.id) return { error: "Conversation/contact mismatch." as const };
@@ -162,6 +162,12 @@ export async function createScheduledMessage(args: {
         contactId: args.contactId,
     });
     if ("error" in resolved) return { success: false as const, error: resolved.error };
+
+    const hold = await outreachHoldReason({
+        locationId, contactId: resolved.contact.id, conversationId: resolved.conversation.id,
+        channel, body, actorUserId: args.actorUserId ?? null, delivery: true, automated: true,
+    });
+    if (hold) return { success: false as const, error: hold };
 
     const row = await (db as any).scheduledMessage.create({
         data: {
@@ -232,7 +238,7 @@ export async function buildScheduledMessageSummaryMap(
         where: {
             locationId,
             conversationId: { in: ids },
-            status: { in: DISPATCHABLE_STATUSES },
+            status: { in: [...DISPATCHABLE_STATUSES, "held"] },
         },
         orderBy: [{ scheduledFor: "asc" }, { createdAt: "asc" }],
         select: {
@@ -303,10 +309,16 @@ export async function updateScheduledMessage(args: {
         where: { id, locationId: args.locationId },
     });
     if (!existing) return { success: false as const, error: "Scheduled message not found." };
-    if (TERMINAL_STATUSES.includes(String(existing.status))) {
+    if (existing.status === "sending" || TERMINAL_STATUSES.includes(String(existing.status))) {
         return { success: false as const, error: `Cannot edit a ${existing.status} scheduled message.` };
     }
 
+    const hold = await outreachHoldReason({
+        locationId: existing.locationId, contactId: existing.contactId, conversationId: existing.conversationId,
+        channel: normalizeChannel(args.channel ?? existing.channel), body: normalizeBody(args.body ?? existing.body),
+        actorUserId: existing.approvedByUserId, automated: true, delivery: true,
+    });
+    if (hold) return { success: false as const, error: hold };
     const data: any = {};
     if (args.body !== undefined) {
         const body = normalizeBody(args.body);
@@ -335,7 +347,7 @@ export async function updateScheduledMessage(args: {
     if (args.scheduledLocal !== undefined) data.scheduledLocal = String(args.scheduledLocal || "").trim() || null;
 
     const row = await (db as any).scheduledMessage.update({
-        where: { id },
+        where: { id, locationId: args.locationId, status: existing.status, updatedAt: existing.updatedAt },
         data,
     });
 
@@ -365,12 +377,12 @@ export async function cancelScheduledMessage(args: {
         where: { id, locationId: args.locationId },
     });
     if (!existing) return { success: false as const, error: "Scheduled message not found." };
-    if (TERMINAL_STATUSES.includes(String(existing.status))) {
+    if (existing.status === "sending" || TERMINAL_STATUSES.includes(String(existing.status))) {
         return { success: false as const, error: `Cannot cancel a ${existing.status} scheduled message.` };
     }
 
     const row = await (db as any).scheduledMessage.update({
-        where: { id },
+        where: { id, locationId: args.locationId, status: existing.status, updatedAt: existing.updatedAt },
         data: {
             status: "canceled",
             canceledAt: new Date(),
@@ -476,7 +488,7 @@ async function dispatchWhatsAppScheduledMessage(row: any) {
     if (!transportState.cloudConfigured && !transportState.webBridgeConfigured) {
         throw new Error("WhatsApp is not connected.");
     }
-    if (transportState.transport === "cloud_api" && !hasOpenWhatsAppCustomerServiceWindow((resolved.contact as any).whatsappCustomerServiceExpiresAt || null)) {
+    if (transportState.transport === "cloud_api" && !hasOpenWhatsAppCustomerServiceWindow(resolved.contact.whatsappCustomerServiceExpiresAt || null)) {
         throw new Error("This WhatsApp conversation is outside the 24-hour customer service window. Send an approved template instead.");
     }
 
@@ -490,7 +502,8 @@ async function dispatchWhatsAppScheduledMessage(row: any) {
         kind: "text",
         source: "scheduled_message",
         transport: transportState.transport,
-        clientMessageId: `scheduled_${row.id}_${randomUUID()}`,
+        clientMessageId: `scheduled_${row.id}`,
+        actorUserId: row.approvedByUserId,
         linkPreviewRequested: linkPreview.shouldRequestPreview,
     });
 
@@ -504,13 +517,24 @@ async function dispatchSmsRelayScheduledMessage(row: any) {
         conversationId: row.conversationId,
         contactId: row.contactId,
         messageBody: row.body,
-        clientMessageId: `scheduled_${row.id}_${randomUUID()}`,
+        clientMessageId: `scheduled_${row.id}`,
+        actorUserId: row.approvedByUserId,
     });
+    if (!result.success && result.errorCode === "outreach_held") throw new OutreachHoldError(result.error);
     if (!result.success) throw new Error(result.error);
     return result.messageId;
 }
 
 async function processScheduledMessage(row: any) {
+    await requireOutreachDelivery({
+        locationId: row.locationId, conversationId: row.conversationId, contactId: row.contactId,
+        channel: row.channel, body: row.body, automated: true, actorUserId: row.approvedByUserId ?? null,
+    });
+    const owned = await db.scheduledMessage.findFirst({
+        where: { id: row.id, locationId: row.locationId, status: "sending", lockedBy: row.lockedBy },
+        select: { id: true },
+    });
+    if (!owned) throw new OutreachHoldError("Scheduled message claim expired.");
     if (row.channel === "WhatsApp") return dispatchWhatsAppScheduledMessage(row);
     if (row.channel === "SMS_RELAY") return dispatchSmsRelayScheduledMessage(row);
     throw new Error(`Unsupported scheduled message channel: ${row.channel}`);
@@ -518,10 +542,10 @@ async function processScheduledMessage(row: any) {
 
 async function finalizeScheduledMessageDispatch(row: any, messageId: string) {
     const sentRow = await (db as any).scheduledMessage.update({
-        where: { id: row.id },
+        where: { id: row.id, status: "sending", lockedBy: row.lockedBy },
         data: {
-            status: "sent",
-            sentAt: new Date(),
+            // The provider outbox owns delivery status after this handoff.
+            status: "queued",
             dispatchedMessageId: messageId,
             lockedAt: null,
             lockedBy: null,
@@ -535,7 +559,7 @@ async function finalizeScheduledMessageDispatch(row: any, messageId: string) {
     await publishConversationRealtimeEvent({
         locationId: row.locationId,
         conversationId: row.conversationId,
-        type: "scheduled_message.sent",
+        type: "scheduled_message.queued",
         payload: { scheduledMessage: serializeScheduledMessage(sentRow), messageId },
     });
     return sentRow;
@@ -543,17 +567,19 @@ async function finalizeScheduledMessageDispatch(row: any, messageId: string) {
 
 async function finalizeScheduledMessageDispatchFailure(row: any, error: unknown) {
     const message = error instanceof Error ? error.message : String(error);
-    await (db as any).scheduledMessage.update({
-        where: { id: row.id },
+    const held = error instanceof OutreachHoldError;
+    const updated = await db.scheduledMessage.updateMany({
+        where: { id: row.id, status: "sending", lockedBy: row.lockedBy },
         data: {
-            status: "failed",
+            status: held ? "held" : "failed",
+            ...(held ? { reviewRecommended: true, reviewReason: message } : {}),
             failedAt: new Date(),
             lockedAt: null,
             lockedBy: null,
             lastError: message.slice(0, 2000),
         },
     });
-    await publishConversationRealtimeEvent({
+    if (updated.count) await publishConversationRealtimeEvent({
         locationId: row.locationId,
         conversationId: row.conversationId,
         type: "scheduled_message.failed",
@@ -582,7 +608,7 @@ export async function sendScheduledMessageNow(args: {
     const claim = await (db as any).scheduledMessage.updateMany({
         where: {
             id,
-            locationId: args.locationId,
+            locationId: args.locationId, updatedAt: row.updatedAt,
             status: { in: DISPATCHABLE_STATUSES },
         },
         data: {
@@ -597,6 +623,7 @@ export async function sendScheduledMessageNow(args: {
         return { success: false as const, error: "Scheduled message is already being processed." };
     }
 
+    row.lockedBy = workerId;
     try {
         const messageId = await processScheduledMessage(row);
         const sentRow = await finalizeScheduledMessageDispatch(row, messageId);
@@ -615,10 +642,12 @@ export async function recoverStaleScheduledMessageLocks(): Promise<number> {
             lockedAt: { lt: staleBefore },
         },
         data: {
-            status: "failed",
+            status: "held",
             lockedAt: null,
             lockedBy: null,
-            lastError: "Recovered stale scheduled message lock.",
+            reviewRecommended: true,
+            reviewReason: "Delivery is uncertain. Check the original message before retrying.",
+            lastError: "Scheduled message lock expired.",
         },
     });
     return Number(result?.count || 0);
@@ -649,7 +678,7 @@ export async function dispatchDueScheduledMessages(args?: {
     for (const row of rows) {
         const claim = await (db as any).scheduledMessage.updateMany({
             where: {
-                id: row.id,
+                id: row.id, locationId: row.locationId, updatedAt: row.updatedAt,
                 status: { in: DISPATCHABLE_STATUSES },
                 scheduledFor: { lte: now },
             },
@@ -666,6 +695,7 @@ export async function dispatchDueScheduledMessages(args?: {
             continue;
         }
 
+        row.lockedBy = workerId;
         try {
             const messageId = await processScheduledMessage(row);
             await finalizeScheduledMessageDispatch(row, messageId);

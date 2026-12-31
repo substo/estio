@@ -1,0 +1,36 @@
+# Conversation restrictions · 31 December 2026
+
+## Scope and evidence
+
+Phase S uses the edition rules in [Conversations](../conversations-editions.md#dearbuild-sources). Estio can send through connected channels. Substo stays copy-only. The accepted Estio rule is `direct-rule-6e60f174-c3de-445d-b7ea-591d6e4ae1fe` v2. The Substo rule is `direct-rule-2e2ab752-feb1-44c1-b07e-502b4d129b8b` v2. The corresponding original sources are in that document. DearBuild returned no confirmed subject match for either edition.
+
+At `2af6cc13a`, the selector missed “Please stop emailing me. My account is broken.” It treated a refusal of a quote as a general stop. The planner checked five contact tags only when the policy enabled that check. A scheduled review flag did not stop a worker from sending.
+
+## Decisions and limits
+
+- [The parser](../../lib/conversations/outreach.ts) recognizes English phrases. Email, SMS, calls and WhatsApp have separate scopes. A broad stop covers them all. A channel restriction cannot authorize a different channel. The WhatsApp failure fallback checks both channels. Unknown destinations with a restriction require review.
+- A declined quote suppresses quote text and follow-ups whose purpose cannot be verified. Staff can review a separate support request. An explicit channel or broad stop still blocks delivery. The parser cannot determine every intent, language, quotation, forwarded message or attachment. It can miss unusual wording and hold ambiguous requests.
+- [The server check](../../lib/conversations/outreach-guard.ts) checks the active conversation and workspace, contact tags, and inbound subjects and bodies. It excludes private evidence, notes, pending drafts and failed messages. It reads all matching history in pages of 200. This can add latency on long threads. The check runs independently of optional writing rules.
+- Each check reconciles old and late inbound messages. [The migration](../../prisma/migrations/20261231090000_conversation_outreach_restrictions/migration.sql) adds a record per workspace, contact, source message and scope. Records contain a reason and event time. The table stores no message body. Replays cannot replace a recorded decision. Later messages never grant permission. The migration makes no bulk changes to consent.
+- The current schema permits one thread per contact in a workspace at a time. Both inbox purge actions reconcile remaining evidence before deletion. The same transaction checks assignment and deletion eligibility. Records survive thread recreation. Deleting the contact cascades its records. Missing historical data, destructive maintenance outside these actions and unsupported external systems are outside this guarantee.
+- This change provides no permission restoration action. Keep holds in place pending an approved review process. Explicit resolution requires an authorized reviewer, evidence and a timestamp. Provider limits and existing contact tags still apply.
+
+## Delivery and recovery
+
+[Scheduled messages](../../lib/conversations/scheduled-messages.ts) support WhatsApp and Android SMS. Direct email uses GHL. Each existing pending job must pass the guard on claim. A restriction changes a schedule to `held` with a review reason. An expired schedule claim also requires review. The handoff state is `queued`. Check the linked message for actual delivery.
+
+WhatsApp rechecks before calling the adapter and after loading credentials or a bridge session. Android SMS checks at worker claim and device polling. The gateway issues a payload once. A missing acknowledgement becomes `delivery_unconfirmed`. A later confirmed result can settle it. A committed provider handoff cannot be recalled. A restriction committed after the final check can race the provider call.
+
+New staff sends carry the operator identity. Older WhatsApp staff jobs and scheduled jobs without a verifiable approver require review. Legacy SMS jobs without a saved user can only verify the current contact, phone, device and restrictions. Check pending legacy work before rollout.
+
+The GHL email logger cannot retry via the send endpoint. The provider outbox disables non-email mirrors without a logging-only endpoint. At baseline that path used an undefined location. The separate legacy WhatsApp sync worker must verify its original message and remote contact before using the send endpoint.
+
+Apply the migration before starting updated workers. Stop old workers before resuming dispatch. If rollback is necessary, pause affected dispatch and direct sends. Keep restriction records, held jobs and uncertain outcomes. Do not start a previous worker that lacks enforcement.
+
+## Local verification
+
+Run `bash scripts/test-conversation-outreach.sh` with local PostgreSQL tools. It creates a private socket-only cluster and removes it on exit. The test applies the migration to a schema without the new table. It exercises more than 200 messages, an unrelated contact, Substo, permanent deletion, lost assignment, replay after resolution and a fresh database connection.
+
+A fixture trigger adds an opt-out inside the scheduled claim. The Android route test checks concurrent polls, a claimed message, a failed retry and an existing acknowledgement. The WhatsApp test inserts a broad stop during credential lookup. The allowed control reaches a fetch stub once. The blocked attempts reach it zero times.
+
+Run `NODE_ENV=test DATABASE_URL=postgresql://localhost:1/conversations_fixture node_modules/.bin/tsx --test lib/conversations/outreach.test.ts lib/ai/runtime/interactive-routing.test.ts` for direct send, parser, logging fallback and planner checks. Tests use synthetic data. No live provider, paid model, production database or real phone was used.

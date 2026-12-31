@@ -380,8 +380,9 @@ export function buildCloudTemplatePayload(to: string, template: WhatsAppTemplate
     };
 }
 
-async function sendCloudPayload(locationId: string, payload: Record<string, any>, channelId?: string | null) {
+async function sendCloudPayload(locationId: string, payload: Record<string, any>, channelId?: string | null, beforeSend?: () => Promise<void>) {
     const credentials = await getWhatsAppCloudCredentials(locationId, channelId);
+    await beforeSend?.();
     return graphRequest<any>(`${credentials.phoneNumberId}/messages`, credentials.accessToken, {
         method: "POST",
         body: JSON.stringify(payload),
@@ -393,22 +394,23 @@ export async function sendWhatsAppCloudText(
     to: string,
     body: string,
     channelId?: string | null,
-    options?: { previewUrl?: boolean | null }
+    options?: { previewUrl?: boolean | null; beforeSend?: () => Promise<void> }
 ) {
-    return sendCloudPayload(locationId, buildCloudTextPayload(to, body, options), channelId);
+    return sendCloudPayload(locationId, buildCloudTextPayload(to, body, options), channelId, options?.beforeSend);
 }
 
 export async function sendWhatsAppCloudMedia(
     locationId: string,
     to: string,
     input: Parameters<typeof buildCloudMediaPayload>[1],
-    channelId?: string | null
+    channelId?: string | null,
+    beforeSend?: () => Promise<void>
 ) {
-    return sendCloudPayload(locationId, buildCloudMediaPayload(to, input), channelId);
+    return sendCloudPayload(locationId, buildCloudMediaPayload(to, input), channelId, beforeSend);
 }
 
-export async function sendWhatsAppCloudTemplate(locationId: string, to: string, template: WhatsAppTemplatePayload, channelId?: string | null) {
-    return sendCloudPayload(locationId, buildCloudTemplatePayload(to, template), channelId);
+export async function sendWhatsAppCloudTemplate(locationId: string, to: string, template: WhatsAppTemplatePayload, channelId?: string | null, beforeSend?: () => Promise<void>) {
+    return sendCloudPayload(locationId, buildCloudTemplatePayload(to, template), channelId, beforeSend);
 }
 
 export async function sendWhatsAppMessage(

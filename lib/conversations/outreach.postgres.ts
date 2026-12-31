@@ -1,0 +1,164 @@
+// Run only through scripts/test-conversation-outreach.sh.
+import assert from "node:assert/strict";
+import test from "node:test";
+
+assert.equal(process.env.NODE_ENV, "test");
+assert.match(process.env.DATABASE_URL || "", /^postgresql:\/\/outreach_test@localhost:57343\/postgres\?host=\/tmp\/outreach-pg\.\w+&connection_limit=3$/);
+const db: typeof import("@/lib/db").default = require("@/lib/db").default;
+const { outreachHoldReason, purgeTrashedConversations } = require("./outreach-guard") as typeof import("./outreach-guard");
+const base = { locationId: "estate", conversationId: "open", contactId: "person", channel: "email" };
+const phone = "+15555550101";
+const now = new Date();
+const actorUserId = "member";
+const context = { ...base, actorUserId, delivery: true };
+const inbound = (id: string, body: string, conversationId = "open") => db.message.create({
+    data: { id, conversationId, type: "TYPE_EMAIL", direction: "inbound", status: "read", body, createdAt: now },
+});
+function stub(path: string, exports: object) {
+    require.cache[require.resolve(path)] = { exports, loaded: true } as NodeModule;
+}
+
+test("workspace restrictions survive retries, a new database session and a delayed handoff", async t => {
+    t.after(() => db.$disconnect());
+    let providerCalls = 0;
+    let duringCredentialRead: (() => Promise<unknown>) | undefined;
+    global.fetch = async () => {
+        providerCalls++;
+        return Response.json({ messages: [{ id: "stub" }] });
+    };
+    stub("server-only", {});
+    stub("@/lib/realtime/conversation-events", { publishConversationRealtimeEvent: async () => {} });
+    stub("@/lib/settings/service", { settingsService: {
+        getDocument: async () => null,
+        getSecret: async () => { await duringCredentialRead?.(); return "fixture"; },
+    } });
+    stub("@/lib/sms-relay/auth", {
+        extractDeviceFromAuthHeader: () => ({ deviceId: "phone", locationId: base.locationId }),
+        hashDeviceToken: () => "fixture",
+    });
+    await db.location.create({ data: { id: "estate", whatsappPhoneNumberId: "test" }, select: { id: true } });
+    await db.location.create({ data: { id: "brand", authRealm: "substo" }, select: { id: true } });
+    await db.user.create({ data: {
+        id: actorUserId, email: "member@example.test", locations: { connect: { id: "estate" } },
+        locationRoles: { create: { locationId: "estate", role: "MEMBER" } },
+    }, select: { id: true } });
+    for (const [id, locationId, conversationId] of [["person", "estate", "open"], ["other", "estate", "other"], ["client", "brand", "copy"]]) {
+        await db.contact.create({ data: { id, locationId, status: "active", assignedUserId: actorUserId, phone: id === "person" ? phone : null }, select: { id: true } });
+        await db.conversation.create({ data: { id: conversationId, locationId, contactId: id }, select: { id: true } });
+    }
+    assert.equal(await outreachHoldReason(context), null);
+    await db.message.createMany({ data: Array.from({ length: 205 }, (_, i) => ({
+        id: "a" + i, direction: "inbound", type: "SMS", status: "read", body: "Can you help?",
+        createdAt: new Date(+now + 1000), conversationId: "open",
+    })) });
+    await db.message.create({ data: { id: "note", conversationId: "open", direction: "inbound", type: "TYPE_NOTE", status: "read", body: "STOP", createdAt: now } });
+    await inbound("z-decline", "I am not interested in a quote, but can you fix my broken account?");
+    assert.equal(await outreachHoldReason({ ...context, body: "What error do you see?" }), null);
+    assert.match(await outreachHoldReason({ ...context, body: "Here is your quote" }) || "", /quote/);
+    await inbound("z-email", "Please stop emailing me. My account is broken.");
+    assert.match(await outreachHoldReason(context) || "", /email/);
+    await db.$disconnect();
+    assert.match(await outreachHoldReason(context) || "", /email/);
+    assert.equal(await outreachHoldReason({ ...context, channel: "SMS_RELAY" }), null);
+    assert.equal(await outreachHoldReason({ ...context, conversationId: "other", contactId: "other" }), null);
+    assert.ok(await outreachHoldReason({ ...base, locationId: "brand" }));
+    const substo = { locationId: "brand", conversationId: "copy", contactId: "client", channel: "email" };
+    assert.equal(await outreachHoldReason(substo), null);
+    assert.ok(await outreachHoldReason({ ...substo, delivery: true }));
+    await inbound("copy-stop", "Stop contacting me", "copy");
+    assert.ok(await outreachHoldReason(substo));
+    assert.deepEqual(await db.$queryRaw`SELECT scope FROM "OutreachRestriction" WHERE "contactId" = 'person' ORDER BY scope`, [{ scope: "email" }, { scope: "quote" }]);
+    // Current schema permits one conversation per contact at a time.
+    await inbound("never-reviewed", "No more phone calls.");
+    await db.conversation.update({ where: { id: "open" }, data: { deletedAt: now } });
+    const member = { locationId: "estate", role: "MEMBER", internalUserId: actorUserId, userId: "auth", contactAccessScope: "ASSIGNED_ONLY" } as const;
+    await assert.rejects(purgeTrashedConversations({ ...member, internalUserId: "foreign" }, ["open"]), /access changed/);
+    await purgeTrashedConversations(member, ["open"]);
+    await db.conversation.create({ data: { id: "new", locationId: "estate", contactId: "person" } });
+    assert.match(await outreachHoldReason({ ...context, conversationId: "new" }) || "", /email/);
+    assert.match(await outreachHoldReason({ ...context, conversationId: "new", channel: "call" }) || "", /call/);
+    await db.conversation.update({ where: { id: "new" }, data: { id: "open" } });
+    await inbound("z-decline", "I am not interested in a quote");
+    assert.match(await outreachHoldReason(context) || "", /email/);
+    await db.$executeRaw`UPDATE "OutreachRestriction" SET "resolvedAt" = NOW() + interval '1 minute', "resolvedByUserId" = 'member', "resolutionEvidenceId" = 'review' WHERE scope = 'quote'`;
+    assert.equal(await outreachHoldReason({ ...context, channel: "SMS", automated: true }), null);
+
+    const scheduled = require("./scheduled-messages") as typeof import("./scheduled-messages");
+    const schedule = await scheduled.createScheduledMessage({
+        ...context, channel: "SMS_RELAY", body: "Follow-up", scheduledFor: new Date(Date.now() + 120000).toISOString(),
+    });
+    assert.ok(schedule.success, JSON.stringify(schedule));
+    const id = schedule.scheduledMessage.id;
+    await db.scheduledMessage.update({ where: { id }, data: { scheduledFor: now, status: "failed" } });
+    const relay = require("@/lib/sms-relay/outbox") as typeof import("@/lib/sms-relay/outbox");
+    const gateway = require("@/app/api/sms-relay/gateway/jobs/route") as typeof import("@/app/api/sms-relay/gateway/jobs/route");
+    const { NextRequest } = require("next/server");
+    const poll = async () => (await gateway.GET(new NextRequest("https://example.test/jobs", {
+        headers: { authorization: "Bearer fixture" },
+    }))).json();
+    await db.smsRelayDevice.create({ data: {
+        id: "phone", locationId: "estate", label: "fixture", deviceApiTokenHash: "fixture", paired: true,
+    } });
+    async function queueSms(messageId: string) {
+        await db.message.create({ data: { id: messageId, conversationId: "open", type: "TYPE_SMS", body: "Hi",
+            direction: "outbound", status: "pending", createdAt: now, userId: actorUserId } });
+        const job = await relay.enqueueSmsRelayOutbox({
+            messageId, locationId: "estate", conversationId: "open", deviceId: "phone", toNumber: phone, body: "Hi",
+        });
+        return job.id as string;
+    }
+    const delivered = await queueSms("delivered");
+    assert.equal((await relay.processSmsRelayOutboxJob({ outboxId: delivered })).outcome, "success");
+    const polls = await Promise.all([poll(), poll()]);
+    assert.deepEqual(polls.flat().map(j => j.job_id), [delivered]);
+    const claimed = await queueSms("claimed");
+    const retry = await queueSms("retry");
+    assert.equal((await relay.processSmsRelayOutboxJob({ outboxId: claimed })).outcome, "success");
+    await db.smsRelayOutbox.update({ where: { id: retry }, data: { status: "failed" } });
+    // Inject the opt-out inside the actual schedule claim, after due selection.
+    await db.$executeRaw`CREATE FUNCTION stop_on_claim() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+            INSERT INTO "Message" (id, "conversationId", type, direction, status, body, "createdAt", "updatedAt")
+            VALUES ('z-sms', NEW."conversationId", 'TYPE_SMS', 'inbound', 'read', 'Do not text me.', now(), now());
+            RETURN NEW;
+        END $$`;
+    await db.$executeRaw`CREATE TRIGGER stop_on_claim AFTER UPDATE ON "ScheduledMessage"
+        FOR EACH ROW WHEN (NEW.status = 'sending') EXECUTE FUNCTION stop_on_claim()`;
+    const sweep = await scheduled.dispatchDueScheduledMessages();
+    assert.equal(sweep.sent, 0);
+    const held = await db.scheduledMessage.findUniqueOrThrow({ where: { id } });
+    assert.equal(held.status, "held");
+    assert.match(held.reviewReason || "", /sms/);
+    assert.equal((await scheduled.sendScheduledMessageNow({ locationId: "estate", id })).success, false);
+    assert.equal((await scheduled.dispatchDueScheduledMessages()).dueCount, 0);
+    assert.equal(await db.smsRelayOutbox.count(), 3);
+    assert.deepEqual(await poll(), []);
+    assert.equal((await db.smsRelayOutbox.findUniqueOrThrow({ where: { id: claimed } })).status, "cancelled");
+    assert.equal((await relay.processSmsRelayOutboxJob({ outboxId: retry })).outcome, "cancelled");
+    assert.deepEqual(await poll(), []);
+    await relay.markSmsRelayOutboxResult({ outboxId: delivered, deviceId: "phone", result: "sent" });
+    assert.equal((await db.message.findUniqueOrThrow({ where: { id: "delivered" } })).status, "sent");
+
+    const { dispatchWhatsAppOutbound } = require("@/lib/whatsapp/outbound-dispatch") as typeof import("@/lib/whatsapp/outbound-dispatch");
+    await db.message.create({ data: { id: "wa", conversationId: "open", type: "TYPE_WHATSAPP", direction: "outbound", status: "sending", body: "Hello", createdAt: now } });
+    const row = await db.whatsAppOutboundOutbox.create({
+        data: { locationId: "estate", conversationId: "open", contactId: "person", messageId: "wa", transport: "cloud_api",
+            kind: "text", status: "processing", lockedAt: now, lockedBy: "worker", payload: { text: "Hello", actorUserId }, idempotencyKey: "wa" },
+        include: { message: true, contact: { select: { phone: true } } },
+    });
+    assert.equal((await dispatchWhatsAppOutbound(row)).wamId, "stub");
+    assert.equal(providerCalls, 1);
+    providerCalls = 0;
+    duringCredentialRead = () => inbound("z-wide", "Stop contacting me.");
+    await assert.rejects(dispatchWhatsAppOutbound(row), /no further contact/);
+    duringCredentialRead = undefined;
+    await inbound("z-other", "Thanks for fixing my account");
+    await assert.rejects(dispatchWhatsAppOutbound(row), /no further contact/);
+    assert.equal(providerCalls, 0);
+    await db.contact.update({ where: { id: "person" }, data: { assignedUserId: null }, select: { id: true } });
+    assert.match(await outreachHoldReason(context) || "", /access/);
+    await db.contact.update({ where: { id: "other" }, data: { tags: ["REVOKED_CONSENT"] }, select: { id: true } });
+    assert.match(await outreachHoldReason({ ...context, contactId: "other", conversationId: "other" }) || "", /no further contact/);
+    await db.$executeRaw`DROP TABLE "OutreachRestriction"`;
+    assert.match(await outreachHoldReason({ ...base, conversationId: "other", contactId: "other" }) || "", /could not be verified/);
+});

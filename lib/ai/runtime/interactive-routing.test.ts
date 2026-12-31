@@ -17,6 +17,7 @@ const code = ts.transpileModule(source, { compilerOptions: {
 function fixture(orchestrate?: (input: any) => Promise<any>) {
   const writes: any[] = [];
   const db = {
+    outreachHoldReason: async () => null,
     aiDecision: {
       create: async (input: any) => ({ id: 'decision', status: input.data.status }),
       updateMany: async () => ({ count: 1 }), update: async () => ({}),
@@ -32,6 +33,7 @@ function fixture(orchestrate?: (input: any) => Promise<any>) {
     require: (name: string) => (<Record<string, unknown>>{
       crypto,
       '@/lib/db': db,
+      '@/lib/conversations/outreach-guard': db,
       '@/lib/conversations/reply-guidance': { resolveReplyGuidance: async ({ planned }: any) => ({
           hold: planned.latestInbound === 'STOP', teamGuidance: 'Respect team style', version: 4,
       }) },
@@ -189,4 +191,20 @@ test('a stopped follow-up cannot dispatch a model request', async () => {
   f.db.aiRuntimeJob.updateMany = async () => ({ count: 1 });
   assert.equal(await f.processClaimedRuntimeJob(backgroundJob(), now), 'skipped');
   assert.equal(dispatches, 0);
+});
+
+test('a late restriction prevents generation or publication independently of reply guidance', async () => {
+  for (const stage of [1, 2, 3]) {
+    let dispatches = 0;
+    let reads = 0;
+    let published = 0;
+    const f = fixture(async () => { dispatches++; return { draftReply: 'draft' }; });
+    f.db.outreachHoldReason = async () => ++reads === stage ? 'held' : null;
+    f.db.aiRuntimeJob.updateMany = async () => ({ count: 1 });
+    f.db.aiDecision.findFirst = async () => ({ id: 'decision' });
+    f.db.aiSuggestedResponse = { create: async () => { published++; } };
+    assert.equal(await f.processClaimedRuntimeJob(backgroundJob(), now), 'skipped');
+    assert.equal(dispatches, stage === 3 ? 1 : 0);
+    assert.equal(published, 0);
+  }
 });

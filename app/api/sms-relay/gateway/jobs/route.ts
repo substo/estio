@@ -10,6 +10,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import db from "@/lib/db";
+import { checkSmsRelayClaim, smsOutreachRelations } from "@/lib/sms-relay/outbox";
 import { extractDeviceFromAuthHeader, hashDeviceToken } from "@/lib/sms-relay/auth";
 
 export const dynamic = "force-dynamic";
@@ -51,29 +52,29 @@ export async function GET(req: NextRequest) {
         });
 
         // 4. Fetch pending jobs for this device
-        const jobs = await (db as any).smsRelayOutbox.findMany({
-            where: {
-                deviceId,
-                status: "processing", // locked by BullMQ worker — ready to serve
-            },
+        const jobs = await db.smsRelayOutbox.findMany({
+            where: { deviceId, locationId, status: "processing" },
             orderBy: { scheduledAt: "asc" },
             take: limit,
-            select: {
-                id: true,
-                toNumber: true,
-                body: true,
-                conversationId: true,
-                messageId: true,
-            },
+            include: smsOutreachRelations,
         });
-
-        const formattedJobs = jobs.map((j: any) => ({
-            job_id: j.id,
-            to: j.toNumber,
-            body: j.body,
-            conversation_id: j.conversationId,
-            message_id: j.messageId,
-        }));
+        const formattedJobs = [];
+        for (const job of jobs) {
+            if (await checkSmsRelayClaim(job)) continue;
+            const claim = await db.smsRelayOutbox.updateMany({
+                where: {
+                    id: job.id, deviceId, locationId, status: "processing", lockedBy: job.lockedBy, lockedAt: job.lockedAt,
+                    device: { paired: true, locationId, deviceApiTokenHash: tokenHash },
+                    conversation: { locationId, contactId: job.conversation.contactId, deletedAt: null, archivedAt: null },
+                    message: { conversationId: job.conversationId, status: "pending" },
+                },
+                data: { status: "dispatch_accepted", lockedAt: new Date() },
+            });
+            if (claim.count) formattedJobs.push({
+                job_id: job.id, to: job.toNumber, body: job.body,
+                conversation_id: job.conversationId, message_id: job.messageId,
+            });
+        }
 
         return NextResponse.json(formattedJobs);
     } catch (error: any) {

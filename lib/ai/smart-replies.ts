@@ -1,3 +1,4 @@
+import { outreachHoldReason } from "@/lib/conversations/outreach-guard";
 import { getLocationConfig } from "@/lib/location-config/service";
 import { securelyRecordAiUsage } from "./usage-metering";
 import db from "@/lib/db";
@@ -29,6 +30,18 @@ export async function generateSmartReplies(conversationId: string) {
             return;
         }
 
+        const held = async () => {
+            if (!await outreachHoldReason({
+                locationId: conversation.locationId, contactId: conversation.contactId,
+                conversationId, automated: true,
+            })) return false;
+            await db.conversation.updateMany({
+                where: { id: conversationId, locationId: conversation.locationId, contactId: conversation.contactId },
+                data: { suggestedActions: [] },
+            });
+            return true;
+        };
+        if (conversation.location.authRealm !== "estio" || await held()) return;
         // 2. Setup AI
         const siteConfig = await getLocationConfig(conversation.locationId);
         // Match coordinator.ts default (assuming 2.5 exists in 2026)
@@ -99,6 +112,7 @@ export async function generateSmartReplies(conversationId: string) {
         `;
 
         console.log("[Smart Reply] Calling AI provider...");
+        if (await held()) return;
         // 5. Generate
         const result = await callLLMWithMetadata(modelName, prompt, undefined, {
             jsonMode: true,
@@ -132,6 +146,7 @@ export async function generateSmartReplies(conversationId: string) {
         
         const cost = calculateRunCost(modelName, promptTokens, completionTokens);
 
+        if (await held()) return;
         // 6. Save to DB
         await db.conversation.update({
             where: { id: conversationId },

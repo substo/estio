@@ -279,12 +279,9 @@ export async function createInboundMessage(accessToken: string, payload: {
     dateAdded?: number; // timestamp in ms
     threadId?: string;  // To group in same conversation
 }) {
-    // The endpoint is the same as send, but we use specific flags to indicate
-    // it's an external message being logged.
-    // Note: Official documentation on this is sparse, but 'direction' and 'status'
-    // are key.
-    return ghlFetch<{ messageId: string; conversationId: string; msg: any }>(
-        `/conversations/messages/inbound`, // Using the inbound webhook endpoint pattern if available, or fallback to standard
+    // Logging a message must never fall back to the outbound send endpoint.
+    return ghlFetch<{ messageId?: string; conversationId?: string; message?: { id: string }; conversation?: { id: string } }>(
+        `/conversations/messages/inbound`,
         accessToken,
         {
             method: 'POST',
@@ -294,24 +291,5 @@ export async function createInboundMessage(accessToken: string, payload: {
                 status: payload.status || 'delivered',
             })
         }
-    ).catch(async (err) => {
-        // Fallback: If specific inbound endpoint fails, try standard with "InboundMessage" type if strictly inbound
-        // or just standard message with status=delivered for outbound logging.
-        console.warn("[GHL Inbound] Failed to inject via /inbound, trying standard /messages", err);
-
-        const standardPayload = {
-            ...payload,
-            // type: 'InboundMessage' is sometimes valid for strictly incoming logic
-            // but 'Email' with direction 'inbound' is safer.
-        };
-
-        return ghlFetch<any>(
-            `/conversations/messages`,
-            accessToken,
-            {
-                method: 'POST',
-                body: JSON.stringify(standardPayload)
-            }
-        );
-    });
+    );
 }

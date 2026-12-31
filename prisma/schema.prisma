@@ -626,6 +626,7 @@ model PublicSiteDomainProvisioningJob {
 }
 
 model Contact {
+  outreachRestrictions OutreachRestriction[]
   id         String   @id @default(cuid())
   createdAt  DateTime @default(now())
   updatedAt  DateTime @default(now()) @updatedAt
@@ -3113,6 +3114,23 @@ model Message {
   @@index([conversationId, updatedAt(sort: Desc)])
   @@index([conversationId, createdAt(sort: Desc), id(sort: Desc)])
   @@index([emailThreadId])
+}
+
+// Source references deliberately survive Message and Conversation deletion.
+model OutreachRestriction {
+  locationId           String
+  contactId            String
+  sourceMessageId      String
+  scope                String // all, email, sms, whatsapp, call, review or quote
+  reason               String
+  occurredAt           DateTime
+  recordedAt           DateTime @default(now())
+  resolvedAt           DateTime?
+  resolvedByUserId     String?
+  resolutionEvidenceId String?
+  contact              Contact @relation(fields: [contactId], references: [id], onDelete: Cascade)
+
+  @@id([locationId, contactId, sourceMessageId, scope])
 }
 
 model ScheduledMessage {

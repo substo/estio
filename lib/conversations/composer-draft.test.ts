@@ -10,6 +10,7 @@ test("composer authorization precedes provider work and Substo only drafts for r
         require.cache[key] = { exports, loaded: true } as NodeModule;
         t.after(() => { if (previous) require.cache[key] = previous; else delete require.cache[key]; });
     }
+    stub("@/lib/conversations/outreach-guard", { outreachHoldReason: async () => null });
     const location = { id: "team", authRealm: "substo", name: "Bakery", ghlRefreshToken: "unused", ghlAccessToken: "unused", ghlLocationId: "external" };
     const calls: string[] = [];
     let assigned = "member";

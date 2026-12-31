@@ -1,3 +1,4 @@
+import { outreachHoldReason } from "@/lib/conversations/outreach-guard";
 import crypto from "crypto";
 import { Prisma } from "@prisma/client";
 import db from "@/lib/db";
@@ -203,6 +204,7 @@ async function collectPostViewingCandidates(args: {
 
   const candidates: CandidateJobInput[] = [];
   for (const row of rows) {
+    if (!row.contact) continue;
     const conversation = row.contact.conversations[0];
     if (!conversation?.id) continue;
 
@@ -614,6 +616,7 @@ async function applyDailyCaps(args: {
 
 async function ensureDefaultSchedules(now: Date): Promise<void> {
   const locations = await db.location.findMany({
+    where: { authRealm: "estio" },
     select: { id: true, timeZone: true },
   });
 
@@ -677,6 +680,7 @@ export async function materializeDueAiAutomationJobs(now: Date = new Date()): Pr
 
   const schedules = await db.aiAutomationSchedule.findMany({
     where: {
+      location: { authRealm: "estio" },
       enabled: true,
       OR: [
         { nextRunAt: null },
@@ -760,7 +764,14 @@ export async function materializeDueAiAutomationJobs(now: Date = new Date()): Pr
       });
 
       const templateOverride = config.templateOverrides?.[templateKey];
-      const jobRows = candidates.map((candidate) => {
+      const eligible: CandidateJobInput[] = [];
+      for (const candidate of candidates) {
+        if (!await outreachHoldReason({
+          locationId: schedule.locationId, contactId: candidate.contactId, conversationId: candidate.conversationId,
+          automated: true, channel: null,
+        })) eligible.push(candidate);
+      }
+      const jobRows = eligible.map((candidate) => {
         const prompt = buildTemplatePrompt({
           templateKey,
           config,
@@ -835,6 +846,7 @@ async function claimNextPendingJob(now: Date, workerId: string) {
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const candidate = await db.aiAutomationJob.findFirst({
       where: {
+        location: { authRealm: "estio" },
         status: "pending",
         scheduledAt: { lte: now },
         OR: [
@@ -995,6 +1007,15 @@ async function processClaimedJob(job: Awaited<ReturnType<typeof claimNextPending
       throw new NonRetryableAiAutomationError("No active conversation available for automation job.");
     }
 
+    if (conversation.locationId !== job.locationId || conversation.contactId !== job.contactId) {
+      throw new NonRetryableAiAutomationError("Automation recipient changed.");
+    }
+    const target = { locationId: job.locationId, contactId: conversation.contactId, conversationId: conversation.id, automated: true };
+    const checkOutreach = async () => {
+      const hold = await outreachHoldReason(target);
+      if (hold) throw new NonRetryableAiAutomationError(hold);
+    };
+    await checkOutreach();
     const activeSuggestionCount = await db.aiSuggestedResponse.count({
       where: {
         locationId: job.locationId,
@@ -1033,6 +1054,7 @@ async function processClaimedJob(job: Awaited<ReturnType<typeof claimNextPending
       throw new NonRetryableAiAutomationError("Template prompt missing from job payload.");
     }
 
+    await checkOutreach();
     const orchestration = await orchestrate({
       conversationId: conversation.id,
       contactId: conversation.contactId,
@@ -1064,6 +1086,7 @@ async function processClaimedJob(job: Awaited<ReturnType<typeof claimNextPending
     }
 
     try {
+      await checkOutreach();
       await db.aiSuggestedResponse.create({
         data: {
           locationId: job.locationId,

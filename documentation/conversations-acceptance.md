@@ -12,3 +12,5 @@ Use one populated test workspace and one new workspace per edition with syntheti
 | --- | --- | --- | --- |
 | Estio | End-to-end proof | `direct-rule-3a8f314c-428d-48ee-88c1-6fd8c14a5dd0` v2 | `direct-original-3a8f314c-428d-48ee-88c1-6fd8c14a5dd0` v1 |
 | Substo | End-to-end proof | `direct-rule-6191371d-d993-46d6-85d1-6869a8248e2c` v2 | `direct-original-6191371d-d993-46d6-85d1-6869a8248e2c` v1 |
+| Estio | Channel restrictions and review | `direct-rule-2076f4ca-c6e4-4ecd-a0bd-42a8f7a98f7d` v2 | `direct-original-2076f4ca-c6e4-4ecd-a0bd-42a8f7a98f7d` v1 |
+| Substo | Channel restrictions and review | `direct-rule-a409d5fe-1ade-4169-9d9a-61b3c42850d4` v2 | `direct-original-a409d5fe-1ade-4169-9d9a-61b3c42850d4` v1 |

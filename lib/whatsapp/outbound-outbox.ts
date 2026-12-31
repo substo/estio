@@ -308,8 +308,8 @@ export async function processWhatsAppOutboundOutboxJob(args: {
         },
     });
 
-    if (!row) {
-        return { outcome: "skipped", error: "Outbox row no longer exists." };
+    if (!row || row.status !== "processing" || row.lockedBy !== args.workerId || row.lockedAt?.getTime() !== now.getTime()) {
+        return { outcome: "skipped", error: "Outbox claim no longer exists." };
     }
 
     const payload = (row.payload || {}) as any;
@@ -734,8 +734,8 @@ export async function processWhatsAppOutboundOutboxJob(args: {
             };
         }
 
-        await (db as any).whatsAppOutboundOutbox.update({
-            where: { id: row.id },
+        const failed = await db.whatsAppOutboundOutbox.updateMany({
+            where: { id: row.id, status: "processing", lockedBy: args.workerId, lockedAt: now },
             data: {
                 status: "dead",
                 processedAt: new Date(),
@@ -746,8 +746,9 @@ export async function processWhatsAppOutboundOutboxJob(args: {
             },
         });
 
-        await db.message.update({
-            where: { id: row.messageId },
+        if (!failed.count) return { outcome: "skipped" };
+        await db.message.updateMany({
+            where: { id: row.messageId, status: { notIn: ["sent", "delivered", "read", "dispatch_accepted", "delivery_unconfirmed"] } },
             data: {
                 status: "failed",
                 updatedAt: new Date(),

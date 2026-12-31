@@ -325,13 +325,18 @@ async function processGhlMirrorMessage(row: any) {
     }
 
     const messageType = String((row.payload as any)?.type || message.type || "").toLowerCase();
-    if (messageType === "email") {
+    if (messageType === "email" || messageType === "type_email") {
+        const direction = row.payload?.direction || message.direction;
+        const status = row.payload?.status || message.status;
+        if ((direction !== "inbound" && direction !== "outbound") || message.conversationId !== row.conversationId) {
+            return { disabled: "Email mirror context changed." };
+        }
         const { createInboundMessage } = await import("@/lib/ghl/conversations");
         const res = await createInboundMessage(row.location.ghlAccessToken, {
             type: "Email",
             contactId: resolved.remoteContactId!,
-            direction: String((row.payload as any)?.direction || message.direction || "inbound"),
-            status: String((row.payload as any)?.status || message.status || "delivered"),
+            direction,
+            status: status === "read" || status === "received" ? status : "delivered",
             subject: (row.payload as any)?.subject || message.subject || undefined,
             html: body,
             emailFrom: (row.payload as any)?.emailFrom || message.emailFrom || undefined,
@@ -374,62 +379,8 @@ async function processGhlMirrorMessage(row: any) {
         return { completed: true };
     }
 
-    const { sendMessage } = await import("@/lib/ghl/conversations");
-    const customProviderId = process.env.GHL_CUSTOM_PROVIDER_ID;
-    const payload: any = {
-        contactId: resolved.remoteContactId,
-        type: customProviderId ? "Custom" : "WhatsApp",
-        message: body,
-    };
-    if (customProviderId) payload.conversationProviderId = customProviderId;
-
-    const res = await sendMessage(location.ghlAccessToken, payload);
-    const providerMessageId = String(res?.messageId || res?.message?.id || "").trim() || null;
-    const providerConversationId = String(res?.conversationId || res?.conversation?.id || "").trim() || null;
-
-    if (providerConversationId && row.conversationId) {
-        await upsertConversationSync({
-            conversationId: row.conversationId,
-            locationId: row.locationId,
-            provider: "ghl",
-            providerAccountId: resolved.providerAccountId,
-            providerConversationId,
-            providerThreadId: providerConversationId,
-            status: "synced",
-            metadata: {
-                source: (row.payload as any)?.source || "provider_outbox",
-                remoteContactId: resolved.remoteContactId,
-            },
-        });
-    } else if (row.conversationId) {
-        await upsertConversationSync({
-            conversationId: row.conversationId,
-            locationId: row.locationId,
-            provider: "ghl",
-            providerAccountId: resolved.providerAccountId,
-            status: "synced",
-            metadata: {
-                source: (row.payload as any)?.source || "provider_outbox",
-                remoteContactId: resolved.remoteContactId,
-                remoteThreadState: "message_sent_without_returned_thread",
-            },
-        });
-    }
-
-    if (providerMessageId && row.messageId && row.conversationId) {
-        await upsertMessageSync({
-            messageId: row.messageId,
-            conversationId: row.conversationId,
-            locationId: row.locationId,
-            provider: "ghl",
-            providerAccountId: resolved.providerAccountId,
-            providerMessageId,
-            providerThreadId: providerConversationId,
-            status: "synced",
-        });
-    }
-
-    return { completed: true };
+    // Mirroring is not authority to originate a second outbound message.
+    return { disabled: "No logging-only GHL endpoint for this message type." };
 }
 
 async function processGhlProviderOutbox(row: any) {

@@ -1,3 +1,6 @@
+import { stopsOutreach } from "./outreach";
+export { stopsOutreach };
+
 export type ReplyRealm = "estio" | "substo";
 export type ReplyRules = {
     enabled: boolean;
@@ -128,11 +131,6 @@ export function replySkills(realm: ReplyRealm) {
 
 export function changesBooking(message: string) {
     return cancellation.match.test(message);
-}
-
-export function stopsOutreach(message: string) {
-    return /^\s*stop[.!]?\s*$/i.test(message) ||
-        /\b(?:unsubscribe|stop (?:contacting|calling|messaging|texting)|(?:do not|don['’]t) (?:contact|call|message|text)|remove me|no longer interested|not interested|leave me alone)\b/i.test(message);
 }
 
 export function chooseReplySkill(realm: ReplyRealm, rules: ReplyRules, latestMessage: string, request = "") {

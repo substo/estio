@@ -13,6 +13,7 @@
 
 import { randomUUID } from "crypto";
 import db from "@/lib/db";
+import { outreachHoldReason } from "@/lib/conversations/outreach-guard";
 
 // ---------------------------------------------------------------------------
 // Config
@@ -119,20 +120,64 @@ export async function listDueSmsRelayOutboxIds(limit = 200): Promise<string[]> {
 
 export async function recoverStaleSmsRelayOutboxLocks(): Promise<number> {
     const staleBefore = new Date(Date.now() - STALE_LOCK_MS);
-    const result = await (db as any).smsRelayOutbox.updateMany({
-        where: {
-            status: "processing",
-            lockedAt: { lt: staleBefore },
-        },
-        data: {
-            status: "failed",
-            lockedAt: null,
-            lockedBy: null,
-            scheduledAt: new Date(),
-            lastError: "Recovered stale processing lock; re-queued.",
-        },
+    // A lost phone acknowledgement is not proof of failure. Never re-send it.
+    const uncertain = await db.smsRelayOutbox.findMany({
+        where: { status: "dispatch_accepted", lockedAt: { lt: staleBefore } },
+        select: { id: true, messageId: true },
     });
-    return Number(result?.count || 0);
+    for (const row of uncertain) {
+        const updated = await db.smsRelayOutbox.updateMany({
+            where: { id: row.id, status: "dispatch_accepted", lockedAt: { lt: staleBefore } },
+            data: { status: "delivery_unconfirmed", lockedAt: null, lockedBy: null,
+                lastError: "Phone did not confirm delivery. Check the phone before retrying." },
+        });
+        if (updated.count) await db.message.updateMany({
+            where: { id: row.messageId, status: "pending" }, data: { status: "delivery_unconfirmed" },
+        });
+    }
+    const result = await db.smsRelayOutbox.updateMany({
+        where: { status: "processing", lockedAt: { lt: staleBefore } },
+        data: { status: "failed", lockedAt: null, lockedBy: null, scheduledAt: new Date(),
+            lastError: "Recovered stale processing lock; re-queued." },
+    });
+    return result.count;
+}
+
+export const smsOutreachRelations = {
+    conversation: { select: { contactId: true } },
+    message: { select: { conversationId: true, direction: true, userId: true, clientMessageId: true, source: true } },
+} as const;
+
+// Check both when the worker claims a retry and when the paired phone asks
+// for the payload. A processing row can wait in the database between the two.
+export async function checkSmsRelayClaim(row: {
+    id: string; locationId: string; conversationId: string; toNumber: string; body: string;
+    lockedAt: Date | null; lockedBy: string | null; messageId: string;
+    conversation: { contactId: string };
+    message: { conversationId: string; direction: string; userId: string | null; clientMessageId: string | null; source: string | null };
+}) {
+    const { message } = row;
+    const scheduled = message.clientMessageId?.startsWith("scheduled_");
+    const fallback = message.clientMessageId?.startsWith("smsfallback_") || message.source === "sms_relay_whatsapp_fallback";
+    const context = {
+        locationId: row.locationId, conversationId: row.conversationId, contactId: row.conversation.contactId,
+        expectedPhone: row.toNumber, body: row.body, delivery: true, automated: scheduled,
+        actorUserId: scheduled || fallback ? message.userId : message.userId ?? undefined,
+    };
+    let hold = message.conversationId !== row.conversationId || message.direction !== "outbound"
+        ? "SMS recipient changed." : await outreachHoldReason({ ...context, channel: "sms" });
+    if (!hold && fallback) {
+        hold = await outreachHoldReason({ ...context, channel: "whatsapp" });
+    }
+    if (!hold) return null;
+    const updated = await db.smsRelayOutbox.updateMany({
+        where: { id: row.id, status: "processing", lockedAt: row.lockedAt, lockedBy: row.lockedBy },
+        data: { status: "cancelled", lastError: hold, processedAt: new Date(), lockedAt: null, lockedBy: null },
+    });
+    if (updated.count) await db.message.updateMany({
+        where: { id: row.messageId, status: "pending" }, data: { status: "failed" },
+    });
+    return hold;
 }
 
 // ---------------------------------------------------------------------------
@@ -172,10 +217,14 @@ export async function processSmsRelayOutboxJob(args: {
 
     const row = await (db as any).smsRelayOutbox.findUnique({
         where: { id: outboxId },
-        include: { device: true },
+        include: { device: true, ...smsOutreachRelations },
     });
 
     if (!row) return { outcome: "skipped", error: "Outbox row no longer exists." };
+
+    if (row.status !== "processing" || row.lockedBy !== workerId) return { outcome: "skipped" };
+    const hold = await checkSmsRelayClaim(row);
+    if (hold) return { outcome: "cancelled", error: hold };
 
     // Validate device exists and is paired — if device gone, cancel the job
     if (!row.device || !row.device.paired) {
@@ -217,6 +266,9 @@ export async function markSmsRelayOutboxResult(args: {
     });
 
     if (!row) return null;
+    if (!["dispatch_accepted", "delivery_unconfirmed", "processing"].includes(row.status)) {
+        return { status: row.status };
+    }
 
     const attemptCount = Number(row.attemptCount || 0) + 1;
 

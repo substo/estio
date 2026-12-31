@@ -504,6 +504,7 @@ export async function clearWhatsAppWebBridgeSession(locationId: string) {
 }
 
 export async function sendWhatsAppWebBridgeMessage(input: {
+    beforeSend?: () => Promise<void>;
     locationId: string;
     to: string;
     proofMessageId?: string | null;
@@ -522,6 +523,7 @@ export async function sendWhatsAppWebBridgeMessage(input: {
     const chatId = normalizeWhatsAppWebChatId(input.to);
     if (!chatId) throw new Error("Missing WhatsApp recipient for Web Bridge send.");
 
+    await input.beforeSend?.();
     return bridgeFetch(`/sessions/${encodeURIComponent(session.sessionId)}/send`, {
         method: "POST",
         timeoutMs: getWhatsAppWebBridgeSendRequestTimeoutMs({ hasMedia: Boolean(input.mediaUrl) }),

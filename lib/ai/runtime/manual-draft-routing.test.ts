@@ -59,6 +59,8 @@ test('both manual actions use one reviewed generation and never replay uncertain
       expired++;
     } },
   } });
+  stub('@/lib/conversations/outreach-guard', { outreachHoldReason: async () =>
+    outcome === 'restricted' || (outcome === 'restricted midflight' && attempts) ? 'Outreach held' : null });
   stub('@/lib/location', {});
   stub('@/lib/crm/contact-sync', {});
   stub('@/lib/queue/paste-lead-property-import', { getPendingPasteLeadPropertyImports: async () => [] });
@@ -98,7 +100,7 @@ test('both manual actions use one reviewed generation and never replay uncertain
   for (const name of names) for (const realm of ['estio', 'substo']) {
     location.authRealm = realm;
     const quickAction = name === 'generateAIDraft';
-    const outcomes = ['draft', 'empty', 'throw', 'denied', 'reassigned', 'changed', 'truncated', 'unavailable'];
+    const outcomes = ['restricted', 'restricted midflight', 'draft', 'empty', 'throw', 'denied', 'reassigned', 'changed', 'truncated', 'unavailable'];
     if (quickAction) outcomes.push('save failed', 'revoked during save', 'changed during save');
     for (outcome of outcomes) {
       attempts = checks = suggestions = expired = 0;
@@ -111,14 +113,14 @@ test('both manual actions use one reviewed generation and never replay uncertain
         assert.equal(result.routeReason, 'configured');
         assert.equal(checks, quickAction ? 3 : 2);
       } else {
-        await assert.rejects(request, outcome === 'save failed' ? /uncertain save/ :
+        await assert.rejects(request, outcome.startsWith('restricted') ? /Outreach held/ : outcome === 'save failed' ? /uncertain save/ :
           outcome === 'throw' ? /uncertain execution/ :
           outcome.startsWith('changed') ? /conversation changed/ :
           outcome === 'truncated' ? /incomplete/ :
           outcome === 'unavailable' ? /No AI connection/ :
           outcome === 'empty' ? /empty draft/ : /Unauthorized/);
       }
-      assert.equal(attempts, outcome === 'denied' ? 0 : 1);
+      assert.equal(attempts, outcome === 'denied' || outcome === 'restricted' ? 0 : 1);
       assert.equal(expired, outcome.endsWith('during save') ? 1 : 0);
       assert.equal(suggestions, quickAction && ['draft', 'save failed', 'revoked during save', 'changed during save'].includes(outcome) ? 1 : 0);
     }

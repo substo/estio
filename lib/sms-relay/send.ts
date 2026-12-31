@@ -1,3 +1,4 @@
+import { outreachHoldReason } from "@/lib/conversations/outreach-guard";
 import { createHash } from "crypto";
 
 import db from "@/lib/db";
@@ -44,6 +45,7 @@ function normalizeTranslationTargetLanguage(input: string | null | undefined): s
 }
 
 export async function sendSmsRelayMessage(args: {
+    actorUserId: string;
     locationId: string;
     conversationId: string;
     contactId: string;
@@ -119,6 +121,13 @@ export async function sendSmsRelayMessage(args: {
         return { success: false, error: "No paired SIM Relay device found.", errorCode: "sms_relay_not_paired" };
     }
 
+    const hold = await outreachHoldReason({
+        locationId, conversationId: conversation.id, contactId: contact.id, channel: "sms", delivery: true,
+        actorUserId: args.actorUserId ?? null, expectedPhone: contact.phone, body: normalizedBody,
+        automated: args.clientMessageId?.startsWith("scheduled_"),
+    });
+    if (hold) return { success: false, error: hold, errorCode: "outreach_held" };
+
     const localMessage = await db.message.create({
         data: {
             conversationId: conversation.id,
@@ -128,6 +137,7 @@ export async function sendSmsRelayMessage(args: {
             direction: "outbound",
             status: "pending",
             source: "sms_relay",
+            userId: args.actorUserId,
             createdAt: new Date(),
         },
     });

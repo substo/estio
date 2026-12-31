@@ -1,5 +1,6 @@
 'use server';
 
+import { outreachHoldReason, OutreachHoldError, purgeTrashedConversations, requireOutreachDelivery } from "@/lib/conversations/outreach-guard";
 import type { ChannelUnavailableReason } from "@/lib/conversations/channel-capabilities";
 import type { WhatsAppOutboundKind } from "@/lib/whatsapp/client";
 import { getLocationConfig } from "@/lib/location-config/service";
@@ -4765,7 +4766,7 @@ export async function sendWhatsAppMediaReply(
     }
 ) {
     await assertCrmActionAllowed("conversations/actions.ts", "sendWhatsAppMediaReply");
-    const location = await getAuthenticatedLocationReadOnly({ requireGhlToken: false });
+    const { location, access } = await getAuthenticatedConversationContext("location");
 
     const cleanCaption = String(options?.caption || "").trim();
 
@@ -4870,6 +4871,7 @@ export async function sendWhatsAppMediaReply(
         if (windowError) return windowError;
 
         const enqueueResult = await enqueueWhatsAppOutbound({
+            actorUserId: access.internalUserId,
             locationId: location.id,
             conversationInternalId: conversation.id,
             conversationGhlId: conversation.id,
@@ -4976,7 +4978,7 @@ export async function sendWhatsAppTemplateReply(
 ) {
     await assertCrmActionAllowed("conversations/actions.ts", "sendWhatsAppTemplateReply");
     try {
-        const location = await getAuthenticatedLocationReadOnly({ requireGhlToken: false });
+        const { location, access } = await getAuthenticatedConversationContext("location");
         const transportState = await resolveWhatsAppOutboundTransport(location.id, "cloud_api");
         if (!transportState.cloudConfigured) {
             return { success: false, error: "WhatsApp Cloud API is not connected." };
@@ -5016,6 +5018,7 @@ export async function sendWhatsAppTemplateReply(
         }
 
         const enqueueResult = await enqueueWhatsAppOutbound({
+            actorUserId: access.internalUserId,
             locationId: location.id,
             conversationInternalId: conversation.id,
             conversationGhlId: conversation.id,
@@ -5190,6 +5193,16 @@ export async function sendReply(
             return { success: false, error: "Conversation not found." };
         }
 
+        if (!["WhatsApp", "SMS_RELAY", "SMS", "Email"].includes(type)) {
+            return { success: false, error: "Unsupported delivery channel." };
+        }
+        const delivery = {
+            locationId: sendLocation.id, conversationId: authorizedConversation.id,
+            contactId: authorizedConversation.contactId, channel: type, body: messageBody,
+            actorUserId: sendAccess.internalUserId,
+        };
+        await requireOutreachDelivery(delivery);
+
         if (type === "WhatsApp") {
             console.info(JSON.stringify({
                 scope: "whatsapp_send_lifecycle",
@@ -5198,7 +5211,7 @@ export async function sendReply(
                 clientMessageId: options?.clientMessageId || null,
                 conversationId,
             }));
-            const location = await getAuthenticatedLocationReadOnly({ requireGhlToken: false });
+            const location = sendLocation;
             const transportState = await resolveWhatsAppOutboundTransport(location.id);
             if (transportState.transport === "web_bridge" && !transportState.webBridgeConfigured) {
                 return { success: false, error: "WhatsApp Web Bridge is selected but not connected. Scan the QR code in WhatsApp settings first." };
@@ -5281,6 +5294,7 @@ export async function sendReply(
             if (windowError) return windowError;
 
             const enqueueResult = await enqueueWhatsAppOutbound({
+                actorUserId: sendAccess.internalUserId,
                 locationId: location.id,
                 conversationInternalId: conversation.id,
                 conversationGhlId: conversation.id,
@@ -5396,9 +5410,10 @@ export async function sendReply(
         }
 
         if (type === "SMS_RELAY") {
-            const location = await getAuthenticatedLocationReadOnly({ requireGhlToken: false });
+            const location = sendLocation;
             const { sendSmsRelayMessage } = await import("@/lib/sms-relay/send");
             const result = await sendSmsRelayMessage({
+                actorUserId: sendAccess.internalUserId,
                 locationId: location.id,
                 conversationId,
                 contactId,
@@ -5420,7 +5435,7 @@ export async function sendReply(
         }
 
         const location = await getAuthenticatedLocation();
-        if (!location?.ghlAccessToken) {
+        if (location?.id !== sendLocation.id || !location.ghlAccessToken) {
             throw new Error("Unauthorized");
         }
 
@@ -5517,6 +5532,7 @@ export async function sendReply(
             payload.message = messageBody;
         }
 
+        await requireOutreachDelivery({ ...delivery, expectedRemoteId: remoteContactId });
         const res = await sendMessage(location.ghlAccessToken, payload);
 
         let localMessageId: string | null = null;
@@ -5660,6 +5676,7 @@ export async function sendReply(
         });
         return { success: true as const };
     } catch (error) {
+        if (error instanceof OutreachHoldError) return { success: false as const, error: error.message };
         console.error("sendMessage error:", error);
         return { success: false as const, error };
     }
@@ -8572,8 +8589,14 @@ export async function sendWhatsAppFailureSmsFallback(messageId: string) {
         };
     }
 
+    const hold = await outreachHoldReason({
+        locationId: location.id, conversationId: message.conversation.id, contactId: contact.id,
+        actorUserId: access.internalUserId, delivery: true, channel: "whatsapp", body: message.body,
+    });
+    if (hold) return { success: false as const, error: hold };
     const { sendSmsRelayMessage } = await import("@/lib/sms-relay/send");
     const result = await sendSmsRelayMessage({
+        actorUserId: access.internalUserId,
         locationId: location.id,
         conversationId: message.conversation.id,
         contactId: contact.id,
@@ -8632,6 +8655,15 @@ export async function resendMessage(messageId: string) {
         return { success: false, error: "Contact phone not found" };
     }
 
+    if (message.status !== "failed") {
+        return { success: false, error: "Check delivery before retrying. Only confirmed failures can be resent here." };
+    }
+    const hold = await outreachHoldReason({
+        locationId: location.id, conversationId: message.conversationId, contactId: contact.id,
+        actorUserId: access.internalUserId, delivery: true, channel: message.type, body: message.body,
+    });
+    if (hold) return { success: false, error: hold };
+
     if (message.type === 'TYPE_WHATSAPP') {
         try {
             const transportState = await resolveWhatsAppOutboundTransport(location.id);
@@ -8650,32 +8682,29 @@ export async function resendMessage(messageId: string) {
             });
 
             if (existingOutbox) {
-                await (db as any).whatsAppOutboundOutbox.update({
-                    where: { id: existingOutbox.id },
-                    data: {
-                        status: "pending",
-                        transport: transportState.transport,
-                        attemptCount: 0,
-                        lastError: null,
-                        scheduledAt: new Date(),
-                        lockedAt: null,
-                        lockedBy: null,
-                    },
-                });
-
-                await db.message.update({
-                    where: { id: message.id },
-                    data: {
-                        status: "sending",
-                        wamId: null,
-                        updatedAt: new Date(),
-                    },
-                });
+                await db.$transaction([
+                    db.whatsAppOutboundOutbox.update({
+                        where: {
+                            id: existingOutbox.id, status: { in: ["failed", "dead"] }, lockedAt: null,
+                            locationId: location.id, contactId: contact.id, conversationId: message.conversationId,
+                        },
+                        data: {
+                            status: "pending", transport: transportState.transport, attemptCount: 0,
+                            payload: { ...existingOutbox.payload, actorUserId: access.internalUserId },
+                            lastError: null, scheduledAt: new Date(), lockedAt: null, lockedBy: null,
+                        },
+                    }),
+                    db.message.update({
+                        where: { id: message.id, status: "failed" },
+                        data: { status: "sending", wamId: null, updatedAt: new Date() },
+                    }),
+                ]);
 
                 return { success: true };
             }
 
             await enqueueWhatsAppOutbound({
+                actorUserId: access.internalUserId,
                 locationId: location.id,
                 conversationInternalId: message.conversation.id,
                 conversationGhlId: message.conversation.ghlConversationId || message.conversation.id,
@@ -8706,32 +8735,20 @@ export async function resendMessage(messageId: string) {
                 orderBy: { createdAt: 'desc' }
             });
 
-            if (outboxJob) {
-                // Reset the existing job
-                await (db as any).smsRelayOutbox.update({
-                    where: { id: outboxJob.id },
-                    data: {
-                        status: 'pending',
-                        attemptCount: 0,
-                        lastError: null,
-                        scheduledAt: new Date(),
-                    }
-                });
-            } else {
-                // If it doesn't exist for some reason, we'd need to create one, 
-                // but we might not have the device ID handy here easily.
-                // Just error out if we can't find the outbox record.
-                return { success: false, error: "Original outbox job not found for resend." };
-            }
-
-            // Update message status to pending
-            await db.message.update({
-                where: { id: message.id },
-                data: {
-                    status: 'pending',
-                    updatedAt: new Date(),
-                }
-            });
+            if (!outboxJob) return { success: false, error: "Original outbox job not found for resend." };
+            await db.$transaction([
+                db.smsRelayOutbox.update({
+                    where: {
+                        id: outboxJob.id, status: { in: ["failed", "dead", "cancelled"] }, lockedAt: null,
+                        locationId: location.id, conversationId: message.conversationId,
+                    },
+                    data: { status: "pending", attemptCount: 0, lastError: null, scheduledAt: new Date() },
+                }),
+                db.message.update({
+                    where: { id: message.id, status: "failed" },
+                    data: { status: "pending", userId: access.internalUserId, updatedAt: new Date() },
+                }),
+            ]);
 
             return { success: true };
         } catch (err: any) {
@@ -9948,13 +9965,7 @@ export async function permanentlyDeleteConversations(conversationIds: string[]) 
         const targetConversations = resolved.targets;
         // Hard Delete: Permanently remove from database
         // Can only delete conversations that are already in trash (have deletedAt)
-        const result = await db.conversation.deleteMany({
-            where: {
-                id: { in: targetConversations.map((conversation) => conversation.id) },
-                locationId: location.id,
-                deletedAt: { not: null } // Security: Only allow permanent deletion of trashed items
-            }
-        });
+        const result = await purgeTrashedConversations(access, targetConversations.map(row => row.id));
 
         console.log(`[Permanent Delete] Permanently deleted ${result.count} conversations.`);
         invalidateConversationReadCaches();
@@ -10104,12 +10115,7 @@ export async function emptyTrash() {
             select: { id: true },
         });
 
-        const result = await db.conversation.deleteMany({
-            where: {
-                ...buildConversationVisibilityWhere(access, "location"),
-                deletedAt: { not: null }
-            }
-        });
+        const result = await purgeTrashedConversations(access, deletedRows.map(row => row.id));
 
         console.log(`[Empty Trash] Permanently deleted ${result.count} conversations from trash.`);
         invalidateConversationReadCaches();
@@ -14866,6 +14872,12 @@ export async function acceptSuggestedResponse(
 
     const expired = { success: false as const, error: "This suggestion is out of date. Review the latest message and draft again." };
     if (suggestion.status !== "pending" || !isCurrentSuggestion(suggestion) || !suggestion.conversation) return expired;
+    if (!suggestion.contactId) return expired;
+    const hold = await outreachHoldReason({
+        locationId: access.locationId, conversationId: suggestion.conversation.id,
+        contactId: suggestion.contactId, automated: true,
+    });
+    if (hold) return { success: false as const, error: hold };
     // A competing accept, assignment change or new message must win over a stale browser.
     const claimed = await db.aiSuggestedResponse.updateMany({
         where: {

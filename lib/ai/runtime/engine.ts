@@ -1,3 +1,4 @@
+import { outreachHoldReason } from "@/lib/conversations/outreach-guard";
 import { resolveReplyGuidance } from "@/lib/conversations/reply-guidance";
 import { buildVisibleMessageSourceWhere, draftMessageWhere } from "@/lib/conversations/internal-message-visibility";
 import crypto from "crypto";
@@ -117,14 +118,6 @@ export type SimulateSkillDecisionResult = {
     score: number;
   } | null;
 };
-
-const STOP_TAGS = [
-  "stop",
-  "unsubscribe",
-  "do_not_contact",
-  "dnc",
-  "revoked_consent",
-];
 
 const SAFE_OBJECTIVES: SkillObjective[] = [
   "nurture",
@@ -653,12 +646,6 @@ async function computeRecentOutcomeDelta(locationId: string, conversationId: str
   return clamp01((positive - negative + total) / (2 * total));
 }
 
-function computeConsentValidity(tags: string[] | null | undefined): number {
-  const normalizedTags = (tags || []).map((tag) => String(tag || "").trim().toLowerCase());
-  const hasStopSignal = normalizedTags.some((tag) => STOP_TAGS.includes(tag));
-  return hasStopSignal ? 0 : 1;
-}
-
 function computeChannelHealth(policy: PolicyWithParsedConfig, channel: RuntimeCandidate["channel"]): number {
   const enabled = new Set((policy.channelPolicy.enabledChannels || []).map((value) => String(value || "").trim().toLowerCase()));
   if (enabled.size <= 0) return 0.4;
@@ -681,24 +668,12 @@ async function evaluateDecisionCandidate(args: {
   candidate: RuntimeCandidate;
   policy: PolicyWithParsedConfig;
 }): Promise<DecisionEvaluation> {
-  const [conversation, contact] = await Promise.all([
-    db.conversation.findUnique({
-      where: { id: args.candidate.conversationId },
-      select: {
-        id: true,
-        lastMessageType: true,
-      },
-    }),
-    db.contact.findUnique({
-      where: { id: args.candidate.contactId },
-      select: {
-        id: true,
-        tags: true,
-      },
-    }),
-  ]);
+  const conversation = await db.conversation.findFirst({
+    where: { id: args.candidate.conversationId, locationId: args.locationId, contactId: args.candidate.contactId },
+    select: { id: true, lastMessageType: true },
+  });
 
-  if (!conversation || !contact) {
+  if (!conversation) {
     return {
       score: 0,
       holdReason: "missing_context",
@@ -727,7 +702,11 @@ async function evaluateDecisionCandidate(args: {
   ]);
 
   const stageUrgency = computeStageUrgency(args.policy, args.candidate);
-  const consentValidity = computeConsentValidity(contact.tags);
+  const restriction = await outreachHoldReason({
+    locationId: args.locationId, conversationId: conversation.id, contactId: args.candidate.contactId,
+    channel: conversation.lastMessageType, automated: true,
+  });
+  const consentValidity = restriction ? 0 : 1;
   const channelHealth = computeChannelHealth(args.policy, channel);
   const objectiveSignal = clamp01(args.candidate.objectiveSignal);
 
@@ -746,8 +725,8 @@ async function evaluateDecisionCandidate(args: {
   }
 
   let holdReason: string | null = null;
-  if (consentValidity <= 0 && args.policy.compliancePolicy.enforceOptOut) {
-    holdReason = "consent_revoked_or_opted_out";
+  if (restriction) {
+    holdReason = restriction;
   } else if (quietHoursBlock) {
     holdReason = "quiet_hours_block";
   } else if (score < (args.policy.decisionPolicy.minScoreThreshold || 0)) {
@@ -1013,6 +992,7 @@ async function claimNextPendingRuntimeJob(now: Date, workerId: string, locationI
                 select: {
                   id: true,
                   contactId: true,
+                  lastMessageType: true,
                 },
               },
               contact: {
@@ -1192,6 +1172,13 @@ async function processClaimedRuntimeJob(job: Awaited<ReturnType<typeof claimNext
       return skipInvalid("queued");
     }
 
+    const restriction = () => outreachHoldReason({
+      locationId: job.locationId, conversationId: conversation.id, contactId: conversation.contactId,
+      channel: conversation.lastMessageType, automated: true,
+    });
+    const onClaim = await restriction();
+    if (onClaim) return skipInvalid("queued", onClaim);
+
     const visible = {
       status: { notIn: ["failed", "draft"] },
       ...buildVisibleMessageSourceWhere(),
@@ -1259,6 +1246,8 @@ async function processClaimedRuntimeJob(job: Awaited<ReturnType<typeof claimNext
     });
     if (!started.count) return skipInvalid("queued");
 
+    const beforeGeneration = await restriction();
+    if (beforeGeneration) return skipInvalid("running", beforeGeneration);
     generationDispatched = true;
     const orchestration = await orchestrate({
       conversationId: conversation.id,
@@ -1308,6 +1297,8 @@ async function processClaimedRuntimeJob(job: Awaited<ReturnType<typeof claimNext
       where: { ...authority, status: "running" }, select: { id: true },
     })) return skipInvalid("running");
 
+    const beforePublication = await restriction();
+    if (beforePublication) return skipInvalid("running", beforePublication);
     const suggestionIdempotency = sha256(`${job.idempotencyKey}|suggested_response`);
     try {
       await db.aiSuggestedResponse.create({
@@ -1793,7 +1784,7 @@ export async function runAiSkillDecision(args: {
           include: {
             policy: true,
             conversation: {
-              select: { id: true, contactId: true },
+              select: { id: true, contactId: true, lastMessageType: true },
             },
             contact: {
               select: { id: true },

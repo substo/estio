@@ -1,3 +1,4 @@
+import { outreachHoldReason } from "./outreach-guard";
 import { randomUUID } from "node:crypto";
 import type { Location } from "@prisma/client";
 import db from "@/lib/db";
@@ -17,6 +18,12 @@ export async function prepareReviewedDraft(
 ) {
     const target = await authorizeComposerDraft(locationBase, conversationId, contactId, options);
     if (!target) return { error: "Unauthorized", status: 403 } as const;
+    const verifyOutreach = () => outreachHoldReason({
+        locationId: target.locationId, contactId: target.contactId, conversationId: target.conversationId,
+        channel: options.channel, automated: destination === "suggestion",
+    });
+    const restriction = await verifyOutreach();
+    if (restriction) return { error: restriction, status: 403 } as const;
     const substo = target.realm === "substo";
     let location = locationBase;
     if (!substo && locationBase.ghlRefreshToken) {
@@ -61,6 +68,8 @@ export async function prepareReviewedDraft(
         const current = await authorizeComposerDraft(locationBase, conversationId, contactId, options);
         if (!current || current.userId !== target.userId || current.conversationId !== target.conversationId ||
             current.contactId !== target.contactId) throw new Error("Unauthorized");
+        const hold = await verifyOutreach();
+        if (hold) throw new Error(hold);
         if (current.lastMessageAt.getTime() !== target.lastMessageAt.getTime()) {
             throw new Error("The conversation changed. Review the latest message and draft again.");
         }
@@ -131,7 +140,7 @@ export async function prepareReviewedDraft(
 
 export async function generateReviewedDraft(...args: Parameters<typeof prepareReviewedDraft>) {
     const prepared = await prepareReviewedDraft(...args);
-    if (prepared.error) throw new Error(prepared.error);
+    if (prepared.error !== undefined) throw new Error(prepared.error);
     if (prepared.blocked) return prepared.blocked;
     return prepared.run();
 }

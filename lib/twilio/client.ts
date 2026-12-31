@@ -53,7 +53,8 @@ export async function sendTwilioMessage(
     message: {
         body?: string;
         mediaUrl?: string[];
-    }
+    },
+    beforeSend?: () => Promise<void>
 ) {
     const { accountSid, authToken, from } = await getTwilioCredentials(locationId);
 
@@ -74,6 +75,7 @@ export async function sendTwilioMessage(
         formattedFrom = `whatsapp:${from}`;
     }
 
+    await beforeSend?.();
     try {
         const result = await client.messages.create({
             from: formattedFrom,

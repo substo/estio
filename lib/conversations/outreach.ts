@@ -1,0 +1,70 @@
+// Shared by the offline rehearsal and server. A new topic or an affirmative
+// reply never means renewal. The server applies these signals across history.
+export type OutreachChannel = "email" | "sms" | "whatsapp" | "call";
+
+export function outreachChannel(value?: string | null): OutreachChannel | null {
+    switch (value?.toLowerCase().replace(/^type_/, "")) {
+        case "email": return "email";
+        case "sms": case "sms_relay": return "sms";
+        case "whatsapp": return "whatsapp";
+        case "call": case "phone": return "call";
+        default: return null;
+    }
+}
+
+const channels: Record<OutreachChannel, RegExp> = {
+    email: /\b(?:e-?mail(?:s|ing)?|mailing list)\b/,
+    sms: /\b(?:sms|text(?:s|ing)?)\b/,
+    whatsapp: /\bwhats\s?app(?:s|ing)?\b/,
+    call: /\b(?:phone calls?|call(?:s|ing)?|phoning|phone)\b/,
+};
+
+const declineQuote = /\b(?:not interested in|no longer interested in|don'?t want|do not want|don'?t need|do not need|no) (?:a |the |your |another )?(?:price )?(?:quot(?:e|ation)s?|estimates?)\b/;
+const stopVerb = /\b(?:stop|never|do not|don'?t|no more|no further|quit|cease|i (?:do not|don'?t) want to receive) (?:ever )?(?:send(?:ing)? (?:me )?)?(?:any (?:more )?|the |all |your )?(?:marketing |promotional )?/g;
+const remove = /\b(?:remove me|take me off|opt me out|i (?:want to |would like to )?opt out|unsubscribe me)\b|^(?:please )?(?:unsubscribe|opt out)\b/;
+
+export function outreachDecision(message: string) {
+    const text = message.normalize("NFKC").toLowerCase().replace(/[’‘]/g, "'")
+        .replace(/<[^>]{1,512}>/g, " ").replace(/&nbsp;/g, " ")
+        .replace(/[^\S\n]+/g, " ").trim();
+    const stopped = new Set<OutreachChannel>();
+    let broad = false;
+    let review = false;
+    let quoteDeclined = false;
+    for (const clause of text.split(/[.!?;\n]+|,?\s+(?:but|however|instead)\s+/)) {
+        const part = clause.trim();
+        if (!part) continue;
+        if (declineQuote.test(part)) quoteDeclined = true;
+        else if (/\b(?:not interested|no longer interested)\b/.test(part)) review = true;
+
+        if (/^(?:please[ ,]+)?stop(?:[ ,]+(?:please|thanks|thank you))?$/.test(part)
+            || /\b(?:leave me alone|stop all (?:contact|communication|outreach))\b/.test(part)) broad = true;
+
+        // Only associate named channels with the request itself. A separate
+        // support issue ("my email is broken") must not narrow a general stop.
+        function restrict(target: string) {
+            const names = target.split(/,|\b(?:i|my|please|can you|you can|feel free|and help)\b/)[0];
+            const named = (Object.keys(channels) as OutreachChannel[]).filter(key => channels[key].test(names));
+            if (!named.length) broad = true;
+            for (const channel of named) stopped.add(channel);
+        }
+        for (const command of part.matchAll(stopVerb)) {
+            const target = part.slice(command.index! + command[0].length).trim();
+            if (/^(?:contact(?:ing)?|messag(?:e|es|ing)|reach(?:ing)? out|communication(?:s)?|outreach)\b/.test(target)) {
+                if (/\b(?:via|by|on|through|over)\b/.test(target)) restrict(target);
+                else broad = true;
+            } else if (/^(?:e-?mail(?:s|ing)?|call(?:s|ing)?|text(?:s|ing)?|sms|whats\s?app(?:s|ing)?|phone|phoning)\b/.test(target)) {
+                restrict(target);
+            } else if (/send/.test(command[0]) && !declineQuote.test(part)) {
+                review = true;
+            }
+        }
+        if (remove.test(part)) restrict(part);
+    }
+    return { channels: [...stopped], broad, quoteDeclined, review };
+}
+
+export function stopsOutreach(message: string): boolean {
+    const decision = outreachDecision(message);
+    return decision.broad || decision.review || decision.channels.length > 0;
+}

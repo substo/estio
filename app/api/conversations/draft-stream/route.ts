@@ -77,7 +77,7 @@ export async function POST(req: NextRequest) {
     const prepared = await prepareReviewedDraft(locationBase, conversationId, contactId, instruction, model, {
         mode, dealId, draftLanguage, channel, outputLength, baseDraft, ignorePendingPropertyImport,
     });
-    if (prepared.error) return NextResponse.json({ success: false, error: prepared.error }, { status: prepared.status });
+    if (prepared.error !== undefined) return NextResponse.json({ success: false, error: prepared.error }, { status: prepared.status });
     if (prepared.blocked) return NextResponse.json({
         success: false, code: "PROPERTY_IMPORT_PENDING", message: prepared.blocked.reasoning,
         pendingPropertyReferences: prepared.blocked.pendingPropertyReferences,
