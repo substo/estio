@@ -22,6 +22,7 @@ import { libraryDraftLabel, libraryHeading, libraryQuestionTarget, type LibraryT
 import { OwnerPanels } from "./owner-panels";
 import type {WorkRow} from "./work-pipeline";
 import {WorkTaskReader} from "./work-task";
+import {WorkVisibility,type FindKnowledge} from "./thread-product";
 import { ThreadRecall } from "./thread-recall";
 import { TrackedThreads } from "./tracked-threads";
 import { LatestRelease, RecentChanges } from "./owner-change-history";
@@ -39,7 +40,7 @@ type OwnerChatProps = {
   direct?:Destination|"chats"|"t3";
   libraryWork?: (item: LookupProduct) => ReactNode;
   selectDraftProduct?: (item: LookupProduct, app: Edition) => void;
-  findKnowledge?: (text:string,threadId:string,edition?:Edition)=>void;
+  findKnowledge?: FindKnowledge;
   attentionHost?: HTMLDivElement | null;
   ruleRecorded?: () => void;
   planning?: PlanningOffer;
@@ -901,6 +902,7 @@ export function OwnerChat({ direct, libraryWork, libraryProduct, selectDraftProd
       {staleList}
       {/* A configured workspace can read saved threads even without a live task route. */}
       <WorkTaskReader.Provider value={session.request}>
+      <WorkVisibility.Provider value={visible}>
       {navigate && session.snapshot?.routes ? <TrackedThreads savedOnly={!choices.length} findKnowledge={findKnowledge} app={app} rows={rows} toolbar={toolbar}
         onSync={()=>{if(!session.busy) void session.refresh();}}
         resume={(id,summary)=>{
@@ -917,6 +919,7 @@ export function OwnerChat({ direct, libraryWork, libraryProduct, selectDraftProd
           setDraft(goal);
           navigate("home");
         }}/> : <OwnerPanels view="work" app={app} pipeline={{rows,toolbar}}/>}
+      </WorkVisibility.Provider>
       </WorkTaskReader.Provider>
       {session.snapshot?.changes && <div className="work-history">{changes}</div>}
     </div>;
@@ -1251,7 +1254,9 @@ export function OwnerChat({ direct, libraryWork, libraryProduct, selectDraftProd
           {canAttach && <div className="space-y-2 rounded-lg bg-form-soft p-3 text-sm [overflow-wrap:anywhere]">
             <p>Reviewer-reported · {target}</p>
             <FormButton type="button" size="sm" disabled={!!replyDraft || !!session.busy} onClick={()=>{
-              if (!target || replyDraft || libraryDraftLabel(location.hash)!==target) return;
+              // Opening a related chat replaces the Library hash. Only the
+              // selected chat may receive the target retained in this tab.
+              if (!target || replyDraft || location.hash!==conversationLink({source:"chat",id:summary.id},"chats")) return;
               setReplies(current=>current[summary.id] ? current : {...current,[summary.id]:libraryHeading(target)+"\n\n"});
               dismissTarget();
               replyField.current?.focus();

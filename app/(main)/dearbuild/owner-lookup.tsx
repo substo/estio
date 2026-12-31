@@ -84,7 +84,7 @@ export function OwnerLookupView({ initial, libraryFeedback, pageFeatures, atlas,
   const [linked, setLinked] = useState<{ product: LookupProduct; app: LookupEdition; initial?: ChatSummary }>();
   const [chatView, setChatView] = useState<"home" | "chats" | "settings" | "work">("home");
   const [input, setInput] = useState("");
-  const [sourceThread, setSourceThread] = useState<string>();
+  const [sourceThread, setSourceThread] = useState<{id:string;topic?:string}>();
   const [invalidLink, setInvalidLink] = useState(false);
   const [product, setProduct] = useState<LookupProduct>();
   const [history, setHistory] = useState<{
@@ -360,16 +360,16 @@ export function OwnerLookupView({ initial, libraryFeedback, pageFeatures, atlas,
           filter(edition);
           setProduct(item);
           attach(item);
-        } : undefined} findKnowledge={(text,threadId,edition)=>{
+        } : undefined} findKnowledge={(text,threadId,edition,topic)=>{
           if(edition && edition!==app) filter(edition);
-          setSourceThread(threadId);
+          setSourceThread({id:threadId,topic});
           setHistory(undefined);
           clear();
           setInvalidLink(false);
           setProduct(undefined);
           setInput(text);
           navigate("product");
-          requestAnimationFrame(()=>searchField.current?.focus());
+          if(!topic) requestAnimationFrame(()=>searchField.current?.focus());
         }} planning={planning?.offer} recheckPlanning={recheckPlanning} cancelPlanning={()=>setPlanning(undefined)} visible={chatVisible} onAttention={setTaskAttention} onAvailable={setChatAccess} refreshingProduct={reload}
           attentionHost={attentionHost} ruleRecorded={mapReady ? refreshRules : undefined}
           openProduct={mapReady ? (item, edition) => {
@@ -500,7 +500,7 @@ export function OwnerLookupView({ initial, libraryFeedback, pageFeatures, atlas,
         {reload === "done" && <p role="status">Product refreshed.{!product && " Select the current record to check its guidance."}</p>}
         {mapReady && mapVisible && chatAccess?.snapshot.routes && (historyQuery || view==="product" && !product) &&
           <ThreadRecall key={app} app={app} showEmpty={searchHistory && linkState==="unknown" && !matches.length}
-            confirmPage={view==="product" && pageFeatures ? id=>void refresh(id) : undefined} sourceThread={sourceThread} query={historyQuery} products={products}
+            confirmPage={view==="product" && pageFeatures ? id=>void refresh(id) : undefined} sourceThread={sourceThread?.id} sourceTopic={sourceThread?.topic} query={historyQuery} products={products}
             openProduct={target=>{
               clear();
               setInvalidLink(false);

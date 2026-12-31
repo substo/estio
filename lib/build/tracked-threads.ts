@@ -4,6 +4,8 @@ import {archivePage,archiveTicket,workLinks} from "./thread-pages";
 export {parseThreadLink} from "./thread-identity";
 import { z } from "zod";
 
+export const coverageHeader="x-dearbuild-coverage";
+const disposition=z.enum(["resolved","dismissed"]);
 export const trackingHeader = "x-dearbuild-track";
 const uuid = z.string().uuid().regex(/^[0-9a-f-]+$/);
 const edition = z.enum(["estio","substo","project"]);
@@ -18,13 +20,15 @@ export const trackingRequest = z.object({
   command:z.discriminatedUnion("kind",[
     z.object({kind:z.literal("recall"),app:z.enum(["estio","substo"]).optional()}).strict(),
     z.object({kind:z.literal("recent"),app:z.enum(["estio","substo"]).optional()}).strict(),
-    z.object({kind:z.literal("detail"),threadId:externalId,cursor:z.number().int().min(-1)}).strict(),
+    z.object({kind:z.literal("detail"),summaryOnly:z.literal(true).optional(),threadId:externalId,cursor:z.number().int().min(-1)}).strict(),
     z.object({kind:z.literal("archive"),...selected}).strict(),
     z.object({kind:z.literal("file"),...selected,app:z.enum(["estio","substo"])}).strict(),
     z.object({kind:z.literal("link"),...selected,app:z.enum(["estio","substo"]),links:workLinks}).strict(),
     z.object({kind:z.literal("list")}).strict(),
     z.object({kind:z.literal("add"),threadId:externalId,app:edition,environment:uuid.optional()}).strict(),
     z.object({kind:z.literal("analyze"),...selected}).strict(),
+    z.object({kind:z.literal("coverage"),...selected,mode:z.enum(["restart","continue"])}).strict(),
+    z.object({kind:z.literal("review"),...selected,index:z.number().int().min(0).max(63),state:disposition.nullable()}).strict(),
     z.object({kind:z.literal("refresh"),...selected}).strict(),
     z.object({kind:z.literal("remove"),...selected}).strict(),
     z.object({kind:z.literal("update"),...selected,...taskFields}).strict(),
@@ -77,6 +81,7 @@ export function retainRunLookups(previous:unknown, next:Snapshot):Snapshot {
 }
 
 export const trackingList = z.array(z.object({
+  progress:threadKnowledge.nullish(),review:z.array(disposition.nullable()).max(64).optional(),
   historical:z.boolean().optional(),processing:z.boolean().optional(),knowledge:threadKnowledge.nullish(),analysis:z.enum(["queued","failed"]).nullish(),
   ...selected,...taskFields,app:edition, snapshot:threadSnapshot.nullable(),
   requested:z.string().datetime().nullable(),checked:z.string().datetime().nullable()
@@ -90,5 +95,5 @@ export function matchesCompletedRun(s:Snapshot|null|undefined,k:{runs:number;upd
     s.runs===k.runs && Date.parse(s.updated)>=Date.parse(k.updated);
 }
 export const namingHints=z.array(outcomeSchema.pick({area:true,feature:true,topic:true})).max(32);
-export const trackTicket = z.object({inspect:externalId,environment:uuid.optional(),archive:archiveTicket.optional(),claim:uuid,hints:namingHints.optional(),analyze:z.string().datetime({offset:true}).optional()}).strict();
-export const trackResult = trackTicket.extend({action:z.literal("tracked-result"),page:archivePage.optional(),knowledge:threadKnowledge.optional(),snapshot:threadSnapshot.nullable()}).strict();
+export const trackTicket = z.object({previous:threadKnowledge.optional(),inspect:externalId,environment:uuid.optional(),archive:archiveTicket.optional(),claim:uuid,hints:namingHints.optional(),analyze:z.string().datetime({offset:true}).optional()}).strict();
+export const trackResult = trackTicket.omit({previous:true}).extend({action:z.literal("tracked-result"),page:archivePage.optional(),knowledge:threadKnowledge.optional(),snapshot:threadSnapshot.nullable()}).strict();

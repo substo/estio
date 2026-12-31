@@ -3,7 +3,7 @@ import {useEffect,useState} from "react";
 import {z} from "zod";
 import {externalId,rootHeader,workLink,parseThreadLink} from "@/lib/build/thread-identity";
 import {threadDetail} from "@/lib/build/thread-pages";
-import {productHash} from "@/lib/build/product-links";
+import {ThreadReleases,releaseProof,type ReleaseProof} from "./thread-releases";
 import {trackingList,type TrackCommand,type TrackedThread} from "@/lib/build/tracked-threads";
 import {ConversationLinks} from "./conversation-links";
 import {conversationLink,pastedDestination} from "@/lib/build/conversation-links";
@@ -42,12 +42,16 @@ export function RecentThreads({app}:{app?:"estio"|"substo"}){
   </section>;
 }
 
-export function ThreadEvidence({item,disabled,chat=false}:{item:TrackedThread;disabled:boolean;chat?:boolean}){
+export function ThreadEvidence({item,disabled,chat=false,onLinked,onProof}:{item:TrackedThread;disabled:boolean;chat?:boolean;
+  onLinked?:()=>void;onProof?:(proof:ReleaseProof)=>void}){
   const {threadId,revision,snapshot}=item;
   const {denyAccess,isDenied}=useBuildRequests();
   const [data,set]=useState<z.infer<typeof threadDetail>>();
+  const [checkedRevision,remember]=useState<string>();
   const [error,fail]=useState(false);
   const [cursor,page]=useState(-1);
+  const [expanded,expand]=useState(chat);
+  const [rechecking,check]=useState(false);
   const [attempt,retry]=useState(0);
   const [sending,send]=useState(false);
   useEffect(()=>{
@@ -55,35 +59,43 @@ export function ThreadEvidence({item,disabled,chat=false}:{item:TrackedThread;di
     let timer:ReturnType<typeof setTimeout>;
     async function read(){
       try{
-        const result=threadDetail.parse(await request({kind:"detail",threadId,cursor},c.signal,denyAccess));
+        const result=threadDetail.parse(await request({kind:"detail",threadId,cursor,
+          ...(expanded?{}:{summaryOnly:true})},c.signal,denyAccess));
         if(c.signal.aborted || isDenied()) return;
-        set(result);fail(false);
+        set(result);remember(revision);fail(false);check(false);
         if(result.state==="pending") timer=setTimeout(read,4000);
-      }catch{if(!c.signal.aborted){fail(true);set(undefined);}}
+      }catch{if(!c.signal.aborted){fail(true);set(undefined);check(false);}}
     }
     void read();
     return ()=>{clearTimeout(timer);c.abort();};
-  },[cursor,threadId,attempt,revision,isDenied,denyAccess]);
-  const links=data?.links;
+  },[cursor,expanded,threadId,attempt,revision,isDenied,denyAccess]);
+  const proof=releaseProof(rechecking || checkedRevision!==revision?undefined:data);
+  useEffect(()=>onProof?.(proof),[proof,onProof]);
+  async function link(commit:string){
+    if(item.app==="project" || chat || disabled || isDenied()) return false;
+    try{
+      const saved=await request({kind:"link",threadId,revision,app:item.app,links:{commit,rules:[]}},
+        AbortSignal.timeout(12000),denyAccess);
+      if(isDenied() || saved?.ok!==true) return false;
+      check(true);retry(n=>n+1);
+      onLinked?.();
+      return true;
+    }catch{ return false; }
+  }
   const stale=!!data?.updated && data.updated!==snapshot?.updated;
   return <section className="space-y-3" aria-label="Thread evidence">
     {error && <p role="alert">Could not verify thread evidence. <button className="underline" onClick={()=>retry(n=>n+1)}>Reload evidence</button></p>}
-    {links && !chat && <div className="space-y-2 rounded-xl border border-form-line p-3">
-      <h3 className="font-semibold">Linked release</h3>
-      <p>Commit {links.commit.slice(0,9)} · {links.publication?
-        <>Published in {links.publication.revision.slice(0,9)} · {new Date(links.publication.at).toLocaleString()} ·
-        {{yes:" In current release",no:" Outside current release",unknown:" Inclusion unknown"}[links.publication.included]}</>:"Publication unconfirmed"}</p>
-      {links.rules.map(rule=><details key={rule.subjectId+rule.text}>
-        <summary className="cursor-pointer">Approved decision · {rule.name} · Revision {rule.revision}</summary>
-        <p className="py-2">{rule.text}</p>
-        <a className="text-form-accent underline" href={productHash({kind:"subject",id:rule.subjectId})}>Open {rule.name} in Product</a>
-      </details>)}
-      {!!links.missing && <p>Some linked decisions are no longer confirmed.</p>}
-    </div>}
-    {data && <details open={chat||undefined} className="space-y-3 rounded-xl bg-form-soft p-3">
-      <summary className="cursor-pointer font-medium">Message history · {data.state==="none"?"Not imported":data.state==="pending"?"Importing":
+    {data && !chat && <ThreadReleases item={item} data={data} disabled={disabled||rechecking} link={link}
+      refresh={()=>{check(true);retry(n=>n+1);}}/>}
+    {rechecking && <p role="status">Checking release history…</p>}
+    {data && <details open={expanded} onToggle={e=>{
+      expand(e.currentTarget.open);
+      if(!e.currentTarget.open){page(-1);set(prev=>prev?{...prev,page:null}:prev);}
+    }} className="space-y-3 rounded-xl border border-form-line px-4 py-3">
+      <summary className="cursor-pointer font-medium">Message history · {data.state==="none"?"No private copy (optional)":data.state==="pending"?"Importing":
         data.state==="failed"?"Import interrupted":stale?"Earlier version":data.omitted?"Partial":"Imported"}{data.count>0 && " · "+data.count+" messages"}</summary>
-      <p>Import local messages into private Work history. The Mac removes code blocks and some sensitive text. Redaction can miss private details. Tool activity and child conversations stay in T3.</p>
+      <p>This private copy lets you read messages in Chats. You can analyze and settle work without it.</p>
+      <p>The Mac removes code blocks and some sensitive text. Redaction can miss private details. Tool activity and child conversations stay in T3.</p>
       {data.updated && <p>Source updated {new Date(data.updated).toLocaleString()} · {data.omitted} omitted</p>}
       {chat && (data.state!=="complete" || stale) && <a className="block text-form-accent underline" href={workLink(threadId)}>Manage private history in Work</a>}
       {!chat && data.state!=="pending" && (data.state!=="complete" || stale) &&
@@ -94,7 +106,7 @@ export function ThreadEvidence({item,disabled,chat=false}:{item:TrackedThread;di
             page(-1);retry(n=>n+1);
           }catch{fail(true);}finally{send(false);}
         }}>{sending?"Requesting import…":data.state==="failed"?"Retry import":"Import message history"}</button>}
-      {data.page && <div className="max-h-[55vh] space-y-3 overflow-y-auto" key={cursor}>
+      {expanded && data.page && <div className="max-h-[55vh] space-y-3 overflow-y-auto" key={cursor}>
         {data.page.messages.map(m=><article key={m.position} className="space-y-1 rounded-xl bg-form-surface p-3">
           <h4 className="font-medium">#{m.position} · {{owner:"Owner",assistant:"Assistant",agent:"Agent message",system:"System"}[m.role]}</h4>
           <p className="whitespace-pre-wrap">{m.text}</p>

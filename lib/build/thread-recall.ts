@@ -3,7 +3,7 @@ import { withhold } from "./briefing-safety";
 import { z } from "zod";
 import {id,primaryArea,productName,featureId as productId} from "./contract";
 import features from "./pilot/features.json";
-import { messageDates, threadBrief, outcomeSchema, type ThreadKnowledge, type ExtractedOutcome } from "./thread-knowledge";
+import { messageDates, threadBrief, outcomeLimit, outcomeSchema, type ThreadKnowledge, type ExtractedOutcome } from "./thread-knowledge";
 
 // The stored model result cannot supply a binding. Only the owner-scoped
 // projection can attach a current record or suppress an ambiguous alias.
@@ -27,13 +27,13 @@ const projectedOutcome=outcomeSchema.extend({binding,
 // Keep private task notes, checkout details and full messages out of Product.
 export const recallSources = z.array(threadBrief.omit({open:true}).extend({
   questions:threadBrief.shape.open.optional(),
-  outcomes:z.array(projectedOutcome).max(8).optional(),
+  outcomes:z.array(projectedOutcome).max(outcomeLimit).optional(),
   title:z.string().min(1).max(320).regex(/^[^\x00-\x1f\x7f]+$/),
   app:z.enum(["project","estio","substo"]),
   environment:z.string().uuid(), threadId:externalId,
   updated:z.string().datetime({offset:true}),messageDates,
   prior:z.array(priorFinding).optional(),
-  pendingTopics:z.array(z.string().max(800)).max(8).optional(),
+  pendingTopics:z.array(z.string().max(800)).max(outcomeLimit).optional(),
   partial:z.boolean(), analyzed:z.string().datetime()
 }).strict());
 type Source = z.infer<typeof recallSources>[number];
@@ -41,6 +41,9 @@ type Match = {
   source:Source; kind:"decision"|"goal"|"progress"; text:string; position:number;
   reason?:string|null; score:number; messageAt?:string;
   related?:true;
+  // Several reports can cite the same message. Only a current extraction
+  // gets an index. Archived revisions and milestones cannot count as one.
+  outcomeIndex?:number;
   replacement?:{previous:string[];current:string};
 };
 
@@ -300,11 +303,11 @@ export function featureOutcomes(sources:Source[],app:"estio"|"substo"|undefined,
   const wanted=terms(query),related=query.match(/Related T3 thread ID for reference only: (mcp:launch:[0-9a-f]{64}|[0-9a-f-]{36})(?=[.\s]|$)/)?.[1];
   const title=normalize(query);
   for(const source of sources) {
-    for(const item of source.outcomes??[]) {
+    for(const [outcomeIndex,item] of (source.outcomes??[]).entries()) {
       const subject=outcomeIdentity(item,source);
       if(!subject || (app && subject.app!=="project" && app!==subject.app)) continue;
       const group=groups.get(subject.key)??{subject,entries:[],past:[]};
-      group.entries.push({item,hit:report(source,item.position,item.summary)});
+      group.entries.push({item,hit:{...report(source,item.position,item.summary),outcomeIndex}});
       groups.set(subject.key,group);
     }
   }

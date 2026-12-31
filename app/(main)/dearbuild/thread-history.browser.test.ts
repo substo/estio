@@ -10,7 +10,7 @@ const bin=process.env.DEARBUILD_TEST_PG_BIN;
 test("owner can resume scoped history, upgrade once, recover failures and recall beyond 50",{skip:!bin,timeout:65000},async t=>{
   const {post,relay,session,poll,sql,secret,db}=await taskWorkspace(t,bin!);
   for(const name of ["20261224090000_dearbuild_tracked_threads","20261224150000_dearbuild_thread_sync",
-    "20261224170000_dearbuild_project_threads","20261224180000_dearbuild_thread_knowledge","20261226090000_dearbuild_history","20261231160000_dearbuild_launch_import","20261231170000_dearbuild_launch_outcomes"])
+    "20261224170000_dearbuild_project_threads","20261224180000_dearbuild_thread_knowledge","20261226090000_dearbuild_history","20261231160000_dearbuild_launch_import","20261231170000_dearbuild_launch_outcomes","20261231190000_dearbuild_thread_review"])
     sql("-f","prisma/migrations/"+name+"/migration.sql");
   const {POST}=await import("../../api/build/chat-relay/route");
   const worker=async(sync=true,current=true)=>{
@@ -201,6 +201,9 @@ test("owner can resume scoped history, upgrade once, recover failures and recall
   work.setDefaultTimeout(7500);
   await work.getByRole("button",{name:"Work",exact:true}).click();
   await work.getByRole("button",{name:/Delivery labels/}).click();
+  const reports=work.getByRole("region",{name:"Product check"});
+  await reports.locator("summary").first().press("Enter");
+  await reports.locator("summary").filter({hasText:"Printing"}).press("Enter");
   await work.getByText("Print labels in batches.",{exact:true}).waitFor();
   assert.ok(await work.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await work.close();

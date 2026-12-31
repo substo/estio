@@ -41,7 +41,9 @@ export async function POST(request: Request) {
         const version=current && request.headers.get(importCheckHeader);
         const importCheck=version==="v2" ? "v2" : version==="v1";
         const client=request.headers.get(rootHeader);
-        const result=await ownerTracking(input.command,actor,check,config,current?"v2":recall==="v1",importCheck,recall==="v3",client==="v1"||client==="v2",client==="v2");
+        const coverage=request.headers.get("x-dearbuild-coverage")==="v1";
+        if((input.command.kind==="review" || input.command.kind==="coverage") && (!coverage || client!=="v2")) return fail(400);
+        const result=await ownerTracking(input.command,actor,check,config,current?"v2":recall==="v1",importCheck,recall==="v3",client==="v1"||client==="v2",client==="v2",coverage);
         return Response.json(result,{headers});
       }
       const version = request.headers.get(releaseReadHeader);

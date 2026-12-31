@@ -11,7 +11,7 @@ test("Saved comments opens a separate Ask only question without copying private 
   { skip: !bin, timeout: 60000 }, async t => {
   const { session, relay, poll, db, web, sql } = await taskWorkspace(t, bin!);
   for (const name of ["20261224090000_dearbuild_tracked_threads","20261224150000_dearbuild_thread_sync",
-    "20261224170000_dearbuild_project_threads","20261224180000_dearbuild_thread_knowledge","20261226090000_dearbuild_history","20261231160000_dearbuild_launch_import","20261231170000_dearbuild_launch_outcomes"])
+    "20261224170000_dearbuild_project_threads","20261224180000_dearbuild_thread_knowledge","20261226090000_dearbuild_history","20261231160000_dearbuild_launch_import","20261231170000_dearbuild_launch_outcomes","20261231190000_dearbuild_thread_review"])
     sql("-f","prisma/migrations/"+name+"/migration.sql");
   await web.publish(release, { ...release, revision: "c".repeat(40), slot: "green" });
   // Run the real release producer against the isolated slot. No web test
@@ -125,7 +125,16 @@ test("Saved comments opens a separate Ask only question without copying private 
   await target.getByRole("combobox").selectOption({ label: "Import video · revision 1" });
   await target.getByText("Continue a recent chat").press("Enter");
   await target.getByRole("button", { name: /Studio Library · Add source/ }).click();
-  await revisit.getByRole("button", { name: "Add target to reply" }).click();
+  const attach = revisit.getByRole("button", { name: "Add target to reply" });
+  await attach.waitFor();
+  const chatHash = "#!chats/"+stored.threadId;
+  assert.equal(new URL(revisit.url()).hash,chatHash);
+  // A changed address can precede the next render. Keep the wrong chat empty.
+  await revisit.evaluate(hash=>history.replaceState(history.state,"",hash),"#!chats/"+randomUUID());
+  await attach.click();
+  assert.equal(await revisit.getByRole("textbox", { name: "Reply", exact: true }).inputValue(),"");
+  await revisit.evaluate(hash=>history.replaceState(history.state,"",hash),chatHash);
+  await attach.click();
   assert.equal((await revisit.getByRole("textbox", { name: "Reply", exact: true }).inputValue()).trim(), heading);
   assert.ok(await revisit.getByRole("button", { name: "Send reply" }).isDisabled());
   assert.equal(await db.buildChatTurn.count(), 1);

@@ -78,6 +78,7 @@ test("independent roots survive a full legacy queue, replay, refresh, private hi
   await page.getByText("Private report 2",{exact:true}).waitFor();
   await page.getByText("Next messages",{exact:true}).click();
   await page.getByText("Private report 18",{exact:true}).waitFor();
+  await page.getByText(/^Release history ·/).click();
   await page.getByText(/Published in 777777777/).waitFor();
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   await page.evaluate(()=>Object.defineProperty(navigator,"clipboard",{value:undefined}));

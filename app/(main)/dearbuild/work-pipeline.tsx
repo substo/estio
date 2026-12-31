@@ -106,7 +106,7 @@ export function WorkPipeline({rows,toolbar,leave,t3}:{t3?:T3Controls;rows:WorkRo
       }}>← Back to Work</button>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <h2 tabIndex={-1} ref={title} className="min-w-0 flex-1 basis-64 text-xl font-semibold">{current.title}</h2>
-        <span className={"rounded-md px-2 py-1 "+tone[current.lane]}>{current.status}</span>
+        {current.source!=="T3 Code" && <span className={"rounded-md px-2 py-1 "+tone[current.lane]}>{current.status}</span>}
       </div>
       {(current.source==="T3 Code" || current.source==="DearBuild") &&
         <ConversationLinks key={current.id} source={current.source==="T3 Code"?"t3":"chat"} view="work" id={current.id}/>}
