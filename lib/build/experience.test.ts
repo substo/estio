@@ -28,7 +28,7 @@ const settingsCases = [
   ["/settings/connections/whatsapp/twilio", "Settings › Connections › WhatsApp › Twilio", "CRM", "crm"],
   ["/settings", "Settings", "Account & onboarding", "shared"],
   ["/settings/general", "Settings › General", "Account & onboarding", "shared"],
-  ["/settings/ai/connections", "Settings › AI › Connections", "Account & onboarding", "shared"],
+  ["/settings/connections/openai", "Settings › Connections › OpenAI", "Account & onboarding", "shared"],
   ["/settings/connections", "Settings › Connections", "Account & onboarding", "shared"],
   ["/settings/connections/google", "Settings › Connections › Google", "Account & onboarding", "shared"],
   ["/settings/connections/whatsapp-tools", "Settings › Connections › WhatsApp Tools", "Account & onboarding", "shared"],

@@ -13,8 +13,8 @@ const target = (r: Response) => r.headers.get("location");
 
 test("the owner shares and unshares; the result word goes back to the page", async () => {
   const s = setup();
-  assert.equal(target(await s.handle(post("connectionId=meta_instagram%3Aestio%3Auser_me&locationId=loc_a&share=yes"))), `${ORIGIN}/account/connections?trends=shared#trends-sharing`);
-  assert.equal(target(await s.handle(post("connectionId=meta_instagram%3Aestio%3Auser_me&locationId=loc_a&share=no"))), `${ORIGIN}/account/connections?trends=unshared#trends-sharing`);
+  assert.equal(target(await s.handle(post("connectionId=meta_instagram%3Aestio%3Auser_me&locationId=loc_a&share=yes"))), `${ORIGIN}/settings/connections/social?trends=shared#trends-sharing`);
+  assert.equal(target(await s.handle(post("connectionId=meta_instagram%3Aestio%3Auser_me&locationId=loc_a&share=no"))), `${ORIGIN}/settings/connections/social?trends=unshared#trends-sharing`);
   assert.deepEqual(s.calls[0].args, { p_location_id: "loc_a", p_app: "estio", p_user: "user_me", p_connection_id: "meta_instagram:estio:user_me", p_share: true });
 });
 

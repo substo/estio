@@ -46,8 +46,8 @@ export function createTranscribeUploadHandler(deps: TranscribeDeps): StudioJobHa
 
     let loaded: string | null;
     try { loaded = await deps.loadKey(locationId); }
-    catch { throw new StudioJobError("openai_key_unreadable", "The saved OpenAI key could not be read. Save it again in AI settings, then retry.", false); }
-    if (!loaded) throw new StudioJobError("openai_key_missing", "Add an OpenAI key in AI settings, then retry this job.", false);
+    catch { throw new StudioJobError("openai_key_unreadable", "The saved OpenAI key could not be read. Save it again in Settings → Connections → OpenAI API, then retry.", false); }
+    if (!loaded) throw new StudioJobError("openai_key_missing", "Add an OpenAI key in Settings → Connections → OpenAI API, then retry this job.", false);
     const apiKey: string = loaded;
 
     const url = await deps.presignWorkerRead(upload.object_key);

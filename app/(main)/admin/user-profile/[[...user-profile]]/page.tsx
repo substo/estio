@@ -39,7 +39,7 @@ const UserProfilePage = async () => {
 
     return (
         <SettingsPage title="My profile" lead="Manage your personal details and sign-in security."
-            actions={<FormButtonLink size="sm" href="/account/connections">Connected accounts</FormButtonLink>}>
+            actions={<FormButtonLink size="sm" href="/settings/connections/social">Social accounts</FormButtonLink>}>
             <UserProfileForm initialData={initialData} primaryEmail={primaryEmail} />
         </SettingsPage>
     )

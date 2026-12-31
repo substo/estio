@@ -66,7 +66,7 @@ export function voiceStatus(voice: Pick<LibraryVoice, "provider"> & { kind?: Lib
       ? { usable: false, need: "mac", message: "Your Mac is offline. Start the companion to use on-device voices." }
       : { usable: false, need: "install", message: "Install the voice model under Devices." };
   }
-  return a[voice.provider] ? { usable: true } : { usable: false, need: "key", message: `Add your ${voice.provider === "fish" ? "Fish Audio" : "ElevenLabs"} key in Settings → AI.` };
+  return a[voice.provider] ? { usable: true } : { usable: false, need: "key", message: `Add your ${voice.provider === "fish" ? "Fish Audio" : "ElevenLabs"} key in Settings → Connections.` };
 }
 
 export type QuickFilter = "available" | "local" | "hosted" | "cloned" | "needs_key";

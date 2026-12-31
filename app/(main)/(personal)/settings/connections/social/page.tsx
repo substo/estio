@@ -10,7 +10,7 @@ import { visibleSettingsSections } from "@/app/(main)/settings/_components/secti
 import { SettingsCard, SettingsPage } from "@/app/(main)/settings/_components/settings-ui";
 import { FormButton } from "@/components/form";
 import { getTrendsCardsData } from "@/lib/studio/trends/connections/page-data";
-import { TrendsConnectionCards } from "./_components/trends-connection-cards";
+import { TrendsConnectionCards } from "@/app/(main)/account/connections/_components/trends-connection-cards";
 
 export const metadata = { title: "Social accounts" };
 export const dynamic = "force-dynamic";

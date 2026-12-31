@@ -31,7 +31,7 @@ test("compiled Settings middleware reaches authentication directly with or witho
   try {
     for (const host of ["estio.co", "substo.com"]) {
       const detail = "/settings/connections/google";
-      const paths = ["/settings", "/settings?from=crm", "/settings?from=studio", "/settings/connections", "/account/connections?trends=shared", "/settings/computer?type=mobile", detail];
+      const paths = ["/settings", "/settings?from=crm", "/settings?from=studio", "/settings/connections", "/settings/connections/social?trends=shared", "/settings/connections/openai", "/settings/connections/gemini", "/settings/computer?type=mobile", detail];
       for (const path of paths) {
         const { response, waitUntil } = await adapter({
           handler: compiled.exports.default, page: "/middleware",

@@ -33,7 +33,7 @@ export function VoiceItem({ locationId, voice, availability, canManage }: { loca
       {canManage && (voice.provider !== "local" || voice.kind === "clone") ? <ConfirmFormAction action={remove} pending={removing} size="md" triggerVariant="secondary" triggerLabel="Remove" title={`Remove ${voice.name}?`}
         description={voice.provider === "local" ? "The cloned voice's recording is deleted from Studio's private storage, and from your Mac the next time it is cleaned up." : voice.kind !== "preset" ? "The voice is removed from Studio and also deleted at the provider. You cannot undo this." : "The voice is removed from Studio. It stays in your provider account."}
         confirmLabel="Remove voice" /> : null}
-    </div> : <p className="fm-meta">{status.message} <Link className="fm-link" href={status.need === "key" ? "/settings/ai/connections" : "/settings/computer"}>{status.need === "key" ? "Add a key" : "Open Devices"}</Link></p>}
+    </div> : <p className="fm-meta">{status.message} <Link className="fm-link" href={status.need === "key" ? voice.provider === "fish" ? "/settings/connections/fish" : "/settings/connections/elevenlabs" : "/settings/computer"}>{status.need === "key" ? "Add a key" : "Open Devices"}</Link></p>}
     {status.usable ? <p className="fm-meta">The sample says: “Hi, this is how I sound in your videos.”{voice.provider === "local" && voice.kind === "clone" ? " If it sounds wrong, make a new sample: your Mac listens to the recording again." : ""}</p> : null}
     <audio ref={preview.audio} hidden />
     {preview.state.note ? <p role="status" className="fm-set-status">{preview.state.note}</p> : null}
@@ -93,7 +93,7 @@ export function VoiceLibrary({ locationId, voices, availability, canManage, conn
           {f.values.map(v => <button key={v.tag} type="button" aria-pressed={tags.includes(v.tag)} onClick={() => setTags(toggle(tags, v.tag))} className={chip(tags.includes(v.tag))}>{tagLabel(v.tag)} <span className="ml-1 opacity-60">{v.count}</span></button>)}</div>)}</div></details> : null}
     </div>
     <p role="status" className="fm-meta">{usable.length} available{unavailable.length ? ` · ${unavailable.length} not connected` : ""}</p>
-    {usable.length ? list(usable, "Available voices") : <p className="fm-panel fm-body">{voices.length ? "No available voice matches. Clear a filter, or connect a provider below." : "No voices yet. Add a provider key in Settings → AI and refresh, or use the built-in voices on your Mac."}</p>}
+    {usable.length ? list(usable, "Available voices") : <p className="fm-panel fm-body">{voices.length ? "No available voice matches. Clear a filter, or connect a provider below." : "No voices yet. Add a provider key in Settings → Connections and refresh, or use the built-in voices on your Mac."}</p>}
     {unavailable.length ? <details className="fm-set-card fm-details"><summary>Not connected ({unavailable.length})</summary>{list(unavailable, "Voices that need a key or the on-device model")}</details> : null}
     {canManage ? <div className="fm-set-control">{connected.map(p => <Refresh key={p} locationId={locationId} provider={p} />)}<Refresh locationId={locationId} provider="local" /></div> : null}
   </section>;

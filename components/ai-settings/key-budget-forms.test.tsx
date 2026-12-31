@@ -8,7 +8,7 @@ import { readSpendingLimits } from "@/lib/studio/ai-settings-policy";
 
 test("the spending form exposes separate permission and distinguishes a zero cap from a blank cap", async () => {
   mock.module(new URL("./actions.ts", import.meta.url).href, { namedExports: {
-    saveBudgetAction: async () => ({}), saveAiKeyAction: async () => ({}), removeAiKeyAction: async () => ({}),
+    saveBudgetAction: async () => ({}),
   } });
   const { BudgetForm } = await import("./key-budget-forms");
   const html = renderToStaticMarkup(createElement(BudgetForm, { locationId: "loc_1", budget: { capMicros: 25_500_000, spentMicros: 0, heldMicros: 0, month: "2026-12-01" } }));

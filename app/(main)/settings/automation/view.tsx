@@ -70,7 +70,7 @@ export function AutomationSettingsView({ locationId, locationName, tenantTitle, 
       {links.discovery || links.trends || links.connections.length > 0 ? <div className="flex flex-wrap gap-2">
         {links.discovery ? <FormButtonLink size="sm" variant="surface" href="/studio/youtube">YouTube Discovery</FormButtonLink> : null}
         {links.trends ? <FormButtonLink size="sm" variant="surface" href="/studio/library?view=trends">Studio Trends</FormButtonLink> : null}
-        {links.connections.map(provider => <FormButtonLink key={provider} size="sm" variant="surface" href={`/account/connections#${provider}-trends`}>
+        {links.connections.map(provider => <FormButtonLink key={provider} size="sm" variant="surface" href={`/settings/connections/social#${provider}-trends`}>
           {provider === "meta" ? "Meta connection" : "TikTok connection"}
         </FormButtonLink>)}
       </div> : null}

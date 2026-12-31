@@ -18,7 +18,7 @@ import type { SheetKind } from "@/lib/studio/images/character-sheet";
 type State = { error?: string; notice?: string };
 const failure = (e: unknown, fallback: string): State => ({ error: e instanceof VoiceSettingsError || e instanceof StudioAiSettingsError ? e.message : fallback });
 
-// Provider keys and where each kind of AI output is made live under Settings → AI, one page per type.
+// Shared actions for AI preferences and the provider pages under Settings → Connections.
 export async function setGenerationSourceAction(locationId: string, kind: GenerationKind, choice: SourceChoice | "auto", _p: State): Promise<State> {
   if (!GENERATION_KINDS.includes(kind) || !["local", "hosted", "auto"].includes(choice)) return { error: "Unknown choice." };
   try { await setGenerationSource(locationId, kind, choice === "auto" ? null : choice); } catch (e) { return failure(e, "Could not save this choice."); }

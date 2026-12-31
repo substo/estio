@@ -36,7 +36,7 @@ export function VoicePicker({ locationId, voices, availability, value, onChange,
   return <fieldset className="space-y-2">
     <legend className="sr-only">Voice</legend>
     {usable.length ? <ul className="max-h-72 space-y-1 overflow-y-auto pr-1" aria-label="Available voices">{usable.map(v => <Row key={v.id} locationId={locationId} voice={v} selected={v.id === value} usable onPick={onChange} name={name} />)}</ul>
-      : <p className="text-sm text-muted-foreground">No voice is ready to use. Add a key in Settings → AI or install the on-device model under Devices.</p>}
+      : <p className="text-sm text-muted-foreground">No voice is ready to use. Add a key in Settings → Connections or install the on-device model under Devices.</p>}
     {unavailable.length ? <details className="text-sm"><summary className="min-h-11 cursor-pointer leading-[2.75rem] text-muted-foreground">Not connected ({unavailable.length})</summary>
       <ul className="space-y-1">{unavailable.map(v => <Row key={v.id} locationId={locationId} voice={v} selected={false} usable={false} need={(() => { const st = voiceStatus(v, availability); return st.usable ? undefined : st.message; })()} onPick={onChange} name={name} />)}</ul></details> : null}
     <p className="text-xs text-muted-foreground">{chosen?.provider === "local" ? "Generated on your Mac. Free, slower." : chosen ? hostedVoiceNote : ""} <Link className="text-primary hover:underline" href={manageHref}>Manage voices</Link></p>

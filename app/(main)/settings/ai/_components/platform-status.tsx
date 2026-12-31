@@ -1,24 +1,30 @@
 import Link from "next/link";
-import { CheckCircle2, CircleDashed } from "lucide-react";
-import { CAPABILITY_LABELS, CONNECTIONS, platformsFor, type Capability, type ConnectionId, type ConnectionPrefsMap } from "@/lib/studio/ai/connections";
+import { providerHref, providerPages } from "@/lib/settings/connection-pages";
+import { CAPABILITY_LABELS, offersFor, platformsFor, type Capability, type ConnectionId, type ConnectionPrefsMap } from "@/lib/studio/ai/connections";
 import type { ConnectionState } from "@/lib/studio/ai/connections-store";
 
-/** The same list at the top of every type's page: which platforms can make this, and which of them are connected and switched on. Keys are added on AI providers. */
+/** Count only providers with a usable model for the task. Key status lives in Connections. */
 export function PlatformStatus({ capabilities, states, prefs }: { capabilities: Capability[]; states: ConnectionState[]; prefs: ConnectionPrefsMap }) {
   const connected = Object.fromEntries(states.map(s => [s.id, Boolean(s.hint)])) as Partial<Record<ConnectionId, boolean>>;
-  const rows = [...new Map(capabilities.flatMap(c => platformsFor(c, connected, prefs).map(p => [p.id, { ...p, caps: capabilities.filter(k => CONNECTIONS[p.id].supports.includes(k)) }] as const))).values()];
-  const ready = rows.filter(r => r.connected && r.caps.some(c => platformsFor(c, connected, prefs).find(p => p.id === r.id)?.enabled)).length;
-  return <section aria-label="Platforms" className="fm-set-card">
-    <div className="flex flex-wrap items-baseline justify-between gap-2"><h2 className="fm-set-title">Platforms</h2>
-      <p className="fm-meta">{ready} ready · <Link href="/settings/ai/connections" className="fm-link">Manage AI providers</Link></p></div>
-    <ul className="divide-y">{rows.map(r => { const off = r.connected && !r.caps.some(c => platformsFor(c, connected, prefs).find(p => p.id === r.id)?.enabled);
-      return <li key={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm">
-        {r.connected && !off ? <CheckCircle2 aria-hidden className="h-4 w-4 text-form-added-text" /> : <CircleDashed aria-hidden className="h-4 w-4 text-muted-foreground" />}
-        <span className="min-w-40 font-medium">{CONNECTIONS[r.id].label}</span>
-        <span className="text-xs text-muted-foreground">{r.caps.map(c => CAPABILITY_LABELS[c]).join(" · ")}</span>
-        <span className="ml-auto text-xs">{!r.connected ? <Link href={`/settings/ai/connections#${r.id}`} className="fm-link">Needs a key: add it</Link>
-          : off ? <Link href={`/settings/ai/connections#${r.id}`} className="text-form-notice hover:underline">Switched off for this: turn it on</Link>
-          : <span className="text-form-added-text">Connected</span>}</span>
-      </li>; })}</ul>
+  const available = capabilities.map(capability => ({
+    capability, offers: new Set(offersFor(capability, connected, prefs).map(item => item.platform)),
+  }));
+  const ids = [...new Set(capabilities.flatMap(c => platformsFor(c, connected, prefs).map(item => item.id)))];
+  const ready = ids.filter(id => available.some(row => row.offers.has(id)));
+  return <section aria-label="Model availability" className="fm-set-card">
+    <div className="flex flex-wrap items-baseline justify-between gap-2">
+      <h2 className="fm-set-title">Model availability</h2>
+      <Link href="/settings/connections#api-keys" className="fm-link fm-meta">Connections</Link>
+    </div>
+    <p className="fm-meta">{ready.length} ready · {ready.length ? ready.map(id => providerPages[id].label).join(", ") : "No hosted models available"}</p>
+    {capabilities.length > 1 && available.map(({ capability, offers }) =>
+      <p className="fm-meta" key={capability}>{CAPABILITY_LABELS[capability]} · {offers.size} available</p>)}
+    {ids.some(id => !ready.includes(id)) && <details className="fm-details">
+      <summary>Unavailable services ({ids.length - ready.length})</summary>
+      <ul>{ids.filter(id => !ready.includes(id)).map(id => <li key={id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+        <span>{providerPages[id].label}</span>
+        <Link className="fm-link" href={providerHref(id)}>{connected[id] ? "Review allowed models" : "Add API key"}</Link>
+      </li>)}</ul>
+    </details>}
   </section>;
 }

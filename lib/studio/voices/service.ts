@@ -25,7 +25,7 @@ const call = <T>(fn: string, access: { locationId: string; app: "estio" | "subst
 const providerMessage = (error: unknown) => error instanceof VoiceProviderError ? error.message : null;
 const needKey = async (locationId: string, provider: HostedVoiceProvider) => {
   const key = await resolveVoiceKey(locationId, provider);
-  if (!key) throw new VoiceSettingsError(`Add your ${providerLabels[provider]} key in AI settings first.`);
+  if (!key) throw new VoiceSettingsError(`Add your ${providerLabels[provider]} key in Settings → Connections first.`);
   return key;
 };
 

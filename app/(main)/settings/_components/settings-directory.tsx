@@ -1,10 +1,11 @@
-import { PlugZap } from "lucide-react";
+import { KeyRound, PlugZap } from "lucide-react";
 import { FormPage, ListRow } from "@/components/form/content";
 import { SettingsBreadcrumb } from "./settings-breadcrumb";
 import { settingsIcons } from "./settings-icons";
 import type { DirectoryItem } from "./sections";
 
 export function SettingsDirectory({ title, lead, items }: { title: string; lead: string; items: DirectoryItem[] }) {
+  const connections = title === "Connections";
   const groups = new Map<string, DirectoryItem[]>();
   for (const item of items) {
     if (!groups.has(item.group)) groups.set(item.group, []);
@@ -17,13 +18,13 @@ export function SettingsDirectory({ title, lead, items }: { title: string; lead:
         <p className="fm-meta min-w-0 [overflow-wrap:anywhere]">{lead}</p>
       </header>
     </SettingsBreadcrumb>
-    <div className="grid min-w-0 items-start gap-6 xl:grid-cols-2 xl:gap-x-10">
-      {Array.from(groups, ([group, entries]) => <section key={group} aria-label={group} className="min-w-0">
+    <div className={connections ? "grid min-w-0 gap-6" : "grid min-w-0 items-start gap-6 xl:grid-cols-2 xl:gap-x-10"}>
+      {Array.from(groups, ([group, entries]) => <section key={group} id={entries[0]?.provider ? "api-keys" : undefined} aria-label={group} className="min-w-0 scroll-mt-20">
         <h2 className="fm-eyebrow">{group}</h2>
-        <div className="fm-list">
+        <div className={connections ? "fm-list min-[1150px]:grid-cols-2 min-[1150px]:gap-x-10" : "fm-list"}>
           {entries.map(item => {
-            const Icon = settingsIcons[item.href] ?? PlugZap;
-            return <ListRow key={item.href} symbol={<Icon />} href={item.href} title={item.label} sub={item.description} />;
+            const Icon = item.provider ? KeyRound : settingsIcons[item.href] ?? PlugZap;
+            return <ListRow key={item.href} symbol={<Icon />} href={item.href} title={item.label} sub={item.description} time={item.status} />;
           })}
         </div>
       </section>)}

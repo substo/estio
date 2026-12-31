@@ -53,7 +53,7 @@ test("start: needs a session, a matching Origin and exactly one consent", async 
   for (const body of ["", "consent=no", "consent=yes&consent=yes", "other=1"]) {
     const s = setup();
     const response = await s.flow.start("meta", post(body));
-    assert.equal(location(response), `${ORIGIN}/account/connections?trends=meta-consent-required`, body);
+    assert.equal(location(response), `${ORIGIN}/settings/connections/social?trends=meta-consent-required`, body);
     assert.equal(s.calls.length, 0, "no state is stored without consent");
   }
   const s = setup();
@@ -97,7 +97,7 @@ test("callback (meta): consumes the state once, exchanges, stores sealed tokens 
   const { s, state, cookie } = await begin("meta");
   s.calls.length = 0;
   const response = await s.flow.finish("meta", callback("meta", cookie, `code=THE_CODE&state=${state}`));
-  assert.equal(location(response), `${ORIGIN}/account/connections?trends=meta-connected`);
+  assert.equal(location(response), `${ORIGIN}/settings/connections/social?trends=meta-connected`);
   assert.deepEqual(s.calls.map(c => (c.args as { p_action: string }).p_action), ["consume", "commit"]);
   const commit = s.calls[1].args as Record<string, unknown>;
   assert.deepEqual(commit.p_scopes, ["instagram_basic", "pages_show_list"]);
@@ -120,7 +120,7 @@ test("callback (tiktok): stores access and refresh ciphertext and product access
   const { s, state, cookie } = await begin("tiktok");
   s.calls.length = 0;
   const response = await s.flow.finish("tiktok", callback("tiktok", cookie, `code=C&state=${state}`));
-  assert.equal(location(response), `${ORIGIN}/account/connections?trends=tiktok-connected`);
+  assert.equal(location(response), `${ORIGIN}/settings/connections/social?trends=tiktok-connected`);
   const commit = s.calls[1].args as Record<string, unknown>;
   assert.deepEqual(commit.p_scopes, ["user.info.basic", "video.list"]);
   assert.deepEqual(commit.p_product_access, ["display_api"]);
@@ -205,7 +205,7 @@ test("remove: Origin checked, owner only, revokes at TikTok on a best-effort bas
   assert.equal((await setup().flow.remove("meta", post("", "https://evil.example"))).status, 403);
   const s = setup();
   const r = await s.flow.remove("meta", post(""));
-  assert.equal(location(r), `${ORIGIN}/account/connections?trends=meta-removed`);
+  assert.equal(location(r), `${ORIGIN}/settings/connections/social?trends=meta-removed`);
   assert.deepEqual(s.calls.map(c => c.fn), ["platform_trends_clear_connection"]);
   assert.deepEqual(s.calls[0].args, { p_app: "estio", p_user: "user_1", p_provider: "meta" });
   assert.equal(s.log.length, 0, "no provider call for Meta");

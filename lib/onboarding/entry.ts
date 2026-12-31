@@ -9,13 +9,9 @@ export type ConnectLink = { label: string; description: string; href: string };
 /** Both apps open shared provider keys directly. Only Estio also offers ChatGPT subscriptions. */
 export function connectLinks(app: "estio" | "substo"): ConnectLink[] {
   const mac = { label: "A Mac with Codex or Claude", description: "Research on your own ChatGPT or Claude subscription: pair a Mac, turn processing on and keep the Studio companion running.", href: "/settings/computer" };
-  if (app === "substo") return [
-    { label: "OpenAI API key", description: "Add your own OpenAI key.", href: "/settings/ai/connections#openai" },
-    mac,
-  ];
   return [
-    { label: "ChatGPT subscription", description: "Connect your ChatGPT plan (Codex); no API key needed.", href: "/settings/connections/chatgpt-subscription" },
-    { label: "OpenAI API key", description: "Add your own OpenAI key.", href: "/settings/ai/connections#openai" },
+    ...(app === "estio" ? [{ label: "ChatGPT subscription", description: "Connect your ChatGPT plan (Codex); no API key needed.", href: "/settings/connections/chatgpt-subscription" }] : []),
+    { label: "OpenAI API key", description: "Add your own OpenAI key.", href: "/settings/connections/openai" },
     mac,
   ];
 }

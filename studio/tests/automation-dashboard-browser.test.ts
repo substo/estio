@@ -242,7 +242,7 @@ test("Mac protection is responsive, localizes retry times and stops showing stal
   assert.equal(await macs.getByText(/asked for verification/).count(), 1);
   assert.equal(await page.getByRole("link", { name: "Studio Schedules" }).getAttribute("href"), "/studio/schedules");
   assert.equal(await page.getByRole("link", { name: "Jobs", exact: true }).getAttribute("href"), "/studio/jobs");
-  assert.equal(await page.getByRole("link", { name: "Meta connection" }).getAttribute("href"), "/account/connections#meta-trends");
+  assert.equal(await page.getByRole("link", { name: "Meta connection" }).getAttribute("href"), "/settings/connections/social#meta-trends");
   assert.equal(await page.getByRole("link", { name: "TikTok connection" }).count(), 0);
   assert.equal(await page.getByRole("link", { name: "Studio Trends" }).getAttribute("href"), "/studio/library?view=trends");
   assert.equal(await page.getByRole("link", { name: "YouTube Discovery" }).getAttribute("href"), "/studio/youtube");

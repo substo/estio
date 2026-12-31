@@ -28,7 +28,7 @@ export async function regenerateBlockAudio(locationId: string, recordId: string,
   if (record.archived) return { ok: false, error: "This piece is archived." };
   if (record.version !== expectedVersion) return { ok: false, error: "The script is still saving or changed in another tab. Wait a moment and try again.", version: record.version };
   const voice = pickPieceVoice(await usableVoices(locationId), record.payload.voiceId);
-  if (!voice) return { ok: false, error: "Choose a voice first (Settings → Voices)." };
+  if (!voice) return { ok: false, error: "Choose a voice first (Settings → Voice library)." };
   if (!isHostedProvider(voice.provider)) return { ok: false, error: "This voice runs on your Mac. Its audio is made when you make the video." };
   let blocks = reconcileBlocks(record.payload);
   const targets = narrationBlocks(blocks).filter(b => (only ? only.includes(b.id) : true) && blockAudioStatus(b, voice.id) !== "fresh");

@@ -388,7 +388,7 @@ export function SiteSettingsForm({
                     <div>
                         <h4 className="font-semibold text-sm">AI Configuration</h4>
                         <p className="text-xs text-muted-foreground">
-                            Manage AI connections, models and limits in the shared <Link href="/settings/ai" className="text-form-accent hover:underline">AI Settings</Link> page.
+                            Manage API keys in <Link href="/settings/connections#api-keys" className="text-form-accent hover:underline">Connections</Link>. Choose models and limits in <Link href="/settings/ai" className="text-form-accent hover:underline">AI settings</Link>.
                         </p>
                     </div>
                 </div>

@@ -181,7 +181,7 @@ export function CreateVoice({ locationId, providers, local }: { locationId: stri
     const on = (e: Event) => { if (!providers.includes("elevenlabs")) return; setSeed({ key: Date.now(), fields: (e as CustomEvent<Partial<DesignFields>>).detail }); setMode("design"); if (details.current) { details.current.open = true; details.current.scrollIntoView({ behavior: "smooth", block: "nearest" }); } };
     window.addEventListener("voices:design", on); return () => window.removeEventListener("voices:design", on);
   }, [providers]);
-  if (!providers.length && local === "mac_offline") return <p className="fm-panel fm-body">Add a Fish Audio or ElevenLabs key in <Link className="fm-link" href="/settings/ai/connections">AI providers</Link>, or start the companion on your Mac, to record, clone or design a voice.</p>;
+  if (!providers.length && local === "mac_offline") return <p className="fm-panel fm-body">Add a Fish Audio or ElevenLabs key in <Link className="fm-link" href="/settings/connections#api-keys">Connections</Link>, or start the companion on your Mac, to record, clone or design a voice.</p>;
   const modes: Array<[Mode, string, boolean]> = [["record", "Record", true], ["upload", "Upload a sample", true], ["design", "Design from a description", providers.includes("elevenlabs")]];
   return <details ref={details} className="fm-set-card fm-details">
     <summary>Create a voice</summary>

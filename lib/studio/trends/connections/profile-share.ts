@@ -36,7 +36,7 @@ export function createProfileShareHandler(deps: ProfileShareDeps) {
     if (!profile) return new Response("Unauthorized", { status: 401 });
     if (request.headers.get("origin") !== profile.origin) return new Response("Forbidden", { status: 403 });
     const back = (status: string) => new Response(null, { status: 303, headers: {
-      Location: new URL(`/account/connections?trends=${status}#trends-sharing`, profile.origin).href, "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer" } });
+      Location: new URL(`/settings/connections/social?trends=${status}#trends-sharing`, profile.origin).href, "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer" } });
     let form: URLSearchParams;
     try { form = await readForm(request); } catch { return back("share-failed"); }
     const connectionId = form.get("connectionId") ?? "", locationId = form.get("locationId") ?? "", share = form.get("share");

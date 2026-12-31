@@ -1,9 +1,12 @@
+import { providerHref, providerIds } from "@/lib/settings/connection-pages";
+
 /** Reviewed settings pages available on both Estio and Substo. */
 const SUBSTO_SETTINGS_PAGES = new Set([
   "/settings",
   "/settings/connections",
   "/settings/ai",
-  "/settings/ai/connections",
+  "/settings/connections/social",
+  ...providerIds.map(providerHref),
   "/settings/ai/voice",
   "/settings/ai/audio",
   "/settings/ai/images",

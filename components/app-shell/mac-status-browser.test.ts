@@ -24,8 +24,8 @@ async function assets() {
       import Connections from "./app/(main)/settings/connections/page";
       import BusinessProfile from "./app/(main)/settings/general/profile/page";
       import General from "./app/(main)/settings/general/page";
-      import SocialAccounts from "./app/(main)/account/connections/page";
-      import { AiPage } from "./app/(main)/settings/ai/_components/ai-page";
+      import SocialAccounts from "./app/(main)/(personal)/settings/connections/social/page";
+      import ProviderPage from "./app/(main)/settings/connections/[provider]/page";
       import StudioLibraryPage from "./app/(main)/studio/(tenant)/library/page";
       import StudioOverview from "./app/(main)/studio/(tenant)/page";
 
@@ -47,7 +47,8 @@ async function assets() {
         role: query.member ? "MEMBER" : "ADMIN",
       };
       const settings = { "/settings": SettingsIndex, "/settings/connections": Connections, "/settings/general": General, "/settings/general/profile": BusinessProfile,
-        "/account/connections": SocialAccounts, "/settings/ai/connections": () => <AiPage lead="Providers" /> };
+        "/settings/connections/social": SocialAccounts, "/settings/connections/openai": () => ProviderPage({params: Promise.resolve({ provider: "openai" })}),
+        "/settings/connections/gemini": () => ProviderPage({params: Promise.resolve({ provider: "gemini" })}) };
       const settingsPage = settings[location.pathname];
       window.shell = { app, studioLocationId: "location-a", activeLocationId: "location-a", locations: [{ id: "location-a", name: "Example Location" }],
         tenantHost: false, locationAdmin: !query.member };
@@ -58,7 +59,7 @@ async function assets() {
       function render() {
         const { locationId, role } = window.fixture;
         if (settingsPage) {
-          root.render(location.pathname === "/account/connections" ? body :
+          root.render(location.pathname === "/settings/connections/social" ? body :
             <SettingsShell shell={window.shell} sections={visibleSettingsSections(app, role, false)} tenantHost={false}>{body}</SettingsShell>);
           return;
         }
@@ -115,7 +116,7 @@ async function assets() {
           "./_components/context": "export const requireSettingsContext = async () => ({ app: window.fixture.app, access: window.fixture, tenantHost: false });",
           "../_components/context": "export const requireSettingsContext = async () => ({ app: window.fixture.app, access: window.fixture, tenantHost: false });",
           "@/components/onboarding/onboarding-page": 'import {createElement} from "react"; export const OnboardingPage = ({ homeHref }) => createElement("a", { href: homeHref }, "Back to General");',
-          "../../_components/context": "export const requireSettingsContext = async () => ({locationId: window.fixture.locationId});",
+          "../../_components/context": "export const requireSettingsContext = async () => ({locationId: window.fixture.locationId, access: window.fixture, app: window.fixture.app, tenantHost: false});",
           "@/lib/locations/substo-locations": "export const getSubstoLocationActor = async () => window.fixture;",
           "../_components/substo-location-forms": "export const RenameLocationForm = () => null;",
           "@/lib/google/profile-youtube": "export const getProfileYoutubeSummary = async () => ({ profile: {brand: window.fixture.app}, configured: true, connectedAt: window.fixture.app === 'estio' ? 'Yesterday' : null });",
@@ -123,7 +124,11 @@ async function assets() {
           "@/app/(main)/studio/_components/studio-unavailable": "export const StudioUnavailable = () => null;",
           "@/app/(main)/studio/_components/studio-shell-data": "export const getStudioShellData = async () => window.shell;",
           "@/lib/studio/trends/connections/page-data": "export const getTrendsCardsData = async () => ({});",
-          "./_components/trends-connection-cards": "export const TrendsConnectionCards = () => null;",
+          "./key-status": "export const savedProviders = async () => new Set(['openai']);",
+          "./tenant-provider-key": "export const TenantProviderKey = () => null;",
+          "@/lib/studio/ai/connections-store": "export const getConnections = async () => ({canManage: window.fixture.role === 'ADMIN', states: [{ id:'openai', hint:'1234', prefs:{} },{ id:'google', hint:null, prefs:{} }]});",
+          "../../ai/actions": "export const checkConnectionAction = () => ({}), saveConnectionKeyAction = checkConnectionAction, removeConnectionKeyAction = checkConnectionAction, setConnectionPrefsAction = checkConnectionAction;",
+          "@/app/(main)/account/connections/_components/trends-connection-cards": "export const TrendsConnectionCards = () => null;",
           "@/config": "export default { auth: { enabled: true } };",
           "@clerk/nextjs": "export function useAuth() { return window.fixture.auth; }",
           "@clerk/nextjs/server": 'export async function auth() { return { userId: "fixture-owner" }; }',
@@ -182,7 +187,7 @@ async function setup(context: BrowserContext, fixture: Awaited<ReturnType<typeof
     }
     if (path === "/api/studio/product-switch" || path === "/api/studio/tenant-switch") return route.fulfill({ status: 204 });
     if (path === "/settings/computer" && !new URL(route.request().url()).searchParams.has("shell")) return route.fulfill({ contentType: "text/html", body: "<h1>Devices</h1>" });
-    if (!["/admin", "/admin/conversations", "/studio", "/studio/library", "/settings/computer", "/settings", "/settings/general", "/settings/general/profile", "/settings/connections", "/account/connections", "/settings/ai/connections"].includes(path)) throw new Error(`Unexpected fixture request ${path}`);
+    if (!["/admin", "/admin/conversations", "/studio", "/studio/library", "/settings/computer", "/settings", "/settings/general", "/settings/general/profile", "/settings/connections", "/settings/connections/social", "/settings/connections/openai", "/settings/connections/gemini"].includes(path)) throw new Error(`Unexpected fixture request ${path}`);
     return route.fulfill({ contentType: "text/html", body: '<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/fixture.css"><div id="root"></div><script type="module" src="/fixture.js"></script>' });
   });
   return { calls, setRead: (fn: typeof read) => { read = fn; } };
@@ -493,6 +498,7 @@ test("Settings keeps the same menu, ownership and return path from either produc
         assert.equal(await crumbs.locator('[aria-current="page"]').innerText(), label);
         assert.equal(await crumbs.locator("a").first().getAttribute("href"), "/settings");
         assert.doesNotMatch(await crumbs.innerText(), /CRM|Studio/);
+        assert.equal(await page.locator('a[href^="/settings/ai/connections"], a[href="/account/connections"], a[href^="/settings/integrations"]').count(), 0);
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
       }
       const previous = from === "crm" ? "/admin" : "/studio";
@@ -514,12 +520,20 @@ test("Settings keeps the same menu, ownership and return path from either produc
       await check("/settings/connections", "Connections");
       assert.equal(await directory.filter({ hasText: "Google Workspace" }).count(), app === "estio" ? 1 : 0);
       await directory.filter({ hasText: "Social accounts" }).press("Enter");
-      await check("/account/connections", "Social accounts");
+      await check("/settings/connections/social", "Social accounts");
       await page.getByText(app === "estio" ? "Connected" : "Not connected", { exact: true }).waitFor();
       await crumbs.getByRole("link", { name: "Connections" }).press("Enter");
       await check("/settings/connections", "Connections");
-      await directory.filter({ hasText: "AI providers" }).press("Enter");
-      await check("/settings/ai/connections", "AI providers");
+      const openai = directory.filter({ hasText: "OpenAI API" });
+      assert.match(await openai.innerText(), /Key saved/);
+      await openai.press("Enter");
+      await check("/settings/connections/openai", "OpenAI API");
+      assert.equal(await page.getByRole("navigation", { name: "AI settings by type" }).count(), 0);
+      assert.equal(await page.getByRole("button", { name: "Check connection" }).count(), 1);
+      await crumbs.getByRole("link", { name: "Connections" }).press("Enter");
+      await directory.filter({ hasText: "Google Gemini" }).press("Enter");
+      await check("/settings/connections/gemini", "Google Gemini");
+      assert.equal(await page.locator('input[type="password"]').count(), 1);
       await crumbs.getByRole("link", { name: "Settings" }).press("Enter");
       await directory.filter({ hasText: "General" }).press("Enter");
       await check("/settings/general", "General");
@@ -530,6 +544,12 @@ test("Settings keeps the same menu, ownership and return path from either produc
       await check("/settings/general", "General");
       if (width === 390) await openMenu.click();
       assert.equal(await menu.getByRole("link", { name: "Back to app" }).getAttribute("href"), previous);
+      await page.goto(base + "/settings/connections/openai?member=1");
+      await check("/settings/connections/openai?member=1", "OpenAI API");
+      assert.equal(await page.getByRole("button", { name: /Check connection|Replace|Disconnect/ }).count(), 0);
+      await page.goto(base + "/settings/connections/gemini?member=1");
+      await check("/settings/connections/gemini?member=1", "Google Gemini");
+      assert.equal(await page.locator('input[type="password"]').count(), 0);
       await context.close();
     }
   }

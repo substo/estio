@@ -81,7 +81,7 @@ async function mutateProvider(provider: "gemini" | "openai", formData: FormData)
         if (operation === "remove") {
             await settingsService.clearSecret({ scopeType: "LOCATION", scopeId: locationId, domain: SETTINGS_DOMAINS.LOCATION_AI, secretKey, actorUserId });
             await recordProviderStatus({ locationId, actorUserId, provider, operation, health: "disconnected" });
-            revalidatePath("/settings/ai/connections");
+            revalidatePath("/settings/connections", "layout");
             revalidatePath("/settings/ai");
             return { success: true, message: "Connection removed." };
         }
@@ -101,7 +101,7 @@ async function mutateProvider(provider: "gemini" | "openai", formData: FormData)
             await settingsService.setSecret({ scopeType: "LOCATION", scopeId: locationId, domain: SETTINGS_DOMAINS.LOCATION_AI, secretKey, plaintext: key, actorUserId });
         }
         await recordProviderStatus({ locationId, actorUserId, provider, operation, health: "connected" });
-        revalidatePath("/settings/ai/connections");
+        revalidatePath("/settings/connections", "layout");
         revalidatePath("/settings/ai");
         return { success: true, message: operation === "test" ? "Connection test succeeded." : "Connection saved and tested." };
     } catch {

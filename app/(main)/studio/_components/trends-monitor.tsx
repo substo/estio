@@ -17,7 +17,7 @@ import type { MonitorActionResult, MonitorBoard, MonitorOptions, MonitorRow } fr
 import { trendsApi } from "./trends-api";
 
 const channels = "/studio/library?view=channels";
-const connectionPage = "/account/connections#trends-sharing";
+const connectionPage = "/settings/connections/social#trends-sharing";
 const labels = { active: "Active", draft: "Draft", paused: "Paused", revoked: "Revoked" };
 const scopeLabel = { rival_public: "Public account", own_account: "Connected account" };
 const platformLabel = { youtube: "YouTube", instagram: "Instagram", facebook: "Facebook", tiktok: "TikTok" };

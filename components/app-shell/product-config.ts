@@ -60,8 +60,6 @@ export function settingsNavGroup(sections: SettingsSection[]): AdminNavGroup {
       // Keep unsaved reply setup in its original tab, just like the editor's AI settings link.
       openInNewTabFrom: href === "/settings/ai" ? "/settings/conversations" : undefined,
       activePath: pathname => pathname === href || (href !== "/settings" && pathname.startsWith(`${href}/`))
-        || (href === "/settings/connections" && (pathname === "/account/connections"
-          || (pathname === "/settings/ai/connections" && !sections.some(item => item.href === "/settings/ai"))))
         || (href === automationHref && (pathname === studioSchedulesHref || pathname.startsWith(`${studioSchedulesHref}/`))),
     })),
   }

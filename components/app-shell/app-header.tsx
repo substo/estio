@@ -120,7 +120,7 @@ export function AppHeader({
             <AICostBadge showSpend={canViewAiUsage} />
           </div>
         ) : null}
-        {config?.auth?.enabled ? <UserProfile socialHref={showSocialAccounts ? "/account/connections" : undefined} /> : null}
+        {config?.auth?.enabled ? <UserProfile socialHref={showSocialAccounts ? "/settings/connections/social" : undefined} /> : null}
         <ModeToggle />
       </div>
     </header>

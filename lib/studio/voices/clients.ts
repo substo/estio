@@ -17,7 +17,7 @@ async function send(fetcher: Fetch, url: string, init: RequestInit, failure: str
   let response: Response;
   try { response = await fetcher(url, { ...init, cache: "no-store", signal: init.signal ?? AbortSignal.timeout(60_000) }); }
   catch { throw new VoiceProviderError("unavailable", `${failure} The provider could not be reached. Try again shortly.`); }
-  if (response.status === 401) throw new VoiceProviderError("invalid_key", "The provider rejected this key. Replace it in AI settings.");
+  if (response.status === 401) throw new VoiceProviderError("invalid_key", "The provider rejected this key. Replace it in Settings → Connections.");
   if (response.status === 404) throw new VoiceProviderError("not_found", "The voice no longer exists at the provider.");
   if (!response.ok) {
     // The provider's own reason is what tells the owner what to change (sample too short, wrong format, plan limit). Plain text only, bounded, no echo of keys or URLs.

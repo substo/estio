@@ -39,8 +39,9 @@ const usageContext: AiUsageContextValue = {
 };
 const render = (props: Partial<LocationAiSettingsProps> = {}, context = usageContext) => renderToStaticMarkup(
   createElement(AiUsageContext.Provider, { value: context }, createElement(LocationAiSettings, {
-    locationId: "loc_1", routing: view(), openAiKey: { keyHint: "abcd" }, encryptionReady: true, links: { computer: "/settings/computer", gemini: "/settings/ai/connections#google" },
-    keyForm: createElement("p", null, "KEY_FORM"), budgetForm: createElement("p", null, "Save cap"), ...props,
+    locationId: "loc_1", routing: view(),
+    links: { computer: "/settings/computer", openai: "/settings/connections/openai", gemini: "/settings/connections/gemini" },
+    budgetForm: createElement("p", null, "Save cap"), ...props,
   })),
 );
 
@@ -77,11 +78,11 @@ test("task models and payload", () => {
   assert.deepEqual(kindsForFamily("summaries"), ["device_codex", "device_claude", "chatgpt_subscription", "openai_key", "gemini_key"]);
 });
 
-test("populated admin view shows all four sections, statuses, paid marks and the teammate rule", () => {
+test("populated admin view shows model settings, statuses, paid marks and the teammate rule", () => {
   const html = render();
-  for (const title of ["Connections", "Models per task", "Fallback order", "Usage &amp; limits"]) assert.match(html, new RegExp(`>${title}</h2>`));
+  for (const title of ["Models per task", "Fallback order", "Usage &amp; limits"]) assert.match(html, new RegExp(`>${title}</h2>`));
   assert.match(html, /Limit reached · resets/);
-  assert.match(html, />paid</);
+  assert.doesNotMatch(html, />paid</);
   assert.match(html, /Team use is available for saved Knowledge pastes/);
   assert.match(html, /This is the default order: no paid steps/);
   assert.match(html, /aria-label="Move Codex down"/);
@@ -96,7 +97,7 @@ test("populated admin view shows all four sections, statuses, paid marks and the
   assert.match(html, /100% used · 0% left/);
   assert.match(html, /The last reading expired/);
   assert.match(html, /Save order and models/);
-  assert.match(html, /key ending …abcd/);
+  assert.doesNotMatch(html, />Connections<\/h2>|key ending|Replace or remove key|type="password"/);
   assert.doesNotMatch(html, /Teammate Mac/);
 });
 
@@ -111,10 +112,10 @@ test("read-only view for non-admins has no editing controls", () => {
 });
 
 test("empty Location: nothing connected, no cap, empty order", () => {
-  const html = render({ openAiKey: null, links: { computer: "/settings/computer" },
+  const html = render({
     routing: view({ connections: [], chain: [], saved: true, budget: { capMicros: 0, spentMicros: 0, heldMicros: 0, month: "2026-11-01" } }) }, { ...usageContext, data: { ...usageContext.data!, subscriptions: [] } });
-  assert.match(html, /Set up your Mac/);
-  assert.match(html, /Managed in Estio settings/);
+  assert.match(html, /href="\/settings\/computer"/);
+  assert.match(html, /href="\/settings\/connections"/);
   assert.match(html, /The order is empty/);
   assert.match(html, /No cap set\. Paid steps are skipped/);
   assert.match(html, /No subscription is connected yet/);
@@ -167,6 +168,8 @@ test("Ollama can be selected and reordered for Research while paid steps stay la
   const taskDefaults = setTaskModel({}, "research", "device_ollama", "orchard:4b");
   const html = render({ routing: view({ connections: [...populated, ollama], chain: order, taskDefaults }) });
   assert.match(html, /Ollama on Studio Mac/);
+  assert.match(html, />paid</);
+  assert.match(html, /href="\/settings\/connections\/openai"/);
   assert.match(html, /id="ai-task-research"/);
   assert.match(html, /Ollama model/);
   assert.match(html, /aria-label="Move Ollama up"/);

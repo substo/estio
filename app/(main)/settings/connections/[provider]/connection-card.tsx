@@ -6,7 +6,7 @@ import { Field } from "@/components/form/content";
 import { FormDialog } from "@/components/form/overlays";
 import { StateTag } from "../../_components/settings-ui";
 import { CAPABILITIES, CAPABILITY_LABELS, type Capability, type ConnectionPlatform, type ConnectionPrefs } from "@/lib/studio/ai/connections";
-import { checkConnectionAction, removeConnectionKeyAction, saveConnectionKeyAction, setConnectionPrefsAction } from "../actions";
+import { checkConnectionAction, removeConnectionKeyAction, saveConnectionKeyAction, setConnectionPrefsAction } from "../../ai/actions";
 
 type State = { error?: string; notice?: string };
 
@@ -14,7 +14,6 @@ type State = { error?: string; notice?: string };
 export function ConnectionCard({ locationId, platform, hint, prefs, canManage }: { locationId: string; platform: ConnectionPlatform; hint: string | null; prefs: ConnectionPrefs; canManage: boolean }) {
   const router = useRouter();
   const [connected, setConnected] = useState(Boolean(hint));
-  const [shownHint, setShownHint] = useState(hint);
   const [purposes, setPurposes] = useState<Capability[]>(prefs.purposes ?? platform.supports);
   const [disabled, setDisabled] = useState<string[]>(prefs.disabledModels ?? []);
   const [message, setMessage] = useState<State>({});
@@ -23,7 +22,7 @@ export function ConnectionCard({ locationId, platform, hint, prefs, canManage }:
   const [busy, start] = useTransition();
   const [save, saveAction, saving] = useActionState(async (_prev: State, form: FormData) => {
     const r = await saveConnectionKeyAction(locationId, platform.id, {}, form);
-    if (!r.error) { setConnected(true); setShownHint("····"); setReplacing(false); router.refresh(); }
+    if (!r.error) { setConnected(true); setReplacing(false); router.refresh(); }
     return r;
   }, {} as State);
 
@@ -39,10 +38,13 @@ export function ConnectionCard({ locationId, platform, hint, prefs, canManage }:
   };
   const remove = () => start(async () => {
     const r = await removeConnectionKeyAction(locationId, platform.id);
-    if (r.error) { setMessage(r); setConfirming(false); } else { setConnected(false); setShownHint(null); setConfirming(false); setMessage({}); router.refresh(); }
+    if (r.error) { setMessage(r); setConfirming(false); } else { setConnected(false); setConfirming(false); setMessage({}); router.refresh(); }
   });
   const check = () => start(async () => setMessage(await checkConnectionAction(locationId, platform.id)));
 
+  // Text routing follows the fallback order independently of media model permissions.
+  const media = CAPABILITIES.filter(c => c !== "text" && platform.supports.includes(c));
+  const models = platform.models.filter(m => m.capability !== "text");
   const keyForm = <form action={saveAction} className="fm-set-row" style={{ alignItems: "end" }}>
     <div className="fm-set-text"><Field label={connected ? "New API key" : "API key"}>
       <input className="fm-field" name="apiKey" type="password" autoComplete="off" spellCheck={false} required /></Field>
@@ -51,14 +53,14 @@ export function ConnectionCard({ locationId, platform, hint, prefs, canManage }:
       <FormButton type="submit" loading={saving}>{saving ? "Checking…" : connected ? "Replace key" : "Save key"}</FormButton>
       {connected ? <FormButton variant="ghost" onClick={() => setReplacing(false)}>Cancel</FormButton> : null}</div>
   </form>;
-  return <li id={platform.id} className="fm-set-card">
+  return <section id={platform.id} className="fm-set-card">
     <div className="fm-set-head-row">
-      <div className="fm-set-head"><h3 className="fm-set-title">{platform.label}</h3><p className="fm-meta">{platform.billing}</p></div>
-      <StateTag on={connected} onLabel="Connected" offLabel="Not connected" />
+      <div className="fm-set-head"><h2 className="fm-set-title">API key</h2><p className="fm-meta">{platform.billing}</p></div>
+      <StateTag on={connected} onLabel="Key saved" offLabel="No key" />
     </div>
     {connected ? <>
       <div className="fm-set-row">
-        <div className="fm-set-text"><p className="fm-h4">API key</p><p className="fm-meta">Saved. It is never shown again.</p></div>
+        <div className="fm-set-text"><p className="fm-meta">The saved key is never shown again.</p></div>
         {canManage ? <div className="fm-set-control">
           <FormButton variant="secondary" size="sm" disabled={busy} onClick={check}>Check connection</FormButton>
           <FormButton variant="secondary" size="sm" disabled={busy} onClick={() => setReplacing(true)}>Replace</FormButton>
@@ -66,13 +68,14 @@ export function ConnectionCard({ locationId, platform, hint, prefs, canManage }:
         </div> : null}
       </div>
       {replacing && canManage ? keyForm : null}
-      <div className="space-y-1"><p className="fm-h4">Use this platform for</p>
-        <div className="fm-tabs">{CAPABILITIES.filter(c => platform.supports.includes(c)).map(c => { const on = purposes.includes(c);
+      {platform.supports.includes("text") && <p className="fm-meta">Choose text models and fallback order in <a className="fm-link" href="/settings/ai">AI settings</a>.</p>}
+      <div className="space-y-1"><p className="fm-h4">Allow media generation</p>
+        <div className="fm-tabs">{media.map(c => { const on = purposes.includes(c);
           return <button key={c} type="button" aria-pressed={on} disabled={!canManage} onClick={() => togglePurpose(c)} className="fm-tab" style={on ? { background: "var(--form-ink)", color: "var(--form-canvas)" } : undefined}>{CAPABILITY_LABELS[c]}</button>; })}</div></div>
-      <details className="fm-details"><summary className="fm-meta">Allowed models ({platform.models.filter(m => purposes.includes(m.capability) && !disabled.includes(m.id)).length} of {platform.models.length})</summary>
-        <ul className="mt-2 space-y-1">{CAPABILITIES.filter(c => platform.supports.includes(c)).map(c => { const list = platform.models.filter(m => m.capability === c); if (!list.length) return null;
+      <details className="fm-details"><summary className="fm-meta">Allowed models ({models.filter(m => purposes.includes(m.capability) && !disabled.includes(m.id)).length} of {models.length})</summary>
+        <ul className="mt-2 space-y-1">{media.map(c => { const list = models.filter(m => m.capability === c); if (!list.length) return null;
           return <li key={c}><p className="fm-meta">{CAPABILITY_LABELS[c]}{purposes.includes(c) ? "" : " (switched off above)"}</p>
-            <ul>{list.map(m => <li key={m.id}><label className="flex min-h-9 items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={!disabled.includes(m.id)} disabled={!canManage || m.id === "text"} onChange={() => toggleModel(m.id)} />
+            <ul>{list.map(m => <li key={m.id}><label className="flex min-h-9 items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={!disabled.includes(m.id)} disabled={!canManage} onChange={() => toggleModel(m.id)} />
               <span>{m.label}{m.note ? <span className="block fm-meta">{m.note}</span> : null}</span></label></li>)}</ul></li>; })}</ul></details>
       <FormDialog open={confirming} onOpenChange={o => { if (!busy) setConfirming(o); }} title={`Disconnect ${platform.label}?`}
         description={`The saved key is deleted. Anything that uses ${platform.label} moves to the next item in your AI order, or stops if nothing else can run it.`}
@@ -80,5 +83,5 @@ export function ConnectionCard({ locationId, platform, hint, prefs, canManage }:
     </> : canManage ? keyForm : <p className="fm-meta">Only an owner or admin can add keys.</p>}
     {save.error ? <p role="alert" className="fm-set-status fm-set-status--error">{save.error}</p> : null}
     {message.error ? <p role="alert" className="fm-set-status fm-set-status--error">{message.error}</p> : message.notice ? <p role="status" className="fm-set-status">{message.notice}</p> : null}
-  </li>;
+  </section>;
 }

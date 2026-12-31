@@ -41,7 +41,7 @@ function redirect(location: string, cookie?: string): Response {
   return new Response(null, { status: 303, headers });
 }
 const back = (profile: TrendsOAuthProfile, provider: TrendsProvider, status: string) =>
-  redirect(new URL(`/account/connections?trends=${provider}-${status}`, profile.origin).href, cookieHeader(provider, "", 0, profile.origin));
+  redirect(new URL(`/settings/connections/social?trends=${provider}-${status}`, profile.origin).href, cookieHeader(provider, "", 0, profile.origin));
 
 /** Reads the form body with a hard size bound (the same bound as the YouTube start). */
 async function readForm(request: Request): Promise<URLSearchParams> {

@@ -24,7 +24,7 @@ test("Substo admits its app routes and exact profile webhook at path boundaries"
   assert.equal(classifySubstoRoute("/"), "root");
   assert.equal(classifySubstoRoute("/sign-in/factor-one"), "auth");
   assert.equal(classifySubstoRoute("/studio/workspace/id/library"), "studio");
-  assert.equal(classifySubstoRoute("/account/connections"), "profile");
+  assert.equal(classifySubstoRoute("/account/connections"), "blocked");
   assert.equal(classifySubstoRoute("/account/connections/google-youtube/callback"), "profile");
   assert.equal(classifySubstoRoute("/account/connections-malicious"), "blocked");
   assert.equal(classifySubstoRoute("/account/billing"), "blocked");
@@ -150,7 +150,7 @@ test("ticket redirects stay on origin and use the active brand's landing page", 
 });
 
 test("Substo sign-in returns may target only its own profile connections or Studio", () => {
-  assert.equal(safeAuthRedirect("/account/connections", "substo"), "/account/connections");
+  assert.equal(safeAuthRedirect("/settings/connections/social", "substo"), "/settings/connections/social");
   assert.equal(safeAuthRedirect("/account/connections-malicious", "substo"), "/studio");
   assert.equal(safeAuthRedirect("/account/billing", "substo"), "/studio");
 });
@@ -214,8 +214,8 @@ test("Substo reaches the shared /settings pages and may return to them after sig
   assert.equal(classifySubstoRoute("/settings"), "settings");
   assert.equal(classifySubstoRoute("/settings/ai"), "settings");
   // AI settings by type: voice, music and sound effects, images. Anything else under /settings/ai stays closed.
-  for (const path of ["/settings/ai/connections", "/settings/ai/voice", "/settings/ai/audio", "/settings/ai/images", "/settings/ai/character"]) assert.equal(classifySubstoRoute(path), "settings", path);
-  for (const path of ["/settings-malicious", "/settings/connections/extra", "/settings/ai/extra", "/settings/website/navigation", "/settings/website/domains/extra", "/settings/website/redirects/extra", "/settings/website/redirects-extra", "/settings/website-extra", "/settings/connections/ghl", "/settings/prospecting", "/settings/location-data"]) {
+  for (const path of ["/settings/connections/openai", "/settings/connections/gemini", "/settings/ai/voice", "/settings/ai/audio", "/settings/ai/images", "/settings/ai/character"]) assert.equal(classifySubstoRoute(path), "settings", path);
+  for (const path of ["/settings-malicious", "/settings/ai/connections", "/settings/connections/extra", "/settings/ai/extra", "/settings/website/navigation", "/settings/website/domains/extra", "/settings/website/redirects/extra", "/settings/website/redirects-extra", "/settings/website-extra", "/settings/connections/ghl", "/settings/prospecting", "/settings/location-data"]) {
     assert.equal(classifySubstoRoute(path), "blocked", path);
     assert.equal(safeAuthRedirect(path, "substo"), "/studio");
   }
@@ -223,7 +223,7 @@ test("Substo reaches the shared /settings pages and may return to them after sig
     assert.equal(classifySubstoRoute(path), "settings", path);
     assert.equal(safeAuthRedirect(path, "substo"), path);
   }
-  assert.equal(safeAuthRedirect("/settings/ai/connections#google", "substo"), "/settings/ai/connections#google");
+  assert.equal(safeAuthRedirect("/settings/connections/gemini", "substo"), "/settings/connections/gemini");
 });
 
 test("substo.com serves the platform site at the root: only GET/HEAD site paths that are not app routes are rewritten", () => {

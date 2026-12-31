@@ -16,7 +16,7 @@ export async function transcribeChunk(filePath: string, apiKey: string, signal: 
     response = await fetcher("https://api.openai.com/v1/audio/transcriptions", { method: "POST", headers: { Authorization: `Bearer ${apiKey}` },
       body: form, signal: AbortSignal.any([signal, AbortSignal.timeout(10 * 60_000)]) });
   } catch { throw new StudioJobError("provider_unreachable", "Could not reach OpenAI. The job will retry.", true); }
-  if (response.status === 401 || response.status === 403) throw new StudioProviderRejectedError("openai_key_rejected", "OpenAI rejected this workspace's key. Update it in AI settings, then retry.", false);
+  if (response.status === 401 || response.status === 403) throw new StudioProviderRejectedError("openai_key_rejected", "OpenAI rejected this workspace's key. Update it in Settings → Connections → OpenAI API, then retry.", false);
   if (response.status === 429) {
     const retryAfter = Number(response.headers.get("retry-after"));
     throw new StudioProviderRejectedError("provider_rate_limited", "OpenAI is rate limiting or the OpenAI account is out of credit. The job will retry.", true, Number.isFinite(retryAfter) && retryAfter > 0 ? Math.ceil(retryAfter) : 300);

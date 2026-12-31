@@ -60,6 +60,6 @@ export const GET = withStudioRoute(async (request, { params }) => {
       : { ready: false, reason: route.stopReason ?? "Check the Location AI order and connection status." },
     subscription: mac,
     openai: { ready: apiKeyPresent, label: `${IDEA_REVIEW_MODEL} · OpenAI API (paid)`,
-      reason: apiKeyPresent ? "Location API key saved. Budget is checked at execution." : "Add a Location OpenAI API key in AI settings." },
+      reason: apiKeyPresent ? "Location API key saved. Budget is checked at execution." : "Add a Location OpenAI API key in Settings → Connections → OpenAI API." },
   }, { headers: { "Cache-Control": "private, no-store" } });
 });

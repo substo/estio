@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import test from "node:test";
+import { providerIds, providerForSlug, providerHref } from "@/lib/settings/connection-pages";
+import { CONNECTION_IDS } from "@/lib/studio/ai/connections";
+import { AI_TYPES } from "./settings-tabs";
 import { classifySubstoRoute } from "@/lib/auth/host-routing-policy";
 import { connectionItems, visibleSettingsSections } from "./sections";
 
@@ -11,7 +14,12 @@ const connectionPages = [
   "chatgpt-subscription", "whatsapp", "whatsapp/linked-phone", "whatsapp/meta", "whatsapp/twilio",
 ];
 
-const pageExists = (path: string) => existsSync(new URL(`../..${path}/page.tsx`, import.meta.url));
+const pageExists = (path: string) => {
+  if (path === "/settings/connections/social") return existsSync(new URL("../../(personal)/settings/connections/social/page.tsx", import.meta.url));
+  const provider = providerForSlug(path.split("/").at(-1)!);
+  const route = provider && path === providerHref(provider) ? "/settings/connections/[provider]" : path;
+  return existsSync(new URL(`../..${route}/page.tsx`, import.meta.url));
+};
 const menu = (...args: Parameters<typeof visibleSettingsSections>) => visibleSettingsSections(...args).map(section => section.href);
 
 test("shared Settings and Connections agree with their realm-specific menu and route policies", () => {
@@ -55,9 +63,9 @@ test("Knowledge settings is available to signed-in Studio members on the two fir
 });
 
 test("personal connections are in Settings independently of the selected Location or role", () => {
-  const route = "/account/connections";
+  const route = "/settings/connections/social";
   assert.ok(pageExists(route));
-  assert.equal(classifySubstoRoute(route), "profile");
+  assert.equal(classifySubstoRoute(route), "settings");
   for (const realm of ["estio", "substo"] as const) {
     for (const role of ["ADMIN", "MEMBER"] as const) {
       assert.ok(!menu(realm, role, false).includes(route));
@@ -90,12 +98,12 @@ test("Connections lists each owner and editor once and does not expose restricte
         const items = connectionItems(app, role, false, impersonating);
         const routes = items.map(item => item.href);
         assert.equal(new Set(routes).size, routes.length);
-        assert.equal(routes.includes("/account/connections"), !impersonating);
+        assert.equal(routes.includes("/settings/connections/social"), !impersonating);
         assert.equal(routes.includes("/settings/connections/google"), app === "estio" && !impersonating);
         assert.equal(routes.includes("/settings/connections/chatgpt-subscription"), app === "estio" && !impersonating);
         assert.equal(routes.includes("/settings/connections/whatsapp"), app === "estio" && role === "ADMIN");
         assert.ok(!routes.includes("/settings/connections/ghl"));
-        assert.ok(routes.includes("/settings/ai/connections"));
+        for (const id of providerIds) assert.ok(routes.includes(providerHref(id)));
         assert.equal(menu(app, role, false, impersonating).filter(path => path === "/settings/connections").length, 1);
         for (const item of items) {
           assert.ok(pageExists(item.href));
@@ -106,7 +114,24 @@ test("Connections lists each owner and editor once and does not expose restricte
     }
   }
   assert.ok(connectionItems("estio", "ADMIN", false, false, true).some(item => item.href.endsWith("/ghl")));
-  assert.deepEqual(connectionItems("estio", null, false, false).map(i => i.href), ["/account/connections"]);
+  assert.deepEqual(connectionItems("estio", null, false, false).map(i => i.href), ["/settings/connections/social"]);
   assert.deepEqual(connectionItems("estio", null, false, true), []);
   assert.deepEqual(connectionItems("estio", null, true, false), []);
+});
+
+test("every API service has one direct editor in Connections and no separate AI directory", () => {
+  assert.deepEqual([...providerIds].sort(), [...CONNECTION_IDS].sort());
+  assert.equal(new Set(providerIds.map(providerHref)).size, providerIds.length);
+  assert.ok(!pageExists("/settings/ai/connections"));
+  assert.ok(!pageExists("/account/connections"));
+  assert.ok(AI_TYPES.every(tab => !tab.href.includes("connections")));
+  for (const id of providerIds) {
+    const path = providerHref(id);
+    assert.ok(pageExists(path), path);
+    assert.equal(classifySubstoRoute(path), "settings");
+    assert.equal(classifySubstoRoute(path + "/extra"), "blocked");
+  }
+  for (const slug of ["constructor", "toString", "google", "unknown", "openai-api"]) {
+    assert.equal(providerForSlug(slug), undefined);
+  }
 });

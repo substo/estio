@@ -6,20 +6,12 @@ import { connectionItems } from "../sections";
 
 const root = process.cwd();
 
-test("shared hosts use one AI provider editor, custom domains retain their own key forms", async () => {
-    const paths = (tenant: boolean) => connectionItems("estio", "ADMIN", tenant, false).map(item => item.href);
-    assert.ok(paths(false).includes("/settings/ai/connections"));
-    assert.ok(paths(true).includes("/settings/ai/connections"));
-    assert.ok(paths(false).includes("/settings/connections/chatgpt-subscription"));
-    assert.ok(!connectionItems("estio", "MEMBER", true, false).some(item => item.href === "/settings/ai/connections"));
-    assert.ok(!connectionItems("estio", "ADMIN", true, true).some(item => item.href === "/settings/ai/connections"));
-    const tenant = await readFile(`${root}/app/(main)/settings/ai/connections/tenant-provider-keys.tsx`, "utf8");
-    assert.match(tenant, /resolveIntegrationAdminContext/);
-    assert.match(tenant, /id="google"/);
-    assert.match(tenant, /id="openai"/);
-    const page = await readFile(`${root}/app/(main)/settings/ai/connections/page.tsx`, "utf8");
-    assert.doesNotMatch(page, /redirect\(/);
-    assert.ok(page.indexOf("if (tenantHost)") >= 0 && page.indexOf("if (tenantHost)") < page.indexOf("await getConnections("));
+test("custom domains offer only the two supported keys to admins acting as themselves", () => {
+    const keys = (role: "MEMBER" | "ADMIN", actor: boolean) =>
+        connectionItems("estio", role, true, actor).filter(item => item.provider).map(item => item.href);
+    assert.deepEqual(keys("ADMIN", false), ["/settings/connections/openai", "/settings/connections/gemini"]);
+    assert.deepEqual(keys("MEMBER", false), []);
+    assert.deepEqual(keys("ADMIN", true), []);
 });
 
 test("device-code UX exposes accessible states without terminal instructions", async () => {
@@ -56,7 +48,7 @@ test("Gemini saves only the encrypted settings secret and does not duplicate new
 test("custom domains read key status only for an admin in the selected Location acting as themselves", async () => {
     const { default: ts } = await import("typescript");
     const { runInNewContext } = await import("node:vm");
-    const source = await readFile(`${root}/app/(main)/settings/ai/connections/tenant-provider-keys.tsx`, "utf8");
+    const source = await readFile(`${root}/app/(main)/settings/connections/[provider]/tenant-provider-key.tsx`, "utf8");
     const code = ts.transpileModule(source, { compilerOptions: {
         module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2020,
     } }).outputText;
@@ -66,7 +58,7 @@ test("custom domains read key status only for an admin in the selected Location 
             "react/jsx-runtime": await import("react/jsx-runtime"),
             "@clerk/nextjs/server": { auth: async () => ({ actor: role === "impersonating" ? {} : null }) },
             "next/navigation": { notFound: () => { throw new Error("not found"); } },
-            "../../connections/admin-context": { resolveIntegrationAdminContext: async () => {
+            "../admin-context": { resolveIntegrationAdminContext: async () => {
                 if (role === "member") throw new Error("not an admin");
                 return { locationId: role === "other-location" ? "other" : "active" };
             } },
@@ -77,16 +69,16 @@ test("custom domains read key status only for an admin in the selected Location 
             } } },
             "@/components/form/button": { FormButtonLink: "a" },
             "../../_components/settings-ui": { SettingsPage: "main", SettingsCard: "section" },
-            "../../connections/location-ai-key-form": { LocationAiKeyForm: "form" },
-            "../../connections/ai-provider-actions": {},
+            "../location-ai-key-form": { LocationAiKeyForm: "form" },
+            "../ai-provider-actions": {},
         };
-        const module = { exports: {} as typeof import("../../ai/connections/tenant-provider-keys") };
+        const module = { exports: {} as typeof import("../../connections/[provider]/tenant-provider-key") };
         runInNewContext(code, { exports: module.exports, require: (name: string) => fixture[name] });
-        const result = module.exports.TenantProviderKeys({ locationId: "active" });
+        const result = module.exports.TenantProviderKey({ locationId: "active", id: "google" });
         if (role === "admin") {
             const page = await result;
-            assert.equal(page.type, "main");
-            assert.deepEqual(reads, ["active", "active"]);
+            assert.equal(page.type, "section");
+            assert.deepEqual(reads, ["active"]);
         } else {
             await assert.rejects(result, /not found/);
             assert.deepEqual(reads, []);

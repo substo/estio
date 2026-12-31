@@ -27,7 +27,7 @@ export function YoutubeScheduleForm({ locationId, scheduleId, version, stateVers
  const onLabel = command.pending && mode === "enable_youtube" ? "Turning on…" : command.retry && mode === "enable_youtube" ? "Retry same request" : "Turn on";
  return <form className="fm-panel" style={{ gap: "1rem", padding: "1.25rem" }} onSubmit={event => event.preventDefault()} aria-labelledby="yt-run-title">
   <h2 id="yt-run-title" className="fm-h3">Run now</h2>
-  {!settings.connected ? <p className="fm-body"><Link className="fm-link" href="/account/connections">Connect YouTube in your profile</Link> before you run discovery.</p> : null}
+  {!settings.connected ? <p className="fm-body"><Link className="fm-link" href="/settings/connections/social">Connect YouTube in Social accounts</Link> before you run discovery.</p> : null}
   <fieldset disabled={command.pending || command.retry || !settings.connected} style={{ display: "grid", gap: "0.9rem", border: 0, padding: 0, margin: 0, minWidth: 0 }}>
    <legend className="fm-h4" style={{ marginBottom: "0.5rem" }}>Uses my current YouTube connection on this app</legend>
    <Field label="Source"><select value={source} onChange={event => { setSource(event.target.value); setChannelId(event.target.value === "approved_channel" ? settings.channels[0]?.channel_id ?? "" : ""); setConfirmed(false); }} className="fm-field">

@@ -172,7 +172,7 @@ test("CRM and Studio put one shared Settings entry in the sidebar footer", () =>
       const sections = visibleSettingsSections(app as "estio" | "substo", "MEMBER", false);
       assert.deepEqual(Array.from(settings.items.slice(1), (item: any) => item.href), sections.map(item => item.href));
       for (const [path, label] of [
-        ["/account/connections", "Connections"], ["/settings/ai/connections", "AI"],
+        ["/settings/connections/social", "Connections"], ["/settings/connections/openai", "Connections"],
         ["/settings/website/domains", "Website"], ["/studio/schedules", "Automation"],
         ["/settings/connections/whatsapp/meta", "Connections"], ["/settings/connections/sms-relay", "Connections"],
       ]) {
@@ -193,6 +193,6 @@ test("Studio exposes no action for creating an additional tenant", () => {
 test("the custom domain provider page highlights Connections when AI is unavailable", () => {
   const { settingsNavGroup } = productConfigModule();
   const menu = settingsNavGroup(visibleSettingsSections("estio", "ADMIN", true));
-  const active = menu.items.filter((item: any) => item.activePath("/settings/ai/connections"));
+  const active = menu.items.filter((item: any) => item.activePath("/settings/connections/gemini"));
   assert.deepEqual(Array.from(active, (item: any) => item.label), ["Connections"]);
 });

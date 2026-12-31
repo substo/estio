@@ -19,7 +19,7 @@ test("elevenlabs labels and fish tags become normalized facet tags", () => {
   assert.equal(normalizeTag("color", "red"), null);
 });
 test("availability: hosted needs a key, local needs the model and a Mac", () => {
-  assert.deepEqual(voiceStatus(voices[2], both), { usable: false, need: "key", message: "Add your Fish Audio key in Settings → AI." });
+  assert.deepEqual(voiceStatus(voices[2], both), { usable: false, need: "key", message: "Add your Fish Audio key in Settings → Connections." });
   assert.equal(voiceStatus(voices[0], both).usable, true);
   assert.equal((voiceStatus(voices[3], both) as { need: string }).need, "install");
   assert.equal((voiceStatus(voices[3], { ...both, local: "mac_offline" }) as { need: string }).need, "mac");

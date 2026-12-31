@@ -1,5 +1,5 @@
 import {
-  Bell, BookOpenText, CalendarClock, ContactRound, Database, Globe, Images, KeyRound, Laptop,
+  Bell, BookOpenText, CalendarClock, ContactRound, Database, Globe, Images, Laptop,
   LayoutDashboard, Mail, MessageCircle, MessagesSquare, Mic, PlugZap, Radar, Radio, RefreshCw,
   Settings, Share2, Smartphone, Sparkles, UsersRound,
 } from "lucide-react";
@@ -23,8 +23,7 @@ export const settingsIcons: Record<string, typeof Settings> = {
   "/settings/prospecting": Radar,
   "/settings/media": Images,
   "/settings/location-data": Database,
-  "/account/connections": Share2,
-  "/settings/ai/connections": KeyRound,
+  "/settings/connections/social": Share2,
   "/settings/connections/google": Mail,
   "/settings/connections/microsoft": Mail,
   "/settings/connections/whatsapp": MessageCircle,

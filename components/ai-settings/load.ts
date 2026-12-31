@@ -1,6 +1,6 @@
 import "server-only";
 import { AiRoutingError, getLocationAiRouting } from "@/lib/ai/routing-service";
-import { getStudioAiSettings } from "@/lib/studio/ai-settings";
+import { providerHref } from "@/lib/settings/connection-pages";
 import type { AiSettingsLinks, LocationAiSettingsProps } from "./location-ai-settings-view";
 
 /**
@@ -9,9 +9,7 @@ import type { AiSettingsLinks, LocationAiSettingsProps } from "./location-ai-set
  */
 export async function loadLocationAiSettings(locationId: string, links: AiSettingsLinks): Promise<LocationAiSettingsProps | null> {
   try {
-    const [routing, settings] = await Promise.all([getLocationAiRouting(locationId), getStudioAiSettings(locationId)]);
-    if (!settings) return null;
-    return { locationId: settings.access.locationId, routing, openAiKey: settings.openai ? { keyHint: settings.openai.keyHint } : null, encryptionReady: settings.encryptionReady, links };
+    return { locationId, routing: await getLocationAiRouting(locationId), links };
   } catch (error) {
     if (error instanceof AiRoutingError && error.status === 403) return null;
     throw error;
@@ -20,7 +18,10 @@ export async function loadLocationAiSettings(locationId: string, links: AiSettin
 
 /** Connection management links each app can open. Substo cannot open the Estio CRM integration pages. */
 export function aiSettingsLinks(app: "estio" | "substo"): AiSettingsLinks {
-  return app === "estio"
-    ? { computer: "/settings/computer", gemini: "/settings/ai/connections#google", chatgpt: "/settings/connections/chatgpt-subscription" }
-    : { computer: "/settings/computer", gemini: "/settings/ai/connections#google" };
+  return {
+    computer: "/settings/computer",
+    openai: providerHref("openai"),
+    gemini: providerHref("google"),
+    chatgpt: app === "estio" ? "/settings/connections/chatgpt-subscription" : undefined,
+  };
 }

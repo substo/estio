@@ -32,8 +32,8 @@ export function ImageActions({ locationId, canManage, offers, choice, fallback, 
     start(async () => { const r = await testImageAction(locationId, o.platform, o.model, imageModel(o.model)?.endpoints.find(x => x.platform === o.platform)?.discovered ? endpointOf(o) : null, withPhoto); setResults(p => ({ ...p, [k]: r })); setTesting(""); }); };
 
   if (!offers.length) return <section className="space-y-2 rounded-lg border p-4"><h2 className="text-base font-semibold">What makes it</h2>
-    <p className="text-sm text-muted-foreground">No image platform is connected and switched on for images yet. Connect one (the fal.ai key alone reaches six models) and allow its image models.</p>
-    <Link href="/settings/ai/connections" className="text-sm text-primary hover:underline">Open AI providers</Link></section>;
+    <p className="text-sm text-muted-foreground">No image models are available. Check the API key and allowed models in Connections.</p>
+    <Link href="/settings/connections#api-keys" className="text-sm text-primary hover:underline">Open Connections</Link></section>;
   return <section aria-label="What makes it" className="space-y-3">
     <h2 className="text-base font-semibold">What makes it</h2>
     <div className="space-y-3 rounded-lg border p-4">
@@ -50,7 +50,7 @@ export function ImageActions({ locationId, canManage, offers, choice, fallback, 
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
     </div>
     <div className="space-y-2"><h3 className="text-sm font-semibold">Models you can use</h3>
-      <p className="text-xs text-muted-foreground">Only connected platforms and the models you allowed on AI providers. Test makes one real picture (a few cents) so a key and an endpoint are proven, not assumed. &quot;Test with my photo&quot; draws you in a new scene from your saved photo, to check that the face stays the same; your photo is sent only to that platform, only when you press it. Add or change your photo in <Link href="/settings/ai/character" className="text-primary hover:underline">Settings → AI → Character</Link>.</p>
+      <p className="text-xs text-muted-foreground">Only models allowed in Connections are available. Test makes one real picture (a few cents) so a key and an endpoint are proven, not assumed. &quot;Test with my photo&quot; draws you in a new scene from your saved photo, to check that the face stays the same; your photo is sent only to that platform, only when you press it. Add or change your photo in <Link href="/settings/ai/character" className="text-primary hover:underline">Settings → AI → Character</Link>.</p>
       <ul className="space-y-2">{offers.map(o => { const k = keyOf(o), m = imageModel(o.model)!, e = m.endpoints.find(x => x.platform === o.platform)!, r = results[k];
         const last = tests[`${o.platform}|${o.model}|${endpointOf(o)}`]; const sample = renderShot(SAMPLE_SHOT, m.dialect, { acceptsText: m.text, negative: m.negative });
         return <li key={k} className="space-y-2 rounded-md border p-3">

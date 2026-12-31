@@ -52,7 +52,7 @@ export function classifySubstoRoute(pathname: string): SubstoRouteKind {
   if (pathname === CLERK_PROFILE_WEBHOOK_PATH || pathname === YOUTUBE_TRENDS_WEBHOOK_PATH) return "webhook";
   if (pathname === "/") return "root";
   if (isPathOrNested(pathname, "/sign-in") || isPathOrNested(pathname, "/sign-up")) return "auth";
-  if (isPathOrNested(pathname, "/account/connections")) return "profile";
+  if (pathname.startsWith("/account/connections/")) return "profile";
   if (isPathOrNested(pathname, "/studio")) return "studio";
   if (isSubstoSettingsPage(pathname)) return "settings";
   if (isSubstoCrmPage(pathname) || pathname === "/select-location") return "crm";
@@ -90,7 +90,7 @@ export function safeAuthRedirect(value: string | null, brand: HostBrand, origin?
     if (!value.startsWith("/") && !origin) return fallback;
     const target = new URL(value, base);
     if (target.origin !== base || target.username || target.password) return fallback;
-    if (brand === "substo" && !isSubstoCrmPage(target.pathname) && !isPathOrNested(target.pathname, "/studio") && !isSubstoSettingsPage(target.pathname) && !isPathOrNested(target.pathname, "/account/connections")) return fallback;
+    if (brand === "substo" && !isSubstoCrmPage(target.pathname) && !isPathOrNested(target.pathname, "/studio") && !isSubstoSettingsPage(target.pathname) && !target.pathname.startsWith("/account/connections/")) return fallback;
     return `${target.pathname}${target.search}${target.hash}`;
   } catch { return fallback; }
 }

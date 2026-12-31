@@ -28,7 +28,7 @@ export function createTextRunHandler<T, S = IdeaSnapshot>(spec: TextRunSpec<T, S
     let key: string | null;
     try { key = await deps.loadKey(job.location_id); }
     catch { throw new StudioJobError("openai_key_unreadable", "Save the workspace OpenAI key again before retrying.", false); }
-    if (!key) throw new StudioJobError("openai_key_missing", "Add an OpenAI key in AI settings before retrying.", false);
+    if (!key) throw new StudioJobError("openai_key_missing", "Add an OpenAI key in Settings → Connections → OpenAI API before retrying.", false);
     const fence = { p_location_id: job.location_id, p_review_id: reviewId, p_job_id: job.id, p_worker_id: context.workerId, p_lease_token: job.lease_token };
     const rpc = <T>(name: string, body: Record<string, unknown>) => deps.db.call<T>(name, body);
     const active = () => { if (context.signal.aborted) throw new StudioJobError("worker_lease_lost", "The worker lost its lease.", true); };

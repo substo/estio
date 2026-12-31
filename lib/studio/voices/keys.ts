@@ -8,7 +8,7 @@ import { SETTINGS_DOMAINS, SETTINGS_SECRET_KEYS } from "@/lib/settings/constants
 import { verifyVoiceKey } from "./clients";
 import { keyHint, providerLabels, type HostedVoiceProvider } from "./policy";
 
-/** Fish and ElevenLabs keys are encrypted Location secrets, entered in Settings -> AI like the OpenAI and Gemini keys. Never read from the environment. */
+/** Fish and ElevenLabs keys are encrypted Location secrets, entered in Settings -> Connections like the OpenAI and Gemini keys. Never read from the environment. */
 const secretRef = (locationId: string, provider: HostedVoiceProvider) => ({
   scopeType: "LOCATION" as const, scopeId: locationId, domain: SETTINGS_DOMAINS.LOCATION_AI,
   secretKey: provider === "fish" ? SETTINGS_SECRET_KEYS.FISH_API_KEY : SETTINGS_SECRET_KEYS.ELEVENLABS_API_KEY,

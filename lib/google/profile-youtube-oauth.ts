@@ -11,7 +11,7 @@ import { profileOAuthRpc } from "./profile-youtube";
 const cookie = "platform-youtube-oauth";
 const cookiePath = "/account/connections/google-youtube";
 function response(origin: string, status: string) {
-  const value = NextResponse.redirect(new URL(`/account/connections?youtube=${status}`, origin), 303);
+  const value = NextResponse.redirect(new URL(`/settings/connections/social?youtube=${status}`, origin), 303);
   value.headers.set("Cache-Control", "private, no-store"); value.headers.set("Referrer-Policy", "no-referrer");
   value.cookies.set(cookie, "", { path: cookiePath, maxAge: 0 }); return value;
 }

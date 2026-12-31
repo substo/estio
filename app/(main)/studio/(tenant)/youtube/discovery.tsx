@@ -37,7 +37,7 @@ export function YoutubeDiscovery({ locationId, channels: initialChannels, canMan
   }
   const stack = { display: "grid", gap: "0.75rem" } as const;
   return <div style={{ display: "grid", gap: "1.5rem" }}>
-    <p className="fm-body">{connected ? "Your personal YouTube connection is available." : "Connect YouTube in your profile to browse your subscriptions."} <Link href="/account/connections" className="fm-link">My profile connections</Link></p>
+    <p className="fm-body">{connected ? "Your personal YouTube connection is available." : "Connect YouTube in Social accounts to browse your subscriptions."} <Link href="/settings/connections/social" className="fm-link">Social accounts</Link></p>
     <form onSubmit={event => { event.preventDefault(); void browse({ mode, query, channelId: channel }); }} className="fm-panel" style={{ gap: "1rem", padding: "1.25rem" }}>
       <Field label="Source"><select value={mode} onChange={e => setMode(e.target.value)} className="fm-field">
         <option value="search">Public YouTube search</option><option value="channel">Approved public channel</option><option value="subscriptions">My subscriptions (private to me)</option><option value="url">Saved video URL</option>

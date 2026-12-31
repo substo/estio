@@ -108,7 +108,7 @@ export default async function ProspectingSettingsPage() {
 
             <SettingsCard
                 id="connections"
-                title="Connections"
+                title="Lead sources"
                 help="The sites Estio signs in to. Each connection has its own accounts and limits."
                 actions={<FormButtonLink href="/settings/prospecting/connections/new" variant="secondary">Add connection</FormButtonLink>}
             >
