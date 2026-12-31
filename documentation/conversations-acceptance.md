@@ -26,3 +26,23 @@ Use one populated test workspace and one new workspace per edition with syntheti
 | Substo | Customer-safe answers and live-data boundary | `direct-rule-0f8e3653-a13a-44d1-8777-0e81aab9ee8c` v2 | `direct-original-0f8e3653-a13a-44d1-8777-0e81aab9ee8c` v1 |
 | Estio | Calendar evidence and manual review | `direct-rule-2c7bdcca-587f-413c-a71b-ba39ed9bb3fa` v2 | `direct-original-2c7bdcca-587f-413c-a71b-ba39ed9bb3fa` v1 |
 | Substo | Calendar evidence and manual review | `direct-rule-296bca5f-9295-4928-a676-c47bd3fa9136` v2 | `direct-original-296bca5f-9295-4928-a676-c47bd3fa9136` v1 |
+| Estio | Private edits and reviewed learning | `direct-rule-91cbf707-8473-4446-a72c-14f34600fdb4` v2 | `direct-original-91cbf707-8473-4446-a72c-14f34600fdb4` v1 |
+| Substo | Private edits and reviewed learning | `direct-rule-1c26fb04-ca19-4fae-8f26-0a72e20d3f85` v2 | `direct-original-1c26fb04-ca19-4fae-8f26-0a72e20d3f85` v1 |
+
+## Integration record
+
+These checks use synthetic data. The release guard determines the serving revision independently.
+
+- S adds durable channel restrictions. [Adoption and rollback](2026-12-31/conversation-outreach.md) describes the two mandatory deployment steps. The database test switched the flag during credential loading. The same worker held the retry after reconnect and after removal of the source. A missing gate allowed zero handoffs.
+- Phase 1 uses the saved audience for practice, inbox proposals and provider selection. Estio software enquiries bypass property import, GHL and the real-estate coordinator. Substo keeps manual delivery. A pasted enquiry stays in memory. An unverified AI route needs an explicit attempt. The setup action uses confirmed profile fields. There is no charge for a local starter. The 30 offline probes and 87 checks on the staged Phase 1 sources passed.
+- The independent walkthrough found missed email restrictions, a quote refusal that looked like a sale, software reminders that looked like a visit and an unrestricted legacy deal shortcut. The regression checks cover these cases and changed settings during generation. A deal alone cannot establish the recipient. A pending suggestion from earlier settings must be generated again. When writing guidance is off, the audience and contact restrictions still apply.
+- Phase 2 binds an editable task to one person, message, workspace and operator. The disposable PostgreSQL test confirmed retry recovery and atomic task, reminder and sync changes. The counts describe queued work. The test did not contact external systems.
+- Phase 3 adds the optional [Companion 116 route](ai-workflows.md). Keep it disabled until the installed Mac, account and specific adapter pass the consent and revocation tests. Server and device fixtures used fake providers.
+- Phase 4 uses one customer-approved answer collection per workspace. A member can review the exact approved revision from Next steps. Copy checks access, revision, expiry, contact restrictions and the current conversation again. No provider receives staff Knowledge. The tested path uses the existing dialog. A second chat interface or multi-round tool has no demonstrated benefit here.
+- Phase 4B remains closed. Device setup rejects CRM data, pasted enquiries and custom prompts. Do not treat agreement to a fictional rehearsal as consent for live conversations. A live adapter needs a separate workspace opt-in, per-request disclosure, revocation and tests on an authorized device before use.
+- Phase 5 requires an active assigned calendar owner and verifies the listing, time zone and interval. The review evidence expires after 60 seconds. A staff check replaces an unsupported confirmation. No calendar tool books or sends an invitation.
+- Phase 6 removes implicit edit capture in both legacy send paths. Only explicit preferences or team proposals can change future guidance. PostgreSQL verification recovered the original draft prompt after restore. A second contact did not receive another person's preference.
+
+## Outstanding acceptance
+
+An isolated signed-in admin and member, a working model in each edition and a supported installed Mac were unavailable during this integration. The live customer data route has no approval or implementation. No production settings, contacts, messages, subscriptions or calendar entries were changed during these checks. Do not mark model generation, installation, or delivery as verified from these fixtures.

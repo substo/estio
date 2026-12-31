@@ -127,9 +127,9 @@ export function ConversationReplyGuidance({
 
     const title = mode === "choose" ? "Reply guidance"
         : mode === "suggest" ? "Suggest a team rule" : "Contact reply preference";
-    const description = mode === "choose" ? "Use your edit once, or write new guidance for future replies."
-        : mode === "suggest" ? "An admin must review the rule before the team can use it."
-            : "AI can use this preference in future replies to this contact.";
+    const description = mode === "choose" ? "Your edit applies to this reply only. Write separate guidance if you want to reuse it."
+        : mode === "suggest" ? "An admin must approve this rule before it affects drafts for all contacts in this workspace. Leave out names and private details."
+            : "Your team can use this preference for future drafts to this contact only.";
 
     return (
         <Dialog open onOpenChange={(open) => {
@@ -190,7 +190,7 @@ export function ConversationReplyGuidance({
                                         placeholder={mode === "suggest" ? "Example: End support replies with the next step."
                                             : "Example: Use short paragraphs."}
                                     />
-                                    <p id={`${inputId}-limit`} className="text-xs text-form-muted">Up to 400 characters.</p>
+                                    <p id={`${inputId}-limit`} className="text-xs text-form-muted">Up to 400 characters. Only the guidance you enter here is saved.</p>
                                 </div>
                                 <Button type="submit" className="justify-self-start" disabled={
                                     saving || !text.trim() || text.length > GUIDANCE_LIMIT || (isContactMode && !preference)

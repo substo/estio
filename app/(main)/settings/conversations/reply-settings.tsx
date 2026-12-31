@@ -266,7 +266,8 @@ function ReplySettingsForm({ accountId, realm, locationId, initial, version, blo
         </form>
         <details className="mt-3 px-1">
             <summary className="cursor-pointer py-2 text-sm font-medium text-form-body">Team suggestions and version history</summary>
-            <ReplyProposals locationId={locationId} saving={saving || preparing} review={review} />
+            <ReplyProposals realm={realm} rules={savedRules} version={savedVersion} blockedSkills={blockedSkills} readiness={readiness}
+                locationId={locationId} saving={saving || preparing} review={review} />
             <ReplyRuleHistory realm={realm} locationId={locationId} version={savedVersion} saving={saving || preparing} restore={restore} />
         </details>
     </section>;
