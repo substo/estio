@@ -13,4 +13,5 @@ export NODE_ENV=test DIRECT_URL="$DATABASE_URL"
 sed '/^model OutreachRestriction {/,/^}/d; /outreachRestrictions OutreachRestriction/d' prisma/schema.prisma > "$tmp/base.prisma"
 node_modules/.bin/prisma migrate diff --from-empty --to-schema-datamodel "$tmp/base.prisma" --script | psql -X -v ON_ERROR_STOP=1 > "$tmp/tables.log"
 psql -X -v ON_ERROR_STOP=1 -f prisma/migrations/20261231090000_conversation_outreach_restrictions/migration.sql
+psql -X -v ON_ERROR_STOP=1 -f prisma/migrations/20261231090100_outreach_adoption/migration.sql
 node_modules/.bin/tsx --test lib/conversations/outreach.postgres.ts

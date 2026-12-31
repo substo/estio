@@ -1,4 +1,5 @@
 // Run only through scripts/test-conversation-outreach.sh.
+import { readFileSync, existsSync } from "node:fs";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -56,6 +57,12 @@ test("workspace restrictions survive retries, a new database session and a delay
     assert.equal(await outreachHoldReason({ ...context, body: "What error do you see?" }), null);
     assert.match(await outreachHoldReason({ ...context, body: "Here is your quote" }) || "", /quote/);
     await inbound("z-email", "Please stop emailing me. My account is broken.");
+    assert.match(await outreachHoldReason(context) || "", /email/);
+    assert.deepEqual(await db.$queryRaw`SELECT * FROM "OutreachRestriction"`, []);
+    const activation = "prisma/migrations/20261231090200_outreach_activation/migration.sql";
+    const activate = () => db.$executeRawUnsafe(existsSync(activation) ? readFileSync(activation, "utf8") :
+        "CREATE OR REPLACE FUNCTION public.conversation_outreach_active() RETURNS boolean LANGUAGE sql VOLATILE AS $$ SELECT true $$");
+    await activate();
     assert.match(await outreachHoldReason(context) || "", /email/);
     await db.$disconnect();
     assert.match(await outreachHoldReason(context) || "", /email/);
@@ -149,12 +156,26 @@ test("workspace restrictions survive retries, a new database session and a delay
     assert.equal((await dispatchWhatsAppOutbound(row)).wamId, "stub");
     assert.equal(providerCalls, 1);
     providerCalls = 0;
-    duringCredentialRead = () => inbound("z-wide", "Stop contacting me.");
+    await db.message.delete({ where: { id: "z-decline" }, select: { id: true } });
+    // Simulate a job claimed before activation. Switch while resolving credentials.
+    // The adoption process remains loaded after the candidate rolls back.
+    await db.$executeRaw`CREATE OR REPLACE FUNCTION public.conversation_outreach_active() RETURNS boolean LANGUAGE sql VOLATILE AS $$ SELECT false $$`;
+    duringCredentialRead = async () => {
+        await inbound("z-wide", "Stop contacting me.");
+        return activate();
+    };
     await assert.rejects(dispatchWhatsAppOutbound(row), /no further contact/);
     duringCredentialRead = undefined;
+    assert.deepEqual(await db.$queryRaw`SELECT scope FROM "OutreachRestriction" WHERE "sourceMessageId" = 'z-wide'`, [{ scope: "all" }]);
+    await db.message.delete({ where: { id: "z-wide" }, select: { id: true } });
+    await db.$disconnect();
     await inbound("z-other", "Thanks for fixing my account");
     await assert.rejects(dispatchWhatsAppOutbound(row), /no further contact/);
     assert.equal(providerCalls, 0);
+    await db.$executeRaw`DROP FUNCTION public.conversation_outreach_active()`;
+    await assert.rejects(dispatchWhatsAppOutbound(row), /could not be verified/);
+    assert.equal(providerCalls, 0);
+    await activate();
     await db.contact.update({ where: { id: "person" }, data: { assignedUserId: null }, select: { id: true } });
     assert.match(await outreachHoldReason(context) || "", /access/);
     await db.contact.update({ where: { id: "other" }, data: { tags: ["REVOKED_CONSENT"] }, select: { id: true } });

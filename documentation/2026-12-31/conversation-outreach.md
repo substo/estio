@@ -25,7 +25,14 @@ New staff sends carry the operator identity. Older WhatsApp staff jobs and sched
 
 The GHL email logger cannot retry via the send endpoint. The provider outbox disables non-email mirrors without a logging-only endpoint. At baseline that path used an undefined location. The separate legacy WhatsApp sync worker must verify its original message and remote contact before using the send endpoint.
 
-Apply the migration before starting updated workers. Stop old workers before resuming dispatch. If rollback is necessary, pause affected dispatch and direct sends. Keep restriction records, held jobs and uncertain outcomes. Do not start a previous worker that lacks enforcement.
+### Release and rollback
+
+1. Deploy the adoption tip only. Its SQL function returns false. The new processes check current messages and tags without writing restriction records. They pause permanent deletion. The preceding release still has its original behaviour during drain. Do not declare protection active yet.
+2. Require normal post-drain acceptance. Verify retirement of both previous processes, scheduled dispatch requests, queue consumers and any in-flight device handoffs. Do not clear locks, release uncertain messages or resend them. Defer activation on unknown state. A pre-activation rollback retains the original service behaviour.
+3. Deploy the activation migration only after the above checks. Both slots read the database gate on each check without caching. They persist restrictions and recheck before handoff. A failed gate read holds the operation. Only now can guarded deletion resume.
+4. After activation, roll traffic back only to the adoption build or a newer guarded revision. Preserve both the function and table. Never revert activation or deploy a pre-adoption sender. If neither guarded slot is healthy, keep dispatch paused and repair forward.
+
+The socket-only PostgreSQL test switches the gate during a WhatsApp credential read. The original process then retries after source removal and reconnect. It also checks a missing gate. All three prohibited calls must stay out of the provider stub.
 
 ## Local verification
 

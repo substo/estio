@@ -27,9 +27,18 @@ export class OutreachHoldError extends Error {
     readonly status = 403;
 }
 
+// Read on every check. The adoption and activation web slots share this
+// database decision, including after a traffic rollback. Never cache it.
+async function enforcementActive(client: Prisma.TransactionClient) {
+    const [row] = await client.$queryRaw<{ active: boolean }[]>`SELECT public.conversation_outreach_active() AS active`;
+    if (typeof row?.active !== "boolean") throw new Error("Cannot verify outreach rollout.");
+    return row.active;
+}
+
 // Reconcile at read time so pre-existing threads, late sync and messages in the
 // trash count too. Never use a draft's truncated history or its optional rules.
-async function reconcileHistory(client: Prisma.TransactionClient, { locationId, contactId }: Pick<OutreachContext, "locationId" | "contactId">) {
+async function reconcileHistory(client: Prisma.TransactionClient, { locationId, contactId }: Pick<OutreachContext, "locationId" | "contactId">, persist = true) {
+    const observed = new Set<string>();
     let after: string | undefined;
     while (true) {
         const rows = await client.message.findMany({
@@ -55,7 +64,8 @@ async function reconcileHistory(client: Prisma.TransactionClient, { locationId, 
         });
         // A replay cannot replace a reviewed decision. Keep this compatible
         // with workers using the previous generated client during rollout.
-        if (events.length) await client.$executeRaw`
+        for (const event of events) observed.add(event.scope);
+        if (persist && events.length) await client.$executeRaw`
             INSERT INTO "OutreachRestriction" ("locationId", "contactId", "sourceMessageId", "occurredAt", scope, reason)
             SELECT ${locationId}, ${contactId}, "sourceMessageId", "occurredAt", scope, reason
             FROM jsonb_to_recordset(${JSON.stringify(events)}::jsonb)
@@ -64,6 +74,7 @@ async function reconcileHistory(client: Prisma.TransactionClient, { locationId, 
         if (rows.length < 200) break;
         after = rows[rows.length - 1].id;
     }
+    return observed;
 }
 
 // Retain only restriction evidence when staff permanently delete a thread.
@@ -80,6 +91,7 @@ export async function purgeTrashedConversations(access: ActiveContactsAccess, id
             WHERE "locationId" = ${access.locationId} AND "deletedAt" IS NOT NULL AND id = ANY(${ids}::text[])
             ORDER BY id FOR UPDATE`;
         if (locked.length !== ids.length) throw new Error("The selected conversations changed. Refresh the inbox.");
+        if (!await enforcementActive(tx)) throw new Error("Permanent removal is paused during the inbox update. Please try again later.");
         for (const { contactId } of locked) await reconcileHistory(tx, { locationId: access.locationId, contactId });
         const result = await tx.conversation.deleteMany({ where });
         if (result.count !== ids.length) throw new Error("Conversation access changed. Refresh the inbox.");
@@ -88,7 +100,13 @@ export async function purgeTrashedConversations(access: ActiveContactsAccess, id
 }
 
 async function restrictionScopes(context: OutreachContext) {
-    await reconcileHistory(db, context);
+    // During adoption keep the protective read, with no writes to the new table.
+    const activeAtStart = await enforcementActive(db);
+    const observed = await reconcileHistory(db, context, activeAtStart);
+    if (!activeAtStart) {
+        if (!await enforcementActive(db)) return observed;
+        await reconcileHistory(db, context);
+    }
     const { locationId, contactId } = context;
     const active = await db.$queryRaw<{ scope: string }[]>`
         SELECT DISTINCT scope FROM "OutreachRestriction"
