@@ -60,7 +60,10 @@ export function outreachDecision(message: string) {
             }
         }
         if (/\b(?:remove|take) (?:my|this) e-?mail(?: address)? (?:off|from)\b/.test(part)) stopped.add("email");
-        if (remove.test(part)) restrict(part);
+        // Scope the opt-out to its object. Polite prefixes and first-person
+        // subjects are boundaries for a later request, not the channel name.
+        const removal = remove.exec(part);
+        if (removal) restrict(part.slice(removal.index + removal[0].length));
     }
     return { channels: [...stopped], broad, quoteDeclined, review };
 }

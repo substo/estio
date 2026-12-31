@@ -61,10 +61,20 @@ export async function getConversationStarter(input: StarterRequest) {
             locationId, conversationId, contactId, actorUserId: access.internalUserId,
             channel: realm === "estio" ? channel : null,
         });
-    if (blocked) return {
-        blocked, reply: "", next: blocked, revision: null,
-        brief: { missing: "Check contact restrictions.", next: blocked, proposal: null },
-    };
+    if (blocked) {
+        // Preserve the staff work without offering an alternative channel or a draft.
+        const message = enquiry ?? chat.messages[0]?.body ?? "";
+        const issue = /\b(?:track(?:ing)?|parcel|shipment|missing order)\b/i.test(message)
+            ? "Check order tracking internally."
+            : /\b(?:account|broken|log in|sign in|password|error)\b/i.test(message)
+            ? "Review the account issue with support."
+            : null;
+        const next = issue ? issue + " Keep outreach on hold." : blocked;
+        return {
+            blocked, reply: "", next, revision: null,
+            brief: { missing: issue ? blocked : "Check contact restrictions.", next, proposal: null },
+        };
+    }
 
     const { payload, version } = await readReplyRules(locationId);
     const policies = realm === "estio" ? await db.aiSkillPolicy.findMany({

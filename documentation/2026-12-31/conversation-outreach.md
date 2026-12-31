@@ -41,3 +41,11 @@ Run `bash scripts/test-conversation-outreach.sh` with local PostgreSQL tools. It
 A fixture trigger adds an opt-out inside the scheduled claim. The Android route test checks concurrent polls, a claimed message, a failed retry and an existing acknowledgement. The WhatsApp test inserts a broad stop during credential lookup. The allowed control reaches a fetch stub once. The blocked attempts reach it zero times.
 
 Run `NODE_ENV=test DATABASE_URL=postgresql://localhost:1/conversations_fixture node_modules/.bin/tsx --test lib/conversations/outreach.test.ts lib/ai/runtime/interactive-routing.test.ts` for direct send, parser, logging fallback and planner checks. Tests use synthetic data. No live provider, paid model, production database or real phone was used.
+
+## Pilot follow-up
+
+A polite mailing-list removal incorrectly recorded a full-contact hold. The parser now evaluates the object of the removal request. New email-only requests leave other channels unchanged. The disposable PostgreSQL test checks all three channels. No stored holds were removed. Review older records individually before any permission change.
+
+A held message can include a separate service request. Next steps now identifies tracking and account issues for internal review while the hold remains in force. It supplies no draft or alternative channel.
+
+Estio recorded `direct-rule-6cd87bb1-2126-4f4c-8606-b4eecbe1bf33` v2 and `direct-original-6cd87bb1-2126-4f4c-8606-b4eecbe1bf33` v1. Substo recorded `direct-rule-a6f71c04-231a-4aef-96d8-2a69bba8eb48` v2 and `direct-original-a6f71c04-231a-4aef-96d8-2a69bba8eb48` v1.

@@ -18,6 +18,11 @@ test("channel requests and support can coexist without creating a broad ban", ()
         ["Stop emailing or calling me.", ["email", "call"]],
         ["No more phone calls.", ["call"]],
         ["Remove me from your mailing list", ["email"]],
+        ["Please take me off your mailing list. I found a place already.", ["email"]],
+        ["Please remove me from the email list", ["email"]],
+        ["Please unsubscribe me from SMS reminders", ["sms"]],
+        ["Could you please opt me out of WhatsApp?", ["whatsapp"]],
+        ["I would like to opt out of email alerts", ["email"]],
         ["Please don’t contact me via SMS.", ["sms"]],
     ] as const) {
         const result = outreachDecision(message);
@@ -30,6 +35,7 @@ test("channel requests and support can coexist without creating a broad ban", ()
 
 test("general opt-outs, uncertain intent and a declined quote have distinct effects", () => {
     for (const message of ["STOP", "STOP\nMy account is broken.", "Please stop contacting me. My email is broken.",
+        "Please remove me from your list, my email is broken.", "Please unsubscribe me. Can you fix my SMS?",
         "Leave me alone!", "Unsubscribe", "Remove me from your list", "Never message me again"]) {
         assert.equal(outreachDecision(message).broad, true, message);
     }

@@ -168,3 +168,20 @@ test("Substo creator asks for missing ad rights and flags a quote for staff", as
     assert.match(result?.reply ?? "", /paid ads/i);
     assert.match(result?.next ?? "", /quote/i);
 });
+
+test("an outreach hold preserves the separate service request without preparing a reply", async () => {
+    for (const [body, expected] of [
+        ["Stop texting me. Is there a way to track the parcel online instead?", /tracking/],
+        ["Please stop emailing me. My account is broken.", /account issue/],
+    ] as const) {
+        const { get, state } = fixture("substo", [{ ...incoming, body }]);
+        state.blocked = true;
+        const result = await get({ ...target, latestMessageId: incoming.id });
+        assert.ok(result?.blocked);
+        assert.equal(result.reply, "");
+        assert.equal(result.revision, null);
+        assert.equal(result.brief?.proposal, null);
+        assert.match(result.brief?.next ?? "", expected);
+        assert.match(result.brief?.next ?? "", /hold/);
+    }
+});
