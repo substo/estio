@@ -550,3 +550,23 @@
     }
   }
 }
+
+/* The inbox can be a narrow resizable panel even on a wide screen. */
+.inbox-tools { container: inbox / inline-size; }
+.inbox-tools [role="tab"][aria-selected="true"] {
+  background: var(--form-surface);
+  color: var(--form-ink);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 10%);
+}
+@container inbox (min-width: 329px) and (max-width: 408px) {
+  .inbox-tools [role="tab"] svg { display: none; }
+  .inbox-tools [role="tab"] { padding-inline: 6px; }
+}
+@container inbox (max-width: 328px) {
+  .inbox-tab-text { display: none; }
+}
+@container inbox (max-width: 284px) {
+  .inbox-mailbox-label { display: none; }
+  .inbox-tools [role="tab"] { padding-inline: 5px; }
+  .inbox-tools .inbox-status { padding-inline: 2px; }
+}

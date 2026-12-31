@@ -8,7 +8,7 @@ import {
     queryConversationWorkspaceCoreMetadata,
 } from "@/lib/conversations/workspace-metadata-loading";
 import { getActiveContactsAccess } from "@/lib/contacts/active-location-access";
-import { buildConversationVisibilityWhere } from "@/lib/conversations/contact-assignment-access";
+import { buildConversationVisibilityWhere, getConversationAssignmentUserId } from "@/lib/conversations/contact-assignment-access";
 import { buildConversationReferenceWhere } from "@/lib/conversations/identity";
 import db from "@/lib/db";
 
@@ -45,6 +45,7 @@ export async function GET(
             return NextResponse.json({ success: false, traceId, error: "Conversation not found." }, { status: 404 });
         }
 
+        const assignedUserId = getConversationAssignmentUserId(access, "location");
         const url = new URL(req.url);
         const take = Number(url.searchParams.get("take") || "");
         const flags = getConversationFeatureFlags(location.id, { locationSmsRelayEnabled: !!(location as any).smsRelayEnabled });
@@ -52,14 +53,15 @@ export async function GET(
         const result = await loadConversationMessageWindow({
             traceId,
             location,
-            conversationId,
+            conversationId: authorizedConversation.id,
             take,
             loadMetadata: () => flags.workspaceV2
-                ? getCachedConversationWorkspaceCoreMetadata(location.id, location.ghlLocationId || null, conversationId)
+                ? getCachedConversationWorkspaceCoreMetadata(location.id, location.ghlLocationId || null, authorizedConversation.id, assignedUserId)
                 : queryConversationWorkspaceCoreMetadata({
                     locationId: location.id,
                     locationGhlId: location.ghlLocationId || null,
-                    conversationId,
+                    conversationId: authorizedConversation.id,
+                    assignedUserId,
                 }),
             dependencies: {
                 resolveTranscriptVisibilityAccess: async () => ({ restrictContent: false }),

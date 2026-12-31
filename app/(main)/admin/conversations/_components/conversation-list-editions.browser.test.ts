@@ -54,7 +54,7 @@ function Fixture() {
             initialContactContext={context} initialAgentSummary={{ hasPlan: true, completedPlanSteps: 1, totalPlanSteps: 2 }}
             onDraftApproved={() => {}} onOpenPropertyCampaign={() => window.fixtureCalls.push("property campaign")}
         /> : <ConversationList
-            locationId="brand" accountId="account" scope="my"
+            locationId="brand" accountId="account" scope="my" canViewAllContacts={params.has("admin")} canOpenSettings={params.has("admin")}
             onSelectAttention={row => { window.fixtureCalls.push(row.id); setSelectedId(row.id); }}
             conversations={!params.has("empty") && !query && filter === "active" ? [conversation] : []}
             selectedId={selectedId} onSelect={setSelectedId}
@@ -188,7 +188,7 @@ async function open(t: TestContext, query: string, width = 390) {
             switch (url.pathname) {
                 case "/": return route.fulfill({ contentType: "text/html", body:
                     '<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">' +
-                    '<link rel="stylesheet" href="/fixture.css"><div id="root"></div><script type="module" src="/fixture.js"></script>',
+                    '<link rel="stylesheet" href="/fixture.css"><div id="root" style="font-family:Arial,sans-serif"></div><script type="module" src="/fixture.js"></script>',
                 });
                 case "/fixture.js": return route.fulfill({ contentType: "text/javascript", body: js });
                 case "/fixture.css": return route.fulfill({ contentType: "text/css", body: css });
@@ -211,6 +211,8 @@ const calls = (page: Page) => page.evaluate(() => (window as unknown as Window &
 
 test("Substo list preserves generic controls and filters on a phone", async t => {
     const { page, providerReads } = await open(t, "deal");
+    assert.equal(await page.getByRole("button", { name: "My Contacts" }).count(), 0);
+    assert.equal(await page.getByRole("link", { name: "Conversation settings" }).count(), 0);
     const row = page.getByRole("option", { name: /Sample Contact/ });
     await row.waitFor();
     assert.equal(await row.getByText("Lead", { exact: true }).count(), 1);
@@ -445,4 +447,26 @@ for (const realm of ["substo", "estio"]) test(realm + " ownership transfer confi
     assert.deepEqual(await page.evaluate(() => JSON.parse(sessionStorage.getItem("transfer")!)), {
         accountId: "account", locationId: "brand", contactId: "contact", id: "thread", owner: "me", next: "other",
     });
+});
+
+test("admin inbox keeps tools together and exposes contact scope and settings", async t => {
+    const { page } = await open(t, "admin");
+    const scope = page.getByRole("button", { name: "My Contacts" });
+    await scope.press("Enter");
+    assert.match(await page.getByRole("menuitem", { name: "All Contacts" }).getAttribute("href") ?? "", /scope=location/);
+    await page.keyboard.press("Escape");
+    assert.equal(await page.getByRole("link", { name: "Conversation settings" }).getAttribute("href"), "/settings/conversations?from=crm");
+    for (const width of [246, 320, 390, 663]) {
+        await page.setViewportSize({ width, height: 750 });
+        await page.getByLabel("Chat view").selectOption("reply");
+        await page.getByRole("option", {name: /Outside Page/}).waitFor();
+        const layout = await page.evaluate(() => {
+            const header = document.querySelector(".inbox-tools")!;
+            const controls = Array.from(header.querySelectorAll('[aria-label="Inbox tools"] button, select'));
+            return { height: header.clientHeight, width: header.scrollWidth,
+                rows: controls.map(el => el.getBoundingClientRect().y + el.clientHeight / 2) };
+        });
+        assert.ok(layout.height < 95 && layout.width <= width, JSON.stringify(layout));
+        assert.ok(Math.max(...layout.rows) - Math.min(...layout.rows) < 4, JSON.stringify(layout));
+    }
 });

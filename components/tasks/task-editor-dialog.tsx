@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Plus, Save } from 'lucide-react';
 import { toast } from 'sonner';
-import { createContactTask, listTaskAssignableUsers, updateContactTask } from '@/app/(main)/admin/tasks/actions';
+import { createContactTask, listTaskAssignableUsers, updateContactTask, updateConversationTask } from '@/app/(main)/admin/tasks/actions';
 import { convertDateTimeLocalToIso, formatDateTimeLocalValue } from '@/lib/tasks/datetime-local';
 import { AVAILABLE_TASK_REMINDER_OFFSETS_MINUTES, DEFAULT_TASK_REMINDER_OFFSETS_MINUTES, normalizeReminderOffsets, reminderOffsetLabel } from '@/lib/tasks/reminder-config';
 import { FormButton, FormScope } from '@/components/form';
@@ -31,6 +31,7 @@ type ReminderMode = 'default' | 'custom' | 'off';
 type TaskPriority = 'low' | 'medium' | 'high';
 
 type TaskEditorDialogProps = {
+  inbox?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   mode: 'create' | 'edit';
@@ -47,6 +48,7 @@ function parseTaskReminderMode(task: any): ReminderMode {
 }
 
 export function TaskEditorDialog({
+  inbox = false,
   open,
   onOpenChange,
   mode,
@@ -142,7 +144,7 @@ export function TaskEditorDialog({
     try {
       const normalizedDueAt = convertDateTimeLocalToIso(dueAt);
       const result = mode === 'edit' && task?.id
-        ? await updateContactTask({
+        ? await (inbox ? updateConversationTask : updateContactTask)({
             taskId: task.id,
             title: title.trim(),
             description: description.trim() || undefined,

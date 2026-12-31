@@ -1,6 +1,5 @@
 import type { Prisma } from "@prisma/client";
 import {
-    resolveContactScope,
     type ActiveContactsAccess,
     type ContactScope,
 } from "@/lib/contacts/active-location-access";
@@ -11,7 +10,8 @@ export function resolveConversationScope(
     access: ActiveContactsAccess,
     requestedScope?: string | null,
 ): ConversationScope {
-    return resolveContactScope(access, requestedScope);
+    // LOCATION_WIDE applies to Contacts. The inbox requires an active workspace admin.
+    return access.role === "ADMIN" && requestedScope === "location" ? "location" : "my";
 }
 
 export function buildConversationVisibilityWhere(

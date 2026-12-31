@@ -142,12 +142,14 @@ export function buildConversationDeltaCursorFromRows(rows: Array<{ id: string; u
 
 async function buildActiveDealMapForConversationRows(
     locationId: string,
-    rows: Array<{ id: string; ghlConversationId?: string | null }>
+    rows: Array<{ id: string; ghlConversationId?: string | null }>,
+    assignedUserId?: string,
 ) {
     const rowConversationRefs = Array.from(new Set(rows.flatMap((item: any) => [item.id, item.ghlConversationId].filter(Boolean))));
     const activeDeals = await db.dealContext.findMany({
         where: {
             locationId,
+            assignedUserId,
             stage: "ACTIVE",
             conversationIds: { hasSome: rowConversationRefs },
         },
@@ -305,7 +307,7 @@ export async function queryConversationListSnapshot(args: {
         }
     }
 
-    const dealMap = await buildActiveDealMapForConversationRows(args.locationId, rows);
+    const dealMap = await buildActiveDealMapForConversationRows(args.locationId, rows, args.assignedUserId);
 
     return {
         rows,
@@ -324,7 +326,7 @@ export const getCachedConversationListSnapshot = unstable_cache(
         pageSize: number,
         selectedConversationId?: string | null
     ) => queryConversationListSnapshot({ locationId, assignedUserId, status, cursor, pageSize, selectedConversationId }),
-    ["conversations:list:snapshot:v2"],
+    ["conversations:list:snapshot:v3"],
     {
         revalidate: 8,
         tags: ["conversations:list"],
@@ -371,7 +373,7 @@ export async function hydrateRankedConversationRows(args: {
         },
     });
 
-    const dealMap = await buildActiveDealMapForConversationRows(args.location.id, fetchedRows);
+    const dealMap = await buildActiveDealMapForConversationRows(args.location.id, fetchedRows, args.assignedUserId);
     const locationDefaultReplyLanguage = await getLocationDefaultReplyLanguage(args.location.id);
     const conversationIds = fetchedRows.map((row) => row.id);
     const [latestMessageMap, outboundMessageMap, scheduledMessageSummaryMap, propertyRecommendationMap] = await Promise.all([
@@ -445,7 +447,7 @@ export async function queryConversationListDelta(args: {
         };
     }
 
-    const dealMap = await buildActiveDealMapForConversationRows(args.location.id, rows);
+    const dealMap = await buildActiveDealMapForConversationRows(args.location.id, rows, args.assignedUserId);
     const locationDefaultReplyLanguage = await getLocationDefaultReplyLanguage(args.location.id);
     const conversationIds = rows.map((row) => row.id);
     const [latestMessageMap, outboundMessageMap, scheduledMessageSummaryMap, propertyRecommendationMap] = await Promise.all([

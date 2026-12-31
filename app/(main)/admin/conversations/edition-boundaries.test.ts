@@ -3,7 +3,6 @@ import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { crmVocabulary } from "@/lib/branding/crm-vocabulary";
 import { visibleSettingsSections } from "../../settings/_components/sections";
-import { canViewLocationContacts } from "@/lib/contacts/active-location-access";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
@@ -37,7 +36,7 @@ const ports = {
     getAuthenticatedLocationReadOnly: async () => location,
     resolveLocationActorContext: async () => ({ hasAccess: true }),
     buildConversationVisibilityWhere,
-    buildContactVisibilityWhere: () => ({ locationId: "brand", assignedUserId: "member" }),
+    buildContactManageWhere: () => ({ locationId: "brand", assignedUserId: "member" }),
 };
 
 test("a stale Substo action cannot send a suggestion, check SMS or request provider sync", async () => {
@@ -352,9 +351,14 @@ for (const app of ["substo", "estio"] as const) {
             const inbox = actions("app/(main)/admin/conversations/page.tsx", ["ConversationsPage"], {
                 ...session, crmVocabulary, getRequestAuthRealm: async () => app,
                 getLocationContext: async () => location, getActiveContactsAccess: async () => member,
-                canViewLocationContacts, resolveConversationScope, getConversationFeatureFlags: () => ({}),
+                resolveConversationScope, getConversationFeatureFlags: () => ({}),
                 fetchConversations: async () => ({ conversations: [] }), Link: "a", Suspense: React.Suspense,
-                ConversationInterface: () => null,
+                ConversationInterface: (props: { canViewAllContacts: boolean; canOpenSettings: boolean; scope: string }) => {
+                    assert.equal(props.canViewAllContacts, role === "ADMIN");
+                    assert.equal(props.scope, role === "ADMIN" ? "location" : "my");
+                    assert.equal(props.canOpenSettings, role === "ADMIN" && !actor);
+                    return "Inbox";
+                },
             });
             const settings = actions("app/(main)/settings/conversations/page.tsx", ["Page"], {
                 ...session, requireSettingsContext: async () => ({ app, access: member, locationId: location.id }),
@@ -364,12 +368,11 @@ for (const app of ["substo", "estio"] as const) {
                 SettingsPage: React.Fragment, ReplySettings: () => null, CrmFeatureSettingsPage: () => null, FormButtonLink: "a",
             });
             const allowed = role === "ADMIN" && !actor;
-            const html = renderToStaticMarkup(await inbox.default({}));
-            assert.match(html, /My assignments/);
+            const html = renderToStaticMarkup(await inbox.default({ searchParams: { scope: "location" } }));
+            assert.match(html, /Inbox/);
             assert.equal(visibleSettingsSections(app, role, false, !!actor).some(s => s.href === "/settings/conversations"), allowed);
             if (allowed) await settings.default();
             else await assert.rejects(settings.default(), /not found/);
-            assert.equal(html.includes('/settings/conversations?from=crm'), allowed, `${role} actor=${!!actor}`);
         }
     });
 }

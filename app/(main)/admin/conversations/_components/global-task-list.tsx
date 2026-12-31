@@ -10,14 +10,15 @@ import { formatTaskDueLabel, getTaskUrgencyTone } from '@/components/tasks/task-
 import { formatTaskPriorityLabel, getTaskPriorityTagClass } from '@/components/tasks/task-tone';
 import { cn } from '@/lib/utils';
 import {
-  deleteContactTask,
+  deleteConversationTask,
   listLocationTasks,
-  setContactTaskCompletion,
+  setConversationTaskCompletion,
 } from '@/app/(main)/admin/tasks/actions';
 
 const GLOBAL_TASK_LIST_PAGE_SIZE = 100;
 
 type GlobalTaskListProps = {
+  scope?: 'my' | 'location';
   selectedConversationId?: string | null;
   onSelectConversation: (id: string) => void;
   selectedTaskId?: string | null;
@@ -25,6 +26,7 @@ type GlobalTaskListProps = {
 };
 
 export function GlobalTaskList({
+  scope = 'my',
   selectedConversationId,
   onSelectConversation,
   selectedTaskId = null,
@@ -58,6 +60,7 @@ export function GlobalTaskList({
     }
     try {
       const res = await listLocationTasks('open', {
+        scope,
         includeCounts: false,
         includeProviderState: false,
         limit: GLOBAL_TASK_LIST_PAGE_SIZE,
@@ -81,7 +84,7 @@ export function GlobalTaskList({
         setLoading(false);
       }
     }
-  }, [updateNextOffset]);
+  }, [scope, updateNextOffset]);
 
   useEffect(() => {
     void loadTasks();
@@ -105,7 +108,7 @@ export function GlobalTaskList({
     setBusyTaskIds((prev) => ({ ...prev, [taskId]: true }));
 
     try {
-      const res = await setContactTaskCompletion(taskId, completed);
+      const res = await setConversationTaskCompletion(taskId, completed);
       if (!res.success) {
         // Roll back on failure
         setTasks(previousTasks);
@@ -137,7 +140,7 @@ export function GlobalTaskList({
 
     setBusyTaskIds((prev) => ({ ...prev, [taskId]: true }));
     try {
-      const res = await deleteContactTask(taskId);
+      const res = await deleteConversationTask(taskId);
       if (!res.success) {
         // Roll back on failure
         setTasks(previousTasks);
@@ -306,7 +309,7 @@ export function GlobalTaskList({
         ) : null}
       </div>
 
-      <TaskEditorDialog
+      <TaskEditorDialog inbox
         open={!!editorTask}
         onOpenChange={(open) => {
           if (!open) setEditorTask(null);

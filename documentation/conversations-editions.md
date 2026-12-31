@@ -4,7 +4,7 @@ Reviewed on 31 December 2026 for `/admin/conversations`. Both editions use one p
 
 | Feature | Estio | Substo |
 | --- | --- | --- |
-| Inbox | My assignments by default. Authorized users can select all location contacts. | My assignments by default. Authorized users can select all brand contacts. |
+| Inbox | My Contacts by default. Only workspace admins can switch to All Contacts. | My Contacts by default. Only brand admins can switch to All Contacts. |
 | Search and organization | Search, archive, trash, restore, tasks and deals. Admins can open conversation settings. | Same inbox actions. Provider settings and real estate campaigns stay hidden. |
 | New conversation | Open a new or existing contact. Lead import is available. | Choose a permitted existing contact with email or phone. An archived thread opens in Archive. Restore trashed threads first. |
 | Reply | Connected channels support sending, scheduling, media and sync. Check uncertain delivery before retrying. | Draft, revise, preview a translation and copy for manual sharing. Copy leaves the draft intact. No automatic delivery, upload, resend or provider sync. |
@@ -20,6 +20,10 @@ Single and batch summaries share one save action. Check the original contact aga
 
 ## Working through the inbox
 
+The inbox uses two rows. The first puts contact scope beside Chats, Deals, Tasks and the settings gear. Narrow panes use labelled icons. The second keeps search, mailbox, chat status and actions together. Search expands in place. Estio connection status sits below the list.
+
+All Contacts requires the active workspace administrator role, even for members with wider access on the separate Contacts page. The inbox applies this rule to direct links, search, tasks, deal timelines and live messages. This replaces the earlier inbox scope guidance in both editions.
+
 The Chat view selector applies to active chats. Search, Archive, Trash, Deals and Tasks retain their own controls. Views query the selected assignment scope beyond the loaded page. The first page refreshes each minute while visible and on focus. Use Refresh chats after loading more rows.
 
 | View | What qualifies |
@@ -27,6 +31,7 @@ The Chat view selector applies to active chats. Search, Archive, Trash, Deals an
 | All | Active conversations in the current scope. |
 | Needs reply | The latest visible chat message came from the contact. Read status has no effect. |
 | AI ready | A pending, unexpired suggestion belongs to this contact and conversation. A newer message invalidates it. |
+| Send failed | The latest outgoing delivery attempt failed. Notes and future scheduled sends do not clear it. A successful retry clears it. |
 | Waiting | The latest recorded chat message went out. A manual copy does not establish delivery. |
 | Follow up due | An open task reached its deadline, or the team has waited for a reply for the configured period. A due task takes precedence. |
 
@@ -109,6 +114,8 @@ The [DearBuild](https://estio.co/dearbuild) project is `estio-pilot`. Open the C
 | Substo | Per-skill examples and unsaved sample text | `direct-rule-e50a5b91-340d-47d2-94c6-cc7a3456d6ab` v2 | `direct-original-e50a5b91-340d-47d2-94c6-cc7a3456d6ab` v1 |
 | Estio | Inbox settings access | `direct-rule-b4ef262f-c4f6-47c2-aaca-239ba0a13283` v2 | `direct-original-b4ef262f-c4f6-47c2-aaca-239ba0a13283` v1 |
 | Substo | Inbox settings access | `direct-rule-0807f89e-bc37-4344-bae6-53a20984145a` v2 | `direct-original-0807f89e-bc37-4344-bae6-53a20984145a` v1 |
+| Estio | Compact inbox and administrator scope | `direct-rule-f6b3195a-e74d-4526-9bf6-68f5aa028ad4` v2 | `direct-original-f6b3195a-e74d-4526-9bf6-68f5aa028ad4` v1 |
+| Substo | Compact inbox and administrator scope | `direct-rule-95faf3db-ad7b-44bb-871d-95d4e22da7e5` v2 | `direct-original-95faf3db-ad7b-44bb-871d-95d4e22da7e5` v1 |
 
 The AI briefing may omit records when space runs out. Use Decisions and feedback to see the full history for each edition.
 

@@ -76,6 +76,10 @@ export function ConversationListRow({
 }: ConversationListRowProps) {
     const realm = useCrmRealm();
     const channel = getConversationChannelInfo(conversation);
+    const initials = conversation.contactName?.trim().split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]).join("").toUpperCase();
+    const timestamp = conversation.lastMessageDate;
+    const date = new Date(timestamp < 1e12 ? timestamp * 1000 : timestamp);
+    const recent = date.toDateString() === new Date().toDateString();
     const contactType = conversation.contactType?.trim();
     const contactTypeLabel = realm === "substo" && contactType !== "Ref-GroupMember"
         ? crmContactTypeLabel(realm, contactType || "Contact")
@@ -104,7 +108,7 @@ export function ConversationListRow({
             aria-selected={isSelectionMode ? isChecked : isActive}
             aria-label={attentionReason ? accessibleName + ", " + attentionReason : accessibleName}
             className={cn(
-                "border-b motion-safe:transition-colors flex items-start py-2 pl-2 pr-3 cursor-pointer w-full min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)]",
+                "border-b motion-safe:transition-colors flex items-start py-3 pl-2 pr-3 cursor-pointer w-full min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)]",
                 isActive ? "bg-form-soft border-l-form-accent" : "border-l-transparent",
                 isSelectionMode && isChecked ? "bg-form-soft" : "hover:bg-form-soft",
                 selectedId === conversation.id ? "border-l-4" : "border-l-4"
@@ -134,6 +138,9 @@ export function ConversationListRow({
                 </div>
             )}
 
+            {!isSelectionMode && <span aria-hidden className="mr-2.5 grid size-9 shrink-0 place-items-center rounded-full bg-form-soft text-xs font-semibold text-form-body ring-1 ring-inset ring-form-line">
+                {initials || "?"}
+            </span>}
             <div className="flex-1 min-w-0 w-0 overflow-hidden">
                 {/* Contact name */}
                 <div className="flex items-center justify-between gap-2 min-w-0">
@@ -141,6 +148,10 @@ export function ConversationListRow({
                         {conversation.contactName || conversation.contactId || "Unknown Contact"}
                     </h4>
                     <div className="ml-2 mr-0.5 flex-none shrink-0 flex items-center gap-1">
+                        {timestamp > 0 && Number.isFinite(date.getTime()) && <time suppressHydrationWarning dateTime={date.toISOString()}
+                            className="text-[11px] font-normal text-form-muted">
+                            {recent ? date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) : date.toLocaleDateString(undefined, { month: "short", day: "numeric" })}
+                        </time>}
                         {conversation.unreadCount > 0 && (
                             <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-form-danger text-white text-xs leading-[18px] text-center font-semibold">
                                 {conversation.unreadCount > 99 ? "99+" : conversation.unreadCount}
@@ -153,7 +164,12 @@ export function ConversationListRow({
                         )}
                     </div>
                 </div>
-                {/* Channel icon */}
+                {conversation.lastMessageBody && !/note|activity|call/i.test(conversation.lastMessageType || conversation.type)
+                    && conversation.lastMessageSource !== "ai_property_evidence" && (
+                    <p className="mt-0.5 truncate text-[13px] text-form-muted">
+                        {conversation.lastMessageDirection === "outbound" ? "You: " : ""}{conversation.lastMessageBody}
+                    </p>
+                )}
                 {attentionReason && <p className="mt-0.5 text-xs font-medium text-form-accent">{attentionReason}</p>}
                 <div className="mt-1 flex min-w-0 items-center gap-1.5">
                     <div className="flex min-w-0 items-center gap-1 text-form-muted">

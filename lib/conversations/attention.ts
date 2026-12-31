@@ -1,7 +1,7 @@
 import { AI_PROPERTY_EVIDENCE_MESSAGE_SOURCE } from "./internal-message-visibility";
 import { Prisma } from "@prisma/client";
 
-export type AttentionView = "reply" | "ready" | "waiting" | "due" | "snoozed";
+export type AttentionView = "reply" | "failed" | "ready" | "waiting" | "due" | "snoozed";
 export const attentionPageSize = 40;
 
 // Prisma binds JS dates as timestamptz. These CRM columns store UTC without
@@ -19,13 +19,15 @@ export function attentionQuery(
     const cutoff = new Date(now.getTime() - followUpDays * 86_400_000);
     const latest = Prisma.sql`
         SELECT CASE WHEN m.direction = ${view === "reply" ? "inbound" : "outbound"}
+            ${view === "failed" ? Prisma.sql`AND LOWER(m.status) IN ('failed', 'undelivered', 'error')` : Prisma.empty}
             ${reminders ? Prisma.sql`AND LOWER(c.status) <> 'closed' AND m."createdAt" <= ${utcTimestamp(cutoff)}` : Prisma.empty}
             THEN m."createdAt" END
         FROM "Message" m WHERE m."conversationId" = c.id
           AND (m.source IS NULL OR m.source <> ${AI_PROPERTY_EVIDENCE_MESSAGE_SOURCE})
-          AND m.direction IN ('inbound', 'outbound')
+          ${view === "failed" ? Prisma.sql`AND m.direction = 'outbound'` : Prisma.sql`AND m.direction IN ('inbound', 'outbound')`}
           AND UPPER(m.type) NOT IN ('NOTE', 'TYPE_NOTE', 'TYPE_ACTIVITY', 'TYPE_CALL')
-          AND LOWER(m.status) NOT IN ('failed', 'undelivered', 'error', 'draft', 'pending', 'queued', 'sending', 'scheduled', 'cancelled', 'canceled')
+          ${view === "failed" ? Prisma.empty : Prisma.sql`AND LOWER(m.status) NOT IN ('failed', 'undelivered', 'error')`}
+          AND LOWER(m.status) NOT IN ('draft', 'pending', 'queued', 'sending', 'scheduled', 'cancelled', 'canceled')
         ORDER BY m."createdAt" DESC, m.id DESC LIMIT 1
     `;
     const event = view === "snoozed" ? Prisma.sql`SELECT ${utcTimestamp(now)}` : view === "due" ? Prisma.sql`

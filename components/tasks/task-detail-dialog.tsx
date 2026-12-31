@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { Loader2, CheckCircle2, Trash2, Pencil, ExternalLink } from 'lucide-react';
 import { toast } from 'sonner';
-import { deleteContactTask, getTaskDetail, setContactTaskCompletion } from '@/app/(main)/admin/tasks/actions';
+import { deleteConversationTask, getTaskDetail, setConversationTaskCompletion } from '@/app/(main)/admin/tasks/actions';
 import { reminderOffsetLabel } from '@/lib/tasks/reminder-config';
 import { FormButton, FormDialog, FormScope, formButtonClass } from '@/components/form';
 import {
@@ -106,7 +106,7 @@ export function TaskDetailDialog({
     if (!task?.id) return;
     setCompleting(true);
     try {
-      const result = await setContactTaskCompletion(task.id, String(task.status || '').toLowerCase() !== 'completed');
+      const result = await setConversationTaskCompletion(task.id, String(task.status || '').toLowerCase() !== 'completed');
       if (!result?.success) {
         toast.error(String(result?.error || 'Failed to update task'));
         return;
@@ -125,7 +125,7 @@ export function TaskDetailDialog({
     if (!task?.id) return;
     setDeleting(true);
     try {
-      const result = await deleteContactTask(task.id);
+      const result = await deleteConversationTask(task.id);
       if (!result?.success) {
         toast.error(String(result?.error || 'Failed to delete task'));
         return;
@@ -355,7 +355,7 @@ export function TaskDetailDialog({
         }
       />
 
-      <TaskEditorDialog
+      <TaskEditorDialog inbox
         open={editorOpen}
         onOpenChange={setEditorOpen}
         mode="edit"

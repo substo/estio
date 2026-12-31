@@ -28,7 +28,10 @@ const ALLOWED: Record<string, readonly string[]> = {
     "getTaskDetail",
     "createContactTask",
     "updateContactTask",
+    "updateConversationTask",
     "setContactTaskCompletion",
+    "setConversationTaskCompletion",
+    "deleteConversationTask",
     "deleteContactTask"
   ],
   "_actions/ai-usage.ts": [

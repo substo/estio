@@ -1,6 +1,7 @@
 'use server';
 
-import { buildContactManageWhere, getActiveContactsAccess } from "@/lib/contacts/active-location-access";
+import { buildConversationVisibilityWhere, getConversationAssignmentUserId } from "@/lib/conversations/contact-assignment-access";
+import { buildContactManageWhere, getActiveContactsAccess, type ActiveContactsAccess } from "@/lib/contacts/active-location-access";
 import { assertCrmActionAllowed } from "@/lib/auth/crm-action-guard";
 
 import { Prisma } from '@prisma/client';
@@ -193,6 +194,7 @@ export async function listContactTasks(
 }
 
 type ListLocationTasksOptions = {
+  scope?: "my" | "location";
   includeCounts?: boolean;
   includeProviderState?: boolean;
   limit?: number;
@@ -204,16 +206,14 @@ export async function listLocationTasks(
   options: ListLocationTasksOptions = {},
 ) {
     await assertCrmActionAllowed("tasks/actions.ts", "listLocationTasks");
-  const { location } = await getAuthContext();
+  const access = await getActiveContactsAccess();
+  if (!access) throw new Error("Unauthorized");
   const filter = statusFilterSchema.parse(statusFilter || 'all') as ContactTaskStatusFilter;
   const includeCounts = options.includeCounts ?? true;
   const includeProviderState = options.includeProviderState ?? true;
   const { limit, offset } = normalizeTaskListPagination(options);
 
-  const baseWhere = {
-    locationId: location.id,
-    deletedAt: null,
-  } as const;
+  const baseWhere = conversationTaskVisibility(access, options.scope);
 
   const [statusCounts, taskRows] = await Promise.all([
     includeCounts
@@ -270,7 +270,7 @@ export async function listLocationTasks(
   if (contactIdsNeedingConversation.length > 0) {
     fallbackConversations = await db.conversation.findMany({
       where: {
-        locationId: location.id,
+        ...buildConversationVisibilityWhere(access, options.scope),
         contactId: { in: contactIdsNeedingConversation },
       },
       select: {
@@ -328,7 +328,8 @@ export async function listTaskAssignableUsers() {
 
 export async function getTaskDetail(taskId: string) {
     await assertCrmActionAllowed("tasks/actions.ts", "getTaskDetail");
-  const { location } = await getAuthContext();
+  const access = await getActiveContactsAccess();
+  if (!access) throw new Error("Unauthorized");
   const id = String(taskId || '').trim();
   if (!id) {
     return { success: false as const, error: 'Task ID is required' };
@@ -337,8 +338,7 @@ export async function getTaskDetail(taskId: string) {
   const task = await db.contactTask.findFirst({
     where: {
       id,
-      locationId: location.id,
-      deletedAt: null,
+      ...conversationTaskVisibility(access, "location"),
     },
     include: {
       contact: {
@@ -538,12 +538,23 @@ export async function createContactTask(input: z.input<typeof createTaskSchema>)
 }
 
 export async function updateContactTask(input: z.input<typeof updateTaskSchema>) {
-    await assertCrmActionAllowed("tasks/actions.ts", "updateContactTask");
+  await assertCrmActionAllowed("tasks/actions.ts", "updateContactTask");
+  return updateTask(input, false);
+}
+
+export async function updateConversationTask(input: z.input<typeof updateTaskSchema>) {
+  await assertCrmActionAllowed("tasks/actions.ts", "updateConversationTask");
+  return updateTask(input, true);
+}
+
+async function updateTask(input: z.input<typeof updateTaskSchema>, fromInbox: boolean) {
   const { location, userId, currentUserTimeZone } = await getAuthContext();
   const parsed = updateTaskSchema.parse(input);
+  const visibility = fromInbox ? await inboxTaskMutationFilter(location.id) : {};
 
   const existing = await db.contactTask.findFirst({
     where: {
+      ...visibility,
       id: parsed.taskId,
       locationId: location.id,
       deletedAt: null,
@@ -584,7 +595,7 @@ export async function updateContactTask(input: z.input<typeof updateTaskSchema>)
       : Prisma.JsonNull;
 
   const task = await db.contactTask.update({
-    where: { id: existing.id },
+    where: { id: existing.id, ...visibility },
     data: {
       ...(parsed.title !== undefined ? { title: parsed.title } : {}),
       ...(parsed.description !== undefined ? { description: parsed.description || null } : {}),
@@ -610,12 +621,42 @@ export async function updateContactTask(input: z.input<typeof updateTaskSchema>)
   return { success: true, task };
 }
 
+function conversationTaskVisibility(access: ActiveContactsAccess, scope?: "my" | "location") {
+  const assignedUserId = getConversationAssignmentUserId(access, scope);
+  return {
+    locationId: access.locationId,
+    deletedAt: null,
+    contact: { is: { locationId: access.locationId, assignedUserId } },
+    OR: [
+      { conversationId: null },
+      { conversation: { is: buildConversationVisibilityWhere(access, scope) } },
+    ],
+  } satisfies Prisma.ContactTaskWhereInput;
+}
+
+async function inboxTaskMutationFilter(locationId: string) {
+  const access = await getActiveContactsAccess(locationId);
+  if (!access) throw new Error("Unauthorized");
+  return conversationTaskVisibility(access, "location");
+}
+
 export async function setContactTaskCompletion(taskId: string, completed: boolean) {
-    await assertCrmActionAllowed("tasks/actions.ts", "setContactTaskCompletion");
+  await assertCrmActionAllowed("tasks/actions.ts", "setContactTaskCompletion");
+  return changeTaskCompletion(taskId, completed, false);
+}
+
+export async function setConversationTaskCompletion(taskId: string, completed: boolean) {
+  await assertCrmActionAllowed("tasks/actions.ts", "setConversationTaskCompletion");
+  return changeTaskCompletion(taskId, completed, true);
+}
+
+async function changeTaskCompletion(taskId: string, completed: boolean, fromInbox: boolean) {
   const { location, userId } = await getAuthContext();
 
+  const visibility = fromInbox ? await inboxTaskMutationFilter(location.id) : {};
   const existing = await db.contactTask.findFirst({
     where: {
+      ...visibility,
       id: taskId,
       locationId: location.id,
       deletedAt: null,
@@ -628,7 +669,7 @@ export async function setContactTaskCompletion(taskId: string, completed: boolea
   }
 
   const task = await db.contactTask.update({
-    where: { id: existing.id },
+    where: { id: existing.id, ...visibility },
     data: {
       status: completed ? 'completed' : 'open',
       completedAt: completed ? new Date() : null,
@@ -650,11 +691,22 @@ export async function setContactTaskCompletion(taskId: string, completed: boolea
 }
 
 export async function deleteContactTask(taskId: string) {
-    await assertCrmActionAllowed("tasks/actions.ts", "deleteContactTask");
+  await assertCrmActionAllowed("tasks/actions.ts", "deleteContactTask");
+  return removeTask(taskId, false);
+}
+
+export async function deleteConversationTask(taskId: string) {
+  await assertCrmActionAllowed("tasks/actions.ts", "deleteConversationTask");
+  return removeTask(taskId, true);
+}
+
+async function removeTask(taskId: string, fromInbox: boolean) {
   const { location, userId } = await getAuthContext();
 
+  const visibility = fromInbox ? await inboxTaskMutationFilter(location.id) : {};
   const existing = await db.contactTask.findFirst({
     where: {
+      ...visibility,
       id: taskId,
       locationId: location.id,
       deletedAt: null,
@@ -667,7 +719,7 @@ export async function deleteContactTask(taskId: string) {
   }
 
   const task = await db.contactTask.update({
-    where: { id: existing.id },
+    where: { id: existing.id, ...visibility },
     data: {
       deletedAt: new Date(),
       status: 'canceled',

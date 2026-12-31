@@ -48,9 +48,16 @@ test("missing Contact and unassigned Contact are not MEMBER-visible", () => {
     assert.notEqual(where.contact.is.assignedUserId, null);
 });
 
-test("LOCATION_WIDE MEMBER inherits location Contact visibility for conversations", () => {
+test("LOCATION_WIDE permission stays on Contacts even with a forged Conversations scope", async () => {
     const member = access("MEMBER", "LOCATION_WIDE");
-    assert.equal(resolveConversationScope(member, "location"), "location");
-    assert.equal(getConversationAssignmentUserId(member, "location"), undefined);
-    assert.deepEqual(buildConversationVisibilityWhere(member, "location"), { locationId: "location_a" });
+    const { resolveContactScope } = await import("../contacts/active-location-access");
+    assert.equal(resolveContactScope(member, "location"), "location");
+    for (const requested of ["location", "my", undefined, null, "all"]) {
+        assert.equal(resolveConversationScope(member, requested), "my");
+        assert.equal(getConversationAssignmentUserId(member, requested), "user_a");
+        assert.deepEqual(buildConversationVisibilityWhere(member, requested), {
+            locationId: "location_a",
+            contact: { is: { locationId: "location_a", assignedUserId: "user_a" } },
+        });
+    }
 });

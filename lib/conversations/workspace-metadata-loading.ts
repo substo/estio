@@ -2,9 +2,6 @@ import db from "@/lib/db";
 import { getLocationDefaultReplyLanguage } from "@/lib/ai/location-reply-language";
 import type { Conversation } from "@/lib/ghl/conversations";
 import type { ResolvedConversationForMessages } from "@/lib/conversations/message-loading";
-import {
-    buildConversationReferenceWhere,
-} from "@/lib/conversations/identity";
 import { mapConversationRowToUi } from "@/lib/conversations/conversation-row-mapper";
 import { LATEST_MESSAGE_METADATA_SELECT } from "@/lib/conversations/latest-message-metadata";
 import { buildVisibleMessageSourceWhere } from "@/lib/conversations/internal-message-visibility";
@@ -306,9 +303,14 @@ export async function queryConversationWorkspaceCoreMetadata(args: {
     locationId: string;
     locationGhlId?: string | null;
     conversationId: string;
+    assignedUserId?: string;
 }) {
     const conversation = await db.conversation.findFirst({
-        where: buildConversationReferenceWhere(args.locationId, args.conversationId),
+        where: {
+            id: args.conversationId,
+            locationId: args.locationId,
+            ...(args.assignedUserId ? { contact: { is: { locationId: args.locationId, assignedUserId: args.assignedUserId } } } : {}),
+        },
         include: {
             contact: {
                 select: {
@@ -330,6 +332,7 @@ export async function queryConversationWorkspaceCoreMetadata(args: {
         db.dealContext.findMany({
             where: {
                 locationId: args.locationId,
+                assignedUserId: args.assignedUserId,
                 stage: "ACTIVE",
                 OR: [
                     { conversationLinks: { some: { conversationId: conversation.id } } },
@@ -408,9 +411,14 @@ export async function queryConversationWorkspaceMetadata(args: {
     locationId: string;
     locationGhlId?: string | null;
     conversationId: string;
+    assignedUserId?: string;
 }) {
     const conversation = await db.conversation.findFirst({
-        where: buildConversationReferenceWhere(args.locationId, args.conversationId),
+        where: {
+            id: args.conversationId,
+            locationId: args.locationId,
+            ...(args.assignedUserId ? { contact: { is: { locationId: args.locationId, assignedUserId: args.assignedUserId } } } : {}),
+        },
         include: {
             contact: {
                 select: {
@@ -432,6 +440,7 @@ export async function queryConversationWorkspaceMetadata(args: {
         db.dealContext.findMany({
             where: {
                 locationId: args.locationId,
+                assignedUserId: args.assignedUserId,
                 stage: "ACTIVE",
                 OR: [
                     { conversationLinks: { some: { conversationId: conversation.id } } },
@@ -625,8 +634,8 @@ export async function queryConversationWorkspaceMetadata(args: {
 }
 
 export const getCachedConversationWorkspaceCoreMetadata = unstable_cache(
-    async (locationId: string, locationGhlId: string | null, conversationId: string) =>
-        queryConversationWorkspaceCoreMetadata({ locationId, locationGhlId, conversationId }),
+    async (locationId: string, locationGhlId: string | null, conversationId: string, assignedUserId?: string) =>
+        queryConversationWorkspaceCoreMetadata({ locationId, locationGhlId, conversationId, assignedUserId }),
     ["conversations:workspace:core:metadata:v2"],
     {
         revalidate: 8,
@@ -635,8 +644,8 @@ export const getCachedConversationWorkspaceCoreMetadata = unstable_cache(
 );
 
 export const getCachedConversationWorkspaceSidebarMetadata = unstable_cache(
-    async (locationId: string, locationGhlId: string | null, conversationId: string, propertyContext: boolean) =>
-        queryConversationWorkspaceMetadata({ locationId, locationGhlId, conversationId, propertyContext }),
+    async (locationId: string, locationGhlId: string | null, conversationId: string, propertyContext: boolean, assignedUserId?: string) =>
+        queryConversationWorkspaceMetadata({ locationId, locationGhlId, conversationId, propertyContext, assignedUserId }),
     ["conversations:workspace:sidebar:metadata:v1"],
     {
         revalidate: 15,

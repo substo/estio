@@ -18,7 +18,7 @@ export async function fetchConversationAttention(input: {
     await assertCrmActionAllowed("conversations/attention-actions.ts", "fetchConversationAttention");
     const access = await getActiveContactsAccess();
     if (!access || access.locationId !== input.locationId || access.userId !== input.accountId) throw new Error("Unauthorized");
-    if (!["reply", "waiting", "ready", "due", "snoozed"].includes(input.view) ||
+    if (!["reply", "waiting", "ready", "failed", "due", "snoozed"].includes(input.view) ||
         !Number.isSafeInteger(input.offset) || input.offset < 0) throw new Error("Invalid view");
 
     const assignedUserId = getConversationAssignmentUserId(access, input.scope);

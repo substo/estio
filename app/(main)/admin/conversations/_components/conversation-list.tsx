@@ -3,7 +3,7 @@ import { useCrmRealm } from "../../_components/crm-realm";
 import { Conversation } from "@/lib/ghl/conversations";
 import { cn } from "@/lib/utils";
 import { formatDistanceToNow } from "date-fns";
-import { Layers, Loader2 } from "lucide-react";
+import { Layers, Loader2, MessagesSquare } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { WhatsAppStatus } from './whatsapp-status';
 import { GlobalTaskList } from './global-task-list';
@@ -13,6 +13,8 @@ import { ConversationListHeader } from './conversation-list-header';
 import { ConversationListItem } from './conversation-list-item';
 
 interface ConversationListProps extends AttentionScope {
+    canViewAllContacts?: boolean;
+    canOpenSettings?: boolean;
     conversations: Conversation[];
     selectedId: string | null;
     onSelect: (id: string) => void;
@@ -58,7 +60,7 @@ interface ConversationListProps extends AttentionScope {
 
 export function ConversationList({
     conversations: allConversations,
-    locationId, accountId, scope,
+    locationId, accountId, scope, canViewAllContacts, canOpenSettings,
     selectedId,
     onSelect, onSelectAttention,
     onHoverConversation,
@@ -132,6 +134,11 @@ export function ConversationList({
 
     const header = (
         <ConversationListHeader
+            scope={scope}
+            canViewAllContacts={canViewAllContacts}
+            canOpenSettings={canOpenSettings}
+            attention={attention.control}
+            refreshChats={attention.active ? attention.retry : undefined}
             conversations={conversations}
             selectedIds={selectedIds}
             isSelectionMode={isSelectionMode}
@@ -168,8 +175,6 @@ export function ConversationList({
         // RENDER DEALS LIST
         return (
             <div className="h-full min-h-0 flex flex-col border-r min-w-0 w-full max-w-full overflow-x-hidden">
-                {/* Status Bar */}
-                {status}
 
                 {/* Unified Header */}
                 {header}
@@ -210,6 +215,7 @@ export function ConversationList({
                         </button>
                     ))}
                 </div>
+                {status}
             </div>
         );
     }
@@ -219,27 +225,25 @@ export function ConversationList({
     if (workflowView === 'tasks') {
         return (
             <div className="h-full min-h-0 flex flex-col border-r min-w-0 w-full max-w-full overflow-x-hidden">
-                {status}
                 {header}
                 <GlobalTaskList
+                    scope={scope}
                     selectedConversationId={selectedId}
                     onSelectConversation={onSelect}
                     selectedTaskId={selectedTaskId}
                     onSelectTask={onSelectTask}
                 />
+                {status}
             </div>
         );
     }
 
     return (
         <div className="h-full min-h-0 flex flex-col border-r min-w-0 w-full max-w-full overflow-x-hidden">
-            {/* Status Bar */}
-            {status}
 
             {/* Unified Header with Mode Toggle + Action Buttons */}
             {header}
 
-            {attention.control}
             {attention.active && !showPagination && !conversations.length && (
                 <div className="grid gap-1 p-6 text-center" role="status">
                     {attention.failed ? <>
@@ -252,9 +256,14 @@ export function ConversationList({
                 </div>
             )}
             {!attention.active && conversations.length === 0 && !showPagination && (
-                <div className="grid gap-1 p-6 text-center" role="status">
-                    <p className="fm-h3">{isSearching ? "Searching all contacts…" : hasSearch ? "No matching conversations" : viewFilter === 'archived' ? "No archived conversations" : viewFilter === 'trash' ? "Trash is empty" : "No conversations yet"}</p>
-                    {!isSearching && <p className="fm-meta">{hasSearch ? "Try a different name, phone number or word." : viewFilter === 'archived' ? "Archived conversations appear here." : viewFilter === 'trash' ? "Deleted conversations wait here before they are removed." : onNewConversationClick ? "Use New conversation to start one." : "New messages appear here when a contact writes to you."}</p>}
+                <div className="flex flex-col items-center gap-1 px-5 py-9 text-center motion-safe:animate-in motion-safe:fade-in" role="status">
+                    <div className="mb-2 grid size-12 place-items-center rounded-2xl bg-form-soft text-form-muted">
+                        <MessagesSquare className="size-6" strokeWidth={1.6} aria-hidden />
+                    </div>
+                    <p className="text-sm font-semibold text-form-ink">{isSearching ? "Searching contacts…" : hasSearch ? "No matching conversations" : viewFilter === 'archived' ? "No archived conversations" : viewFilter === 'trash' ? "Trash is empty" : "No conversations yet"}</p>
+                    {!isSearching && <p className="fm-meta">{hasSearch ? "Try a different name, phone number or word." : viewFilter === 'archived' ? "Archived conversations appear here." : viewFilter === 'trash' ? "Deleted conversations wait here before they are removed." : onNewConversationClick ? "Choose a contact to start a chat." : "New messages appear here when a contact writes to you."}</p>}
+                    {!hasSearch && !isSearching && viewFilter === "active" && onNewConversationClick &&
+                        <Button variant="outline" size="sm" className="mt-3" onClick={onNewConversationClick}>Start a chat</Button>}
                 </div>
             )}
 
@@ -312,6 +321,7 @@ export function ConversationList({
                     </div>
                 )}
             </div>
+            {status}
         </div>
     );
 }

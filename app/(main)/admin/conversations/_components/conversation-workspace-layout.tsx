@@ -41,8 +41,8 @@ export function ConversationWorkspaceLayout({
         <PanelGroup orientation="horizontal" className="h-full min-h-0 w-full max-w-full overflow-hidden">
             {/* Left: List */}
             <Panel
-                defaultSize={20}
-                minSize={18}
+                defaultSize="320px"
+                minSize="246px"
                 className="overflow-hidden min-w-0"
             >
                 {conversationListPane}
@@ -54,7 +54,7 @@ export function ConversationWorkspaceLayout({
             />
 
             {/* Center: Chat */}
-            <Panel defaultSize={60} minSize={36} className="overflow-hidden min-w-0">
+            <Panel minSize="34%" className="overflow-hidden min-w-0">
                 {conversationMainPane}
             </Panel>
 
@@ -64,7 +64,7 @@ export function ConversationWorkspaceLayout({
             />
 
             {/* Right: AI Coordinator */}
-            <Panel defaultSize={20} minSize={20} className="min-w-0">
+            <Panel defaultSize="23%" minSize="20%" className="min-w-0">
                 {missionControlPane}
             </Panel>
         </PanelGroup>

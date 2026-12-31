@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import { crmVocabulary } from "../branding/crm-vocabulary";
 
 const root = process.cwd();
 const read = (file: string) => fs.readFileSync(path.join(root, file), "utf8");
@@ -39,12 +38,8 @@ test("realtime events are filtered before replay or live delivery to MEMBER", ()
     assert.doesNotMatch(eventsRoute, /sendEvent\("conversation", \{ raw: rawMessage \}\)/);
 });
 
-test("scope selector follows approved Contact visibility while server authorization resolves requested scope", () => {
-    assert.match(page, /canViewLocationContacts\(access\)/);
-    assert.match(page, /My assignments/);
-    assert.match(page, /crmVocabulary\(realm\)/);
-    assert.match(page, /scope=location">\{vocabulary.allContacts\}/);
-    assert.equal(crmVocabulary("estio").allContacts, "All location");
-    assert.equal(crmVocabulary("substo").allContacts, "All brand contacts");
+test("only workspace admins receive the all contacts selector", () => {
+    assert.match(page, /canViewAllContacts=\{access.role === 'ADMIN'\}/);
+    assert.doesNotMatch(page, /canViewLocationContacts/);
     assert.match(page, /resolveConversationScope\(access, requestedScope\)/);
 });

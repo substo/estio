@@ -235,6 +235,8 @@ interface ConversationInterfaceProps {
     locationId: string;
     accountId: string;
     scope: 'my' | 'location';
+    canViewAllContacts: boolean;
+    canOpenSettings: boolean;
     initialConversations: Conversation[];
     initialConversationListPageInfo?: {
         hasMore: boolean;
@@ -321,7 +323,7 @@ function findConversationForSelection(items: Conversation[], selectedId: string)
     return items.find((conversation) => conversationMatchesSelection(conversation, selectedId)) || null;
 }
 
-export function ConversationInterface({ locationId, accountId, scope, initialConversations, initialConversationListPageInfo, initialSelectedConversationId, initialDeals, featureFlags }: ConversationInterfaceProps) {
+export function ConversationInterface({ locationId, accountId, scope, canViewAllContacts, canOpenSettings, initialConversations, initialConversationListPageInfo, initialSelectedConversationId, initialDeals, featureFlags }: ConversationInterfaceProps) {
     const router = useRouter();
     const pathname = usePathname();
     const searchParams = useSearchParams();
@@ -3146,6 +3148,8 @@ export function ConversationInterface({ locationId, accountId, scope, initialCon
 
     const conversationListPane = (
         <ConversationList
+            canViewAllContacts={canViewAllContacts}
+            canOpenSettings={canOpenSettings}
             scope={scope}
             locationId={locationId}
             accountId={accountId}

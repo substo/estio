@@ -148,7 +148,7 @@ import {
 import { clearContactPropertyInteractionsForSource } from "@/lib/property-match-campaigns/profile-service";
 import { withProfileVerificationInvalidation } from "@/lib/contacts/profile-verification";
 import { buildDealManageWhere } from "@/lib/deals/assignment-access";
-import { buildContactVisibilityWhere, buildContactManageWhere, getActiveContactsAccess, type ActiveContactsAccess } from "@/lib/contacts/active-location-access";
+import { buildContactManageWhere, getActiveContactsAccess, type ActiveContactsAccess } from "@/lib/contacts/active-location-access";
 import {
     buildConversationVisibilityWhere,
     getConversationAssignmentUserId,
@@ -2230,7 +2230,7 @@ export async function getConversationWorkspaceCore(
     }
 
     try {
-        const { access, location } = await getAuthenticatedConversationContext("location");
+        const { access, location, assignedUserId } = await getAuthenticatedConversationContext("location");
         const authorizedConversation = await db.conversation.findFirst({
             where: {
                 AND: [
@@ -2276,11 +2276,12 @@ export async function getConversationWorkspaceCore(
             workspaceV2: flags.workspaceV2,
         }, async () => {
             const metadata = flags.workspaceV2
-                ? await getCachedConversationWorkspaceCoreMetadata(location.id, location.ghlLocationId || null, trimmedConversationId)
+                ? await getCachedConversationWorkspaceCoreMetadata(location.id, location.ghlLocationId || null, authorizedConversation.id, assignedUserId)
                 : await queryConversationWorkspaceCoreMetadata({
                     locationId: location.id,
                     locationGhlId: location.ghlLocationId || null,
-                    conversationId: trimmedConversationId,
+                    conversationId: authorizedConversation.id,
+                    assignedUserId,
                 });
 
             if (!metadata) {
@@ -2294,7 +2295,7 @@ export async function getConversationWorkspaceCore(
             return loadConversationWorkspaceCore({
                 traceId,
                 location,
-                conversationId: trimmedConversationId,
+                conversationId: authorizedConversation.id,
                 metadata,
                 includeMessages,
                 includeActivity,
@@ -2334,7 +2335,7 @@ export async function getConversationWorkspaceSidebar(conversationId: string) {
     }
 
     try {
-        const { access, location } = await getAuthenticatedConversationContext("location");
+        const { access, location, assignedUserId } = await getAuthenticatedConversationContext("location");
         const authorizedConversation = await db.conversation.findFirst({
             where: {
                 AND: [
@@ -2356,12 +2357,13 @@ export async function getConversationWorkspaceSidebar(conversationId: string) {
             workspaceV2: flags.workspaceV2,
         }, async () => {
             const metadata = flags.workspaceV2
-                ? await getCachedConversationWorkspaceSidebarMetadata(location.id, location.ghlLocationId || null, trimmedConversationId, location.authRealm === "estio")
+                ? await getCachedConversationWorkspaceSidebarMetadata(location.id, location.ghlLocationId || null, authorizedConversation.id, location.authRealm === "estio", assignedUserId)
                 : await queryConversationWorkspaceMetadata({
                     propertyContext: location.authRealm === "estio",
                     locationId: location.id,
                     locationGhlId: location.ghlLocationId || null,
-                    conversationId: trimmedConversationId,
+                    conversationId: authorizedConversation.id,
+                    assignedUserId,
                 });
 
             if (!metadata) {
@@ -3311,11 +3313,14 @@ export async function refetchWhatsAppMediaAttachment(
     };
 }
 
-async function queryTranscriptOnDemandEligibilityBase(locationId: string, conversationId: string) {
+async function queryTranscriptOnDemandEligibilityBase(locationId: string, conversationId: string, assignedUserId?: string) {
     const [enabled, conversation] = await Promise.all([
         isWhatsAppTranscriptOnDemandEnabledForLocation(locationId),
         db.conversation.findFirst({
-            where: buildConversationReferenceWhere(locationId, conversationId),
+            where: {
+                ...buildConversationReferenceWhere(locationId, conversationId),
+                ...(assignedUserId ? { contact: { is: { locationId, assignedUserId } } } : {}),
+            },
             select: {
                 id: true,
                 locationId: true,
@@ -3331,8 +3336,8 @@ async function queryTranscriptOnDemandEligibilityBase(locationId: string, conver
 }
 
 const getCachedTranscriptOnDemandEligibilityBase = unstable_cache(
-    async (locationId: string, conversationId: string) =>
-        queryTranscriptOnDemandEligibilityBase(locationId, conversationId),
+    async (locationId: string, conversationId: string, assignedUserId?: string) =>
+        queryTranscriptOnDemandEligibilityBase(locationId, conversationId, assignedUserId),
     ["conversations:transcript_eligibility:v1"],
     {
         revalidate: 12,
@@ -3343,7 +3348,7 @@ const getCachedTranscriptOnDemandEligibilityBase = unstable_cache(
 export async function getWhatsAppTranscriptOnDemandEligibility(conversationId: string) {
     await assertCrmActionAllowed("conversations/actions.ts", "getWhatsAppTranscriptOnDemandEligibility");
     try {
-        const location = await getAuthenticatedLocationReadOnly();
+        const { location, assignedUserId } = await getAuthenticatedConversationContext("location");
         const trimmedConversationId = String(conversationId || "").trim();
         if (!trimmedConversationId) {
             return {
@@ -3354,7 +3359,7 @@ export async function getWhatsAppTranscriptOnDemandEligibility(conversationId: s
         }
 
         const [base, manualAccess] = await Promise.all([
-            getCachedTranscriptOnDemandEligibilityBase(location.id, trimmedConversationId),
+            getCachedTranscriptOnDemandEligibilityBase(location.id, trimmedConversationId, assignedUserId),
             resolveTranscriptManualActionAccess(location.id),
         ]);
 
@@ -4501,7 +4506,7 @@ async function resolveOwnedConversationAudioAttachment(args: {
     attachmentId: string;
 }) {
     const conversation = await db.conversation.findFirst({
-        where: buildConversationReferenceWhere(args.locationId, args.conversationId),
+        where: await buildAuthorizedConversationReferenceWhere(args.locationId, args.conversationId),
         select: {
             id: true,
             locationId: true,
@@ -6513,7 +6518,7 @@ export async function translateConversationThread(
 
 export async function orchestrateAction(conversationId: string, contactId: string, dealStage?: string) {
     await assertCrmActionAllowed("conversations/actions.ts", "orchestrateAction");
-    const location = await getAuthenticatedLocationReadOnly({ requireGhlToken: false });
+    const { access, location } = await getAuthenticatedConversationContext("location");
     const requestedConversationId = String(conversationId || "").trim();
 
     if (!requestedConversationId) {
@@ -6523,7 +6528,7 @@ export async function orchestrateAction(conversationId: string, contactId: strin
     // Resolve real conversation DB ID (AgentExecution FK requires Conversation.id, not ghlConversationId)
     const conversation = await db.conversation.findFirst({
         where: {
-            locationId: location.id,
+            ...buildConversationVisibilityWhere(access, "location"),
             OR: [
                 { id: requestedConversationId },
                 { ghlConversationId: requestedConversationId },
@@ -6555,7 +6560,7 @@ export async function orchestrateAction(conversationId: string, contactId: strin
     if (requestedContactId && requestedContactId !== conversation.contactId) {
         const mapped = await db.contact.findFirst({
             where: {
-                locationId: location.id,
+                ...buildContactManageWhere(access),
                 OR: [{ id: requestedContactId }, { ghlContactId: requestedContactId }],
             },
             select: { id: true },
@@ -6769,7 +6774,7 @@ export async function getContactContext(contactId: string, options?: { refreshEx
 
     const access = await getActiveContactsAccess(location.id);
     if (!access) return null;
-    const visibility = buildContactVisibilityWhere(access, "location");
+    const visibility = buildContactManageWhere(access);
     const propertyContext = location.authRealm === "estio";
     // Resolve only within the current assignment boundary.
     let contact = await db.contact.findFirst({
@@ -6976,10 +6981,10 @@ async function buildCoordinatorClientIntelligenceContext(args: {
 
 export async function listContactRequirementProposals(contactId: string) {
     await assertCrmActionAllowed("conversations/actions.ts", "listContactRequirementProposals");
-    const location = await getAuthenticatedLocationReadOnly({ requireGhlToken: false });
+    const { access, location } = await getAuthenticatedConversationContext("location");
     const contact = await db.contact.findFirst({
         where: {
-            locationId: location.id,
+            ...buildContactManageWhere(access),
             OR: [{ id: contactId }, { ghlContactId: contactId }],
         },
         select: { id: true },
@@ -6996,10 +7001,10 @@ export async function listContactRequirementProposals(contactId: string) {
 
 export async function listContactVerificationProposals(contactId: string) {
     await assertCrmActionAllowed("conversations/actions.ts", "listContactVerificationProposals");
-    const location = await getAuthenticatedLocationReadOnly({ requireGhlToken: false });
+    const { access, location } = await getAuthenticatedConversationContext("location");
     const contact = await db.contact.findFirst({
         where: {
-            locationId: location.id,
+            ...buildContactManageWhere(access),
             OR: [{ id: contactId }, { ghlContactId: contactId }],
         },
         select: { id: true },
@@ -7016,7 +7021,7 @@ export async function listContactVerificationProposals(contactId: string) {
 
 export async function updateContactClientContextAction(conversationId: string, contactId: string) {
     await assertCrmActionAllowed("conversations/actions.ts", "updateContactClientContextAction");
-    const location = await getAuthenticatedLocationReadOnly({ requireGhlToken: false });
+    const { access, location } = await getAuthenticatedConversationContext("location");
     const actor = await resolveLocationActorContext(location.id);
     if (!actor.hasAccess) {
         return { success: false as const, error: "Unauthorized" };
@@ -7024,7 +7029,7 @@ export async function updateContactClientContextAction(conversationId: string, c
 
     const contact = await db.contact.findFirst({
         where: {
-            locationId: location.id,
+            ...buildContactManageWhere(access),
             OR: [{ id: contactId }, { ghlContactId: contactId }],
         },
         select: { id: true },
@@ -7246,14 +7251,14 @@ export async function rejectContactVerificationAction(proposalId: string, reason
 
 export async function markContactVerifiedAction(contactId: string) {
     await assertCrmActionAllowed("conversations/actions.ts", "markContactVerifiedAction");
-    const location = await getAuthenticatedLocationReadOnly({ requireGhlToken: false });
+    const { access, location } = await getAuthenticatedConversationContext("location");
     const actor = await resolveLocationActorContext(location.id);
     if (!actor.hasAccess) {
         return { success: false as const, error: "Unauthorized" };
     }
     const contact = await db.contact.findFirst({
         where: {
-            locationId: location.id,
+            ...buildContactManageWhere(access),
             OR: [{ id: contactId }, { ghlContactId: contactId }],
         },
         select: { id: true },
@@ -8516,11 +8521,11 @@ export async function sendWhatsAppFailureSmsFallback(messageId: string) {
         return { success: false as const, error: "Missing message ID." };
     }
 
-    const location = await getAuthenticatedLocationReadOnly({ requireGhlToken: false });
+    const { access, location } = await getAuthenticatedConversationContext("location");
     const message = await db.message.findFirst({
         where: {
             id: normalizedMessageId,
-            conversation: { locationId: location.id },
+            conversation: { is: buildConversationVisibilityWhere(access, "location") },
         },
         include: {
             outboundWhatsAppOutbox: true,
@@ -8599,6 +8604,8 @@ export async function sendWhatsAppFailureSmsFallback(messageId: string) {
 export async function resendMessage(messageId: string) {
     await assertCrmActionAllowed("conversations/actions.ts", "resendMessage");
     const location = await getAuthenticatedLocation();
+    const access = await getActiveContactsAccess(location.id);
+    if (!access) throw new Error("Unauthorized");
 
     // 1. Fetch Message
     const message = await db.message.findFirst({
@@ -8607,7 +8614,7 @@ export async function resendMessage(messageId: string) {
                 { id: messageId },
                 { ghlMessageId: messageId }
             ],
-            conversation: { locationId: location.id } // Security Check
+            conversation: { is: buildConversationVisibilityWhere(access, "location") } // Security Check
         },
         include: { conversation: { include: { contact: true } } }
     });
@@ -8811,7 +8818,7 @@ export async function generatePlanAction(conversationId: string, contactId: stri
 
 export async function executeNextTaskAction(conversationId: string, contactId: string) {
     await assertCrmActionAllowed("conversations/actions.ts", "executeNextTaskAction");
-    const location = await getAuthenticatedLocationReadOnly({ requireGhlToken: false });
+    const { access, location } = await getAuthenticatedConversationContext("location");
     const requestedConversationId = String(conversationId || "").trim();
     if (!requestedConversationId) {
         return { success: false, error: "Missing conversation ID." };
@@ -8819,7 +8826,7 @@ export async function executeNextTaskAction(conversationId: string, contactId: s
 
     const conversation = await db.conversation.findFirst({
         where: {
-            locationId: location.id,
+            ...buildConversationVisibilityWhere(access, "location"),
             OR: [
                 { id: requestedConversationId },
                 { ghlConversationId: requestedConversationId },
@@ -8845,7 +8852,7 @@ export async function executeNextTaskAction(conversationId: string, contactId: s
 
     const mappedContact = await db.contact.findFirst({
         where: {
-            locationId: location.id,
+            ...buildContactManageWhere(access),
             OR: [{ id: contactId }, { ghlContactId: contactId }],
         },
         select: { id: true },
@@ -9194,7 +9201,7 @@ export async function getContactInsightsAction(contactId: string) {
     const contact = await db.contact.findFirst({
         where: {
             OR: [{ id: contactId }, { ghlContactId: contactId }],
-            ...buildContactVisibilityWhere(access, "location"),
+            ...buildContactManageWhere(access),
         },
         select: { id: true }
     });
@@ -10638,18 +10645,18 @@ async function importWebBridgeRecentMessagesForContact(args: {
 
 
 
-async function fetchWebBridgeChatsForPicker(location: { id: string }) {
+async function fetchWebBridgeChatsForPicker(location: { id: string }, assignedUserId?: string) {
     try {
         const res = await fetchWhatsAppWebBridgeChats(location.id);
         const allChats = Array.isArray(res?.chats) ? res.chats : [];
         const validChats = allChats.filter((chat: any) => parseWhatsAppWebChatIdentity(chat.id).isSupported);
 
         const existingContacts = await db.contact.findMany({
-            where: { locationId: location.id, phone: { not: null } },
-            select: { phone: true, name: true },
+            where: { locationId: location.id, assignedUserId },
+            select: { phone: true, lid: true, name: true },
         });
         const existingConversations = await db.conversation.findMany({
-            where: { locationId: location.id },
+            where: { locationId: location.id, contact: { is: { locationId: location.id, assignedUserId } } },
             include: { contact: { select: { phone: true, lid: true } } },
         });
         const syncedPhones = new Set(
@@ -10664,7 +10671,7 @@ async function fetchWebBridgeChatsForPicker(location: { id: string }) {
         );
 
         const { resolveWebBridgeIdentity } = await import("@/lib/whatsapp/web-bridge-identity");
-        const formatted = await Promise.all(validChats.map(async (chat: any) => {
+        const formatted = (await Promise.all(validChats.map(async (chat: any) => {
             const jid = String(chat.id || "");
             const identity = parseWhatsAppWebChatIdentity(jid);
             const resolvedIdentity = await resolveWebBridgeIdentity({
@@ -10683,9 +10690,10 @@ async function fetchWebBridgeChatsForPicker(location: { id: string }) {
             ) || (!!lid && syncedLids.has(lid));
             const matchedContact = existingContacts.find((c) => {
                 const cp = c.phone?.replace(/\D/g, "") || "";
-                return cp === rawPhone || cp.endsWith(rawPhone) || rawPhone.endsWith(cp);
+                return (!!lid && c.lid === lid) || (!!cp && !!rawPhone && cp === rawPhone);
             });
 
+            if (assignedUserId && !matchedContact) return null;
             return {
                 jid,
                 phone: rawPhone ? `+${rawPhone}` : null,
@@ -10697,7 +10705,7 @@ async function fetchWebBridgeChatsForPicker(location: { id: string }) {
                 provider: "web_bridge",
                 identityPending: !rawPhone && !!lid,
             };
-        }));
+        }))).filter(chat => chat !== null);
 
         formatted.sort((a: any, b: any) => {
             if (a.alreadySynced !== b.alreadySynced) return a.alreadySynced ? 1 : -1;
@@ -10716,8 +10724,8 @@ async function fetchWebBridgeChatsForPicker(location: { id: string }) {
 
 export async function fetchWhatsAppChats() {
     await assertCrmActionAllowed("conversations/actions.ts", "fetchWhatsAppChats");
-    const location = await getAuthenticatedLocationReadOnly({ requireGhlToken: false });
-    return fetchWebBridgeChatsForPicker(location);
+    const { location, assignedUserId } = await getAuthenticatedConversationContext("location");
+    return fetchWebBridgeChatsForPicker(location, assignedUserId);
 }
 
 /**
@@ -10726,12 +10734,8 @@ export async function fetchWhatsAppChats() {
 export async function startNewConversation(phone: string) {
     await assertCrmActionAllowed("conversations/actions.ts", "startNewConversation");
     const timer = createActionTimer("NewConversation");
-    const location = await getAuthenticatedLocationReadOnly({ requireGhlToken: false });
-    const { userId: clerkUserId } = await auth();
-    const currentUser = clerkUserId
-        ? await db.user.findUnique({ where: { clerkId: clerkUserId }, select: { id: true } })
-        : null;
-    const preferredUserId = currentUser?.id || null;
+    const { access, location, assignedUserId } = await getAuthenticatedConversationContext("location");
+    const preferredUserId = access.internalUserId;
     timer.mark("auth/location");
     const providerMode = await resolveLocationWhatsAppProviderMode(location.id);
     timer.mark("provider mode");
@@ -10825,6 +10829,9 @@ export async function startNewConversation(phone: string) {
             requestedLid,
             isEmail,
         }));
+        if (contact && assignedUserId && contact.assignedUserId !== assignedUserId) {
+            return { success: false, error: "Contact unavailable" };
+        }
         let isNewContact = false;
 
         if (!contact) {
@@ -10833,6 +10840,7 @@ export async function startNewConversation(phone: string) {
             contact = await db.contact.create({
                 data: {
                     locationId: location.id,
+                    assignedUserId,
                     phone: isRequestedLid || isEmail ? undefined : normalizedPhone,
                     email: isEmail ? requestedIdentity : undefined,
                     lid: requestedLid || undefined,
@@ -11467,7 +11475,7 @@ export async function improveInternalNoteText(input: z.infer<typeof ImproveNoteI
         if (!contact && requestedContactId) {
             const directContact = await db.contact.findFirst({
                 where: {
-                    ...buildContactVisibilityWhere(access, "location"),
+                    ...buildContactManageWhere(access),
                     OR: [
                         { id: requestedContactId },
                         { ghlContactId: requestedContactId },
@@ -13614,11 +13622,11 @@ export async function suggestViewingsFromSelection(
         return { success: false, error: "Selection is too short to suggest viewings." as const };
     }
 
-    const location = await getAuthenticatedLocationReadOnly({ requireGhlToken: false });
+    const { access, location } = await getAuthenticatedConversationContext("location");
     const conversation = await db.conversation.findFirst({
         where: {
             id: conversationId,
-            locationId: location.id,
+            ...buildConversationVisibilityWhere(access, "location"),
         },
         select: {
             id: true,
@@ -14541,7 +14549,7 @@ export async function updateConversationActivityEntry(
         db,
         historyId,
         locationId: location.id,
-        contactFilter: buildContactVisibilityWhere(access, "location"),
+        contactFilter: buildContactManageWhere(access),
         actor: user,
         entry: entryText,
         dateIso,
@@ -14594,7 +14602,7 @@ export async function deleteConversationActivityEntry(historyId: string, reason?
         db,
         historyId,
         locationId: location.id,
-        contactFilter: buildContactVisibilityWhere(access, "location"),
+        contactFilter: buildContactManageWhere(access),
         actor: user,
         reason,
     });
@@ -14653,7 +14661,7 @@ function suggestionVisibility(access: ActiveContactsAccess): Prisma.AiSuggestedR
         conversation: { is: buildConversationVisibilityWhere(access, "location") },
         AND: [{ OR: [
             { contactId: null },
-            { contact: { is: buildContactVisibilityWhere(access, "location") } },
+            { contact: { is: buildContactManageWhere(access) } },
         ] }],
     };
 }

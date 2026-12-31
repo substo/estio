@@ -113,8 +113,13 @@ async function queryDealParticipants(
         orderBy: [{ lastMessageAt: "desc" }, { id: "desc" }],
     });
 
+    const visibleIds = new Set(conversations.map(row => row.id));
     return {
-        deal,
+        deal: access.role === "ADMIN" ? deal : {
+            ...deal,
+            conversationIds: [...visibleIds],
+            conversationLinks: deal.conversationLinks.filter(link => visibleIds.has(link.conversationId)),
+        },
         participants: conversations.map((conversation) => mapDealConversationRowToUi(conversation, ghlLocationId)),
     };
 }
@@ -143,7 +148,34 @@ export async function getDealContexts(scope?: "my" | "location") {
         take: 50
     });
 
-    return deals;
+    const visibility = buildConversationVisibilityWhere(access, scope);
+    if (!visibility.contact || !deals.length) return deals;
+
+    // A contact can move to another team member while the original owner keeps the deal.
+    const refs = [...new Set(deals.flatMap(deal => deal.conversationIds))];
+    const visible = await db.conversation.findMany({
+        where: {
+            ...visibility,
+            OR: [
+                { id: { in: refs } },
+                { ghlConversationId: { in: refs } },
+                { syncRecords: { some: { providerConversationId: { in: refs } } } },
+                { syncRecords: { some: { providerThreadId: { in: refs } } } },
+            ],
+        },
+        select: {
+            id: true, ghlConversationId: true,
+            syncRecords: { select: { providerConversationId: true, providerThreadId: true } },
+        },
+    });
+    const allowed = new Set(visible.flatMap(row => [
+        row.id, row.ghlConversationId,
+        ...row.syncRecords.flatMap(record => [record.providerConversationId, record.providerThreadId]),
+    ]));
+    return deals.map(deal => ({
+        ...deal,
+        conversationIds: deal.conversationIds.filter(ref => allowed.has(ref)),
+    }));
 }
 
 export async function getDealContext(id: string) {
@@ -166,9 +198,10 @@ export async function getDealContext(id: string) {
 export async function findExistingDeal(conversationIds: string[]) {
     await assertCrmActionAllowed("deals/actions.ts", "findExistingDeal");
     const { access, location } = await getAuthenticatedDealAccess("location");
-    const resolved = await resolveDealConversationRefs(db as any, location.id, conversationIds);
+    const resolved = await resolveDealConversationRefs(db, location.id, conversationIds, buildConversationVisibilityWhere(access, "location"));
+    if (!resolved.length) return [];
     const resolvedConversationIds = resolved.map((item) => item.conversationId);
-    const refs = Array.from(new Set([...conversationIds, ...resolvedConversationIds].filter(Boolean)));
+    const refs = Array.from(new Set([...resolved.map(item => item.ref), ...resolvedConversationIds].filter(Boolean)));
 
     // Find any active deal that contains ANY of the selected conversations
     const deals = await db.dealContext.findMany({
@@ -298,6 +331,7 @@ export async function getDealWorkspaceCore(
 
     const timeline = await assembleTimelineEvents({
         mode: "deal",
+        conversationVisibility: buildConversationVisibilityWhere(access, "location"),
         locationId: location.id,
         dealId: normalizedDealId,
         includeMessages: true,
@@ -394,7 +428,8 @@ export async function removeConversationFromDeal(dealId: string, conversationId:
 
     if (!deal) throw new Error("Deal not found");
 
-    const resolved = await resolveDealConversationRefs(db as any, location.id, [conversationId]);
+    const resolved = await resolveDealConversationRefs(db, location.id, [conversationId], buildConversationVisibilityWhere(access, "location"));
+    if (!resolved.length) throw new Error("Conversation unavailable");
     const resolvedIds = new Set(resolved.map((item) => item.conversationId));
     const refsToRemove = new Set([conversationId, ...resolved.map((item) => item.legacyConversationRef).filter(Boolean) as string[]]);
     const newIds = deal.conversationIds.filter(id => !refsToRemove.has(id) && !resolvedIds.has(id));
@@ -440,6 +475,7 @@ export async function fetchDealTimeline(
 
     const timeline = await assembleTimelineEvents({
         mode: "deal",
+        conversationVisibility: buildConversationVisibilityWhere(access, "location"),
         locationId: location.id,
         dealId,
         includeMessages: true,

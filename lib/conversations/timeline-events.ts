@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import db from "@/lib/db";
 import { buildTimelineCursorFromEvent } from "./timeline-cursor";
 import { collectDealConversationReferences } from "@/lib/deals/conversation-links";
@@ -29,6 +30,7 @@ type AssembleTimelineOptions =
         mode: "deal";
         locationId: string;
         dealId: string;
+        conversationVisibility?: Prisma.ConversationWhereInput;
         includeMessages?: boolean;
         includeActivities?: boolean;
         take?: number;
@@ -346,6 +348,7 @@ async function resolveConversations(options: AssembleTimelineOptions): Promise<R
     const rows = await db.conversation.findMany({
         where: {
             locationId: options.locationId,
+            AND: options.conversationVisibility,
             OR: [
                 { id: { in: linkedConversationIds } },
                 { id: { in: legacyConversationRefs } },

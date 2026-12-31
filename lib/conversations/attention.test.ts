@@ -131,3 +131,14 @@ test("personal snooze hides both queues until expiry or a new inbound with the s
     assert.deepEqual(results("due", "me", 0, [...after.asleep.keys()]), [["chat", 40]]);
     assert.deepEqual(results("snoozed", "me", 0, [...after.asleep.keys()]), []);
 });
+
+test("failed delivery clears after a successful retry and respects assignment", t => {
+    const { db, results } = fixture(t);
+    db.exec(`INSERT INTO Message SELECT 'attempt-'||id,id,'TYPE_SMS','outbound','undelivered',20,NULL FROM Conversation;
+        INSERT INTO Message VALUES ('note','chat','NOTE','outbound','sent',21,NULL)`);
+    assert.deepEqual(results("failed", "me"), [["chat", 20]]);
+    assert.deepEqual(results("reply", "me"), [["chat", 10]]);
+    db.exec("INSERT INTO Message VALUES ('retry','chat','TYPE_SMS','outbound','sent',22,NULL)");
+    assert.deepEqual(results("failed", "me"), []);
+    assert.deepEqual(results("failed", undefined), [["other", 20]]);
+});

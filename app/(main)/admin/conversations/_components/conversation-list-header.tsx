@@ -1,14 +1,20 @@
-import { useCallback, useRef } from "react";
+import Link from "next/link";
+import { useCallback, useRef, type ReactNode } from "react";
 import { Conversation } from "@/lib/ghl/conversations";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import { Archive, CheckSquare, CloudDownload, Inbox, Layers, Loader2, Megaphone, MessageSquare, MoreHorizontal, Plus, RotateCcw, Search, Trash2, X } from "lucide-react";
+import { ChevronDown, RefreshCw, Settings, Archive, CheckSquare, CloudDownload, Inbox, Layers, Loader2, Megaphone, MessageSquare, MoreHorizontal, Plus, RotateCcw, Search, Trash2, X } from "lucide-react";
 import { resolveConversationListWorkflowView } from "./conversation-list-header-state";
 
 interface ConversationListHeaderProps {
+    scope?: "my" | "location";
+    canViewAllContacts?: boolean;
+    canOpenSettings?: boolean;
+    attention?: ReactNode;
+    refreshChats?: () => void;
     conversations: Conversation[];
     selectedIds?: Set<string>;
     isSelectionMode: boolean;
@@ -41,6 +47,7 @@ interface ConversationListHeaderProps {
 }
 
 export function ConversationListHeader({
+    scope, canViewAllContacts, canOpenSettings, attention, refreshChats,
     conversations,
     selectedIds,
     isSelectionMode,
@@ -94,7 +101,7 @@ export function ConversationListHeader({
     const showChatMailboxControls = workflowView === 'chats' && onViewFilterChange;
     const showChatActions = workflowView === 'chats' && onToggleSelectionMode;
     const showActiveInboxActions = workflowView === 'chats' && viewFilter === 'active';
-    const showActiveMenu = Boolean(onCampaignsClick || onSyncAllClick || conversations.length);
+    const showActiveMenu = Boolean(refreshChats || onCampaignsClick || onSyncAllClick || conversations.length);
 
     if (isSelectionMode && workflowView === 'chats') {
         const visibleConversationIds = conversations.map((conversation) => conversation.id);
@@ -313,9 +320,30 @@ export function ConversationListHeader({
     }
 
     return (
-        <div className="border-b bg-form-soft p-2 min-w-0 flex flex-col gap-2">
+        <div className="inbox-tools shrink-0 border-b border-form-line bg-form-surface px-2 py-1.5 min-w-0 flex flex-col gap-1">
             <TooltipProvider delayDuration={200}>
-                {onViewModeChange && (
+                <div className="flex min-w-0 items-center gap-1.5">
+                    {canViewAllContacts ? (
+                        <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                                <button type="button" className="inline-flex h-9 shrink-0 items-center gap-1 rounded-lg px-1 text-[13px] font-semibold text-form-ink hover:bg-form-soft focus-visible:outline-form-accent">
+                                    {scope === "location" ? "All Contacts" : "My Contacts"}
+                                    <ChevronDown className="size-3.5 text-form-muted" />
+                                </button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="start" aria-label="Contact scope">
+                                {(["my", "location"] as const).map(value => (
+                                    <DropdownMenuItem key={value} asChild>
+                                        <Link href={`/admin/conversations?scope=${value}&mode=${workflowView}${viewFilter === "archived" || viewFilter === "trash" ? "&view=" + viewFilter : ""}`}
+                                            aria-current={scope === value ? "page" : undefined} className="aria-[current=page]:font-semibold">
+                                            {value === "my" ? "My Contacts" : "All Contacts"}
+                                        </Link>
+                                    </DropdownMenuItem>
+                                ))}
+                            </DropdownMenuContent>
+                        </DropdownMenu>
+                    ) : <span className="shrink-0 px-1 text-[13px] font-semibold">My Contacts</span>}
+                    {onViewModeChange && (
                     <Tabs
                         value={workflowView}
                         onValueChange={(value: string) => {
@@ -334,42 +362,47 @@ export function ConversationListHeader({
                                 onViewFilterChange?.('active');
                             }
                         }}
-                        className="w-full min-w-0"
+                        className="ml-auto min-w-0"
                     >
-                        <TabsList className="grid h-8 w-full grid-cols-3">
+                        <TabsList className="grid h-9 grid-cols-3 gap-0.5 rounded-xl bg-form-soft p-0.5">
                             <Tooltip>
                                 <TooltipTrigger asChild>
-                                    <TabsTrigger value="chats" aria-label="Chats" className="h-7 min-w-0 gap-1 px-1.5 text-xs">
+                                    <TabsTrigger value="chats" aria-label="Chats" className="h-8 min-w-0 gap-1 rounded-[10px] px-2 text-xs text-form-muted data-[state=active]:bg-form-surface data-[state=active]:text-form-ink">
                                         <MessageSquare className="h-3.5 w-3.5 shrink-0" />
-                                        <span className="hidden truncate sm:inline">Chats</span>
+                                        <span className="inbox-tab-text">Chats</span>
                                     </TabsTrigger>
                                 </TooltipTrigger>
                                 <TooltipContent side="bottom">Chats</TooltipContent>
                             </Tooltip>
                             <Tooltip>
                                 <TooltipTrigger asChild>
-                                    <TabsTrigger value="deals" aria-label="Deals" className="h-7 min-w-0 gap-1 px-1.5 text-xs">
+                                    <TabsTrigger value="deals" aria-label="Deals" className="h-8 min-w-0 gap-1 rounded-[10px] px-2 text-xs text-form-muted data-[state=active]:bg-form-surface data-[state=active]:text-form-ink">
                                         <Layers className="h-3.5 w-3.5 shrink-0" />
-                                        <span className="hidden truncate sm:inline">Deals</span>
+                                        <span className="inbox-tab-text">Deals</span>
                                     </TabsTrigger>
                                 </TooltipTrigger>
                                 <TooltipContent side="bottom">Deals</TooltipContent>
                             </Tooltip>
                             <Tooltip>
                                 <TooltipTrigger asChild>
-                                    <TabsTrigger value="tasks" aria-label="Tasks" className="h-7 min-w-0 gap-1 px-1.5 text-xs">
+                                    <TabsTrigger value="tasks" aria-label="Tasks" className="h-8 min-w-0 gap-1 rounded-[10px] px-2 text-xs text-form-muted data-[state=active]:bg-form-surface data-[state=active]:text-form-ink">
                                         <CheckSquare className="h-3.5 w-3.5 shrink-0" />
-                                        <span className="hidden truncate sm:inline">Tasks</span>
+                                        <span className="inbox-tab-text">Tasks</span>
                                     </TabsTrigger>
                                 </TooltipTrigger>
                                 <TooltipContent side="bottom">Tasks</TooltipContent>
                             </Tooltip>
                         </TabsList>
                     </Tabs>
-                )}
+                    )}
+                    {canOpenSettings && <Link href="/settings/conversations?from=crm" aria-label="Conversation settings" title="Conversation settings"
+                        className="grid size-9 shrink-0 place-items-center rounded-lg text-form-body hover:bg-form-soft focus-visible:outline-form-accent">
+                        <Settings className="size-[17px]" aria-hidden />
+                    </Link>}
+                </div>
 
-                <div className="flex min-w-0 items-center gap-1">
-                    <div className="flex min-w-0 flex-1 items-center gap-1">
+                {workflowView === 'chats' && <div className="flex min-w-0 items-center gap-1" role="group" aria-label="Inbox tools">
+                    <div className="flex min-w-0 flex-1 items-center gap-0.5">
                         {showSearch && isSearchExpanded ? (
                             <div className="relative min-w-0 flex-1 animate-in fade-in duration-150">
                                 <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-2">
@@ -439,22 +472,23 @@ export function ConversationListHeader({
                                 <DropdownMenu open={isMenuOpen} onOpenChange={setIsMenuOpen}>
                                     <DropdownMenuTrigger asChild>
                                         <Button
-                                            variant="outline"
+                                            variant="ghost"
                                             size="sm"
                                             className={isSearchExpanded
                                                 ? "h-8 w-8 shrink-0 justify-center p-0 text-form-body"
-                                                : "h-8 min-w-0 max-w-[8rem] justify-start gap-1.5 px-2 text-xs text-form-body"
+                                                : "h-9 shrink-0 gap-1 px-1.5 text-xs font-medium text-form-body"
                                             }
                                             aria-label={`${viewFilter === 'active' ? 'Inbox' : viewFilter === 'archived' ? 'Archived' : 'Trash'} mailbox`}
                                         >
                                             {viewFilter === 'active' && <Inbox className="h-4 w-4 shrink-0" />}
                                             {viewFilter === 'archived' && <Archive className="h-4 w-4 shrink-0" />}
                                             {viewFilter === 'trash' && <Trash2 className="h-4 w-4 shrink-0" />}
-                                            <span className={isSearchExpanded ? "sr-only" : "truncate"}>
+                                            <span className={isSearchExpanded ? "sr-only" : "inbox-mailbox-label"}>
                                                 {viewFilter === 'active' && 'Inbox'}
                                                 {viewFilter === 'archived' && 'Archived'}
                                                 {viewFilter === 'trash' && 'Trash'}
                                             </span>
+                                            {!isSearchExpanded && <ChevronDown className="inbox-mailbox-label size-3.5 text-form-muted" />}
                                         </Button>
                                     </DropdownMenuTrigger>
                                     <DropdownMenuContent
@@ -475,6 +509,7 @@ export function ConversationListHeader({
                                 </DropdownMenu>
                             </div>
                         )}
+                        {!isSearchExpanded && attention}
                     </div>
 
                     {showChatActions && !isSearchExpanded && (
@@ -503,7 +538,7 @@ export function ConversationListHeader({
                                                 <Button
                                                     variant="default"
                                                     size="icon"
-                                                    className="h-8 w-8 shrink-0"
+                                                    className="h-8 w-8 shrink-0 rounded-full"
                                                     aria-label="New conversation"
                                                     onClick={onNewConversationClick}
                                                 >
@@ -522,6 +557,9 @@ export function ConversationListHeader({
                                                 </Button>
                                             </DropdownMenuTrigger>
                                             <DropdownMenuContent align="end" className="w-44">
+                                                {refreshChats && <DropdownMenuItem onClick={refreshChats} className="gap-2">
+                                                    <RefreshCw className="size-4" /> Refresh chats
+                                                </DropdownMenuItem>}
                                                 {onCampaignsClick ? <DropdownMenuItem onClick={onCampaignsClick} className="gap-2">
                                                     <Megaphone className="w-4 h-4" />
                                                     Campaigns
@@ -544,22 +582,6 @@ export function ConversationListHeader({
                                         </DropdownMenu>
                                     )}
 
-                                    <Tooltip>
-                                        <TooltipTrigger asChild>
-                                            <Button
-                                                variant="ghost"
-                                                size="icon"
-                                                className="hidden h-8 w-8 xl:inline-flex"
-                                                data-selection-mode-toggle="true"
-                                                aria-label="Select conversations"
-                                                disabled={conversations.length === 0}
-                                                onClick={() => onToggleSelectionMode(true)}
-                                            >
-                                                <CheckSquare className="w-3.5 h-3.5" />
-                                            </Button>
-                                        </TooltipTrigger>
-                                        <TooltipContent side="bottom">Select / Delete</TooltipContent>
-                                    </Tooltip>
                                 </>
                             )}
 
@@ -583,7 +605,7 @@ export function ConversationListHeader({
                             )}
                         </div>
                     )}
-                </div>
+                </div>}
             </TooltipProvider>
 
         </div>

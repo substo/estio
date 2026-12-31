@@ -303,11 +303,11 @@ export function WhatsAppStatus() {
     if (!canViewWhatsAppStatus) return null;
 
     return (
-        <div className="flex items-center gap-2 text-xs px-2 py-1 bg-form-soft border-b">
+        <div className="flex shrink-0 items-center gap-2 text-xs px-3 py-1 bg-form-surface border-t border-form-line">
             <div className={`w-2 h-2 rounded-full ${isConnected ? 'bg-form-added' : isError ? 'bg-form-danger' : 'bg-form-notice animate-pulse'}`} />
 
             <span className="text-form-muted font-medium truncate min-w-0">
-                {statusLabel}
+                WhatsApp · <span>{statusLabel}</span>
             </span>
             {visibleEmailProviders.length > 0 && (
                 <div className="flex items-center gap-1 ml-1 shrink-0">
@@ -318,7 +318,7 @@ export function WhatsAppStatus() {
             )}
 
             {/* Refresh Button */}
-            <Button variant="ghost" size="icon" className="h-6 w-6 text-form-muted hover:text-form-body shrink-0" onClick={handleRefresh} disabled={loading}>
+            <Button variant="ghost" size="icon" className="h-6 w-6 text-form-muted hover:text-form-body shrink-0" aria-label="Refresh connection status" onClick={handleRefresh} disabled={loading}>
                 <RefreshCw className={`w-3 h-3 ${loading ? 'animate-spin' : ''}`} />
             </Button>
 
@@ -418,7 +418,7 @@ export function WhatsAppStatus() {
                             </div>
 
                             <div className="flex gap-2">
-                                <Button variant="outline" size="sm" onClick={handleRefresh} disabled={loading}>
+                                <Button variant="outline" size="sm" aria-label="Refresh connection status" onClick={handleRefresh} disabled={loading}>
                                     <RefreshCw className={`w-3 h-3 mr-2 ${loading ? 'animate-spin' : ''}`} />
                                     Check Status
                                 </Button>

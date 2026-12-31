@@ -1,12 +1,12 @@
 import { readSnoozes, saveSnoozes, snoozeEvent, snoozeKey } from "@/lib/conversations/attention-snooze";
 import { useEffect, useState } from "react";
-import { RefreshCw } from "lucide-react";
 import { fetchConversationAttention } from "../attention-actions";
 import type { AttentionView } from "@/lib/conversations/attention";
 
 const views = {
     all: { label: "All", empty: "", reason: "" },
     reply: { label: "Needs reply", empty: "Chats appear here when the contact sent the last message.", reason: "Received" },
+    failed: { label: "Send failed", empty: "Chats appear here if the last delivery attempt failed.", reason: "Send failed" },
     ready: { label: "AI ready", empty: "New AI suggestions appear here for your review.", reason: "Draft ready" },
     waiting: { label: "Waiting", empty: "Chats appear here when you sent the last message.", reason: "You sent" },
     due: { label: "Follow up due", empty: "Due tasks and any waiting reminders appear here.", reason: "Task due" },
@@ -103,12 +103,12 @@ export function useConversationAttention(
     }, [view, selecting, offset, busy, failed]);
 
     const control = enabled && (
-        <div className="flex items-center gap-1 border-b px-2 py-1 text-xs text-form-body">
-            <label className="flex min-w-0 flex-1 items-center gap-2 pl-1">
-                <span className="text-form-muted">Show</span>
+        <div className="flex items-center gap-0.5 min-w-0 flex-1 text-xs text-form-body">
+            <label className="flex min-w-0 flex-1 items-center">
                 <select
                     aria-label="Chat view"
-                    className="h-9 min-w-0 flex-1 rounded-md border border-form-line bg-form-surface px-2 font-medium focus-visible:outline-form-accent"
+                    title={views[view].label}
+                    className="inbox-status h-8 min-w-0 w-full max-w-[8rem] rounded-lg border-0 bg-form-soft px-1.5 font-medium text-form-ink focus-visible:outline-form-accent"
                     disabled={selecting}
                     value={view}
                     onChange={event => change(event.target.value as View)}
@@ -116,13 +116,6 @@ export function useConversationAttention(
                     {Object.entries(views).map(([id, item]) => <option key={id} value={id}>{item.label}</option>)}
                 </select>
             </label>
-            {view !== "all" && (
-                <button type="button" aria-label="Refresh chats" disabled={busy || selecting}
-                    className="grid size-9 place-items-center rounded-md hover:bg-form-soft focus-visible:outline-form-accent"
-                    onClick={() => change(view)}>
-                    <RefreshCw className="size-4" />
-                </button>
-            )}
         </div>
     );
     return {

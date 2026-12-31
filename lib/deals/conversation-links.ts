@@ -1,4 +1,4 @@
-import type { PrismaClient } from "@prisma/client";
+import type { Prisma, PrismaClient } from "@prisma/client";
 import { buildConversationReferenceWhere } from "@/lib/conversations/identity";
 
 type DbLike = Pick<PrismaClient, "conversation" | "dealConversationLink">;
@@ -49,7 +49,8 @@ export function collectDealConversationReferences(deal: DealConversationRefSourc
 export async function resolveDealConversationRefs(
     db: DbLike,
     locationId: string,
-    refs: string[]
+    refs: string[],
+    visibility?: Prisma.ConversationWhereInput,
 ): Promise<ResolvedDealConversationRef[]> {
     const normalizedRefs = Array.from(new Set(
         (Array.isArray(refs) ? refs : [])
@@ -62,7 +63,9 @@ export async function resolveDealConversationRefs(
     const seenConversationIds = new Set<string>();
     for (const ref of normalizedRefs) {
         const conversation = await db.conversation.findFirst({
-            where: buildConversationReferenceWhere(locationId, ref),
+            where: visibility
+                ? { AND: [buildConversationReferenceWhere(locationId, ref), visibility] }
+                : buildConversationReferenceWhere(locationId, ref),
             select: { id: true, ghlConversationId: true },
         });
         if (!conversation?.id || seenConversationIds.has(conversation.id)) continue;
