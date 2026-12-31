@@ -37,7 +37,7 @@ export function AppShell({ product, children, settingsSections, ...shell }: AppS
   const productConfig = productShellConfig(app, product, { locationId: activeLocationId, studioLocationId })
   const groups = productConfig.navGroups
   const role = activeLocationId ? (shell.locationAdmin ? "ADMIN" : "MEMBER") : null
-  const sections = settingsSections ?? visibleSettingsSections(app, role, shell.tenantHost, Boolean(shell.impersonation))
+  const sections = settingsSections ?? visibleSettingsSections(app, role, shell.tenantHost, shell.impersonating)
   const footerGroups = [settingsNavGroup(product, sections)]
   const content = <>
     <AppHeader
@@ -52,6 +52,7 @@ export function AppShell({ product, children, settingsSections, ...shell }: AppS
       productConfig={productConfig}
       groups={groups}
       footerGroups={footerGroups}
+      showSocialAccounts={!shell.tenantHost && !shell.impersonating}
       locationAdmin={shell.locationAdmin}
     />
     {product === "studio" ? (

@@ -1,6 +1,7 @@
 /** Reviewed settings pages available on both Estio and Substo. */
 const SUBSTO_SETTINGS_PAGES = new Set([
   "/settings",
+  "/settings/connections",
   "/settings/ai",
   "/settings/ai/connections",
   "/settings/ai/voice",

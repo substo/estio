@@ -91,7 +91,7 @@ async function runProvider(input: { provider: ResearchProvider; model: string | 
         text: { format: { type: "json_schema", name: "onboarding_research", strict: true, schema: researchOutputJsonSchema } } }),
     });
     const payload = await response.json().catch(() => null);
-    if (!response.ok) throw new AiProviderRejectedError(`OpenAI could not complete the research (${response.status}). Check the key in Settings → Integrations.`, response.status);
+    if (!response.ok) throw new AiProviderRejectedError(`OpenAI could not complete the research (${response.status}). Check the key in Settings → Connections.`, response.status);
     const usage = payload?.usage ?? {};
     const text = outputText(payload);
     if (!text) throw new Error("OpenAI returned an empty onboarding response.");

@@ -156,7 +156,7 @@ export function getGoogleContactDisabledReason(contact: Pick<GoogleContactSearch
 
 export function getGoogleConnectionErrorMessage(message?: string | null) {
     if (message === 'GOOGLE_NOT_CONNECTED') {
-        return 'Google Contacts is not connected. Connect Google in Integrations and try again.';
+        return 'Google Contacts is not connected. Connect Google Workspace in Settings → Connections and try again.';
     }
     if (message === 'GOOGLE_AUTH_EXPIRED') {
         return 'Your Google connection expired. Reconnect Google and try again.';

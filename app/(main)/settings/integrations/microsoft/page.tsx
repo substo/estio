@@ -231,7 +231,7 @@ export default function MicrosoftIntegrationPage() {
     }
 
     return (
-        <SettingsPage title="Microsoft Outlook" lead="Connect your Microsoft account (personal or work) to sync Contacts and email." crumbs={[{ label: "Integrations", href: "/settings/integrations" }, { label: "Microsoft Outlook" }]}>
+        <SettingsPage title="Microsoft Outlook" lead="Connect your Microsoft account (personal or work) to sync Contacts and email." crumbs={[{ label: "Connections", href: "/settings/connections" }, { label: "Microsoft Outlook" }]}>
 
             {success && (
                 <div className="rounded-md bg-form-added-bg p-4 text-form-added-text">

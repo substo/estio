@@ -2,13 +2,22 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
 
+import { connectionItems } from "../sections";
+
 const root = process.cwd();
 
-test("AI services have separate integration cards and pages", async () => {
-    const page = await readFile(`${root}/app/(main)/settings/integrations/page.tsx`, "utf8");
-    assert.match(page, /\/integrations\/gemini/);
-    assert.match(page, /\/integrations\/openai-api/);
-    assert.match(page, /\/integrations\/chatgpt-subscription/);
+test("shared hosts use one AI provider editor, custom domains retain their own key forms", async () => {
+    const paths = (tenant: boolean) => connectionItems("estio", "ADMIN", tenant, false).map(item => item.href);
+    assert.ok(paths(false).includes("/settings/ai/connections"));
+    assert.ok(!paths(true).includes("/settings/ai/connections"));
+    assert.ok(paths(false).includes("/settings/integrations/chatgpt-subscription"));
+    for (const [route, anchor] of [["gemini", "google"], ["openai-api", "openai"]]) {
+        assert.ok(!paths(false).includes(`/settings/integrations/${route}`));
+        assert.ok(paths(true).includes(`/settings/integrations/${route}`));
+        const source = await readFile(`${root}/app/(main)/settings/integrations/${route}/page.tsx`, "utf8");
+        assert.ok(source.includes(`#${anchor}`));
+        assert.match(source, /tenantHost/);
+    }
 });
 
 test("device-code UX exposes accessible states without terminal instructions", async () => {
@@ -24,8 +33,8 @@ test("device-code UX exposes accessible states without terminal instructions", a
     assert.match(panel, /min-h-11/);
     assert.match(page, /One encrypted server-side ChatGPT connection/);
     assert.match(page, /Only used by you/);
-    assert.match(page, /Use an account dedicated to this location/);
-    assert.match(panel, /scope === "LOCATION" \? "location" : "personal"/);
+    assert.match(page, /Use an account dedicated to this Location/);
+    assert.match(panel, /scope === "LOCATION" \? "Location" : "personal"/);
     assert.doesNotMatch(`${panel}\n${page}`, /codex login|terminal command/i);
 });
 

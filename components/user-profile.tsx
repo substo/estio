@@ -16,15 +16,15 @@ import { SignOutButton, useUser } from "@clerk/nextjs"
 import { LogOut, PlugZap, User } from "lucide-react"
 import Link from "next/link"
 
-export function UserProfile() {
+export function UserProfile({ socialHref }: { socialHref?: string }) {
     if (!config?.auth?.enabled) {
         return null;
     }
 
-    return <UserProfileContent />
+    return <UserProfileContent socialHref={socialHref} />
 }
 
-function UserProfileContent() {
+function UserProfileContent({ socialHref }: { socialHref?: string }) {
     const { user } = useUser();
     const name = user?.fullName?.trim() || user?.primaryEmailAddress?.emailAddress || "";
     const initials = (user?.firstName?.[0] ?? "") + (user?.lastName?.[0] ?? "") || name[0]?.toUpperCase() || "";
@@ -45,9 +45,9 @@ function UserProfileContent() {
                 <DropdownMenuItem asChild>
                     <Link href="/admin/user-profile"><User className="mr-2 h-4 w-4" aria-hidden="true" />My profile</Link>
                 </DropdownMenuItem>
-                <DropdownMenuItem asChild>
-                    <Link href="/account/connections"><PlugZap className="mr-2 h-4 w-4" aria-hidden="true" />My connections</Link>
-                </DropdownMenuItem>
+                {socialHref && <DropdownMenuItem asChild>
+                    <Link href={socialHref}><PlugZap className="mr-2 h-4 w-4" aria-hidden="true" />Social accounts</Link>
+                </DropdownMenuItem>}
                 <DropdownMenuSeparator />
                 <SignOutButton>
                     <DropdownMenuItem>

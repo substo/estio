@@ -1,4 +1,4 @@
-import { FormButtonLink } from "@/components/form/button";
+import { BusinessProfileLink } from "./business-profile-link";
 import { getSubstoLocationActor } from "@/lib/locations/substo-locations";
 import { requireSettingsContext } from "../_components/context";
 import { SettingsCard, SettingsPage, SettingsRow } from "../_components/settings-ui";
@@ -10,13 +10,12 @@ export default async function GeneralSettingsPage() {
   const { app, access } = await requireSettingsContext();
   if (!access) return null;
   const actor = app === "substo" ? await getSubstoLocationActor() : null;
-  const profileHref = app === "substo" ? "/studio/onboarding?update=1" : "/admin/onboarding?update=1";
   const isAdmin = actor ? actor.role === "ADMIN" : access.role === "ADMIN";
 
-  return <SettingsPage title="General" lead="The basics of this brand.">
+  return <SettingsPage title="General" lead={`Business details for ${access.locationName}.`}>
     <SettingsCard id="business-profile" title="Business profile" help="Business details, offer, market and brand used across CRM, Studio, website and AI.">
       <SettingsRow label="Review and update your profile">
-        <FormButtonLink href={profileHref} variant="secondary">Open business profile</FormButtonLink>
+        <BusinessProfileLink />
       </SettingsRow>
     </SettingsCard>
     <SettingsCard id="name" title="Name" help={actor

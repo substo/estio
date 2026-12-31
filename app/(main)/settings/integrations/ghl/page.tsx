@@ -12,7 +12,7 @@ import { GhlDisconnect } from "./ghl-disconnect";
 
 export const metadata = { title: "GoHighLevel" };
 
-const CRUMBS = [{ label: "Integrations", href: "/settings/integrations" }, { label: "GoHighLevel" }] as const;
+const CRUMBS = [{ label: "Connections", href: "/settings/connections" }, { label: "GoHighLevel" }] as const;
 const STATUS_WORDS: Record<GhlConnectionHealth["status"], string> = {
     connected: "Connected",
     broken: "Needs to be reconnected",

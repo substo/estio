@@ -79,7 +79,11 @@ function uiModule(file: string, dependencies: Record<string, any>) {
   return exports;
 }
 
-const productConfigModule = (dependencies: Record<string, any> = {}) => uiModule("components/app-shell/product-config.ts", dependencies);
+const productConfigModule = (dependencies: Record<string, any> = {}) => uiModule("components/app-shell/product-config.ts", {
+  "@/app/(main)/settings/_components/settings-icons": { settingsIcons: {} },
+  "@/lib/studio/automation-policy": { automationHref: "/settings/automation", studioSchedulesHref: "/studio/schedules" },
+  ...dependencies,
+});
 
 test("CRM switch uses the correct realm action and brand field on desktop, collapsed and mobile renders", () => {
   const estio = () => {};
@@ -164,8 +168,17 @@ test("CRM and Studio put one shared Settings entry in the sidebar footer", () =>
       assert.equal(headers[0].props.footerGroups.length, 1);
       assert.equal(settings.label, "Settings");
       assert.equal(settings.disclosure.bottom, true);
+      const sections = visibleSettingsSections(app as "estio" | "substo", "MEMBER", false);
+      assert.deepEqual(Array.from(settings.items.slice(1), (item: any) => item.href), sections.map(item => `${item.href}?from=${product}`));
+      for (const [path, label] of [
+        ["/account/connections", "Connections"], ["/settings/ai/connections", "AI"],
+        ["/settings/website/domains", "Website"], ["/studio/schedules", "Automation"],
+        ["/settings/integrations/whatsapp/meta", "Connections"], ["/settings/integrations/sms-relay", "Connections"],
+      ]) {
+        assert.deepEqual(Array.from(settings.items.filter((item: any) => item.activePath(path)), (item: any) => item.label), [label]);
+      }
       assert.ok(settings.items.some((item: { href: string }) => item.href === `/settings?from=${product}`));
-      assert.ok(settings.items.some((item: { href: string }) => item.href === `/account/connections?from=${product}`));
+      assert.ok(settings.items.some((item: { href: string }) => item.href === `/settings/connections?from=${product}`));
     }
   }
 });

@@ -733,7 +733,7 @@ export default function MetaSettingsClient() {
     const origin = typeof window !== "undefined" ? window.location.origin : "";
     const webhookUrl = `${origin}/api/webhooks/whatsapp`;
     return (
-        <SettingsPage title="Meta business connection" lead="Set up the WhatsApp Business Cloud API for this Location." crumbs={[{ label: "Integrations", href: "/settings/integrations" }, { label: "WhatsApp", href: "/settings/integrations/whatsapp" }, { label: "Meta business" }]}>
+        <SettingsPage title="Meta business connection" lead="Set up the WhatsApp Business Cloud API for this Location." crumbs={[{ label: "Connections", href: "/settings/connections" }, { label: "WhatsApp", href: "/settings/integrations/whatsapp" }, { label: "Meta business" }]}>
             <FacebookSDKScript appId={process.env.NEXT_PUBLIC_META_APP_ID || ""} onReady={() => setFbSdkReady(true)} />
             <WhatsAppNav />
             <Alert className="border-form-line bg-form-notice-bg">

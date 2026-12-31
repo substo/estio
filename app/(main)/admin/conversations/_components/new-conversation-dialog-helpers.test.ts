@@ -114,7 +114,7 @@ test('maps Google import and conversation outcomes to row labels', () => {
 test('maps Google connection errors to actionable copy', () => {
     assert.equal(
         getGoogleConnectionErrorMessage('GOOGLE_NOT_CONNECTED'),
-        'Google Contacts is not connected. Connect Google in Integrations and try again.'
+        'Google Contacts is not connected. Connect Google Workspace in Settings → Connections and try again.'
     );
     assert.equal(
         getGoogleConnectionErrorMessage('GOOGLE_AUTH_EXPIRED'),

@@ -1,6 +1,5 @@
 import { crmVocabulary } from "@/lib/branding/crm-vocabulary";
 import { Suspense } from "react";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getProfileYoutubeSummary } from "@/lib/google/profile-youtube";
 import { isStudioProviderUnavailable } from "@/lib/studio/rest";
@@ -13,7 +12,7 @@ import { FormButton } from "@/components/form";
 import { getTrendsCardsData } from "@/lib/studio/trends/connections/page-data";
 import { TrendsConnectionCards } from "./_components/trends-connection-cards";
 
-export const metadata = { title: "My connections" };
+export const metadata = { title: "Social accounts" };
 export const dynamic = "force-dynamic";
 export default async function ProfileConnectionsPage({ searchParams }: { searchParams: Promise<{ youtube?: string; trends?: string }> }) {
   let result: Awaited<ReturnType<typeof getProfileYoutubeSummary>>;
@@ -30,8 +29,9 @@ export default async function ProfileConnectionsPage({ searchParams }: { searchP
   const brand = result.profile.brand === "estio" ? "Estio" : "Substo";
   const vocabulary = crmVocabulary(result.profile.brand);
   const content = <SettingsPage
-    title="My connections"
-    lead={<>Accounts you authorise {brand} to use for your profile.{result.profile.brand === "estio" && shell?.activeLocationId ? <> <Link href="/settings/integrations" className="fm-link">Location integrations</Link></> : null}</>}>
+    title="Social accounts"
+    crumbs={shell?.activeLocationId ? [{ label: "Connections", href: "/settings/connections" }, { label: "Social accounts" }] : undefined}
+    lead={`These accounts belong to your ${brand} profile. You choose what to share with each ${vocabulary.tenant}.`}>
     <SettingsCard title="Google · YouTube"
       help={`Use this connection to read subscriptions for personal discovery. Share it with a ${vocabulary.tenant} below to let its admins use it for approved Trends monitoring.`}>
       <div className="fm-set-row">
@@ -52,7 +52,6 @@ export default async function ProfileConnectionsPage({ searchParams }: { searchP
       </form> : null}
     </SettingsCard>
     <TrendsConnectionCards data={trends} status={query.trends} brand={brand} tenant={vocabulary.tenant} tenants={vocabulary.tenants} tenantsTitle={vocabulary.tenantsTitle} />
-    <p className="fm-meta">Planned: Threads, LinkedIn, X and more.</p>
   </SettingsPage>;
   if (!shell) return content;
   const role = shell.activeLocationId ? (shell.locationAdmin ? "ADMIN" : "MEMBER") : null;

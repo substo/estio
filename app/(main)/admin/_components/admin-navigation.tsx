@@ -2,7 +2,7 @@
 
 import { useCrmRealm } from "./crm-realm"
 import { isSubstoCrmPage } from "@/lib/auth/substo-crm-policy"
-import { useId, useRef, useState } from "react"
+import { Fragment, useId, useRef, useState } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import type { LucideIcon } from "lucide-react"
@@ -32,6 +32,7 @@ export type AdminNavItem = {
   activePath: (pathname: string) => boolean
   formTarget?: { action: string; fields: Record<string, string> }
   setupPending?: boolean
+  groupLabel?: string
   substoAdminOnly?: boolean
 }
 
@@ -248,7 +249,10 @@ function NavDisclosure({ group, variant, compact }: {
         className={clsx("fm-rail-children", compact && "justify-items-center !pl-0", group.disclosure.bottom && "max-h-[45dvh] overflow-y-auto")}
       >
         {group.items.map(item => (
-          <AdminNavLink key={item.href} item={item} variant={variant} collapsed={compact} />
+          <Fragment key={item.href}>
+            {item.groupLabel && !compact && <p className="fm-rail-group">{item.groupLabel}</p>}
+            <AdminNavLink item={item} variant={variant} collapsed={compact} />
+          </Fragment>
         ))}
       </div>
     </div>

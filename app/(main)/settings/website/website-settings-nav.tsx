@@ -3,16 +3,14 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-const sections = [
-  { href: "/settings/website", label: "General" },
-  { href: "/settings/website/domains", label: "Domains" },
-  { href: "/settings/website/redirects", label: "Redirects" },
-] as const;
+import { WEBSITE_TABS } from "../_components/settings-tabs";
+import { useSettingsHref } from "../_components/settings-breadcrumb";
 
 export function WebsiteSettingsNav() {
+  const settingsHref = useSettingsHref();
   const pathname = usePathname();
   return <nav aria-label="Website settings sections" className="fm-tabs flex-wrap">
-    {sections.map(({ href, label }) => <Link key={href} href={href} className="fm-tab"
+    {WEBSITE_TABS.map(({ href, label }) => <Link key={href} href={settingsHref(href)} className="fm-tab"
       aria-current={pathname === href ? "page" : undefined}>{label}</Link>)}
   </nav>;
 }

@@ -29,6 +29,7 @@ type FixtureWindow = Window & {
 const entry = `
 import { createRoot } from "react-dom/client";
 import { ReplySettings } from "./reply-settings";
+import { StudioSettings } from "../_components/settings-breadcrumb";
 
 const realm = new URLSearchParams(location.search).get("realm");
 const locationId = realm + "-workspace";
@@ -39,11 +40,11 @@ const ready = {state: "ready", label: "Fixture model", reason: "Connected"};
 window.refresh = () => {
 const saved = JSON.parse(sessionStorage.getItem(locationId) ?? "null");
 root.render(<main className="form-scope mx-auto max-w-3xl p-4">
-    <ReplySettings realm={realm} locationId={locationId} accountId={window.account ?? "admin"}
+    <StudioSettings.Provider value={realm === "substo"}><ReplySettings realm={realm} locationId={locationId} accountId={window.account ?? "admin"}
         setupProfile={location.search.includes("profile") ? {name:location.search.includes("long") ? "Q".repeat(150) : "Fixture", summary:"We make videos.", audience:"Local brands", tone:"Friendly", style:"Keep it simple.", version:4} : undefined}
         readiness={location.search.includes("offline") ? offline : location.search.includes("unknown") ? undefined : location.search.includes("verify") ? verify : ready}
         inboxReadiness={offline}
-        blockedSkills={location.search.includes("blocked") ? ["viewing_management"] : []} initial={saved?.rules ?? ${JSON.stringify(initial)}} version={saved?.version ?? 5} />
+        blockedSkills={location.search.includes("blocked") ? ["viewing_management"] : []} initial={saved?.rules ?? ${JSON.stringify(initial)}} version={saved?.version ?? 5} /></StudioSettings.Provider>
 </main>);
 };
 window.refresh();
@@ -242,7 +243,7 @@ for (const [realm, width] of [["substo", 320], ["estio", 1280]] as const) {
         await page.getByText("Enter a sample message to see which skill applies.", { exact: true }).waitFor();
         await page.getByRole("checkbox", { name: "Use reply rules for drafts" }).uncheck();
         await page.getByText("Reply rules are off.", { exact: true }).waitFor();
-        assert.equal(await page.getByRole("link", { name: /AI settings/ }).getAttribute("href"), "/settings/ai?from=crm");
+        assert.equal(await page.getByRole("link", { name: /AI settings/ }).getAttribute("href"), `/settings/ai?from=${realm === "estio" ? "crm" : "studio"}`);
         assert.deepEqual(await calls(page), []);
     });
 }

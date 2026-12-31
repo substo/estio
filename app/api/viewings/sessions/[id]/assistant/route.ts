@@ -51,7 +51,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     const codexContext = { executionMode: "interactive" as const, locationId: session.locationId, userId: user?.id };
     const codexAvailable = isChatGptSubscriptionTransportEnabled()
         && Boolean(await resolveChatGptSubscriptionCredential(codexContext));
-    if (!apiKey && !openaiKey && !codexAvailable) return NextResponse.json({ error: "Connect a Google, OpenAI API, or ChatGPT/Codex text provider for this location in Settings → Integrations." }, { status: 503 });
+    if (!apiKey && !openaiKey && !codexAvailable) return NextResponse.json({ error: "Connect a Google, OpenAI API, or ChatGPT/Codex text provider for this location in Settings → Connections." }, { status: 503 });
     try {
         const selected = selectQuickAssistModel(quickAssistModelOptions({ google: !!apiKey, openai: !!openaiKey, codex: codexAvailable }).assistant, parsed.data.model);
         const recent = session.messages.reverse().map((message) => `${message.speaker}: ${message.originalText}`).join("\n");

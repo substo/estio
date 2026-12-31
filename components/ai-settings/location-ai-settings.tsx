@@ -9,9 +9,9 @@ export type { AiSettingsLinks, LocationAiSettingsProps } from "./location-ai-set
  * The one Location AI settings screen for Estio CRM and Studio (mounted at /settings/ai). Route-agnostic: load props with
  * `loadLocationAiSettings(locationId, links)` from ./load and render inside any shell.
  */
-/** API keys are entered on the Connections tab for every platform and type; this page only shows their state and how they are used. */
+/** API keys are entered on the AI providers tab for every platform and type; this page only shows their state and how they are used. */
 function KeysOnConnections({ name, anchor }: { name: string; anchor: string }) {
-  return <p className="fm-meta">Add, replace or remove the {name} key on <Link href={`/settings/ai/connections#${anchor}`} className="fm-link">Connections</Link>.</p>;
+  return <p className="fm-meta">Add, replace or remove the {name} key on <Link href={`/settings/ai/connections#${anchor}`} className="fm-link">AI providers</Link>.</p>;
 }
 export function LocationAiSettings(props: LocationAiSettingsProps) {
   return <LocationAiSettingsView key={props.locationId} {...props}

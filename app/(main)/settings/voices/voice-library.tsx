@@ -33,7 +33,7 @@ export function VoiceItem({ locationId, voice, availability, canManage }: { loca
       {canManage && (voice.provider !== "local" || voice.kind === "clone") ? <ConfirmFormAction action={remove} pending={removing} size="md" triggerVariant="secondary" triggerLabel="Remove" title={`Remove ${voice.name}?`}
         description={voice.provider === "local" ? "The cloned voice's recording is deleted from Studio's private storage, and from your Mac the next time it is cleaned up." : voice.kind !== "preset" ? "The voice is removed from Studio and also deleted at the provider. You cannot undo this." : "The voice is removed from Studio. It stays in your provider account."}
         confirmLabel="Remove voice" /> : null}
-    </div> : <p className="fm-meta">{status.message} <Link className="fm-link" href={status.need === "key" ? "/settings/ai" : "/settings/computer"}>{status.need === "key" ? "Add a key" : "Open Devices"}</Link></p>}
+    </div> : <p className="fm-meta">{status.message} <Link className="fm-link" href={status.need === "key" ? "/settings/ai/connections" : "/settings/computer"}>{status.need === "key" ? "Add a key" : "Open Devices"}</Link></p>}
     {status.usable ? <p className="fm-meta">The sample says: “Hi, this is how I sound in your videos.”{voice.provider === "local" && voice.kind === "clone" ? " If it sounds wrong, make a new sample: your Mac listens to the recording again." : ""}</p> : null}
     <audio ref={preview.audio} hidden />
     {preview.state.note ? <p role="status" className="fm-set-status">{preview.state.note}</p> : null}

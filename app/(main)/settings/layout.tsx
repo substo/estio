@@ -14,15 +14,17 @@ export const metadata = { title: "Settings" };
 export default async function SettingsLayout({ children }: { children: ReactNode }) {
   const { app, access, tenantHost } = await requireSettingsContext();
   const shell = await getStudioShellData();
+  const tenant = app === "substo" ? "Brand" : "Location";
   const content = access ? <StudioTenantProvider locationId={access.locationId}>{children}</StudioTenantProvider>
     : <FormPage width="form">
-      <EmptyState title="Select a Location" action={<FormButtonLink variant="primary" href={app === "substo" ? "/studio/select" : "/select-location"}>Select Location</FormButtonLink>}>
-        Settings belong to a Location. Pick one to see its settings.
+      <EmptyState title={`Select a ${tenant}`} action={<FormButtonLink variant="primary" href={app === "substo" ? "/studio/select" : "/select-location"}>Select {tenant}</FormButtonLink>}>
+        Select a {tenant} to see shared settings.
+        {shell && !tenantHost && !shell.impersonating && <FormButtonLink variant="ghost" href="/account/connections">Social accounts</FormButtonLink>}
       </EmptyState>
     </FormPage>;
   if (!shell) return <div className="p-4">{content}</div>;
   return <Suspense>
-    <SettingsShell shell={shell} tenantHost={tenantHost} sections={visibleSettingsSections(app, access?.role ?? null, tenantHost, Boolean(shell.impersonation))}>
+    <SettingsShell shell={shell} tenantHost={tenantHost} sections={visibleSettingsSections(app, access?.role ?? null, tenantHost, shell.impersonating)}>
       {content}
     </SettingsShell>
   </Suspense>;

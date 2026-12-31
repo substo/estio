@@ -274,7 +274,7 @@ export default function OldCrmIntegrationPage() {
     const legacyModeEnabled = defaultValues.publicListingUrlMode === "LEGACY_EXTERNAL";
 
     return (
-        <SettingsPage title="Old CRM" width="page" crumbs={[{ label: "Integrations", href: "/settings/integrations" }, { label: "Old CRM" }]}
+        <SettingsPage title="Old CRM" width="page" crumbs={[{ label: "Connections", href: "/settings/connections" }, { label: "Old CRM" }]}
             lead="Connect the legacy admin site, control customer-facing listing URLs during migration, and set up lead import."
             actions={<span className="fm-tag">{legacyModeEnabled ? "Legacy public links active" : "Estio public links active"}</span>}>
 

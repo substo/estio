@@ -162,7 +162,7 @@ export default async function GoogleIntegrationPage({
     }
 
     return (
-        <SettingsPage title="Google Workspace" lead="Connect your Google account to sync Contacts, Gmail and Tasks." crumbs={[{ label: "Integrations", href: "/settings/integrations" }, { label: "Google Workspace" }]}>
+        <SettingsPage title="Google Workspace" lead="Connect your Google account to sync Contacts, Gmail and Tasks." crumbs={[{ label: "Connections", href: "/settings/connections" }, { label: "Google Workspace" }]}>
 
             {isNewConnection && (
                 <div className="rounded-md bg-form-added-bg p-4 text-form-added-text">

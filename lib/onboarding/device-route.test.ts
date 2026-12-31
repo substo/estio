@@ -22,7 +22,7 @@ test("the research note says where research runs or what it waits for", () => {
   assert.equal(researchNoteFor(state, []), null);
   state = updateRun(state, "b1:business", { provider: "mac:ok" });
   assert.equal(researchNoteFor(state, researchDevicesFrom([row("ok")], now)), "Researching on Mac ok with your own subscription.");
-  assert.equal(researchNoteFor(state, researchDevicesFrom([row("ok", { seen_at: "2026-11-01T00:00:00Z" })], now)), "Waiting for Mac ok: The Studio companion isn't running on this Mac.");
+  assert.equal(researchNoteFor(state, researchDevicesFrom([row("ok", { seen_at: "2026-11-01T00:00:00Z" })], now)), "Waiting for Mac ok: No recent heartbeat from the Studio companion.");
   assert.match(researchNoteFor(state, [])!, /no longer connected/);
 });
 test("the Mac connection is offered without a coming-soon label", () => {

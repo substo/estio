@@ -1,16 +1,6 @@
+import { settingsIcons } from "@/app/(main)/settings/_components/settings-icons"
 import {
-  Bell,
   BookOpenText,
-  Database,
-  Images,
-  Laptop,
-  Mic,
-  MessagesSquare,
-  PlugZap,
-  Radar,
-  Radio,
-  UsersRound,
-  CalendarClock,
   Clapperboard,
   Compass,
   LayoutDashboard,
@@ -54,35 +44,19 @@ export function studioNavGroups(studioLocationId: string | null): AdminNavGroup[
   return groups
 }
 
-const settingsIcons: Record<string, typeof Settings> = {
-  "/settings": LayoutDashboard,
-  "/account/connections": PlugZap,
-  "/settings/ai": Sparkles,
-  "/settings/knowledge": BookOpenText,
-  [automationHref]: CalendarClock,
-  "/settings/computer": Laptop,
-  "/settings/voices": Mic,
-  "/settings/team": UsersRound,
-  "/settings/notifications": Bell,
-  "/settings/conversations": MessagesSquare,
-  "/settings/live-assist": Radio,
-  "/settings/integrations": PlugZap,
-  "/settings/prospecting": Radar,
-  "/settings/media": Images,
-  "/settings/location-data": Database,
-}
-
 export function settingsNavGroup(product: ProductKey, sections: SettingsSection[]): AdminNavGroup {
-  const location = sections.filter(section => section.scope !== "account")
-  const account = sections.filter(section => section.scope === "account")
+  const entries = [{ href: "/settings", label: "Overview", group: "" }, ...sections]
   return {
     label: "Settings",
     disclosure: { icon: Settings, bottom: true },
-    items: [{ href: "/settings", label: "Overview" }, ...location, ...account].map(({ href, label }) => ({
+    items: entries.map(({ href, label, group }, index) => ({
+      groupLabel: group && group !== entries[index - 1]?.group ? group : undefined,
       href: `${href}?from=${product}`,
       label,
       icon: settingsIcons[href] ?? Settings,
       activePath: pathname => pathname === href || (href !== "/settings" && pathname.startsWith(`${href}/`))
+        || (href === "/settings/connections" && (pathname === "/account/connections"
+          || pathname === "/settings/integrations" || pathname.startsWith("/settings/integrations/")))
         || (href === automationHref && (pathname === studioSchedulesHref || pathname.startsWith(`${studioSchedulesHref}/`))),
     })),
   }

@@ -67,7 +67,7 @@ export async function POST(
         resolveLocationOpenAiApiKey(session.locationId),
     ]);
     if (!apiKey && !openaiKey) {
-        return NextResponse.json({ success: false, error: "Connect a Google or OpenAI API key for this location in Settings → Integrations." }, { status: 503 });
+        return NextResponse.json({ success: false, error: "Connect a Google or OpenAI API key for this location in Settings → Connections." }, { status: 503 });
     }
 
     try {
@@ -83,7 +83,7 @@ export async function POST(
                 body,
                 signal: AbortSignal.timeout(30_000),
             });
-            if (!response.ok) throw new Error(`OpenAI transcription failed (${response.status}). Check the connection in Settings → Integrations.`);
+            if (!response.ok) throw new Error(`OpenAI transcription failed (${response.status}). Check the connection in Settings → Connections.`);
             const payload = await response.json();
             const transcript = asString(payload?.text);
             if (!transcript) return NextResponse.json({ success: false, error: "Transcript was empty." }, { status: 422 });

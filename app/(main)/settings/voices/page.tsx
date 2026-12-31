@@ -21,9 +21,9 @@ export default async function VoicesPage() {
   const voices = canManage && !first.some(v => v.provider === "local") ? await ensureLocalVoices(locationId).then(() => listVoices(locationId)).catch(() => first) : first;
   const connected = (["fish", "elevenlabs"] as const).filter(p => keys?.keys[p]);
   return <SettingsPage title="Voices" lead="The voices your videos can use. Set a default once. You can still pick another voice for each video."
-    actions={<FormButtonLink href="/settings/ai/voice" variant="secondary">Provider keys</FormButtonLink>}>
+    actions={<FormButtonLink href="/settings/ai/connections" variant="secondary">Provider keys</FormButtonLink>}>
     <VoiceLibrary locationId={locationId} voices={voices} availability={availability} canManage={canManage} connected={[...connected]} />
     {canManage ? <CreateVoice locationId={locationId} providers={[...connected]} local={availability.local} /> : null}
-    <p className="fm-meta">Hosted voices are billed to your own provider account. Keys and where media is made are in <Link className="fm-link" href="/settings/ai/voice">Settings → AI</Link>. Your photos for storyboards are under <Link className="fm-link" href="/settings/ai/character">AI → Character</Link>. The on-device model is in <Link className="fm-link" href="/settings/computer">Devices</Link>.</p>
+    <p className="fm-meta">Hosted voices are billed to your own provider account. Choose where to generate audio in <Link className="fm-link" href="/settings/ai/voice">Settings → AI</Link>. Your photos for storyboards are under <Link className="fm-link" href="/settings/ai/character">AI → Character</Link>. The on-device model is in <Link className="fm-link" href="/settings/computer">Devices</Link>.</p>
   </SettingsPage>;
 }

@@ -1,7 +1,8 @@
 "use client";
 
 import { ArrowUpRight, Check, Sparkles } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { StudioSettings, useSettingsHref } from "../_components/settings-breadcrumb";
+import { useContext, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { FormButton } from "@/components/form/button";
 import { chooseReplySkill, replySkills, type ReplyRealm, type ReplyRules } from "@/lib/conversations/reply-rules";
@@ -83,7 +84,8 @@ export function ReplySetup({ accountId, version, dirty, realm, locationId, rules
     const [previous, setPrevious] = useState<string>();
     const { setup, style } = rules;
     const proposed = suggestion?.style === style ? suggestion : undefined;
-    const profileHref = realm === "estio" ? "/admin/onboarding?update=1" : "/studio/onboarding?update=1";
+    const settingsHref = useSettingsHref();
+    const profileHref = useContext(StudioSettings) ? "/studio/onboarding?update=1" : "/admin/onboarding?update=1";
     const role = roles[realm].find(item => item.role === setup?.role);
     const profileVersion = profile?.version ?? 0;
     const profileStyle = [profile?.tone, profile?.style].filter(Boolean).join("\n").slice(0, 2000);
@@ -201,7 +203,7 @@ export function ReplySetup({ accountId, version, dirty, realm, locationId, rules
             </div>
             <p className="fm-meta">{readiness?.state !== "ready" && "You can set up replies and try examples for free. "}{readiness?.reason || "Check the AI connection."}</p>
             {inboxReadiness?.reason && inboxReadiness.reason !== readiness?.reason && <p className="fm-meta">Inbox · {inboxReadiness.reason}</p>}
-            <a className={link} href="/settings/ai?from=crm" target="_blank" rel="noopener noreferrer">
+            <a className={link} href={settingsHref("/settings/ai")} target="_blank" rel="noopener noreferrer">
                 AI settings <ArrowUpRight className="size-3.5" /><span className="sr-only"> (new tab)</span>
             </a>
             {canGenerate && <details>
