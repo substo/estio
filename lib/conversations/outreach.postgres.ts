@@ -74,6 +74,9 @@ test("workspace restrictions survive retries, a new database session and a delay
     await inbound("copy-email", "Please take me off your mailing list. I found a place already.", "copy");
     assert.match(await outreachHoldReason(substo) || "", /email/);
     for (const channel of ["SMS", "WhatsApp"]) assert.equal(await outreachHoldReason({ ...substo, channel }), null);
+    await inbound("copy-many", "Remove me from your email, SMS and WhatsApp lists.", "copy");
+    for (const channel of ["SMS", "WhatsApp"]) assert.ok(await outreachHoldReason({ ...substo, channel }));
+    assert.equal(await outreachHoldReason({ ...substo, channel: "call" }), null);
     await inbound("copy-stop", "Stop contacting me", "copy");
     assert.ok(await outreachHoldReason(substo));
     assert.deepEqual(await db.$queryRaw`SELECT scope FROM "OutreachRestriction" WHERE "contactId" = 'person' ORDER BY scope`, [{ scope: "email" }, { scope: "quote" }]);

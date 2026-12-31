@@ -13,6 +13,11 @@ test("channel requests and support can coexist without creating a broad ban", ()
         ["I don't want any more emails", ["email"]],
         ["I would like to stop receiving your emails", ["email"]],
         ["Don't send me any more e-mails.", ["email"]],
+        ["Remove me from your email, SMS and WhatsApp lists.", ["email", "sms", "whatsapp"]],
+        ["Stop emailing me, texting me and calling me.", ["email", "sms", "call"]],
+        ["Please stop contacting me by SMS, email and phone. My invoice needs correcting.", ["email", "sms", "call"]],
+        ["Stop emailing me, you can still call.", ["email"]],
+        ["Stop texting me, call tomorrow.", ["sms"]],
         ["Please stop texting me, but call tomorrow", ["sms"]],
         ["Do not message me on WhatsApp", ["whatsapp"]],
         ["Stop emailing or calling me.", ["email", "call"]],
@@ -36,6 +41,7 @@ test("channel requests and support can coexist without creating a broad ban", ()
 test("general opt-outs, uncertain intent and a declined quote have distinct effects", () => {
     for (const message of ["STOP", "STOP\nMy account is broken.", "Please stop contacting me. My email is broken.",
         "Please remove me from your list, my email is broken.", "Please unsubscribe me. Can you fix my SMS?",
+        "Please unsubscribe me from all marketing communications including emails.",
         "Leave me alone!", "Unsubscribe", "Remove me from your list", "Never message me again"]) {
         assert.equal(outreachDecision(message).broad, true, message);
     }

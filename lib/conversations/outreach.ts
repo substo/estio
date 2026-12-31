@@ -43,7 +43,15 @@ export function outreachDecision(message: string) {
         // Only associate named channels with the request itself. A separate
         // support issue ("my email is broken") must not narrow a general stop.
         function restrict(target: string) {
-            const names = target.split(/,|\b(?:i|my|please|can you|you can|feel free|and help)\b/)[0];
+            // Keep lists together, but stop before a new instruction such as
+            // "call tomorrow" or "email me instead".
+            const names = target.split(/\b(?:i|my|please|can you|you can|feel free|and help)\b/)[0]
+                .split(/,(?!\s*(?:(?:and|or)\s+)?(?:e-?mails?|e-?mailing|sms|texts?|texting|whats\s?app|calls?|calling|phone|phoning)\b)/)[0]
+                .split(/(?:,|\band\b)\s*(?:call|phone|e-?mail|text|whats\s?app)\s+(?:me|us|today|tomorrow|instead|later)\b/)[0];
+            if (/\ball (?:marketing |promotional )?(?:communications?|messages?|outreach|channels?|contact|lists?)\b/.test(names)) {
+                broad = true;
+                return;
+            }
             const named = (Object.keys(channels) as OutreachChannel[]).filter(key => channels[key].test(names));
             if (!named.length) broad = true;
             for (const channel of named) stopped.add(channel);

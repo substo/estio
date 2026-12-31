@@ -49,3 +49,9 @@ A polite mailing-list removal incorrectly recorded a full-contact hold. The pars
 A held message can include a separate service request. Next steps now identifies tracking and account issues for internal review while the hold remains in force. It supplies no draft or alternative channel.
 
 Estio recorded `direct-rule-6cd87bb1-2126-4f4c-8606-b4eecbe1bf33` v2 and `direct-original-6cd87bb1-2126-4f4c-8606-b4eecbe1bf33` v1. Substo recorded `direct-rule-a6f71c04-231a-4aef-96d8-2a69bba8eb48` v2 and `direct-original-a6f71c04-231a-4aef-96d8-2a69bba8eb48` v1.
+
+### Multiple channels
+
+Rechecks now include comma-separated channels and a broad request with an example channel. New observations add scopes to existing evidence by source and channel. Existing restrictions remain in place. The database test checks separate email, SMS and WhatsApp holds and allows an unrelated phone check. The independent regrade passed 48 synthetic channel checks.
+
+Estio recorded `direct-rule-35187386-9626-4dd4-9fb1-855085670f8e` v2 and `direct-original-35187386-9626-4dd4-9fb1-855085670f8e` v1. Substo recorded `direct-rule-9c10fd88-640e-440d-a5f4-2a3398b5e485` v2 and `direct-original-9c10fd88-640e-440d-a5f4-2a3398b5e485` v1.
