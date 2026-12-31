@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import test, { after } from "node:test";
+import { checkSoftwareInbox } from "./reply-workflow-browser";
 import type { ReplyRules } from "./reply-rules";
 
 const { NODE_ENV, DATABASE_URL, DIRECT_URL, WORKFLOW_ROLE, CODEX_CLI_PATH, PROMPT_FILE, HOME } = process.env;
@@ -38,6 +39,8 @@ const { generateComposerAIDraft } = require("@/app/(main)/admin/conversations/ac
 
 const prompts = (): string[] => existsSync(PROMPT_FILE!) ? readFileSync(PROMPT_FILE!, "utf8").trim().split("\n").map(row => JSON.parse(row)) : [];
 const scenarios = [
+    { app: "estio", role: "product", skill: "product_help", browser: true, messages: ["Can tenants get viewing reminders by SMS?"] },
+    { app: "substo", role: "product", skill: "product_help", browser: true, messages: ["Can I export daily bookings to a spreadsheet without an integration?"] },
     { app: "estio", role: "agency", skill: "viewing_management", messages: ["Villa 42.", "Can I view it Friday at 3 pm?"] },
     { app: "estio", role: "product", skill: "product_help", messages: ["Can Estio help my agents arrange viewings?"] },
     { app: "substo", role: "product", skill: "product_help", messages: ["Can I turn a reference into an original script on my Mac?"] },
@@ -53,8 +56,10 @@ async function connect(id: string) {
 }
 
 after(async () => db.$disconnect());
-for (const { app, role, skill, messages } of scenarios) {
-    const id = app + "-" + role;
+for (const scenario of scenarios) {
+    const { app, role, skill, messages } = scenario;
+    const browser = "browser" in scenario;
+    const id = app + "-" + role + (browser ? "-browser" : "");
     const contactId = "contact-" + id, conversationId = "chat-" + id;
     const sample = messages.join("\n");
     const rules: ReplyRules = { ...defaultReplyRules, setup: { role, profileVersion: 1 }, style: "Style for " + id, instructions: { [skill]: "Procedure for " + id } };
@@ -63,6 +68,7 @@ for (const { app, role, skill, messages } of scenarios) {
         host = app === "estio" ? "estio.co" : "substo.com";
         accountId = "clerk-" + WORKFLOW_ROLE + "-" + id;
         const memberId = "member-" + id;
+        const source = { locationId: id, accountId, conversationId, contactId, latestMessageId: conversationId + "-" + messages.length };
         const before = prompts().length;
         if (WORKFLOW_ROLE === "admin") {
             await db.location.create({ data: { id, name: "Team " + id, authRealm: app } });
@@ -74,7 +80,7 @@ for (const { app, role, skill, messages } of scenarios) {
                     locationRoles: { create: { locationId: id, role: kind === "admin" ? "ADMIN" : "MEMBER" } },
                 } });
                 await db.$executeRawUnsafe("INSERT INTO access_request VALUES ($1,$2,'active')", app, clerkId);
-                if (kind === "admin") await connect(userId);
+                if (!browser && kind === "admin") await connect(userId);
             }
             await db.contact.create({ data: { id: contactId, locationId: id, assignedUserId: memberId, status: "active", notes: "PRIVATE-NOTES" } });
             await db.conversation.create({ data: { id: conversationId, locationId: id, contactId } });
@@ -84,6 +90,23 @@ for (const { app, role, skill, messages } of scenarios) {
                     createdAt: new Date(Date.UTC(2026, 11, 12, 12, index)), direction: "inbound", body,
                 } });
             }
+        }
+        if (browser) {
+            const { payload, version } = await readReplyRules(id);
+            if (WORKFLOW_ROLE === "admin") {
+                assert.equal(version, 0);
+                await checkSoftwareInbox(app, source, { admin: true, initial: payload, version, save: saveReplyRules });
+            } else {
+                assert.equal(version, 1);
+                assert.equal(payload.setup?.role, "product");
+                assert.ok(payload.style.trim());
+                await checkSoftwareInbox(app, source, { admin: false, starter: getConversationStarter });
+            }
+            assert.equal(prompts().length, before);
+            assert.equal(await db.message.count({ where: { conversationId, direction: "outbound" } }), 0);
+            return;
+        }
+        if (WORKFLOW_ROLE === "admin") {
             assert.deepEqual(await saveReplyRules(id, 0, rules), { success: true, version: 1 });
             assert.deepEqual(await getReplyPreviewMessage(id, conversationId, rules.setup), { success: true, skillId: skill });
             if (role !== "agency") {
@@ -98,7 +121,6 @@ for (const { app, role, skill, messages } of scenarios) {
         }
         assert.deepEqual(await readReplyRules(id), { payload: rules, version: 1, schemaVersion: 1 });
         assert.equal((await saveReplyRules(id, 1, { ...rules, style: "Unauthorized" })).success, false);
-        const source = { locationId: id, accountId, conversationId, contactId, latestMessageId: conversationId + "-" + messages.length };
         const starter = await getConversationStarter(source);
         assert.ok(starter && "skillId" in starter && starter.brief);
         const basic = replyStarter(app, rules, sample);
