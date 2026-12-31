@@ -556,7 +556,7 @@ function Alerts({ report, ownerState: o, watcher, gmail, now, change, result }: 
           {!o.external && (
             <div className={styles.row}>
               {!o.google && (
-                <FormButtonLink size="sm" href="/settings/integrations/google">
+                <FormButtonLink size="sm" href="/settings/connections/google">
                   Google settings
                 </FormButtonLink>
               )}
@@ -592,10 +592,10 @@ function Alerts({ report, ownerState: o, watcher, gmail, now, change, result }: 
               ) : null,
             )}
           <div className={styles.row}>
-            <FormButtonLink size="sm" href="/settings/integrations/sms-relay">
+            <FormButtonLink size="sm" href="/settings/connections/sms-relay">
               SMS devices
             </FormButtonLink>
-            <FormButtonLink size="sm" href="/settings/integrations/whatsapp">
+            <FormButtonLink size="sm" href="/settings/connections/whatsapp">
               WhatsApp settings
             </FormButtonLink>
           </div>

@@ -115,7 +115,7 @@ export function LinkedPhoneClient() {
             : { label: "Check connection", name: "check", run: () => runAction("check", async () => loadSettings(), "Connection checked") };
 
     return (
-        <SettingsPage title="Connect your WhatsApp phone" lead="Link the WhatsApp account already used on your phone by scanning a QR code." crumbs={[{ label: "Connections", href: "/settings/connections" }, { label: "WhatsApp", href: "/settings/integrations/whatsapp" }, { label: "Linked phone" }]}>
+        <SettingsPage title="Connect your WhatsApp phone" lead="Link the WhatsApp account already used on your phone by scanning a QR code." crumbs={[{ label: "Connections", href: "/settings/connections" }, { label: "WhatsApp", href: "/settings/connections/whatsapp" }, { label: "Linked phone" }]}>
             <WhatsAppNav />
             <p className="sr-only" role="status" aria-live="polite">{announcement}</p>
 

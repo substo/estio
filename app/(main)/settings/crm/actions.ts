@@ -29,8 +29,8 @@ import {
 const MASKED_SECRET = "********";
 
 function revalidateOldCrmSettingsPaths() {
-    revalidatePath('/settings/integrations/old-crm');
-    revalidatePath('/settings/integrations');
+    revalidatePath('/settings/connections/old-crm');
+    revalidatePath('/settings/connections');
 }
 
 function parseStringList(input: unknown, { lower = false }: { lower?: boolean } = {}) {

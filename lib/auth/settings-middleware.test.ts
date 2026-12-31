@@ -30,12 +30,18 @@ test("compiled Settings middleware reaches authentication directly with or witho
   process.env.SUBSTO_APP_HOSTS = "substo.com";
   try {
     for (const host of ["estio.co", "substo.com"]) {
-      for (const path of ["/settings", "/settings?from=crm", "/settings?from=studio", "/settings/connections", "/account/connections?trends=shared", "/settings/computer?type=mobile"]) {
+      const detail = "/settings/connections/google";
+      const paths = ["/settings", "/settings?from=crm", "/settings?from=studio", "/settings/connections", "/account/connections?trends=shared", "/settings/computer?type=mobile", detail];
+      for (const path of paths) {
         const { response, waitUntil } = await adapter({
           handler: compiled.exports.default, page: "/middleware",
           request: { url: `https://${host}${path}`, headers: { host }, method: "GET", signal: new AbortController().signal },
         });
         await waitUntil;
+        if (path === detail && host === "substo.com") {
+          assert.equal(response.status, 404);
+          continue;
+        }
         assert.equal(response.status, 200, host + path);
         assert.equal(response.headers.get("x-middleware-next"), "1");
         assert.equal(response.headers.has("location"), false);

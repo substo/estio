@@ -6,15 +6,16 @@ import { connectionItems, visibleSettingsSections } from "./sections";
 
 const locationRoutesInBothApps = ["general", "connections", "conversations", "automation", "voices", "ai", "computer", "team", "notifications", "knowledge", "website"];
 const estioSections = ["contacts", "live-assist", "property-media", "prospecting", "media", "location-data"];
-const integrationPages = [
-  "google", "microsoft", "sms-relay", "provider-sync", "ghl", "old-crm", "gemini", "openai-api",
+const connectionPages = [
+  "google", "microsoft", "sms-relay", "provider-sync", "ghl", "old-crm",
   "chatgpt-subscription", "whatsapp", "whatsapp/linked-phone", "whatsapp/meta", "whatsapp/twilio",
 ];
 
 const pageExists = (path: string) => existsSync(new URL(`../..${path}/page.tsx`, import.meta.url));
 const menu = (...args: Parameters<typeof visibleSettingsSections>) => visibleSettingsSections(...args).map(section => section.href);
 
-test("shared Settings and retained integrations agree with their realm-specific menu and route policies", () => {
+test("shared Settings and Connections agree with their realm-specific menu and route policies", () => {
+  assert.ok(!pageExists("/settings/integrations"));
   const estio = menu("estio", "ADMIN", false);
   const substo = menu("substo", "ADMIN", false);
   for (const section of locationRoutesInBothApps) {
@@ -29,8 +30,8 @@ test("shared Settings and retained integrations agree with their realm-specific 
     assert.equal(classifySubstoRoute(route), "blocked", route);
     assert.ok(pageExists(route), route);
   }
-  for (const section of integrationPages) {
-    const route = `/settings/integrations/${section}`;
+  for (const section of connectionPages) {
+    const route = `/settings/connections/${section}`;
     assert.ok(pageExists(route), route);
     assert.equal(classifySubstoRoute(route), "blocked", route);
   }
@@ -90,13 +91,12 @@ test("Connections lists each owner and editor once and does not expose restricte
         const routes = items.map(item => item.href);
         assert.equal(new Set(routes).size, routes.length);
         assert.equal(routes.includes("/account/connections"), !impersonating);
-        assert.equal(routes.includes("/settings/integrations/google"), app === "estio" && !impersonating);
-        assert.equal(routes.includes("/settings/integrations/chatgpt-subscription"), app === "estio" && !impersonating);
-        assert.equal(routes.includes("/settings/integrations/whatsapp"), app === "estio" && role === "ADMIN");
-        assert.ok(!routes.includes("/settings/integrations/ghl"));
+        assert.equal(routes.includes("/settings/connections/google"), app === "estio" && !impersonating);
+        assert.equal(routes.includes("/settings/connections/chatgpt-subscription"), app === "estio" && !impersonating);
+        assert.equal(routes.includes("/settings/connections/whatsapp"), app === "estio" && role === "ADMIN");
+        assert.ok(!routes.includes("/settings/connections/ghl"));
         assert.ok(routes.includes("/settings/ai/connections"));
         assert.equal(menu(app, role, false, impersonating).filter(path => path === "/settings/connections").length, 1);
-        assert.ok(!menu(app, role, false).includes("/settings/integrations"));
         for (const item of items) {
           assert.ok(pageExists(item.href));
           if (app === "substo") assert.notEqual(classifySubstoRoute(item.href), "blocked");

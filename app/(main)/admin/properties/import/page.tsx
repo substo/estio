@@ -327,7 +327,7 @@ export default function ImportPropertyPage() {
                 actions={
                     <>
                         <FormButton variant="surface" onClick={() => setShowCredsAlert(false)}>Cancel</FormButton>
-                        <FormButton variant="primary" onClick={() => router.push("/settings/integrations/old-crm")}>Open settings</FormButton>
+                        <FormButton variant="primary" onClick={() => router.push("/settings/connections/old-crm")}>Open settings</FormButton>
                     </>
                 }
             />

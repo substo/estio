@@ -34,12 +34,12 @@ test('the page separates Estio records, stored media, connected services, and re
 
 test('connected-service actions are descriptive links without provider deletion controls', () => {
   for (const href of [
-    '/settings/integrations/ghl',
-    '/settings/integrations/google',
-    '/settings/integrations/microsoft',
-    '/settings/integrations/whatsapp',
+    '/settings/connections/ghl',
+    '/settings/connections/google',
+    '/settings/connections/microsoft',
+    '/settings/connections/whatsapp',
     '/settings/prospecting',
-    '/settings/integrations/provider-sync',
+    '/settings/connections/provider-sync',
   ]) {
     assert.match(source, new RegExp(`href: '${href}'`));
   }

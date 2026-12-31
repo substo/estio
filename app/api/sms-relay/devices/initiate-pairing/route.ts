@@ -1,7 +1,7 @@
 /**
  * POST /api/sms-relay/devices/initiate-pairing
  *
- * Called by the Estio web UI (Settings → Integrations → SIM Relay)
+ * Called by the Estio web UI (Settings → Connections → SMS Relay)
  * to start pairing a new Android device.
  *
  * Generates a one-time 12-character pair code + QR payload and stores

@@ -39,7 +39,7 @@ const usageContext: AiUsageContextValue = {
 };
 const render = (props: Partial<LocationAiSettingsProps> = {}, context = usageContext) => renderToStaticMarkup(
   createElement(AiUsageContext.Provider, { value: context }, createElement(LocationAiSettings, {
-    locationId: "loc_1", routing: view(), openAiKey: { keyHint: "abcd" }, encryptionReady: true, links: { computer: "/settings/computer", gemini: "/settings/integrations/gemini" },
+    locationId: "loc_1", routing: view(), openAiKey: { keyHint: "abcd" }, encryptionReady: true, links: { computer: "/settings/computer", gemini: "/settings/ai/connections#google" },
     keyForm: createElement("p", null, "KEY_FORM"), budgetForm: createElement("p", null, "Save cap"), ...props,
   })),
 );

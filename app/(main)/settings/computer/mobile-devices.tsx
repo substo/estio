@@ -1,9 +1,9 @@
 import { normalizeSmsRelayPlatform } from "@/lib/sms-relay/device-capabilities";
 import { FormButtonLink } from "@/components/form/button";
-import { getSmsRelayDevices } from "../integrations/sms-relay/actions";
+import { getSmsRelayDevices } from "../connections/sms-relay/actions";
 import { DeviceStatus } from "./device-status";
 
-const RELAY_SETTINGS = "/settings/integrations/sms-relay";
+const RELAY_SETTINGS = "/settings/connections/sms-relay";
 // The Android gateway polls approximately every 15 seconds. Allow several missed polls.
 const ANDROID_HEARTBEAT_TIMEOUT = 60_000;
 

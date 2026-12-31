@@ -22,25 +22,25 @@ const allConnectedServices = [
     ghlOnly: true,
     description: 'May contain contacts, conversations, appointments, tasks, and property information.',
     note: 'External copies are kept unless separately removed from GoHighLevel.',
-    links: [{ href: '/settings/integrations/ghl', label: 'Review GoHighLevel connection' }],
+    links: [{ href: '/settings/connections/ghl', label: 'Review GoHighLevel connection' }],
   },
   {
     name: 'Google Workspace',
     description: 'May contain contacts, calendar events, tasks, Gmail messages, or synchronized information.',
     note: 'External copies are kept unless separately removed from Google.',
-    links: [{ href: '/settings/integrations/google', label: 'Review Google connection' }],
+    links: [{ href: '/settings/connections/google', label: 'Review Google connection' }],
   },
   {
     name: 'Microsoft Outlook',
     description: 'May contain contacts, calendar events, and email.',
     note: 'External copies are kept unless separately removed from Microsoft.',
-    links: [{ href: '/settings/integrations/microsoft', label: 'Review Microsoft connection' }],
+    links: [{ href: '/settings/connections/microsoft', label: 'Review Microsoft connection' }],
   },
   {
     name: 'WhatsApp',
     description: 'Messages remain in the connected WhatsApp account and linked devices.',
     note: 'Removing Estio data does not erase the user’s WhatsApp history.',
-    links: [{ href: '/settings/integrations/whatsapp', label: 'Review WhatsApp connection' }],
+    links: [{ href: '/settings/connections/whatsapp', label: 'Review WhatsApp connection' }],
   },
   {
     name: 'Property feeds and prospecting imports',
@@ -48,7 +48,7 @@ const allConnectedServices = [
     note: 'Review each source before removing information from Estio.',
     links: [
       { href: '/settings/prospecting', label: 'Review automatic imports' },
-      { href: '/settings/integrations/provider-sync', label: 'Review property feed connections' },
+      { href: '/settings/connections/provider-sync', label: 'Review property feed connections' },
     ],
   },
 ] as const;

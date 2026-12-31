@@ -30,7 +30,7 @@ export async function scrapeSellerProfile(locationId: string, sellerName: string
         });
 
         if (!connection) {
-            return { success: false, message: 'No active Bazaraki scraping connection found for this account. Please configure one in Settings -> Integrations.' };
+            return { success: false, message: 'No active Bazaraki scraping connection found for this account. Please configure one in Settings → Prospecting.' };
         }
 
         // 2. Create a one-off task for this seller

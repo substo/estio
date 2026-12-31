@@ -101,7 +101,7 @@ test("valid Substo selection works; stale realm and impersonation fail closed; E
 test("hidden pages and API suffix/lookalike/extra segment bypasses stay closed", () => {
   for (const route of [
     "/admin/properties", "/admin/prospecting", "/admin/viewings/sessions", "/admin/live-assist", "/admin/platform",
-    "/settings/integrations/ghl", "/settings/prospecting", "/settings/location-data", "/admin/content/website", "/admin/content/website/appearance/domains",
+    "/settings/connections/ghl", "/settings/prospecting", "/settings/location-data", "/admin/content/website", "/admin/content/website/appearance/domains",
     "/admin/conversations/import", "/admin/content/home/extra", "/admin/contacts-x", "/admin/contacts/x/view/extra",
     "/api/admin/conversations/property-match-campaigns/x/processing", "/api/admin/conversations/send-reply",
     "/api/admin/companies/feed-sync", "/api/admin/properties/upsert", "/api/google/auth", "/api/cron/task-sync",
@@ -151,7 +151,7 @@ function filesIn(dir: string): string[] {
   });
 }
 
-test("every non-Studio Server Action export starts with its realm and tenant checks", () => {
+test("server actions use the correct boundary for their route and service", () => {
   let count = 0;
   for (const file of [...filesIn("app"), ...filesIn("lib")]) {
     const text = fs.readFileSync(file, "utf8");
@@ -163,7 +163,32 @@ test("every non-Studio Server Action export starts with its realm and tenant che
       // Safe read used by existing contact pages: Substo reports no Outlook connection.
       if (statement.name?.text === "getOutlookStatusAction") assert.match(first, /getRequestAuthRealm.*substo.*connected: false/);
       else if (file.endsWith("/substo-location-actions.ts")) assert.equal(first, "const actor = await requireActor(formData);");
-      else assert.match(first, /^await assertCrmActionAllowed\(/, `${file}:${statement.name?.text}`);
+      else if (file.startsWith("app/(main)/settings/connections/")) {
+        const module = file.slice("app/(main)/".length);
+        assert.equal(first, `await assertCrmActionAllowed("${module}", "${statement.name!.text}");`);
+        assert.equal(actionPolicy.isSubstoCrmAction(module, statement.name!.text), false);
+      } else if (file === "app/(main)/(auth)/sign-up/[[...sign-up]]/request.ts" && statement.name?.text === "requestAccess") {
+        assert.match(statement.body.getText(source), /^\{\s*const h = await headers\(\);\s*const realm = resolveHostBrand\(h.get\("host"\), getHostBrandConfig\(\)\);\s*if \(realm === "tenant"\) return/);
+      } else if (file === "app/(main)/admin/platform/find-memberships.ts") {
+        assert.match(first, /^if \(!await getPlatformAdminContext\(\)\) return/);
+      } else if (file === "app/(main)/admin/platform/access/actions.ts") {
+        assert.equal(first, "const actor = await owner();");
+        assert.match(text, /async function owner\(\) \{\s*const actor = await getPlatformAdminContext\(\);\s*if \(!actor\) throw/);
+      } else if (file === "app/(main)/settings/knowledge/actions.ts") {
+        assert.match(first, /requireSettingsContext\(\), auth\(\)/);
+        assert.match(statement.body.statements[1].getText(source), /tenantHost \|\| !access \|\| access.locationId !== locationId \|\| actor \|\| !canManageStudioAi\(access\)/);
+      } else if (file === "app/(main)/settings/ai/actions.ts" || file === "app/(main)/settings/voices/actions.ts") {
+        // These shared Settings actions delegate to Location-scoped Studio services.
+        const action = statement.name!.text;
+        const service: Record<string, string> = {
+          setSoundProviderAction: "setSoundProviderChoice", testImageAction: "testImageModel",
+          discoverImageModelsAction: "requireVoiceManager", refreshVoicesAction: "refreshProviderVoices",
+        };
+        const call = service[action] ?? action.replace(/Action$/, "");
+        assert.ok(source.statements.some(node => ts.isImportDeclaration(node) &&
+          node.moduleSpecifier.getText(source).includes("@/lib/studio/") && node.importClause?.getText(source).includes(call)), action);
+        assert.ok(statement.body.getText(source).includes(`${call}(locationId`), action);
+      } else assert.match(first, /^await assertCrmActionAllowed\(/, `${file}:${statement.name?.text}`);
       count++;
     }
   }
@@ -207,6 +232,7 @@ test("push subscription ownership is included in the atomic unique write", async
   const service = load("lib/notifications/server.ts", {
     "@/lib/db": { webPushSubscription: { upsert: async (query: any) => { write = query; return {}; } } },
     "@prisma/client": { Prisma: { JsonNull: null } }, "@clerk/nextjs/server": {},
+    "./targets": {}, "@/lib/studio/access": {}, "@/lib/studio/import-results": {},
     "@/lib/notifications/runtime-config": {}, "@/lib/notifications/task-deadline-state": {},
     "@/lib/tasks/reminder-config": {}, "@/lib/tasks/reminders": {}, "@/lib/contacts/active-location-access": {}, "@/lib/notifications/location-scope": {},
   });

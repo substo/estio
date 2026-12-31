@@ -4,9 +4,9 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 const links = [
-    { href: "/settings/integrations/whatsapp", label: "Overview" },
-    { href: "/settings/integrations/whatsapp/linked-phone", label: "Linked phone" },
-    { href: "/settings/integrations/whatsapp/meta", label: "Meta business" },
+    { href: "/settings/connections/whatsapp", label: "Overview" },
+    { href: "/settings/connections/whatsapp/linked-phone", label: "Linked phone" },
+    { href: "/settings/connections/whatsapp/meta", label: "Meta business" },
 ];
 
 export function WhatsAppNav() {

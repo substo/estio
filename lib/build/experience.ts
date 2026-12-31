@@ -30,7 +30,7 @@ export function experienceFor(file: string): Experience | null {
   let section: string, product: Experience["product"], rest: string[];
   if (parts[0] === "admin" && parts[1] === "platform") { section = "Platform admin"; product = "shared"; rest = parts.slice(2); }
   else if (parts[0] === "admin") { section = "CRM"; product = "crm"; rest = parts.slice(1); }
-  else if (parts[0] === "settings" && parts[1] === "integrations" && parts[2] === "whatsapp") {
+  else if (parts[0] === "settings" && parts[1] === "connections" && parts[2] === "whatsapp") {
     section = "CRM"; product = "crm"; rest = parts;
   }
   else if (parts[0] === "studio") { section = "Studio"; product = "studio"; rest = parts.slice(1); }

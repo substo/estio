@@ -46,23 +46,23 @@ export function connectionItems(app: App, role: Role, tenantHost: boolean, imper
   const estio = app === "estio";
   const admin = role === "ADMIN";
   if (estio && !impersonating) items.push(
-    { group: "Your account", href: "/settings/integrations/google", label: "Google Workspace", description: "Sync your Gmail, contacts, calendar and tasks." },
-    { group: "Your account", href: "/settings/integrations/microsoft", label: "Microsoft Outlook", description: "Sync your email and contacts." },
+    { group: "Your account", href: "/settings/connections/google", label: "Google Workspace", description: "Sync your Gmail, contacts, calendar and tasks." },
+    { group: "Your account", href: "/settings/connections/microsoft", label: "Microsoft Outlook", description: "Sync your email and contacts." },
   );
   if (estio && admin) {
     const group = "Shared with this Location";
-    items.push({ group, href: "/settings/integrations/whatsapp", label: "WhatsApp", description: "Link a phone or use WhatsApp Business." });
-    if (!impersonating) items.push({ group, href: "/settings/integrations/sms-relay", label: "SMS Relay", description: "Manage phones for SMS and secure delivery." });
-    items.push({ group, href: "/settings/integrations/old-crm", label: "Old CRM", description: "Listing imports and lead detection." });
-    if (ghl) items.push({ group, href: "/settings/integrations/ghl", label: "GoHighLevel", description: "Location connection and sync preferences." });
-    items.push({ group, href: "/settings/integrations/provider-sync", label: "Provider sync", description: "Check updates and retry failed jobs." });
+    items.push({ group, href: "/settings/connections/whatsapp", label: "WhatsApp", description: "Link a phone or use WhatsApp Business." });
+    if (!impersonating) items.push({ group, href: "/settings/connections/sms-relay", label: "SMS Relay", description: "Manage phones for SMS and secure delivery." });
+    items.push({ group, href: "/settings/connections/old-crm", label: "Old CRM", description: "Listing imports and lead detection." });
+    if (ghl) items.push({ group, href: "/settings/connections/ghl", label: "GoHighLevel", description: "Location connection and sync preferences." });
+    items.push({ group, href: "/settings/connections/provider-sync", label: "Provider sync", description: "Check updates and retry failed jobs." });
   }
   const group = "AI services";
-  if (!tenantHost) items.push({ group, href: "/settings/ai/connections", label: "AI providers", description: `API keys and models shared by this ${estio ? "Location" : "Brand"}, including OpenAI and Gemini.` });
-  else if (estio && admin && !impersonating) items.push(
-    { group, href: "/settings/integrations/gemini", label: "Google Gemini", description: "Shared Location API key." },
-    { group, href: "/settings/integrations/openai-api", label: "OpenAI API", description: "Shared Location API key." },
-  );
-  if (estio && !impersonating) items.push({ group, href: "/settings/integrations/chatgpt-subscription", label: "ChatGPT subscription", description: "Your personal subscription or a shared Location subscription." });
+  if (!tenantHost || (estio && admin && !impersonating)) items.push({
+    group, href: "/settings/ai/connections", label: "AI providers",
+    description: tenantHost ? "OpenAI and Gemini API keys shared by this Location."
+      : `API keys and models shared by this ${estio ? "Location" : "Brand"}, including OpenAI and Gemini.`,
+  });
+  if (estio && !impersonating) items.push({ group, href: "/settings/connections/chatgpt-subscription", label: "ChatGPT subscription", description: "Your personal subscription or a shared Location subscription." });
   return items;
 }

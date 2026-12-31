@@ -174,7 +174,7 @@ test("CRM and Studio put one shared Settings entry in the sidebar footer", () =>
       for (const [path, label] of [
         ["/account/connections", "Connections"], ["/settings/ai/connections", "AI"],
         ["/settings/website/domains", "Website"], ["/studio/schedules", "Automation"],
-        ["/settings/integrations/whatsapp/meta", "Connections"], ["/settings/integrations/sms-relay", "Connections"],
+        ["/settings/connections/whatsapp/meta", "Connections"], ["/settings/connections/sms-relay", "Connections"],
       ]) {
         assert.deepEqual(Array.from(settings.items.filter((item: any) => item.activePath(path)), (item: any) => item.label), [label]);
       }
@@ -188,4 +188,11 @@ test("Studio exposes no action for creating an additional tenant", () => {
   assert.equal(actions().createSubstoBrandAction, undefined);
   const chooser = fs.readFileSync("app/(main)/studio/select/page.tsx", "utf8");
   assert.doesNotMatch(chooser, /Create a brand|createSubstoBrandAction|Create brand/);
+});
+
+test("the custom domain provider page highlights Connections when AI is unavailable", () => {
+  const { settingsNavGroup } = productConfigModule();
+  const menu = settingsNavGroup(visibleSettingsSections("estio", "ADMIN", true));
+  const active = menu.items.filter((item: any) => item.activePath("/settings/ai/connections"));
+  assert.deepEqual(Array.from(active, (item: any) => item.label), ["Connections"]);
 });

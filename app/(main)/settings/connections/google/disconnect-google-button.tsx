@@ -37,7 +37,7 @@ export function DisconnectGoogleButton() {
                 : "Google was disconnected successfully.");
             setIsOpen(false);
             router.replace(
-                `/settings/integrations/google?google_disconnected=true${result.externalWarning ? "&google_revoke_warning=true" : ""}`
+                `/settings/connections/google?google_disconnected=true${result.externalWarning ? "&google_revoke_warning=true" : ""}`
             );
             router.refresh();
         } catch (error) {

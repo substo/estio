@@ -16,7 +16,7 @@ import {
 
 export type { GoogleAutoSyncMode } from "@/lib/google/settings";
 
-const GOOGLE_SETTINGS_PATH = "/settings/integrations/google";
+const GOOGLE_SETTINGS_PATH = "/settings/connections/google";
 
 async function resolveGoogleContext() {
     const { userId: clerkUserId } = await auth();
@@ -56,7 +56,7 @@ async function saveGoogleSettings({
 }
 
 export async function updateGoogleSyncDirection(direction: string) {
-    await assertCrmActionAllowed("settings/integrations/google/actions.ts", "updateGoogleSyncDirection");
+    await assertCrmActionAllowed("settings/connections/google/actions.ts", "updateGoogleSyncDirection");
     const { user } = await resolveGoogleContext();
 
     // Validate direction value
@@ -81,7 +81,7 @@ type GoogleAutomationSettingsInput = {
 };
 
 export async function updateGoogleAutomationSettings(input: GoogleAutomationSettingsInput) {
-    await assertCrmActionAllowed("settings/integrations/google/actions.ts", "updateGoogleAutomationSettings");
+    await assertCrmActionAllowed("settings/connections/google/actions.ts", "updateGoogleAutomationSettings");
     const { user } = await resolveGoogleContext();
 
     if (input.mode && !["LINK_ONLY", "LINK_OR_CREATE"].includes(input.mode)) {
@@ -111,7 +111,7 @@ const updateGoogleTasklistSettingsSchema = z.object({
 });
 
 export async function updateGoogleTasklistSettings(input: z.input<typeof updateGoogleTasklistSettingsSchema>) {
-    await assertCrmActionAllowed("settings/integrations/google/actions.ts", "updateGoogleTasklistSettings");
+    await assertCrmActionAllowed("settings/connections/google/actions.ts", "updateGoogleTasklistSettings");
     const { user } = await resolveGoogleContext();
 
     const parsed = updateGoogleTasklistSettingsSchema.parse(input);
@@ -132,7 +132,7 @@ const updateGoogleCalendarSettingsSchema = z.object({
 });
 
 export async function updateGoogleCalendarSettings(input: z.input<typeof updateGoogleCalendarSettingsSchema>) {
-    await assertCrmActionAllowed("settings/integrations/google/actions.ts", "updateGoogleCalendarSettings");
+    await assertCrmActionAllowed("settings/connections/google/actions.ts", "updateGoogleCalendarSettings");
     const { user } = await resolveGoogleContext();
 
     const parsed = updateGoogleCalendarSettingsSchema.parse(input);

@@ -131,7 +131,7 @@ export function GoogleContactImportDialog({
         if (notConnected) return (
             <SyncNotice tone="notice" title="Google not connected" icon={<AlertTriangle />}>
                 <span>This feature requires Google Contacts integration. </span>
-                <Link href="/settings/integrations/google" className="font-medium underline">Connect Google</Link>
+                <Link href="/settings/connections/google" className="font-medium underline">Connect Google</Link>
             </SyncNotice>
         );
         return null;

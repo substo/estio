@@ -50,7 +50,7 @@ export async function GET(req: NextRequest) {
 
         console.log('[Microsoft Callback] Success! Redirecting...');
 
-        return NextResponse.redirect(`${baseUrl}/settings/integrations/microsoft?microsoft_connected=true`);
+        return NextResponse.redirect(`${baseUrl}/settings/connections/microsoft?microsoft_connected=true`);
 
     } catch (error: any) {
         console.error('[Microsoft Callback] Error:', error?.message || error);

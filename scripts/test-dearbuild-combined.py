@@ -34,7 +34,7 @@ suites = [
     "lib/auth/host-routing-policy.test.ts", "lib/auth/estio-public-site-policy.test.ts",
     "lib/website-redirects/editor-path.test.ts", "lib/website-redirects/policy.test.ts",
     "lib/website/action-authority.test.ts", "lib/website/knowledge-publication.test.tsx",
-    "components/app-shell/app-shell.test.ts", "app/(main)/settings/integrations/whatsapp/whatsapp-routes.contract.test.ts",
+    "components/app-shell/app-shell.test.ts", "app/(main)/settings/connections/whatsapp/whatsapp-routes.contract.test.ts",
     "lib/studio/library-search-policy.test.ts", "app/(main)/studio/_components/library-browse.test.tsx",
     "app/(main)/studio/_components/library-auto-enrich.test.ts",
 ]

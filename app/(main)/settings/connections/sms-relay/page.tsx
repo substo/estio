@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * app/(main)/settings/integrations/sms-relay/page.tsx
+ * app/(main)/settings/connections/sms-relay/page.tsx
  *
  * SIM Relay settings page — connect an Android phone's SMS line as a
  * messaging channel in Estio conversations.

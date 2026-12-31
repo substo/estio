@@ -8,7 +8,7 @@ import { buildGhlDisconnectData } from "@/lib/ghl/disconnect";
 import { resolveIntegrationAdminContext } from "../admin-context";
 
 export async function disconnectGhlIntegration(formData: FormData) {
-    await assertCrmActionAllowed("settings/integrations/ghl/actions.ts", "disconnectGhlIntegration");
+    await assertCrmActionAllowed("settings/connections/ghl/actions.ts", "disconnectGhlIntegration");
     const { locationId } = await resolveIntegrationAdminContext();
     const mode = String(formData.get("mode") || "").trim();
 
@@ -17,8 +17,8 @@ export async function disconnectGhlIntegration(formData: FormData) {
         data: buildGhlDisconnectData(mode),
     });
 
-    revalidatePath("/settings/integrations/ghl");
-    revalidatePath("/settings/integrations");
+    revalidatePath("/settings/connections/ghl");
+    revalidatePath("/settings/connections");
 
     return { success: true };
 }

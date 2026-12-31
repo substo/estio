@@ -7917,7 +7917,7 @@ export async function getEmailSyncProvidersStatus() {
                 expectedCadenceMinutes: 5,
                 watchExpiration: gmailWatchExpiry?.toISOString() || null,
                 watchExpired: gmailWatchExpired,
-                settingsPath: '/settings/integrations/google'
+                settingsPath: '/settings/connections/google'
             },
             {
                 provider: 'outlook' as const,
@@ -7934,7 +7934,7 @@ export async function getEmailSyncProvidersStatus() {
                 canAutoReconnect: outlookCanAutoReconnect,
                 subscriptionExpiry: user.outlookSubscriptionExpiry?.toISOString() || null,
                 subscriptionExpired: outlookSubscriptionExpired,
-                settingsPath: '/settings/integrations/microsoft'
+                settingsPath: '/settings/connections/microsoft'
             }
         ];
 

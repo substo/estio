@@ -19,18 +19,18 @@ export default async function WhatsAppOverviewPage() {
             <SettingsCard title="Linked phone" help="Scan a QR code from WhatsApp on your phone. This is the easiest option for normal customer conversations, and the one we recommend."
                 actions={<StateTag on={phoneConnected} onLabel="Connected" offLabel={phoneConnected ? "Connected" : phoneStatus} />}>
                 <SettingsRow label="Linked phone" help="Uses a linked WhatsApp device.">
-                    <FormButtonLink href="/settings/integrations/whatsapp/linked-phone" variant={phoneConnected ? "secondary" : "primary"}>{phoneConnected ? "Manage connection" : "Connect phone"}</FormButtonLink>
+                    <FormButtonLink href="/settings/connections/whatsapp/linked-phone" variant={phoneConnected ? "secondary" : "primary"}>{phoneConnected ? "Manage connection" : "Connect phone"}</FormButtonLink>
                 </SettingsRow>
             </SettingsCard>
             <SettingsCard title="Meta business connection" help="Advanced and in beta. For approved message templates and official Meta business features. Technical setup may be needed.">
                 <SettingsRow label="WhatsApp Business Cloud API" help="Uses your Meta business account.">
-                    <FormButtonLink href="/settings/integrations/whatsapp/meta" variant="secondary">Open advanced setup</FormButtonLink>
+                    <FormButtonLink href="/settings/connections/whatsapp/meta" variant="secondary">Open advanced setup</FormButtonLink>
                 </SettingsRow>
             </SettingsCard>
             <SettingsCard title="Twilio" help="Not available. This connection is not supported for new setup.">
                 {hasLegacyTwilio ? <p className="fm-meta">An existing legacy configuration was found. It has not been changed.</p> : null}
                 <SettingsRow label="Availability details">
-                    <FormButtonLink href="/settings/integrations/whatsapp/twilio" variant="ghost">View details</FormButtonLink>
+                    <FormButtonLink href="/settings/connections/whatsapp/twilio" variant="ghost">View details</FormButtonLink>
                 </SettingsRow>
             </SettingsCard>
         </SettingsPage>

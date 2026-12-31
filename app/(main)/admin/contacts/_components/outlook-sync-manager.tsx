@@ -88,7 +88,7 @@ export function OutlookSyncManager({ contactEmail, contactName, open, onOpenChan
         if (!connectionStatus.connected) {
             return (
                 <SyncNotice tone="notice" title="Outlook not connected" icon={<AlertTriangle />}>
-                    <Link href="/settings/integrations/microsoft" className="font-medium underline">
+                    <Link href="/settings/connections/microsoft" className="font-medium underline">
                         Connect Outlook
                     </Link>
                     <span> to sync emails.</span>

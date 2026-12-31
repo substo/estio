@@ -76,7 +76,7 @@ async function renderSettings({ app, role, devices, code, type, impersonating }:
     "@/lib/sms-relay/device-capabilities": { normalizeSmsRelayPlatform },
     "@/components/form/button": { FormButtonLink: ({ children }: { children: ReactNode }) => children },
     "./device-status": { DeviceStatus: ({ state }: { state: string }) => state },
-    "../integrations/sms-relay/actions": { getSmsRelayDevices: async () => {
+    "../connections/sms-relay/actions": { getSmsRelayDevices: async () => {
       mobileReads++;
       return [
         { id: "android_fixture", label: "Fixture Android", platform: "android", paired: true, status: "online", lastSeenAt: new Date().toISOString() },

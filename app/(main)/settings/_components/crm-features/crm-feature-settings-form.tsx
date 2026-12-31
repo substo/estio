@@ -944,8 +944,8 @@ function PropertyImageEditingSection({
                         </span>
                         <span className="block text-xs text-muted-foreground">
                             Gemini key: {hasGoogleAiApiKey
-                                ? <>Saved. <Link className="underline" href="/settings/integrations/gemini">Replace it</Link></>
-                                : <>Not added yet. Image editing needs one. <Link className="underline" href="/settings/integrations/gemini">Add a key</Link></>}
+                                ? <>Saved. <Link className="underline" href="/settings/ai/connections#google">Replace it</Link></>
+                                : <>Not added yet. Image editing needs one. <Link className="underline" href="/settings/ai/connections#google">Add a key</Link></>}
                         </span>
                     </span>
                 </label>

@@ -61,7 +61,7 @@ export function settingsNavGroup(sections: SettingsSection[]): AdminNavGroup {
       openInNewTabFrom: href === "/settings/ai" ? "/settings/conversations" : undefined,
       activePath: pathname => pathname === href || (href !== "/settings" && pathname.startsWith(`${href}/`))
         || (href === "/settings/connections" && (pathname === "/account/connections"
-          || pathname === "/settings/integrations" || pathname.startsWith("/settings/integrations/")))
+          || (pathname === "/settings/ai/connections" && !sections.some(item => item.href === "/settings/ai"))))
         || (href === automationHref && (pathname === studioSchedulesHref || pathname.startsWith(`${studioSchedulesHref}/`))),
     })),
   }

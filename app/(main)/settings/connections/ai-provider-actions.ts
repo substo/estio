@@ -2,6 +2,7 @@
 
 import { assertCrmActionAllowed } from "@/lib/auth/crm-action-guard";
 
+import { auth } from "@clerk/nextjs/server";
 import { revalidatePath } from "next/cache";
 import db from "@/lib/db";
 import { resolveIntegrationAdminContext } from "./admin-context";
@@ -62,6 +63,7 @@ async function recordProviderStatus(input: {
 
 async function mutateProvider(provider: "gemini" | "openai", formData: FormData): Promise<AiProviderActionState> {
     try {
+        if ((await auth()).actor) return { error: "Sign in as yourself to change API keys." };
         const { userId: clerkId, locationId } = await resolveIntegrationAdminContext();
         const actorUserId = await localUserId(clerkId);
         const operationValue = String(formData.get("operation") || "save");
@@ -79,7 +81,7 @@ async function mutateProvider(provider: "gemini" | "openai", formData: FormData)
         if (operation === "remove") {
             await settingsService.clearSecret({ scopeType: "LOCATION", scopeId: locationId, domain: SETTINGS_DOMAINS.LOCATION_AI, secretKey, actorUserId });
             await recordProviderStatus({ locationId, actorUserId, provider, operation, health: "disconnected" });
-            revalidatePath(`/settings/integrations/${provider === "gemini" ? "gemini" : "openai-api"}`);
+            revalidatePath("/settings/ai/connections");
             revalidatePath("/settings/ai");
             return { success: true, message: "Connection removed." };
         }
@@ -99,7 +101,7 @@ async function mutateProvider(provider: "gemini" | "openai", formData: FormData)
             await settingsService.setSecret({ scopeType: "LOCATION", scopeId: locationId, domain: SETTINGS_DOMAINS.LOCATION_AI, secretKey, plaintext: key, actorUserId });
         }
         await recordProviderStatus({ locationId, actorUserId, provider, operation, health: "connected" });
-        revalidatePath(`/settings/integrations/${provider === "gemini" ? "gemini" : "openai-api"}`);
+        revalidatePath("/settings/ai/connections");
         revalidatePath("/settings/ai");
         return { success: true, message: operation === "test" ? "Connection test succeeded." : "Connection saved and tested." };
     } catch {
@@ -108,11 +110,11 @@ async function mutateProvider(provider: "gemini" | "openai", formData: FormData)
 }
 
 export async function saveGeminiIntegration(_state: AiProviderActionState, formData: FormData) {
-    await assertCrmActionAllowed("settings/integrations/ai-provider-actions.ts", "saveGeminiIntegration");
+    await assertCrmActionAllowed("settings/connections/ai-provider-actions.ts", "saveGeminiIntegration");
     return mutateProvider("gemini", formData);
 }
 
 export async function saveOpenAiApiIntegration(_state: AiProviderActionState, formData: FormData) {
-    await assertCrmActionAllowed("settings/integrations/ai-provider-actions.ts", "saveOpenAiApiIntegration");
+    await assertCrmActionAllowed("settings/connections/ai-provider-actions.ts", "saveOpenAiApiIntegration");
     return mutateProvider("openai", formData);
 }
