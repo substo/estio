@@ -4927,6 +4927,8 @@ model BuildThreadPage {
 }
 
 model BuildTrackedThread {
+  progress Json?
+  review Json?
   pages BuildThreadPage[]
   launchId String?
   expectedEnvironment String? @db.Uuid

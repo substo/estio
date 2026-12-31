@@ -432,6 +432,8 @@ test("Work keeps saved T3 threads available during a missed heartbeat without se
   await page.getByText(/Showing saved T3 status/).waitFor();
   await button("Board").click();
   await button(/Saved on the Mac/).click();
+  await page.getByText("Thread details and settings").click();
+  await page.getByText("Continue work or add a note").click();
   await page.getByText("DearBuild context · Run 2 · Context returned").waitFor();
   assert.ok(await button("Check T3 status").isDisabled());
   assert.equal(await page.getByLabel("Next step").inputValue(),"Check the heading");
@@ -443,7 +445,7 @@ test("Work keeps saved T3 threads available during a missed heartbeat without se
   await button(/Saved on the Mac/).waitFor();
   failed=true;
   await page.evaluate(id=>{location.hash="#!work/"+id;},threadId);
-  await page.getByText("Analysis unavailable. Your previous notes are safe.").waitFor();
+  await page.getByText("The last check failed. Earlier results are saved.").waitFor();
   assert.ok(await button("Retry analysis").isDisabled());
   assert.deepEqual(reads.sort(),["threads.read","tracked.list","tracked.list"]);
   await button("Check connection").click();

@@ -2,23 +2,20 @@ import "server-only";
 import {Prisma} from "@prisma/client";
 import {randomUUID} from "node:crypto";
 import {z} from "zod";
-import {changes} from "./chat-task-server";
+import {readLinkedPublications} from "./chat-task-server";
 import {confirmedProductSubject} from "./product-identity-store";
 import {verifyOwnerJournal} from "./product-memory-store";
 import {remoteKey,unbound} from "./thread-storage";
-import {archiveTicket,archivePage,threadDetail,workLinks} from "./thread-pages";
-import type {TrackCommand,trackResult} from "./tracked-threads";
+import {archiveTicket,archivePage,threadDetail,storedWorkLinks,workLinks} from "./thread-pages";
+import {matchesCompletedRun,type TrackCommand,type trackResult,type TrackedThread} from "./tracked-threads";
 
 type Tx=Prisma.TransactionClient;
 type Owner={projectId:string;userId:string;ownerVersion:string;accountVersion:string};
 const scope=(o:Owner)=>Prisma.sql`"projectId"=${o.projectId} AND "userId"=${o.userId} AND "ownerVersion"=${o.ownerVersion}::uuid AND "accountVersion"=${o.accountVersion}`;
 const request=archiveTicket.extend({state:z.enum(["pending","failed","complete"]),claim:z.string().uuid().optional(),at:z.number().optional()});
-type Entry=Owner & {threadId:string;launchId:string|null;revision:string;app:string;workLinks:unknown;archiveRequest:unknown;
-  snapshot:{environment:string;updated:string;runs:number}|null};
-async function resolve(tx:Tx,projectId:string,app:string,input:unknown){
-  if(app!=="estio" && app!=="substo") return null;
-  const links=workLinks.safeParse(input).data;
-  if(!links) return null;
+type Entry=Owner & Pick<TrackedThread,"snapshot"|"knowledge"|"progress"|"app"|"requested"|"analysis"> &
+  {threadId:string;launchId:string|null;revision:string;workLinks:unknown;archiveRequest:unknown};
+async function decisions(tx:Tx,projectId:string,app:"estio"|"substo",links:z.infer<typeof workLinks>){
   const rules=[];
   for(const ref of links.rules){
     const subjectId=ref.subjectId;
@@ -33,8 +30,18 @@ async function resolve(tx:Tx,projectId:string,app:string,input:unknown){
       if(rule) rules.push({subjectId,name:subject.name,revision:rule.revision,text:rule.text});
     }catch{ /* Unverified journals never establish a current decision. */ }
   }
-  const publication=(await changes([],{head:links.commit})).publication;
-  return {commit:links.commit,publication:publication??null,rules,missing:links.rules.length-rules.length};
+  return {rules,missing:links.rules.length-rules.length};
+}
+
+async function evidence(tx:Tx,row:Entry){
+  const links=row.app==="project"?undefined:storedWorkLinks.safeParse(row.workLinks).data;
+  const report=row.progress??row.knowledge;
+  const candidates=!row.requested && !row.analysis && matchesCompletedRun(row.snapshot,report)
+    ? z.array(z.string().regex(/^[0-9a-f]{9,40}$/)).max(32).safeParse(report?.coverage?.commits).data : undefined;
+  if(!links && !candidates?.length) return {links:null};
+  const releases=await readLinkedPublications(links?[links.commit,...links.additional??[]]:[],candidates);
+  return {releases,links:links && row.app!=="project" ? {...releases.linked[0],
+    ...await decisions(tx,row.projectId,row.app,links)} : null};
 }
 export async function privateThread(tx:Tx,o:Owner,c:Extract<TrackCommand,{kind:"archive"|"detail"|"link"}>){
   const key=Prisma.sql`${scope(o)} AND ${remoteKey}=${c.threadId} AND ${unbound}`;
@@ -43,19 +50,30 @@ export async function privateThread(tx:Tx,o:Owner,c:Extract<TrackCommand,{kind:"
   if(c.kind==="detail"){
     const state=request.safeParse(row.archiveRequest).data;
     const pages=state ? await tx.$queryRaw<{payload:unknown;count:number;omitted:number}[]>`SELECT
-      (jsonb_agg(payload) FILTER (WHERE cursor=${c.cursor}))->0 AS payload,
+      (jsonb_agg(payload) FILTER (WHERE cursor=${c.cursor} AND ${!c.summaryOnly}))->0 AS payload,
       sum(jsonb_array_length(payload->'messages'))::int AS count,sum((payload->>'omitted')::int)::int AS omitted
       FROM "BuildThreadPage" WHERE ${scope(o)} AND "threadId"=${row.threadId}::uuid AND generation=${state.generation}::uuid` : [];
     return threadDetail.parse({state:state?.state??"none",updated:state?.updated??null,page:pages[0]?.payload??null,
-      count:pages[0]?.count??0,omitted:pages[0]?.omitted??0,links:await resolve(tx,o.projectId,row.app,row.workLinks)});
+      count:pages[0]?.count??0,omitted:pages[0]?.omitted??0,...await evidence(tx,row)});
   }
   if(c.revision!==row.revision) return null;
   if(c.kind==="link"){
     if(row.app!=="project" && row.app!==c.app) return null;
-    const links=await resolve(tx,o.projectId,c.app,c.links);
-    if(!links?.publication || links.missing) return null;
-    await tx.$executeRaw`UPDATE "BuildTrackedThread" SET "workLinks"=${JSON.stringify(c.links)}::jsonb,
+    const previous=storedWorkLinks.safeParse(row.workLinks).data;
+    if(row.workLinks!=null && !previous) return null;
+    if((await decisions(tx,o.projectId,c.app,c.links)).missing) return null;
+    if(!(await readLinkedPublications([c.links.commit])).linked[0].publication) return null;
+    // Never let an empty decision list from a release-only request detach
+    // previously linked guidance. Replays with the same commit are idempotent.
+    const rules=new Map([...previous?.rules??[],...c.links.rules].map(r=>[JSON.stringify([r.subjectId,r.recordId]),r]));
+    const commits=[...new Set([previous?.commit??c.links.commit,...previous?.additional??[],c.links.commit])];
+    const merged=storedWorkLinks.safeParse({commit:commits[0],rules:[...rules.values()],
+      ...(commits.length>1?{additional:commits.slice(1)}:{})}).data;
+    if(!merged) return null;
+    if(previous && JSON.stringify(merged)===JSON.stringify(previous)) return {ok:true};
+    const changed=await tx.$executeRaw`UPDATE "BuildTrackedThread" SET "workLinks"=${JSON.stringify(merged)}::jsonb,
       app=${c.app},revision=gen_random_uuid() WHERE ${key}`;
+    if(changed!==1) return null;
   } else {
     const {environment,updated,runs}=row.snapshot;
     const prev=request.safeParse(row.archiveRequest).data;

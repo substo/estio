@@ -141,6 +141,7 @@ test("track outside work, verify receipt, save a blocker and draft a separate Re
   sql("-f","prisma/migrations/20261226090000_dearbuild_history/migration.sql");
   sql("-f","prisma/migrations/20261231160000_dearbuild_launch_import/migration.sql");
   sql("-f","prisma/migrations/20261231170000_dearbuild_launch_outcomes/migration.sql");
+  sql("-f","prisma/migrations/20261231190000_dearbuild_thread_review/migration.sql");
   const {POST}=await import("../../api/build/chat-relay/route");
   const inspect=async(analysis=false)=>await (await POST(new Request("https://estio.co/api/build/chat-relay",{
     method:"POST",headers:{host:"estio.co",authorization:"Bearer "+secret,"content-type":"application/json",[trackingHeader]:"v1",...(analysis?{"x-dearbuild-analysis":"v1"}:{})},
@@ -197,8 +198,10 @@ test("track outside work, verify receipt, save a blocker and draft a separate Re
   await button("Refresh T3").click();
   await page.getByLabel("Find a thread").fill("breadcrumbs");
   await page.getByRole("button",{name:/Review navigation/}).click();
+  await page.getByText(/Goal and decisions ·/).click();
   await page.getByText("Keep breadcrumbs",{exact:true}).waitFor();
-  await page.getByText(/2 follow-ups/).waitFor();
+  await page.getByText("Thread details and settings").click();
+  await page.getByText("Continue work or add a note").click();
   assert.equal(await button("Board").isVisible(),false);
   await page.getByText(/Run finished/).waitFor();
   assert.equal(await page.getByLabel("Task status").inputValue(),"open");
@@ -226,6 +229,7 @@ test("track outside work, verify receipt, save a blocker and draft a separate Re
   const {page:desktop}=await session(1440);
   await desktop.getByRole("button",{name:"Work",exact:true}).click();
   await desktop.getByRole("button").filter({hasText:"Review navigation"}).press("Enter");
+  await desktop.getByText("Thread details and settings").press("Enter");
   await desktop.getByText("Project · Blocked",{exact:true}).waitFor();
   await desktop.getByText("DearBuild context · Run 4 · Context returned").press("Enter");
   await desktop.getByText("Estio · Context returned",{exact:true}).waitFor();
@@ -234,9 +238,11 @@ test("track outside work, verify receipt, save a blocker and draft a separate Re
   const click=(name:string)=>phone.getByRole("button",{name,exact:true}).click();
   await click("Work");
   await phone.getByRole("button").filter({hasText:"Review navigation"}).click();
+  await phone.getByText("Thread details and settings").click();
   await phone.getByText(/This older summary has no feature outcomes yet/).waitFor();
   await phone.getByText("DearBuild context · Run 4 · Context returned").waitFor();
-  await desktop.getByRole("button",{name:"Analyze again"}).click();
+  await desktop.getByText(/^Analysis ·/).click();
+  await desktop.getByRole("button",{name:"Check for a new run"}).click();
   await desktop.getByText("Checking with the Mac…").waitFor();
   const emptyWindow=await inspect();
   assert.equal(emptyWindow.analyze,undefined);

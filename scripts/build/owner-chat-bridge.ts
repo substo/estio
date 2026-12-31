@@ -382,7 +382,7 @@ async function poll(config:Connection, call:Call, relay:Relay, receiptKey?:strin
   const inspection=trackTicket.safeParse(response);
   if (inspection.success && choices?.length) {
     const snapshot=await inspectTrackedThread(config.projectId,inspection.data.inspect,call,inspection.data.archive?.environment??inspection.data.environment).catch(()=>null);
-    const {hints,...ticket}=inspection.data;
+    const {hints,previous,...ticket}=inspection.data;
     const {analyze,inspect}=ticket;
     if(ticket.archive){
       const page=snapshot && snapshot.updated===ticket.archive.updated && snapshot.runs===ticket.archive.runs
@@ -391,7 +391,7 @@ async function poll(config:Connection, call:Call, relay:Relay, receiptKey?:strin
       return true;
     }
     const knowledge=snapshot && analyze && snapshot.updated===analyze && choices.includes("sol-low")
-      ? await analyzeThread(config.projectId,inspect,snapshot.environment,analyze,call,undefined,hints).catch(()=>undefined) : undefined;
+      ? await analyzeThread(config.projectId,inspect,snapshot.environment,analyze,call,undefined,hints,previous).catch(()=>undefined) : undefined;
     await relay({action:"tracked-result",...ticket,snapshot,...(knowledge?{knowledge}:{})});
     return true;
   }

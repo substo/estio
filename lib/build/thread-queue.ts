@@ -4,7 +4,7 @@ import type {SyncView} from "./thread-sync";
 
 export const queueLabels={
   waiting:"Waiting",processing:"Processing",checking:"Checking T3",active:"In progress",
-  paused:"Paused",manual:"Manual analysis",failed:"Needs review",processed:"Processed"
+  incomplete:"Incomplete",paused:"Paused",manual:"Manual analysis",failed:"Needs review",processed:"Processed"
 };
 export type QueueState=keyof typeof queueLabels;
 
@@ -24,6 +24,7 @@ export function queueState(t:TrackedThread,sync:SyncView|undefined,newer=false,n
   if(["failed","cancelled","rolled_back","interrupted"].includes(s.status)) return "failed";
   if(s.status!=="completed" || s.waiting || s.pending || s.background || !s.runs) return "active";
   if(k && (k.runs>s.runs || Date.parse(k.updated)>Date.parse(s.updated))) return "failed";
+  if(t.progress) return "incomplete";
   if(matchesCompletedRun(s,k) && k?.outcomes!==undefined) return "processed";
   if(!sync) return "checking";
   if(history || (k && k.runs===s.runs && !sync.backfill?.enabled)) return "paused";

@@ -33,7 +33,7 @@ const empty={...thread.knowledge,outcomes:[]};
 const delayed=settled("Late correction");
 const short=settled("Short conversation");
 const reopened=settled("Reopened conversation");
-const explanation="The analysis found no distinct product capability to report.";
+const explanation="No product change identified.";
 const inventory=[short,reopened].map(row=>({id:row.threadId,source:"external",title:row.snapshot.title,updated:update,
   settled:row===short,state:"finished",version:"a".repeat(64)}));
 const coverage=[
@@ -111,6 +111,8 @@ for(const width of [390,1440]) test("Product links Work to the latest cross-thre
   const press=async(name:string|RegExp)=>page.getByRole("button",{name,exact:typeof name==="string"}).press("Enter");
   const section=page.getByRole("region",{name:"Feature outcomes"});
   const fits=async()=>assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  const results=page.getByRole("region",{name:"Product check"});
+  const showResults=async()=>results.locator("summary").first().press("Enter");
   await press("Work");
   await page.getByText("Settled thread history",{exact:true}).press("Enter");
   await page.getByText(/This uses model allowance/).waitFor();
@@ -126,6 +128,8 @@ for(const width of [390,1440]) test("Product links Work to the latest cross-thre
   await source.selectOption({label:"Outside edition (1)"});
   assert.match((await titles()).join(" "),/Partial evidence/);
   await press(/Sampled conversation/);
+  await showResults();
+  await results.locator("summary").filter({hasText:"Receipt provider"}).press("Enter");
   await page.getByText(/Work only · This thread is limited to Substo/).waitFor({timeout:3000});
   assert.equal(await page.getByRole("button",{name:/^View .*Product$/}).count(),0);
   await press(/Back to Work/);
@@ -133,6 +137,8 @@ for(const width of [390,1440]) test("Product links Work to the latest cross-thre
   await edition.selectOption(projectEdition==="estio"?"substo":"estio");
   await source.selectOption("outside");
   await press(/Project receipts/);
+  await showResults();
+  await results.locator("summary").filter({hasText:"Regional receipts"}).press("Enter");
   await page.getByText("Outside the selected edition.").waitFor({timeout:3000});
   assert.equal(await page.getByRole("button",{name:"View outcomes in Product"}).count(),0);
   await fits();
@@ -151,6 +157,7 @@ for(const width of [390,1440]) test("Product links Work to the latest cross-thre
   await press(/Short conversation/);
   await page.getByText(explanation,{exact:false}).waitFor();
   await fits();
+  await page.getByText("Continue work or add a note").press("Enter");
   await page.getByText(/Only your next step and thread ID carry over/).waitFor();
   await press(/Back to Work/);
   await tasks.locator("button:focus").filter({hasText:"Short conversation"}).waitFor({timeout:4000});
@@ -163,7 +170,7 @@ for(const width of [390,1440]) test("Product links Work to the latest cross-thre
   await source.selectOption({label:"Waiting for updates (5)"});
   assert.deepEqual((await titles()).map(t=>t.split("\n")[0]).sort(),["Active conversation","Future timestamp","Late correction","Queued analysis","Refreshing conversation"]);
   await press(/Future timestamp/);
-  await page.getByText(/Earlier summary through run/).waitFor();
+  await page.getByText(/Goal and decisions.*Earlier result/).waitFor();
   assert.equal(await page.getByRole("button",{name:"View outcomes in Product"}).count(),0);
   await press(/Back to Work/);
   await source.selectOption({label:"Analysis failed (1)"});
@@ -190,7 +197,11 @@ for(const width of [390,1440]) test("Product links Work to the latest cross-thre
     "Active conversation","Failed analysis","Reopened conversation","Sampled conversation"]){
     await press(new RegExp(name));
     await page.getByRole("region",{name:"Thread knowledge",exact:true}).waitFor();
-    assert.equal(await page.getByText(explanation,{exact:false}).count(),0,name);
+    if(name==="Reopened conversation") {
+      const overview=page.getByRole("region",{name:"Thread overview"});
+      assert.equal(await overview.getByRole("heading",{name:"Settled"}).count(),0);
+      assert.doesNotMatch(await overview.innerText(),/hidden from active lists/);
+    } else assert.equal(await page.getByText(explanation,{exact:false}).count(),0,name);
     await press(/Back to Work/);
   }
   await press(/Short conversation/);
@@ -201,7 +212,11 @@ for(const width of [390,1440]) test("Product links Work to the latest cross-thre
   await press("Work");
   await press(/Back to Work/);
   await press(/Billing provider review/);
-  await page.getByText("Outcomes from this thread").waitFor();
+  await results.getByText("1 of 2 accounted for").waitFor();
+  await showResults();
+  await results.locator("summary").filter({hasText:"Receipt provider"}).press("Enter");
+  await results.locator("summary").filter({hasText:"Secondary receipts"}).press("Enter");
+  await results.getByText(/In history/).waitFor();
   assert.equal(await page.getByText(explanation,{exact:false}).count(),0);
   const excluded=page.getByRole("listitem").filter({hasText:otherEdition.summary});
   assert.match(await excluded.innerText(),/Work only · This thread is limited to Estio/);
@@ -378,4 +393,71 @@ test("an unsent question shows why an old provider matched even without its orig
   await topics.getByText("Reported replacement · Atlas and Copper → Atlas and Aurora").waitFor();
   assert.match(await topics.innerText(),/Message #23/);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+});
+
+test("Work verifies every report against Product and opens one exact topic even when message positions repeat",async t=>{
+  const id="mcp:launch:"+"a".repeat(64);
+  const outcomes=Array.from({length:12},(_,i)=>({...outcome,topic:"Receipt format "+i,summary:"Format "+i+" is available."}));
+  const row={...thread,threadId:id,knowledge:{...thread.knowledge,outcomes},snapshot:{...thread.snapshot,settled:false}};
+  const source={...base,threadId:id,outcomes};
+  let reads=0;
+  let mode:"fail"|"stale"|"latest"|"removed"|"denied"="fail";
+  const {page}=await open(t,{width:390,ownerDashboard:true,network:async route=>{
+    const url=new URL(route.request().url());
+    const input=route.request().postDataJSON();
+    if(url.pathname==="/api/build") return route.fulfill({json:{mode:"lookup-only",products:[]}});
+    if(url.pathname==="/api/build/owner-panels"){
+      const view=url.searchParams.get("view");
+      const panel={mode:"lookup-only",app:url.searchParams.get("app"),view,attention:group,blockers:group};
+      return route.fulfill({json:view==="work" ? {...panel,progress:group,results:group} : panel});
+    }
+    assert.equal(url.pathname,"/api/build/owner-chat");
+    switch(input.action){
+      case "list": return route.fulfill({json:{online:true,models:["gpt-6.2-sol"],routes:["sol-medium"],threads:[],thread:null}});
+      case "threads": return route.fulfill({json:{revision:randomUUID(),pending:false,checked:update,result:"verified",items:[],apps:[]}});
+      case "tracked":
+        if(input.command.kind==="recent") return route.fulfill({json:[]});
+        if(input.command.kind==="detail") return route.fulfill({json:{state:"none",updated:null,page:null,count:0,omitted:0,links:null}});
+        if(input.command.kind==="list") return route.fulfill({json:[row]});
+        assert.equal(input.command.kind,"recall");
+        assert.equal(route.request().headers()["x-dearbuild-coverage"],"v1");
+        reads++;
+        if(mode==="fail") return route.fulfill({status:503});
+        if(mode==="denied") return route.fulfill({status:403});
+        if(mode==="removed") return route.fulfill({json:[{...source,threadId:randomUUID()}]});
+        return route.fulfill({json:{sources:[mode==="latest"?source:{...source,analyzed:first}],tasks:[]}});
+      default: assert.fail("Unexpected owner request "+input.action);
+    }
+  }});
+  const press=async(name:string|RegExp)=>page.getByRole("button",{name,exact:typeof name==="string"}).press("Enter");
+  const check=page.getByRole("region",{name:"Product check"});
+  const product=page.getByRole("region",{name:"Feature outcomes"});
+  await press("Work");
+  await press(/Billing provider review/);
+  await check.getByText("Check failed").waitFor();
+  mode="stale";
+  await press("Retry Product check");
+  await check.getByText("0 of 12 accounted for").waitFor();
+  mode="latest";
+  await press("Retry Product check");
+  await check.getByText("12 of 12 accounted for").waitFor();
+  await check.locator("summary").first().press("Enter");
+  await check.locator("summary").filter({hasText:"Receipt format 11"}).press("Enter");
+  await press("Open Receipt format 11 in Product");
+  await product.getByText("Format 11 is available.").waitFor();
+  assert.equal(await product.getByText("Format 1 is available.").count(),0);
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  assert.equal(reads,4);
+  await press("Work");
+  await check.getByText("12 of 12 accounted for").waitFor();
+  if(!await check.locator("summary").filter({hasText:"Receipt format 11"}).isVisible()) await check.locator("summary").first().press("Enter");
+  if(!await check.getByRole("button",{name:"Open Receipt format 11 in Product"}).isVisible()) await check.locator("summary").filter({hasText:"Receipt format 11"}).press("Enter");
+  mode="removed";
+  await press("Open Receipt format 11 in Product");
+  await page.getByText(/This outcome changed/).waitFor();
+  assert.equal(await product.count(),0);
+  mode="denied";
+  await press("Work");
+  await page.getByText("DearBuild access denied").waitFor();
+  assert.doesNotMatch(await page.locator("body").innerText(),/Format 11 is available/);
 });

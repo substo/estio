@@ -56,3 +56,23 @@ The corrected relay passed idle preflight against the accepted build. The bundle
 Work showed two existing revision 2 approvals and independent publication evidence for b88d2a788 in a8580d521. Product linked both navigation reports to message 567. The analysis used partial evidence. The source archive remained private. The improvement thread linked its own change d186811aa to 2d3c85af7.
 
 The follow-up migration adds a nullable owner setting. Old clients retain their original response. New clients use the v2 Work sync header. The relay continues to use the same v1 protocol. Verify a new project choice, pause, replay and owner boundaries before turning on automatic outcomes. Never enable private message import through this setting.
+
+## Review one conversation in Work
+
+Open a T3 record in Work. The first panel shows the current step, reported changes and the action available now. A T3 run can finish while a report still needs review. Settlement requires a separate confirmation and live T3 checks. It does not import history, approve a suggestion, publish a change or resolve a question.
+
+* **Conversation** counts local messages in one conversation. The count includes replies and progress updates, incoming agent messages and system entries. T3 activity positions include tools and can have gaps. They are not message counts. Child and inherited conversations are outside this record.
+* **Analysis** shows how many eligible messages reached the model and how many sections finished. The Mac joins fragments before redaction. The model receives the launch brief, eligible owner messages and assistant replies. Incoming notices can identify possible release references locally. They cannot establish owner intent or authorize actions.
+* **Check full conversation** upgrades an older report with unknown coverage. An automatic check still uses one model call. The first section starts with recent work. For a long conversation, select **Analyze next section** for each additional call. Each section uses one Sol analysis. A failed section can be retried explicitly. If the source changes, refresh the record before starting again.
+* **Product** checks the same private, edition-scoped reports that Product reads. Expand one topic to check its sources or open it in Product. A report can be current, combined with another, kept in history, awaiting another analysis or unavailable. A matching topic alone cannot prove that Product used this report. An idea or plan is not delivered work.
+* **Next steps** contains possible missing work. Mark an item resolved, dismiss it or restore it. A changed suggestion reappears. Create a follow-up to edit an unsent draft. Independent T3 conversations stay read-only in Chats.
+* **Release history** groups edits by publication. Check each release against the current deployment. Confirm a suggested revision or enter an exact implementation commit to link it. A message mentioning deployment is insufficient. Approved decisions retain their existing identities and require a current journal entry.
+* **Message history** remains optional and private. Expanding it requests only the selected page of the saved archive. A new T3 run can make a previous copy stale. The Product projection never reads the archive.
+
+A completed count measures input coverage. It cannot certify that a model found every fact. The relay flags limited results. One report can retain 128 outcomes, 12 decisions, 10 milestones and six open items. A section has a 64,000-byte prompt and a 31,000-byte response limit. Outcomes also have a combined 140 KiB budget. A rejected or interrupted pass must not look complete. The last completed analysis stays separate from the checkpoint. Product withholds an unfinished revision until its final section passes validation.
+
+### Deployment and checks
+
+Apply the thread review migration with the web release. After acceptance, update the idle Mac relay. The coverage capability is negotiated separately. Legacy clients cannot resume a section. A continuation requires a current owner, revision, source fingerprint and section number. No raw messages go into a checkpoint.
+
+The [review journey](../../app/%28main%29/dearbuild/thread-review.browser.test.ts) exercises a legacy upgrade, a lost result, an interrupted section, replay, a changed fingerprint, an 80-outcome Product read, resolution, dismissal and a changed suggestion. The [release journey](../../app/%28main%29/dearbuild/thread-releases.browser.test.ts) checks rollback, private history and duplicate links. The [relay tests](../../scripts/build/thread-knowledge.test.ts) inspect synthetic outbound prompts and split messages. These tests use no live conversation or model allowance.
