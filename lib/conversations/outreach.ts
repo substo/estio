@@ -21,12 +21,31 @@ const channels: Record<OutreachChannel, RegExp> = {
 
 const declineQuote = /\b(?:not interested in|no longer interested in|don'?t want|do not want|don'?t need|do not need|no) (?:a |the |your |another )?(?:price )?(?:quot(?:e|ation)s?|estimates?)\b/;
 const stopVerb = /\b(?:(?:i )?(?:do not|don'?t|no longer) want (?:to receive )?|(?:stop|never|do not|don'?t|no more|no further|quit|cease) (?:ever )?(?:receiving |send(?:ing)? (?:me )?)?)(?:any (?:more )?|the |all |your )?(?:marketing |promotional )?/g;
-const remove = /\b(?:remove me|take me off|opt me out|i (?:want to |would like to )?opt out|unsubscribe me)\b|^(?:please )?(?:unsubscribe|opt out)\b/;
+// Match only the attributed words in a support question. Keep any request
+// from the sender (even in the same sentence) available to the normal parser.
+const reportedStop = /\bfor (?:a|my|our) (?:contact|customer|client|lead) who (?:said|wrote|replied)[:,]? ["'](?:please )?stop (?:emailing|texting|calling|contacting) me[.!]?["']|\b(?:my|our|a) (?:contact|customer|client|lead) asked (?:us|me) to stop (?:emailing|texting|calling|contacting) them\b/g;
 
-export function outreachDecision(message: string) {
-    const text = message.normalize("NFKC").toLowerCase().replace(/[’‘]/g, "'")
+function withoutReportedStop(text: string) {
+    if (!/\bhow (?:do|can|should) (?:i|we)\b/.test(text) ||
+        !/\b(?:follow[- ]?ups?|reminders?|automation|app|software|settings|opt[- ]?outs?)\b/.test(text)) return text;
+    return text.replace(reportedStop, "reported customer preference");
+}
+
+export function asksAboutCustomerOptOut(message: string) {
+    const text = normalize(message);
+    return withoutReportedStop(text) !== text;
+}
+
+const remove = /\b(?:remove me|take me off|opt me out|i (?:want to |would like to )?opt out|unsubscribe (?:me|my account|our account))\b|^(?:please )?(?:unsubscribe(?: (?:my|our) account)?|opt out)\b/;
+
+function normalize(message: string) {
+    return message.normalize("NFKC").toLowerCase().replace(/[’‘]/g, "'").replace(/[“”]/g, '"')
         .replace(/<[^>]{1,512}>/g, " ").replace(/&nbsp;/g, " ")
         .replace(/[^\S\n]+/g, " ").trim();
+}
+
+export function outreachDecision(message: string) {
+    const text = withoutReportedStop(normalize(message));
     const stopped = new Set<OutreachChannel>();
     let broad = false;
     let review = false;
@@ -68,6 +87,8 @@ export function outreachDecision(message: string) {
             }
         }
         if (/\b(?:remove|take) (?:my|this) e-?mail(?: address)? (?:off|from)\b/.test(part)) stopped.add("email");
+        const number = /\b(?:remove|take|unsubscribe) (?:my|our|this) (?:(?:mobile|phone|cell) )?number (?:off|from)\b/.exec(part);
+        if (number) restrict(part.slice(number.index + number[0].length));
         // Scope the opt-out to its object. Polite prefixes and first-person
         // subjects are boundaries for a later request, not the channel name.
         const removal = remove.exec(part);
