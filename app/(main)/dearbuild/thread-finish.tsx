@@ -62,7 +62,8 @@ export function ThreadFinish({row,item,data,locked,offline,error,request,refresh
     setSubmitted(ticket.revision);
     void request({kind:"finish",id:threadId,...ticket,background});
   }
-  const reason=offline?"Live updates are unavailable. Check the Mac connection to continue.":
+  const reason=offline && submitted && !settled?"Settlement is unconfirmed. Check the Mac connection before trying again.":
+    offline?"Live updates are unavailable. Check the Mac connection to continue.":
     error?error:submitted && data?.pending && data.revision!==submitted?"The Mac is checking T3 before settlement.":
     data?.result==="review" && submitted?"T3 did not confirm settlement. Check the Mac connection and unfinished child tasks.":
     data?.pending?"Checking T3…":settled?"":item?.state==="protected" || s?.pinned || s?.snoozed?"Unpin or unsnooze this thread in T3 first.":
