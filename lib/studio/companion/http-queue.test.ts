@@ -141,3 +141,35 @@ test("a Library section replays its persisted completion before the next schedul
     assert.deepEqual(seen, ["complete", "claim"]);
     assert.deepEqual(await readdir(directory), []);
 });
+
+test("single-message authorization survives the scheduled claim and its lease renewals only", async () => {
+    const job = {
+        id: "11111111-1111-4111-8111-111111111111", location_id: "fixture", kind: "studio.reply_draft",
+        payload: {}, lease_token: "22222222-2222-4222-8222-222222222222",
+        lease_expires_at: "2026-12-31T23:00:00Z", attempts: 1, max_attempts: 1,
+    };
+    const seen: unknown[] = [];
+    const queue = createDeviceStudioQueue({origin: "https://substo.com", token: "studio_device_"+"a".repeat(43)}, {
+        replyDraftVersion: 1, replySetupVersion: 1, textReady: () => true,
+        fetcher: async (url, init) => {
+            const input = JSON.parse(String(init?.body));
+            const claim = String(url).endsWith("/claim_scheduled");
+            const body = readDeviceCommand(claim ? "claim_scheduled" : "extend", input);
+            seen.push([body.replyDraftVersion, body.replySetupVersion, body.textReady]);
+            return Response.json({ok:true, data:claim ? {
+                jobs:body.resourceMode === "normal" ? [job] : [], maintenanceAllowed:false
+            } : true});
+        },
+    });
+    assert.deepEqual(await queue.claim("worker", 1, 120, "interactive"), []);
+    assert.deepEqual(await queue.claim("worker", 1, 120, "normal"), [job]);
+    assert.ok(await queue.extend(job.id, "worker", 120, job.lease_token));
+    assert.ok(await queue.extend(job.id, "worker", 120, "33333333-3333-4333-8333-333333333333"));
+    assert.deepEqual(seen, [
+        [undefined, undefined, true], [1, 1, true],
+        [1, undefined, undefined], [undefined, undefined, undefined],
+    ]);
+    const report = safeDeviceCapabilities({replyDraftVersion:1, handlers:[job.kind]});
+    assert.equal(report.replyDraftVersion, 1);
+    assert.deepEqual(report.handlers, [job.kind]);
+});

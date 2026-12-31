@@ -1,3 +1,4 @@
+import type { StudioQueue } from "../worker/queue";
 import { replySkills } from "../../conversations/reply-rules";
 import { proposal, rehearsal, replyCompletion, replyPayload } from "../reply-device-policy";
 import { StudioJobError, type StudioJobHandler } from "../worker/handlers";
@@ -5,7 +6,7 @@ import { runLocalRoute, type LocalRouteDeps } from "./route";
 import type { NativeUsage } from "./providers";
 
 export function createReplySetupHandler(deps: LocalRouteDeps & {
-  deviceId: string; enabled(): boolean; configVersion(): number;
+  deviceId: string; queue: Pick<StudioQueue, "extend">; enabled(): boolean; configVersion(): number;
 }): StudioJobHandler {
   return async (job, context) => {
     const parsed = replyPayload.safeParse(job.payload);
@@ -15,7 +16,7 @@ export function createReplySetupHandler(deps: LocalRouteDeps & {
     const p = parsed.data;
     const skill = replySkills(p.app).find(item => item.id === p.sampleId);
     const timeLeft = () => Date.parse(p.expiresAt) - Date.now();
-    const allowed = () => deps.enabled() && deps.configVersion() === p.configVersion && timeLeft() > 1000;
+    const allowed = () => !context.signal.aborted && deps.enabled() && deps.configVersion() === p.configVersion && timeLeft() > 1000;
     if (!skill || p.deviceId !== deps.deviceId || !allowed()) throw invalid();
     const setup = p.operation === "style";
     const prompt = [
@@ -33,6 +34,7 @@ export function createReplySetupHandler(deps: LocalRouteDeps & {
         if (!allowed()) throw invalid();
         return adapter.generate({
           workflowContext: setup ? "reply_device_style" : "reply_device_rehearsal",
+          authorizeDispatch: async () => allowed() && await deps.queue.extend(job.id, context.workerId, 120, job.lease_token) && allowed(),
           model: step.model, prompt, signal: context.signal, timeoutMs: Math.min(90_000, timeLeft()),
           jsonSchema: { type: "object", additionalProperties: false,
             properties: { ...(setup ? { style: { type: "string" } } : {}), example: { type: "string" } },
@@ -40,7 +42,10 @@ export function createReplySetupHandler(deps: LocalRouteDeps & {
           validate: value => (setup ? proposal : rehearsal).parse(value),
           onUsage: observed => Object.assign(usage, observed), onActualModel: name => { actualModel = name; },
         });
-      }, () => { throw new StudioJobError("reply_outcome_unknown", "The Mac could not verify the result. No automatic retry.", false); });
+      }, (error) => {
+        if (error instanceof StudioJobError && error.code === "oauth_org_not_allowed") throw error;
+        throw new StudioJobError("reply_outcome_unknown", "The Mac could not verify the result. No automatic retry.", false);
+      });
     if (!attempt) throw new StudioJobError("reply_unavailable", "Check the selected Mac subscription.", false);
     return replyCompletion.parse({ replySetupVersion: 1, requestId: p.requestId, operation: p.operation,
       promptVersion: p.promptVersion, output: attempt.value, executionUsage: {

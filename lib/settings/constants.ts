@@ -6,6 +6,7 @@ export const SETTINGS_DOMAINS = {
     LOCATION_AI: "location.ai",
     LOCATION_INTEGRATIONS: "location.integrations",
     LOCATION_CRM: "location.crm",
+    LOCATION_MAC_REPLIES: "location.mac_replies",
     LOCATION_CUSTOMER_ANSWERS: "location.customer_answers",
     LOCATION_REPLIES: "location.replies",
     USER_CRM: "user.crm",

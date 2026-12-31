@@ -30,7 +30,11 @@ export type NativeUsage = { input: number; cached: number | null; output: number
 export interface TextRequest<T> {
   /** Server-assembled video material from a leased Studio agent job. */
   verifiedVideoContext?: boolean;
-  workflowContext?: "reply_device_style" | "reply_device_rehearsal" | "subject_creation" | "knowledge_discovery" | "knowledge_web_research" | "knowledge_code" | "knowledge_reading_levels" | "knowledge_synthesis" | "knowledge_curate" | "knowledge_triage" | "knowledge_feature_card" | "knowledge_extract" | "idea_review" | "script_brief" | "library_summary" | "onboarding_research" | "video_relevance" | "transcript_correction" | "video_synthesis" | "video_template" | "source_assist" | "studio_agent" | "related_video_search";
+  /** Report a confirmed subscription policy error to an explicit connection check. */
+  connectionCheck?: boolean;
+  /** A device reply can be cancelled while the CLI checks login and readiness. */
+  authorizeDispatch?: () => Promise<boolean>;
+  workflowContext?: "reply_device_draft" | "reply_device_style" | "reply_device_rehearsal" | "subject_creation" | "knowledge_discovery" | "knowledge_web_research" | "knowledge_code" | "knowledge_reading_levels" | "knowledge_synthesis" | "knowledge_curate" | "knowledge_triage" | "knowledge_feature_card" | "knowledge_extract" | "idea_review" | "script_brief" | "library_summary" | "onboarding_research" | "video_relevance" | "transcript_correction" | "video_synthesis" | "video_template" | "source_assist" | "studio_agent" | "related_video_search";
   model?: string; prompt: string; jsonSchema: Record<string, unknown>; validate: (value: unknown) => T; signal: AbortSignal;
   /** Live web search (Codex `web_search="live"`, Claude WebSearch/WebFetch). Used by onboarding and explicit Knowledge research. */
   webSearch?: boolean;
@@ -240,18 +244,31 @@ export function createLocalTextAdapter(provider: LocalProvider, run: ProcessRunn
           return { events: validEvents, value };
         };
         let failedStdout: string | undefined;
+        const checkSubscription = provider === "claude" &&
+          (request.connectionCheck || request.workflowContext?.startsWith("reply_device_"));
+        if (request.workflowContext?.startsWith("reply_device_") &&
+            (!request.authorizeDispatch || !await request.authorizeDispatch() || request.signal?.aborted)) {
+          throw new Error("reply_authorization_lost");
+        }
         const { stdout } = await run({
           command: provider, args, cwd, input: request.workflowContext ? withAiWorkflowInstructions(request.prompt, request.workflowContext) : request.prompt,
           signal: request.signal, timeoutMs, maxOutputBytes: pilot || webSearch ? 4 * 1024 * 1024 : 256 * 1024,
           subscriptionGeneration: provider,
           onStdout: request.onTiming ? () => { firstOutputAt ??= performance.now(); } : undefined,
-          onFailureStdout: pilot || request.onUsage || request.onActualModel ? output => { failedStdout = output; } : undefined,
+          onFailureStdout: checkSubscription || pilot || request.onUsage || request.onActualModel ? output => { failedStdout = output; } : undefined,
         }).catch(error => {
           if (error instanceof StudioProviderRejectedError && error.code === "rate_limited" && error.stage === "before_generation")
             quotaRetryAt = Date.now() + NATIVE_REJECTION_BACKOFF_MS;
           if (error instanceof CompanionProcessError) {
             const { code } = error;
             const events = readCliEvents(failedStdout ?? "");
+            // Match only the CLI envelope. Never expose the provider's raw error or allow a retry.
+            if (checkSubscription && code === "cli_failed" && events.at(-1)?.type === "result" &&
+                events.at(-1)?.is_error === true &&
+                events.some(event => event?.type === "assistant" && event.error === "oauth_org_not_allowed")) {
+              throw new StudioJobError("oauth_org_not_allowed",
+                "Claude rejected subscription access. Check Claude Code access with your organization or Anthropic support.", false);
+            }
             if (pilot && code === "cli_failed" && failedStdout?.trim()) parse(failedStdout, events);
             else reportUsage(events.filter(event => event !== null));
             if (pilot && (code === "cli_failed" || code === "cli_timeout" || code === "cli_output_limit")) {

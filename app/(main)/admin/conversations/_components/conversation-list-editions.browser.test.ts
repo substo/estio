@@ -174,6 +174,7 @@ const components: Record<string, string> = {
                     proposal: property ? "viewing" : null } };
         }
     `,
+    "./mac-reply-review": "export const MacReplyReview = () => null;",
     "./customer-answer-lookup": "export const CustomerAnswerLookup = () => null;",
     "./staff-knowledge-lookup": 'export const StaffKnowledgeLookup = () => <button>Knowledge</button>;',
     "./global-task-list": 'export const GlobalTaskList = () => <div>Brand task list</div>;',

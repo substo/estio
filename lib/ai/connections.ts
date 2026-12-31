@@ -50,7 +50,7 @@ export async function getAiConnections(locationId: string, operation?: AiRoutedO
       const provider = connection.kind === "device_codex" ? "codex" : "claude";
       const handles = Array.isArray(report?.handlers) && report.handlers.includes(adapter.handler);
       const supported = !adapter.capability || adapter.versions?.includes(String(report?.[adapter.capability]));
-      const text = adapter.handler === "studio.text_run" || adapter.handler === "studio.reply_setup";
+      const text = adapter.handler === "studio.text_run" || adapter.handler === "studio.reply_setup" || adapter.handler === "studio.reply_draft";
       const permission = text || adapter.knowledgeRuntime ? "studio.text_run" : "studio.onboarding_research";
       if (!device?.allowed_kinds.includes(permission)) {
         return { ...connection, status: "unavailable", reason: "Allow this type of work in Connected computer settings." };

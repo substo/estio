@@ -39,7 +39,7 @@ These checks use synthetic data. The release guard determines the serving revisi
 - Phase 2 binds an editable task to one person, message, workspace and operator. The disposable PostgreSQL test confirmed retry recovery and atomic task, reminder and sync changes. The counts describe queued work. The test did not contact external systems.
 - Phase 3 adds the optional [Companion 116 route](ai-workflows.md). Keep it disabled until the installed Mac, account and specific adapter pass the consent and revocation tests. Server and device fixtures used fake providers.
 - Phase 4 uses one customer-approved answer collection per workspace. A member can review the exact approved revision from Next steps. Copy checks access, revision, expiry, contact restrictions and the current conversation again. No provider receives staff Knowledge. The tested path uses the existing dialog. A second chat interface or multi-round tool has no demonstrated benefit here.
-- Phase 4B remains closed. Device setup rejects CRM data, pasted enquiries and custom prompts. Do not treat agreement to a fictional rehearsal as consent for live conversations. A live adapter needs a separate workspace opt-in, per-request disclosure, revocation and tests on an authorized device before use.
+- Phase 4B has a separate [single-message review](ai-workflows.md#additional-mac-connections). Deployment leaves admission off. Fictional practice does not authorize customer data.
 - Phase 5 requires an active assigned calendar owner and verifies the listing, time zone and interval. The review evidence expires after 60 seconds. A staff check replaces an unsupported confirmation. No calendar tool books or sends an invitation.
 - Phase 6 removes implicit edit capture in both legacy send paths. Only explicit preferences or team proposals can change future guidance. PostgreSQL verification recovered the original draft prompt after restore. A second contact did not receive another person's preference.
 
@@ -54,7 +54,7 @@ The integrated run at `2a9fe15a4b` passed 516 focused tests. The final change de
 
 ## Outstanding acceptance
 
-An isolated signed-in admin and member, a working model in each edition and a supported installed Mac were unavailable during this integration. The live customer data route has no approval or implementation. No production settings, contacts, messages, subscriptions or calendar entries were changed during these checks. Do not mark model generation, installation, or delivery as verified from these fixtures.
+Live acceptance still needs an isolated administrator and member in each app. Verify installed Companion support separately from the native test below. Keep live message processing off. No test sent a customer message or wrote a calendar event.
 
 ## Split-message verification
 
@@ -63,3 +63,32 @@ The first end-to-end run lost the listing and time during Estio draft generation
 The shared decision combines only adjacent messages in the same chat and channel within 24 hours. An exact listing reference can qualify a viewing request. Short quantity and usage terms can qualify a creator's follow-up rate question. Conflicting times require staff review. Replayed calendar suggestions still cannot assert availability.
 
 Estio recorded `direct-rule-9182d8ee-aca4-4d34-86ba-639e823faf79` v2 and `direct-original-9182d8ee-aca4-4d34-86ba-639e823faf79` v1. Substo recorded `direct-rule-b18f0d94-8460-483c-a612-66ddc26b64a0` v2 and `direct-original-b18f0d94-8460-483c-a612-66ddc26b64a0` v1.
+
+## Release checkpoint
+
+The release keeper accepted adoption at `0b3e7b0766` after two samples. Activation at `d828ed6744` reached blue. Both signed-in Conversations routes and health checks passed. Do not roll back to an unguarded build. Feature acceptance requires separate verification.
+
+## Subscription checks and privacy review
+
+The existing Substo pairing stays primary. Estio now has a separate persistent connection on the same Mac. Each app has its own device registration and processing settings. Both use the signed-in subscriptions with Codex first and Claude second. In each signed-in account the installed worker returned `Studio Mac connection works` for Codex. These checks verified the device queue and CLI. They did not exercise the rollout gates for new Conversations operations. These Mac connections are independent of the hosted ChatGPT route.
+
+Run these checks individually from the checkout when subscription use is authorized. They consume allowance. Each command uses a fixed fictional profile, proposes a style and rehearses a reply. The script uses the real local provider with a simulated device job. It never uses an API fallback.
+
+```sh
+node_modules/.bin/tsx scripts/test-reply-subscription.ts --use-subscription estio codex
+node_modules/.bin/tsx scripts/test-reply-subscription.ts --use-subscription substo codex
+```
+
+Codex retained Friday and asked which property to view. The creator reply asked about content without committing to a partnership. Claude showed an authenticated session. A style attempt had an unknown outcome. A separate fictional diagnostic returned `oauth_org_not_allowed`. [Anthropic describes this refusal](https://code.claude.com/docs/en/errors#your-organization-has-disabled-claude-subscription-access) as a server-side restriction. Keep Claude unverified until the provider accepts a new check. Do not retry an uncertain job or copy tokens between accounts.
+
+Run `bash scripts/test-mac-reply.sh` for the two disposable PostgreSQL journeys. The fixture substitutes authentication, Redis and native commands. It exercises the real settings and inbox actions and the migration. Both editions rejected a suspended account, reuse of a review under a different request ID and cancellation during CLI readiness. The provider stub received no cancelled message. The shared resource lock protects active embedding work. The database refuses to reassign or requeue a draft. TypeScript checked all 122 changed TypeScript files without diagnostics. The 192 focused tests included browser review, delayed copy, cancellation, routing, native process isolation and device handlers.
+
+A separate regression cancelled setup and practice during CLI login. All four provider and operation combinations failed before the new dispatch check. All four now stop before disclosing the profile. The HTTP transport also preserves the review marker for the matching lease only.
+
+### DearBuild
+
+- Installed checks and late cancellation. Estio recorded `direct-rule-e7414f47-f415-489b-af1f-ab02032e3d61` v2 and `direct-original-e7414f47-f415-489b-af1f-ab02032e3d61` v1. Substo recorded `direct-rule-03c7fbc5-a1b1-4818-a075-91d1cb748e8f` v2 and `direct-original-03c7fbc5-a1b1-4818-a075-91d1cb748e8f` v1.
+- Workspace and message review. Estio recorded `direct-rule-a50c1c33-cbce-471d-8923-b1d724775891` v2 and `direct-original-a50c1c33-cbce-471d-8923-b1d724775891` v1. Substo recorded `direct-rule-206c6d18-162c-4370-9ec3-a888e539d578` v2 and `direct-original-206c6d18-162c-4370-9ec3-a888e539d578` v1.
+- Persistent subscription tests. Estio recorded `direct-rule-577ce1c2-4bd2-45ae-9480-3cf7b93b0c50` v2 and `direct-original-577ce1c2-4bd2-45ae-9480-3cf7b93b0c50` v1. Substo recorded `direct-rule-ecd6a021-5828-48a2-b668-cbde3dad704f` v2 and `direct-original-ecd6a021-5828-48a2-b668-cbde3dad704f` v1.
+- Generation evidence. Estio recorded `direct-rule-6b268232-d049-46f0-bbf0-402fd41c7ee6` v2 and `direct-original-6b268232-d049-46f0-bbf0-402fd41c7ee6` v1. Substo recorded `direct-rule-680e528a-ce2f-4edc-a406-f76c14b28b3d` v2 and `direct-original-680e528a-ce2f-4edc-a406-f76c14b28b3d` v1.
+- Access changes. Estio recorded `direct-rule-26b2e9e5-ec87-4965-b0e1-0415a5744f04` v2 and `direct-original-26b2e9e5-ec87-4965-b0e1-0415a5744f04` v1. Substo recorded `direct-rule-164422dd-13ba-4ea3-9ef7-6e650bd8e8de` v2 and `direct-original-164422dd-13ba-4ea3-9ef7-6e650bd8e8de` v1.

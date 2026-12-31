@@ -39,11 +39,13 @@ for (const provider of ["codex", "claude"] as const) for (const operation of ["s
     const app = provider === "codex" ? "estio" : "substo";
     const payload = { ...base, provider, operation, app, profile: { tone: "Brief", savedStyle: "Use short sentences" } };
     const output = { ...(operation === "style" ? { style: "Start with one question." } : {}), example: "Which step?" };
+    let generated = 0;
     const adapter = createLocalTextAdapter(provider, async request => {
       if (request.args[0] === "--version") return { stdout: "1.2.3", stderr: "" };
       if (request.args.includes("--help")) return { stdout: "--ignore-user-config --ignore-rules --ephemeral --output-schema --json --safe-mode --restricted --tools --strict-mcp-config --json-schema --no-session-persistence", stderr: "" };
       if (request.args[0] === "login") return { stdout: "Logged in using ChatGPT", stderr: "" };
       if (request.args[0] === "auth") return { stdout: '{"loggedIn":true,"authMethod":"claude.ai"}', stderr: "" };
+      generated++;
       const prompt = request.input!;
       assert.ok(prompt.includes(AI_WORKFLOW_CONTRACT_VERSION));
       assert.ok(prompt.includes("reply_device_" + operation));
@@ -67,8 +69,10 @@ for (const provider of ["codex", "claude"] as const) for (const operation of ["s
       },
     });
     const [claimed] = await queue.claim(context.workerId, 1, 120, "normal");
-    await queue.extend(id, context.workerId, 120, id);
-    const result = await createReplySetupHandler({ ...common, adapter: () => adapter })(claimed, context);
+    const stopped = createReplySetupHandler({ ...common, queue: { extend: async () => false }, adapter: () => adapter });
+    await assert.rejects(stopped(claimed, context));
+    assert.equal(generated, 0, "cancel during login prevents disclosure of the profile");
+    const result = await createReplySetupHandler({ ...common, queue, adapter: () => adapter })(claimed, context);
     assert.deepEqual(result.output, output);
     assert.equal(await queue.complete(id, context.workerId, result, id), true);
     assert.deepEqual(calls, ["claim_scheduled", "extend", "complete"]);
@@ -79,7 +83,7 @@ for (const provider of ["codex", "claude"] as const) for (const operation of ["s
 
 test("no arbitrary case, stale binding, replay, or second provider after uncertain generation", async () => {
   const attempts: string[] = [];
-  const handler = createReplySetupHandler({ ...common, adapter: provider => ({
+  const handler = createReplySetupHandler({ ...common, queue: { extend: async () => true }, adapter: provider => ({
     provider, readiness: async () => ({ installed: true, authenticated: true, ready: true, models: [], loginMethod: "chatgpt" }),
     generate: async () => { attempts.push(provider); throw new Error("transport lost"); },
   }) });
@@ -91,4 +95,28 @@ test("no arbitrary case, stale binding, replay, or second provider after uncerta
   assert.deepEqual(attempts, []);
   await assert.rejects(handler(job, context), { code: "reply_outcome_unknown", retryable: false });
   assert.deepEqual(attempts, ["codex"]);
+});
+
+test("Claude organization refusal is distinct from sign-in and never copies provider error details", async () => {
+  const { CompanionProcessError } = await import("./process");
+  const { createCompanionDiagnostic } = await import("./diagnostic");
+  for (const metadata of [false, true]) {
+    const adapter = createLocalTextAdapter("claude", async request => {
+      if (request.args[0] === "--version") return { stdout:"1.2.3", stderr:"" };
+      if (request.args.includes("--help")) return { stdout:"--safe-mode --restricted --tools --strict-mcp-config --json-schema --no-session-persistence", stderr:"" };
+      if (request.args[0] === "auth") return { stdout:'{"loggedIn":true,"authMethod":"claude.ai"}', stderr:"" };
+      request.onFailureStdout?.([
+        JSON.stringify({ type:"assistant", ...(metadata ? {error:"oauth_org_not_allowed"} : {}) }),
+        JSON.stringify({ type:"result", is_error:true, result:"PRIVATE oauth_org_not_allowed" })
+      ].join("\n"));
+      throw new CompanionProcessError("cli_failed", "PRIVATE");
+    });
+    const check = (expected: string) => (error: {code:string;message:string;retryable:boolean}) =>
+      error.code === expected && error.retryable === false && !error.message.includes("PRIVATE");
+    await assert.rejects(createCompanionDiagnostic(() => adapter)({ ...job, payload:{provider:"claude"} }, context),
+      check(metadata ? "oauth_org_not_allowed" : "cli_failed"));
+    const handler = createReplySetupHandler({ ...common, adapter: () => adapter, queue:{ extend:async () => true } });
+    await assert.rejects(handler({ ...job, payload:{...base, provider:"claude"} }, context),
+      check(metadata ? "oauth_org_not_allowed" : "reply_outcome_unknown"));
+  }
 });

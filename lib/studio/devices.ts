@@ -1,3 +1,5 @@
+import { macEnabled } from "./mac-reply-access";
+import { claimMacReply, finishMacReply } from "./mac-reply-queue";
 import { enabledReplyOperations } from "./reply-device";
 import { readAutomationConfig } from "./automation-settings";
 import { automationReportSchema, legacyAutomationConfig } from "./automation-policy";
@@ -169,6 +171,17 @@ export async function executeStudioDeviceCommand(token: string, brand: "estio" |
     throw new StudioCommandError("Remove credentials and personal contact details.");
   }
   if (operation === "knowledge_agent_tool") return executeKnowledgeAgentTool(studioDb, tokenHash, brand, estioAuthorizedBy, body);
+  if (body.replyDraftVersion === 1 && operation !== "claim_scheduled") {
+    return finishMacReply(tokenHash,brand,operation,body);
+  }
+  async function withDraft(scheduled: { jobs:unknown; maintenanceAllowed:boolean }) {
+    if (body.replyDraftVersion === 1 && macEnabled(brand) && body.resourceMode === "normal" &&
+        body.textReady === true && scheduled.maintenanceAllowed && Array.isArray(scheduled.jobs) && !scheduled.jobs.length) {
+      const job = await claimMacReply(tokenHash,brand,String(body.workerId),Number(body.leaseSeconds));
+      if (job) return { jobs:[job], maintenanceAllowed:false };
+    }
+    return { ...scheduled, jobs:await prepareDeviceJobs(scheduled.jobs) };
+  }
   if (body.replySetupVersion === 1) {
     const enabled = enabledReplyOperations();
     if (operation !== "claim_scheduled" || enabled.length) {
@@ -178,7 +191,7 @@ export async function executeStudioDeviceCommand(token: string, brand: "estio" |
       });
       if (operation !== "claim_scheduled") return result;
       const scheduled = result as { jobs: unknown; maintenanceAllowed: boolean };
-      return { ...scheduled, jobs: await prepareDeviceJobs(scheduled.jobs) };
+      return withDraft(scheduled);
     }
   }
   // The Knowledge agent fences its own run and delegates other operations to the existing device chain.
@@ -186,7 +199,7 @@ export async function executeStudioDeviceCommand(token: string, brand: "estio" |
     const result = await studioDb.call<{ jobs: unknown; maintenanceAllowed: boolean }>("studio_claim_scheduled_device", {
       p_token_hash: tokenHash, p_app: brand, p_body: body, p_estio_authorized_by: estioAuthorizedBy, p_observed: null,
     });
-    return { ...result, jobs: await prepareDeviceJobs(result.jobs) };
+    return withDraft(result);
   }
   const call = (observed?: unknown) => studioDb.call<unknown>("studio_priority_device_command", { p_token_hash: tokenHash, p_app: brand, p_operation: operation, p_body: body, p_estio_authorized_by: estioAuthorizedBy, p_observed: observed });
   if (operation === "video_correction_plan" || operation === "video_correction_check") {

@@ -10,6 +10,8 @@ import { readReplyRules } from "@/lib/conversations/reply-guidance";
 import { requireSettingsContext } from "../_components/context";
 import { CrmFeatureSettingsPage } from "../_components/crm-features/page-content";
 import { SettingsPage } from "../_components/settings-ui";
+import { MacPermission } from "./mac-permission";
+import { readMacPermission } from "./mac-permission-actions";
 import { CustomerAnswerSettings } from "./customer-answer-settings";
 import { ReplySettings } from "./reply-settings";
 
@@ -40,6 +42,7 @@ export default async function Page() {
             setupProfile={profile ? { name: view.name ?? "", summary: view.summary ?? "", audience: view.audience ?? "",
                 tone: tone ?? "", style, version: profile.version } : undefined}
             blockedSkills={disabledPolicies.map(policy => policy.skillId)} />
+        <MacPermission key={locationId + access.userId} locationId={locationId} initial={await readMacPermission(locationId).catch(() => null)} />
         <CustomerAnswerSettings key={locationId} locationId={locationId} />
         {app === "estio" && <details className="px-1">
             <summary className="cursor-pointer py-2 text-sm font-medium text-form-body">Advanced language and automation settings</summary>
