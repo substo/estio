@@ -174,3 +174,21 @@ test("an incidental invoice reference cannot divert an account transfer to billi
     assert.match(reply.reply, /ownership transfer/);
     assert.doesNotMatch(reply.reply, /invoice/);
 });
+
+test("software setup and policy questions do not request account or contact changes", () => {
+    for (const app of ["estio", "substo"] as const) {
+        const rules = profile("product");
+        const question = "Can I cancel my subscription without losing the invoices? I am only asking about the policy.";
+        assert.equal(chooseReplySkill(app, rules, question)?.id, "product_help");
+        assert.match(replyStarter(app, rules, question).next, /policy/i);
+        assert.doesNotMatch(replyStarter(app, rules, question).reply, /sharing|requested invoice|before cancelling/i);
+        const exportHelp = replyStarter(app, rules, "I'm the only admin. Why can’t I export my contacts to a CSV?");
+        assert.match(exportHelp.next, /export/);
+        const duplicate = replyStarter(app, rules, "We were billed twice for our annual plan. Can you correct this?");
+        assert.match(duplicate.next, /duplicate/);
+        assert.doesNotMatch(duplicate.reply, /annual plan is available/);
+        const reported = "My customer asked us to stop texting them. How do I set that up in your app?";
+        assert.match(replyStarter(app, rules, reported).next, /customer.*preference/i);
+        assert.equal(chooseReplySkill(app, rules, "Please cancel my subscription and send my invoices.")?.id, "cancellation");
+    }
+});

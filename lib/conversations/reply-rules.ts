@@ -1,4 +1,4 @@
-import { replyClarification } from "./reply-clarification";
+import { cancellationPolicyQuestion, replyClarification } from "./reply-clarification";
 import { outreachDecision, stopsOutreach } from "./outreach";
 export { stopsOutreach };
 
@@ -172,8 +172,11 @@ export function chooseReplySkill(realm: ReplyRealm, rules: ReplyRules, latestMes
         const id = usesProductRole(realm, rules, latestMessage) ? "product_help" : "support";
         return support && !rules.disabledSkills.includes(id) ? replySkills(realm).find(s => s.id === id) ?? null : null;
     }
-    if (changesBooking(latestMessage)) return rules.disabledSkills.includes(cancellation.id) ? null : cancellation;
-    if (usesProductRole(realm, rules, latestMessage || request)) {
+    const software = usesProductRole(realm, rules, latestMessage || request);
+    if (changesBooking(latestMessage) && !(software && cancellationPolicyQuestion(latestMessage))) {
+        return rules.disabledSkills.includes(cancellation.id) ? null : cancellation;
+    }
+    if (software) {
         return !rules.disabledSkills.includes(product.id) && (latestMessage || request).trim() ? product : null;
     }
     if (rules.setup?.role === "other") return null;
