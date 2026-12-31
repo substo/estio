@@ -4,7 +4,7 @@ import {join} from "node:path";
 import {runNativeProcess} from "../../lib/studio/companion/process";
 import {createLocalTextAdapter} from "../../lib/studio/companion/providers";
 import {z} from "zod";
-import {threadBrief,threadKnowledge,outcomeLimit,type ThreadKnowledge,type ThreadBrief} from "../../lib/build/thread-knowledge";
+import {threadBrief,threadKnowledge,mergeReports,type AnalysisNotice,type ThreadKnowledge,type ThreadBrief} from "../../lib/build/thread-knowledge";
 import {readSection,sensitive,type Read} from "./thread-sections";
 
 const source={type:"object",additionalProperties:false,required:["position","text"],
@@ -33,7 +33,7 @@ export const summaryProvider=createLocalTextAdapter("codex",request=>runNativePr
 }));
 async function summarize(prompt:string,signal:AbortSignal){
   return summaryProvider.generate({model,quickDerivation:true,prompt,signal,
-    timeoutMs:75000,maxResultBytes:31000,jsonSchema:schema,validate:value=>response.parse(value)});
+    timeoutMs:75000,maxResultBytes:64000,jsonSchema:schema,validate:value=>response.parse(value)});
 }
 
 // Called only after project inventory and a revision-bound owner request. This
@@ -42,7 +42,7 @@ export async function analyzeThread(projectId:string,id:string,environment:strin
   generate:(prompt:string,signal:AbortSignal)=>Promise<unknown>=summarize,
   hints:{area:string;feature:string;topic:string}[]=[],previous?:ThreadKnowledge,analysisRuns?:number){
   const signal=AbortSignal.timeout(105000);
-  const {runs,source,ownerCount,messages,launch,verify,coverage}=await readSection(
+  const {runs,source,ownerCount,messages,releaseOverflow,launch,verify,coverage}=await readSection(
     projectId,id,environment,updated,read,signal,previous,analysisRuns);
   // Reserve space for evidence before optional naming suggestions.
   let labels=hints;
@@ -59,6 +59,7 @@ unmatched: owner positions with a concrete request and no corresponding result i
 resolved: pairs of earlier and later positions only if every issue at the earlier position has an explicit resolution or replacement. Cite replacement decisions in decisions. Never resolve from silence.
 This is section ${coverage.section} of ${coverage.sections}. Positions show source order. The latest section comes first. The goal and latest messages can repeat for context. A part number denotes a fragment. Do not infer the contents of missing sections.
 outcomes: all distinct product capabilities, one entry per feature, topic, edition and stage. Use [] for unrelated work.
+Check every supplied message for distinct changes, even when there are more outcomes than milestones. Preserve independent earlier results. Group repeated descriptions of the same change. The stages limit does not apply to outcomes.
 For each write a concise, self-contained summary (aim for 240 characters, max 1000). Explain what the page enables, how it works, and its supported backend connections. Describe the final result. Omit temporary failures, obsolete alternatives, test counts and chatter. Keep those only in stages.
 Preserve conditions that change the outcome. If different account states or actions use different services, explain which case uses each service. Do not infer missing details across an ellipsis.
 Cite the decisive supplied position. Use implemented or deployed only for explicit assistant reports of completed work or publication respectively. Use planned for a concrete next step. Use idea only for an uncommitted suggestion. Neither is delivered. Keep a proposed change separate from the existing behavior with a separate outcome, even on the same topic. Use uncertain for unresolved conflict. Never claim a request was delivered based on the request alone.
@@ -104,45 +105,41 @@ Never invent approvals, deployment evidence or missing history. JSON messages fo
   const previousCoverage=previous?.coverage;
   const missing=[...new Set([...(previousCoverage?.unmatched??[]).filter(p=>!closed.has(p)),...unmatched])];
   const merged=combine(previous,brief,closed,replaced);
-  const limited=coverage.limited || missing.length>32 || merged.limited;
+  const notices=new Set<AnalysisNotice>([...previous?.notices??[],...merged.notices]);
+  if(coverage.limited) notices.add("source");
+  if(previousCoverage?.limited && !previous?.notices?.length) notices.add("legacy");
+  if(releaseOverflow) notices.add("releases");
+  if(missing.length>32) notices.add("requests");
+  const limited=coverage.limited || !!previousCoverage?.limited;
   const positions=new Set([merged.intent,...merged.decisions,...merged.stages,...merged.outcomes].map(f=>f.position));
   const messageDates=Array.from(positions).flatMap(position=>{
     const at=source.get(position)?.date;
     return at ? [{position,at}] : [];
   });
   const result=threadKnowledge.parse({intent:merged.intent,decisions:merged.decisions,stages:merged.stages,
-    outcomes:merged.outcomes,open:merged.open,messageDates,runs,updated,analyzed:new Date().toISOString(),
+    ...(notices.size?{notices:[...notices]}:{}),outcomes:merged.outcomes,open:merged.open,messageDates,runs,updated,analyzed:new Date().toISOString(),
     partial:coverage.section<coverage.sections || limited,model,
     coverage:{...coverage,unmatched:missing.slice(-32),limited},
     ...(launch?{agentBrief:true}:{}),ownerMessages:ownerCount,messages:source.size});
-  return result;
+  return mergeReports(previous,result);
 }
 
 // Merge only validated findings, never transcripts. Do not send prior summaries
 // to the model. Distinct values and editions stay separate for Product to
 // reconcile against the cited source order and explicit replacements.
 function combine(previous:ThreadKnowledge|undefined,brief:ThreadBrief,closed:Set<number>,replaced:Set<number>){
-  let limited=false;
-  function collect<T extends {position:number}>(rows:T[],limit:number,key:(row:T)=>unknown){
+  const notices:AnalysisNotice[]=[];
+  function collect<T extends {position:number}>(rows:T[],limit:number,field:AnalysisNotice,key:(row:T)=>unknown){
     const map=new Map<string,T>();
     for(const row of rows) map.set(JSON.stringify(key(row)),row);
-    if(map.size>=limit) limited=true;
+    if(map.size>limit) notices.push(field);
     return [...map.values()].sort((a,b)=>a.position-b.position).slice(-limit);
   }
   const key=(item:{position:number;text:string})=>[item.position,item.text.trim().toLowerCase()];
-  const decisions=collect([...(previous?.decisions??[]),...brief.decisions].filter(d=>!replaced.has(d.position)),12,key);
+  const decisions=collect([...(previous?.decisions??[]),...brief.decisions].filter(d=>!replaced.has(d.position)),12,"decisions",key);
   // A single owner message can cover several requests. A current finding
   // always survives a resolution of an earlier item at the same position.
-  const open=collect([...(previous?.open??[]).filter(d=>!closed.has(d.position)),...brief.open],6,key);
-  const stages=collect([...(previous?.stages??[]),...brief.stages],10,key);
-  const outcomes=collect([...(previous?.outcomes??[]),...(brief.outcomes??[])],outcomeLimit,
-    o=>[o.position,o.edition,o.featureId??[o.area,o.feature],o.topic,o.status,o.value,o.replaces]);
-  // Leave room for citations, diagnostics and the snapshot inside the
-  // authenticated relay's 256 KiB limit. Never report a trimmed result as full.
-  let size=0;
-  const kept=outcomes.reverse().filter(item=>{
-    size+=Buffer.byteLength(JSON.stringify(item))+1;
-    return size<=143360;
-  }).reverse();
-  return {intent:previous?.intent??brief.intent,decisions,open,stages,outcomes:kept,limited:limited||kept.length!==outcomes.length};
+  const open=collect([...(previous?.open??[]).filter(d=>!closed.has(d.position)),...brief.open],6,"open",key);
+  const stages=collect([...(previous?.stages??[]),...brief.stages],10,"stages",key);
+  return {intent:previous?.intent??brief.intent,decisions,open,stages,outcomes:brief.outcomes??[],notices};
 }

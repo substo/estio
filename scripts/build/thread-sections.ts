@@ -195,8 +195,8 @@ export async function readSection(projectId:string,id:string,environment:string,
     else if(m.first<step || m.last===sections || fragments.has(position)) shortened++;
   }
   const count=roles.owner+roles.assistant+roles.agent+roles.system;
-  return {runs,source,ownerCount,messages,launch:first.role==="launch",verify:()=>get({afterPosition:-1,limit:1}),
+  return {runs,source,ownerCount,messages,releaseOverflow:commits.size>32 || releases.size>32,launch:first.role==="launch",verify:()=>get({afterPosition:-1,limit:1}),
     coverage:{...roles,source:count,excluded:count-source.size,included,shortened,section:step,sections,fingerprint:hash,
       commits:[...commits].slice(-32),releases:[...releases].slice(-32),
-      limited:limited || !!before?.limited || commits.size>32 || releases.size>32}};
+      limited}};
 }

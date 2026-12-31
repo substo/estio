@@ -10,7 +10,7 @@ import { withhold } from "./briefing-safety";
 import { recallProducts } from "./recall-products";
 import { linkedPage } from "./architecture";
 import {suggestions,unfinished} from "./thread-review";
-import { threadKnowledge,type ThreadKnowledge } from "./thread-knowledge";
+import { mergeReports, needsCoverage, outcomeLimit, threadKnowledge,type ThreadKnowledge } from "./thread-knowledge";
 import type { z } from "zod";
 
 type Tx=Prisma.TransactionClient;
@@ -73,7 +73,7 @@ async function startBackground(tx:Tx,key:Prisma.Sql,settledAt?:string) {
   const updated=settledAt??s.updated;
   // A metadata-only settlement does not invalidate completed coverage.
   // A checkpoint is stricter. Its fingerprint includes the exact timestamp.
-  if(!row.progress && matchesCompletedRun(s,row.knowledge) && row.knowledge?.coverage && row.knowledge.outcomes && !row.analysis)
+  if(!row.progress && matchesCompletedRun(s,row.knowledge) && row.knowledge?.outcomes && !needsCoverage(row.knowledge) && !row.analysis)
     return false;
   const resume=row.progress?.updated===updated && row.progress.runs===s.runs ? row.progress.coverage : undefined;
   const budget=resume?Math.min(backgroundLimit,resume.sections-resume.section):backgroundLimit;
@@ -177,7 +177,7 @@ export async function readRecall(tx:Tx,o:Owner,app?:"estio"|"substo",linkFeature
   return sources;
 }
 
-export async function trackedWork(tx:Tx,o:Owner,command:TrackCommand,linkFeatures=false,includeQuestions=false,roots=false,showHistoryFlag=false,coverage=false,background=false) {
+export async function trackedWork(tx:Tx,o:Owner,command:TrackCommand,linkFeatures=false,includeQuestions=false,roots=false,showHistoryFlag=false,coverage:boolean|"v2"=false,background=false) {
   if(command.kind==="detail" || command.kind==="archive" || command.kind==="link") return roots?privateThread(tx,o,command):null;
   if(command.kind==="recent") return tx.$queryRaw`SELECT ${remoteKey} AS id,snapshot->>'title' AS title,snapshot->>'updated' AS updated
     FROM "BuildTrackedThread" WHERE ${scope(o)} AND ${unbound} AND snapshot IS NOT NULL
@@ -189,7 +189,8 @@ export async function trackedWork(tx:Tx,o:Owner,command:TrackCommand,linkFeature
     const sources=await readRecall(tx,o,command.app,linkFeatures,includeQuestions);
     // A strict legacy consumer cannot represent a large group. Withhold the
     // projection instead of leaking just one side of a correction.
-    if(!coverage && sources.some(s=>(s.outcomes?.length??0)>8 || (s.messageDates?.length??0)>31 || (s.pendingTopics?.length??0)>8)) return [];
+    const max=coverage?outcomeLimit:8;
+    if(coverage!=="v2" && sources.some(s=>(s.outcomes?.length??0)>max || (s.messageDates?.length??0)>23+max || (s.pendingTopics?.length??0)>max)) return [];
     return roots?sources:sources.filter(s=>!launchId.safeParse(s.threadId).success);
   }
   if(command.kind==="add" || command.kind==="remove") {
@@ -280,6 +281,8 @@ export async function trackedWork(tx:Tx,o:Owner,command:TrackCommand,linkFeature
       (analysis='queued' AND claim IS NOT NULL) IS TRUE AS processing
     FROM "BuildTrackedThread" WHERE ${scope(o)} AND ${unbound} AND (${roots} OR "launchId" IS NULL) ORDER BY coalesce(requested,checked) DESC,"threadId"`;
   const list=trackingList.parse(JSON.parse(JSON.stringify(rows.map(({progress,review,knowledge:k,background:remaining,oneTime,...row})=>{
+    if(coverage===true && [k,progress].some(part=>part && ((part.outcomes?.length??0)>outcomeLimit ||
+      (part.messageDates?.length??0)>23+outcomeLimit))) return {...row,knowledge:null};
     if(coverage) return {...row,knowledge:k,progress,...(background && remaining!=null?{background:remaining}:{}),
       ...(background && oneTime?{oneTime:true}:{}),...(k && review?{review:statuses(k,review)}:{})};
     // Keep an older Work client usable without making a partial report current.
@@ -357,6 +360,8 @@ export async function trackedPoll(tx:Tx,project:string,owner:(tx:Tx,p:string,u:s
     const c=result.knowledge.coverage,before=previous?.coverage;
     if(before && (!c || before.fingerprint!==c.fingerprint || before.sections!==c.sections ||
       before.source!==c.source || before.included>c.included || c.section!==before.section+1)) return null;
+    if(before && (!result.knowledge.outcomes || previous!.messages!==result.knowledge.messages ||
+      (before.limited && !c?.limited))) return null;
     if(!before && c && c.section!==1) return null;
   }
   if(!allowed || result) {
@@ -364,7 +369,7 @@ export async function trackedPoll(tx:Tx,project:string,owner:(tx:Tx,p:string,u:s
     // missing outcomes field must not repeatedly schedule a paid upgrade.
     const needsOutcomes=row.historical || row.knowledge?.outcomes!==undefined || (row.knowledge && result?.knowledge?.runs===row.knowledge.runs);
     const brief=allowed && result?.knowledge && (!needsOutcomes || result.knowledge.outcomes)
-      ? JSON.stringify(result.knowledge) : null;
+      ? JSON.stringify(mergeReports(previous??undefined,result.knowledge)) : null;
     const part=!!brief && unfinished(result?.knowledge);
     const section=result?.knowledge?.coverage;
     const left=part && section && row.background!=null && row.background>0
@@ -417,6 +422,9 @@ export async function trackedPoll(tx:Tx,project:string,owner:(tx:Tx,p:string,u:s
       }
     }
   }
-  return {...ticket,...(coverage && previous?{previous}:{}),analyze:row.snapshot!.updated,
+  // Keep the checkpoint in this locked row. The next request needs its
+  // cursor, decisions and open items, never the accumulated reports or dates.
+  const cursor=previous && {...previous,outcomes:[],messageDates:[]};
+  return {...ticket,...(coverage && cursor?{previous:cursor}:{}),analyze:row.snapshot!.updated,
     ...(row.background!=null?{analysisRuns:row.snapshot!.runs}:{}),...(hints.length?{hints}:{})};
 }

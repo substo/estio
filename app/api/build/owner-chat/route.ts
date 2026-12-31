@@ -41,7 +41,8 @@ export async function POST(request: Request) {
         const version=current && request.headers.get(importCheckHeader);
         const importCheck=version==="v2" ? "v2" : version==="v1";
         const client=request.headers.get(rootHeader);
-        const coverage=request.headers.get("x-dearbuild-coverage")==="v1";
+        const sectionVersion=request.headers.get("x-dearbuild-coverage");
+        const coverage=sectionVersion==="v2"?"v2":sectionVersion==="v1";
         const background=coverage && client==="v2" && request.headers.get("x-dearbuild-background")==="v1";
         if(input.command.kind==="background" && !background) return fail(400);
         if((input.command.kind==="review" || input.command.kind==="coverage") && (!coverage || client!=="v2")) return fail(400);

@@ -242,3 +242,39 @@ test("every part of one large response reaches the model before the message coun
   assert.equal(saved.coverage?.included,2);
   assert.equal(saved.coverage?.shortened,0);
 });
+
+test("a full milestone summary is independent of outcome and message coverage",async()=>{
+  const outcomes=Array.from({length:17},(_,i)=>({area:"Work",feature:"Tracking",topic:"Change "+i,
+    position:11,summary:"Change "+i,status:"implemented",edition:"estio",featureId:null,pages:[],value:null,replaces:[]}));
+  const run=(incomplete=false)=>analyzeThread(projectId,id,env,updated,async(_,a)=>a.afterPosition===-1?
+    {...pages[0],items:[owner,reply,...(incomplete?[{...reply,position:12,text:null}]:[])],nextPosition:incomplete?12:11}:pages[1],
+    async prompt=>{
+      assert.match(prompt,/all distinct product capabilities/);
+      return {...brief,stages:Array.from({length:10},(_,i)=>({position:11,text:"Milestone "+i})),outcomes};
+    });
+  const result=await run();
+  assert.equal(result.coverage?.included,result.messages);
+  assert.equal(result.partial,false);
+  assert.equal(result.outcomes?.length,17);
+  const gap=await run(true);
+  assert.equal(gap.partial,true);
+  assert.deepEqual(gap.notices,["source"]);
+});
+
+test("repeat references cannot displace distinct reports sharing a source position",async()=>{
+  const {mergeReports,threadKnowledge,sectionKnowledge}=await import("../../lib/build/thread-knowledge");
+  const report={area:"Work",feature:"Tracking",topic:"Progress",featureId:null,pages:[],edition:"estio",position:11,
+    summary:"Work shows a progress indicator.",status:"implemented",value:null,replaces:[]};
+  const source=await analyzeThread(projectId,id,env,updated,async(_,a)=>pages[a.afterPosition===-1?0:1],
+    async()=>({...brief,outcomes:[report]}));
+  const section=threadKnowledge.parse({...source,coverage:{...source.coverage,sections:2},partial:true});
+  const next=threadKnowledge.parse({...source,coverage:{...source.coverage,section:2,sections:2},
+    outcomes:[report,{...report,summary:"Work shows a count for each section."}]});
+  const merged=mergeReports(section,next);
+  assert.deepEqual(merged.outcomes?.map(o=>o.summary),next.outcomes?.map(o=>o.summary));
+  assert.equal(merged.messageDates?.filter(d=>d.position===11).length,1);
+  assert.throws(()=>mergeReports(section,{...next,messageDates:[{position:11,at:"2024-01-01T10:00:00Z"}]}),/date changed/);
+  const large={...merged,outcomes:Array.from({length:129},(_,i)=>({...report,topic:"Topic "+i}))};
+  assert.ok(threadKnowledge.safeParse(large).success);
+  assert.equal(sectionKnowledge.safeParse(large).success,false);
+});

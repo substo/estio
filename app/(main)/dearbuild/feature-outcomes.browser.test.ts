@@ -65,6 +65,8 @@ for(const width of [390,1440]) test("Product links Work to the latest cross-thre
     const url=new URL(route.request().url());
     const input=route.request().postDataJSON();
     if(url.pathname==="/api/build") return route.fulfill({json:{mode:"lookup-only",products:[]}});
+    // The debounced name lookup can finish before the search is cleared.
+    if(url.pathname==="/api/build/product-link") return route.fulfill({json:{kind:"unknown"}});
     if(url.pathname==="/api/build/owner-panels"){
       const view=url.searchParams.get("view");
       if(view==="architecture") {
@@ -320,8 +322,10 @@ test("A confirmed feature keeps its permanent ID across a rename and isolates ea
 });
 
 for(const width of [390,1440]) test("Product separates current behavior from plans and ideas at "+width,async t=>{
+  const past={area:outcome.area,feature:outcome.feature,featureId:null,topic:"Receipt fallback",edition:"estio",
+    position:7,summary:"Earlier receipts used a fallback queue.",at:first};
   const rows=[
-    base,
+    {...base,prior:[past,past]},
     {...base,threadId:randomUUID(),outcomes:[{...outcome,status:"planned",value:"Comet",summary:"Plan to try Comet."}]},
     {...base,threadId:randomUUID(),outcomes:[{...outcome,status:"idea",value:"Nova",summary:"Consider Nova later."}]}
   ];
@@ -340,6 +344,12 @@ for(const width of [390,1440]) test("Product separates current behavior from pla
   const section=page.getByRole("region",{name:"Feature outcomes"});
   await section.getByText(current).waitFor();
   assert.equal(await section.getByRole("heading",{name:"Platform → Receipt delivery"}).count(),1);
+  await section.getByRole("button",{name:"Earlier reports · 1"}).press("Enter");
+  await section.getByText(/The latest analysis did not mention/).waitFor();
+  assert.equal(await section.getByText(past.summary).count(),1);
+  assert.equal(await section.getByRole("link",{name:/Message #7/}).getAttribute("href"),"t3-thread://v2/"+environment+"/"+base.threadId);
+  assert.equal(await section.getByText(current).count(),0);
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   for(const [name,expected] of [["Ideas","Consider Nova later."],["Next","Plan to try Comet."],["Current",current]]){
     const button=section.getByRole("button",{name:name+" · 1"});
     await button.press("Enter");
@@ -412,7 +422,7 @@ test("Work verifies every report against Product and opens one exact topic even 
   const row={...thread,threadId:id,knowledge:{...thread.knowledge,outcomes},snapshot:{...thread.snapshot,settled:false}};
   const source={...base,threadId:id,outcomes};
   let reads=0;
-  let mode:"fail"|"stale"|"latest"|"removed"|"denied"="fail";
+  let mode:"fail"|"stale"|"latest"|"omitted"|"removed"|"denied"="fail";
   const {page}=await open(t,{width:390,ownerDashboard:true,network:async route=>{
     const url=new URL(route.request().url());
     const input=route.request().postDataJSON();
@@ -431,10 +441,12 @@ test("Work verifies every report against Product and opens one exact topic even 
         if(input.command.kind==="detail") return route.fulfill({json:{state:"none",updated:null,page:null,count:0,omitted:0,links:null}});
         if(input.command.kind==="list") return route.fulfill({json:[row]});
         assert.equal(input.command.kind,"recall");
-        assert.equal(route.request().headers()["x-dearbuild-coverage"],"v1");
+        assert.equal(route.request().headers()["x-dearbuild-coverage"],"v2");
         reads++;
         if(mode==="fail") return route.fulfill({status:503});
         if(mode==="denied") return route.fulfill({status:403});
+        if(mode==="omitted") return route.fulfill({json:[{...source,outcomes:[],prior:outcomes.map(
+          ({area,feature,featureId,topic,edition,position,summary})=>({area,feature,featureId,topic,edition,position,summary}))}]});
         if(mode==="removed") return route.fulfill({json:[{...source,threadId:randomUUID()}]});
         return route.fulfill({json:{sources:[mode==="latest"?source:{...source,analyzed:first}],tasks:[]}});
       default: assert.fail("Unexpected owner request "+input.action);
@@ -460,6 +472,15 @@ test("Work verifies every report against Product and opens one exact topic even 
   assert.equal(await product.getByText("Format 1 is available.").count(),0);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   assert.equal(reads,4);
+  await press("Work");
+  await page.getByText("12 of 12 accounted for").waitFor();
+  if(!await check.getByRole("button",{name:"Open Receipt format 11 in Product"}).isVisible()) await press("Show all 12 outcomes");
+  mode="omitted";
+  await press("Open Receipt format 11 in Product");
+  await product.getByText(/The latest analysis did not mention/).waitFor();
+  await product.getByText("Format 11 is available.").waitFor();
+  assert.equal(await product.getByText("Format 1 is available.").count(),0);
+  mode="latest";
   await press("Work");
   await page.getByText("12 of 12 accounted for").waitFor();
   if(!await check.getByRole("button",{name:"Open Receipt format 11 in Product"}).isVisible()) await press("Show all 12 outcomes");

@@ -45,9 +45,11 @@ export function ThreadProduct({item,newer,verification,findKnowledge}:Props) {
   const link="min-h-10 text-left text-sm font-medium text-form-accent hover:underline";
   // Pair each report with the checked source before sorting. Reports can
   // share both the same topic and the same message number.
-  const reports=k.outcomes.map((outcome,index)=>({outcome,index,row:rows[index]}))
-    .sort((a,b)=>Number(!!a.row.accounted)-Number(!!b.row.accounted));
-  const commonReason=reports.every(({row})=>!row.accounted && row.reason===rows[0].reason) ? rows[0].reason : undefined;
+  const reports=k.outcomes.map((outcome,index)=>{
+    const row=rows[index];
+    return {outcome,index,row,attention:!row.accounted || !!row.attention};
+  }).sort((a,b)=>Number(b.attention)-Number(a.attention));
+  const commonReason=reports.every(({row,attention})=>attention && row.reason===rows[0].reason) ? rows[0].reason : undefined;
   const earlier=state==="pending";
   return <section aria-label="Product check" className="min-w-0 border-t border-form-line pt-4 text-sm [overflow-wrap:anywhere]">
     <div className="flex flex-wrap items-center justify-between gap-x-4">
@@ -63,14 +65,14 @@ export function ThreadProduct({item,newer,verification,findKnowledge}:Props) {
     </div>
     {commonReason && <p className="mb-1 text-form-muted">{commonReason}</p>}
     <ul className="divide-y divide-form-line">
-      {(all?reports:reports.slice(0,3)).map(({outcome:o,index,row})=><li key={index}
+      {(all?reports:reports.slice(0,3)).map(({outcome:o,index,row,attention})=><li key={index}
         className="flex flex-col gap-x-5 py-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
           <div className="flex flex-wrap items-baseline gap-x-2">
             <h4 className="font-medium">{o.topic}</h4>
-            {!commonReason && <span className={"text-xs "+(row.accounted?"text-form-muted":"font-medium text-form-notice")}>{row.label}</span>}
+            {!commonReason && <span className={"text-xs "+(attention?"font-medium text-form-notice":"text-form-muted")}>{row.label}</span>}
           </div>
-          {!row.accounted && !commonReason && <p>{row.reason}</p>}
+          {attention && !commonReason && <p>{row.reason}</p>}
           <p className="mt-1 line-clamp-2 text-form-muted">{o.summary}</p>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-x-4">

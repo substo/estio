@@ -37,7 +37,7 @@ export function TrackedThreads({savedOnly,findKnowledge,app,prepare,draftBusy,re
     setError("");
     try {
       const request=(command:TrackCommand)=>fetch("/api/build/owner-chat",{method:"POST",mode:"same-origin",cache:"no-store",
-        redirect:"error",headers:{[coverageHeader]:"v1",[backgroundHeader]:"v1",[rootHeader]:"v2","Content-Type":"application/json",[taskRecallHeader]:"v2"},
+        redirect:"error",headers:{[coverageHeader]:"v2",[backgroundHeader]:"v1",[rootHeader]:"v2","Content-Type":"application/json",[taskRecallHeader]:"v2"},
         keepalive:command.kind==="background",
         signal:command.kind==="background"?AbortSignal.timeout(12000):AbortSignal.any([controller.signal,AbortSignal.timeout(12000)]),
         body:JSON.stringify(trackingRequest.parse({action:"tracked",command}))});

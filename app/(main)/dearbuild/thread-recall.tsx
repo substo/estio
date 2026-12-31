@@ -32,10 +32,11 @@ export function ThreadRecall({showEmpty,confirmPage,app,query,product,preview,pr
     const list=sources??[];
     // A Work link identifies a source. Consolidate across all eligible
     // threads first so a correction in a different thread remains visible.
-    const all=featureOutcomes(list,app,sourceThread || active?"":query,product,productId,preview?reports:undefined);
+    const all=featureOutcomes(list,app,sourceThread || active?"":query,product,productId,preview?reports:undefined,
+      preview?"question":"product");
     if(sourceThread && sourceTopic) return {
       topics:all.filter(item=>item.key===sourceTopic && [...item.citations,...item.history].some(hit=>
-        hit.outcomeIndex!==undefined && hit.source.threadId===sourceThread)),hits:[]
+        (hit.outcomeIndex!==undefined || item.historyOnly) && hit.source.threadId===sourceThread)),hits:[]
     };
     if(active) return {topics:all.filter(item=>featureKey(item)===active),hits:[]};
     const topics=sourceThread ? all.filter(o=>[...o.citations,...o.history].some(h=>h.source.threadId===sourceThread)) : all;
@@ -127,12 +128,13 @@ function Citation({row}:{row:EvidenceRow}) {
     href={`t3-thread://v2/${source.environment}/${source.threadId}`}>{source.title} · Message #{position}</a>;
 }
 
-function Evidence({rows}:{rows:EvidenceRow[]}) {
+function Evidence({rows,earlier=false}:{rows:EvidenceRow[];earlier?:boolean}) {
   return <ul className="divide-y divide-form-line">{rows.map((row,i)=>{
     const {source,kind:type,text,reason,messageAt}=row;
     return <li key={i} className="space-y-1 py-3 [overflow-wrap:anywhere]">
+      {earlier?<p className="text-xs text-form-muted">{scope[source.app]} · Earlier report{messageAt && <> · <time dateTime={messageAt}>{new Date(messageAt).toLocaleDateString()}</time></>}</p>:
       <p className="text-xs text-form-muted">{row.related && "Same thread · "}{scope[source.app]} · {kind[type]} · {messageAt?"Message updated":"Thread updated"}{" "}
-        <time dateTime={messageAt??source.updated}>{new Date(messageAt??source.updated).toLocaleDateString()}</time>{source.partial?" · Partial summary":""}</p>
+        <time dateTime={messageAt??source.updated}>{new Date(messageAt??source.updated).toLocaleDateString()}</time>{source.partial?" · Partial summary":""}</p>}
       <p>{text}</p>
       {reason && <p className="text-form-muted">{reason}</p>}
       <Citation row={row}/>
@@ -143,6 +145,7 @@ function Evidence({rows}:{rows:EvidenceRow[]}) {
 const edition={both:"Estio and Substo",unknown:"Edition unclear",estio:"Estio",substo:"Substo"};
 const statusLabel={idea:"Idea",implemented:"Implementation reported",deployed:"Reported live",planned:"Planned",uncertain:"Needs review"};
 const lanes={implemented:"Current",deployed:"Current",planned:"Next",idea:"Ideas",uncertain:"Needs review"} as const;
+const laneFor=(item:FeatureOutcome)=>item.historyOnly?"Earlier reports":lanes[item.status];
 function featureKey(item:FeatureOutcome){
   // The same screen can support independent features. Preserve area and
   // evidence scope even when two topics link to the same URL.
@@ -164,7 +167,7 @@ function OutcomeGroups({confirmPage,topics,browse,products,openProduct,preview,i
   const groups=new Map<string,FeatureOutcome[]>();
   const counts=new Map<string,number>();
   for(const item of topics) {
-    const lane=lanes[item.status];
+    const lane=laneFor(item);
     counts.set(lane,(counts.get(lane)??0)+1);
     if(filter!=="All" && lane!==filter) continue;
     // The topic key ends with the aspect. Group by verified edition and
@@ -176,7 +179,7 @@ function OutcomeGroups({confirmPage,topics,browse,products,openProduct,preview,i
   }
   return <>
     {!preview && counts.size>1 && <div role="group" aria-label="Filter feature outcomes" className="flex flex-wrap gap-1 pb-2">
-      {["All","Current","Next","Ideas","Needs review"].filter(k=>k==="All"||counts.has(k)).map(k=>
+      {["All","Current","Next","Ideas","Needs review","Earlier reports"].filter(k=>k==="All"||counts.has(k)).map(k=>
         <button key={k} type="button" aria-pressed={filter===k} className="min-h-10 rounded-full px-3 text-xs font-medium aria-pressed:bg-form-soft aria-pressed:text-form-accent"
           onClick={()=>setFilter(k)}>{k} · {counts.get(k)??topics.length}</button>)}
     </div>}
@@ -215,10 +218,13 @@ function OutcomeCard({confirmPage,outcome:o,initial,products,openProduct}:Pick<P
     <summary className="cursor-pointer py-1 font-medium">
       {o.topic}
       <span className="mt-1 block text-xs font-normal text-form-muted">
-        {lanes[o.status]} · {edition[o.edition]}{!o.featureId && (o.featurePage?" · Page linked":" · Discovered")}
+        {laneFor(o)} · {edition[o.edition]}{!o.featureId && !o.historyOnly && (o.featurePage?" · Page linked":" · Discovered")}
       </span>
     </summary>
-    {expanded && <div className="space-y-2 py-2">
+    {expanded && (o.historyOnly?<div className="py-2">
+      <p className="text-sm text-form-muted">{o.paragraphs[0]}</p>
+      <Evidence rows={o.history} earlier/>
+    </div>:<div className="space-y-2 py-2">
       <p className={o.status==="uncertain"?"text-sm font-medium text-form-notice":"text-xs font-medium text-form-muted"}>
         {statusLabel[o.status]} · {scope[o.app]} evidence{o.citations.some(c=>c.source.partial) && " · Partial evidence"}
       </p>
@@ -244,6 +250,6 @@ function OutcomeCard({confirmPage,outcome:o,initial,products,openProduct}:Pick<P
           </>}
         </>}
       </details>
-    </div>}
+    </div>)}
   </details>;
 }

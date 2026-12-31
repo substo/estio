@@ -4,6 +4,7 @@ import {Check,RefreshCw} from "lucide-react";
 import {FormDialog} from "@/components/form";
 import {backgroundLimit,matchesCompletedRun,type TrackedThread} from "@/lib/build/tracked-threads";
 import type {InventoryItem,SyncCommand,SyncView} from "@/lib/build/thread-sync";
+import {needsCoverage} from "@/lib/build/thread-knowledge";
 import {launchId} from "@/lib/build/thread-identity";
 
 export const primary="inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-form-accent px-5 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50";
@@ -36,7 +37,7 @@ export function ThreadFinish({row,item,data,locked,offline,error,request,refresh
   const focused=useRef<string|null>(null);
   useEffect(()=>()=>hold(false),[hold]);
   const settled=item?.settled??s?.settled;
-  const current=matchesCompletedRun(s,row.knowledge) && !!row.knowledge?.coverage && !!row.knowledge.outcomes && !row.progress && !row.analysis;
+  const current=matchesCompletedRun(s,row.knowledge) && !!row.knowledge?.outcomes && !needsCoverage(row.knowledge) && !row.progress && !row.analysis;
   const historyPaused=row.historical && !data?.backfill?.enabled;
   const settleOnly=current || historyPaused;
   const working=!!s && ["running","preparing","queued","starting"].includes(s.status);
