@@ -55,3 +55,11 @@ The integrated run at `2a9fe15a4b` passed 516 focused tests. The final change de
 ## Outstanding acceptance
 
 An isolated signed-in admin and member, a working model in each edition and a supported installed Mac were unavailable during this integration. The live customer data route has no approval or implementation. No production settings, contacts, messages, subscriptions or calendar entries were changed during these checks. Do not mark model generation, installation, or delivery as verified from these fixtures.
+
+## Split-message verification
+
+The first end-to-end run lost the listing and time during Estio draft generation. Substo chose a general quote after a creator had already given the quantity and usage period. The current [PostgreSQL runner](../scripts/test-conversation-reply-workflow.sh) saves settings as an administrator. A second process checks the assigned member's starter, the actual composer action and access loss. All eight checks passed in the isolated database. The test substitutes Clerk and Next request state and a fake Codex executable. It checks prompt contents and skips pending property imports. It cannot certify provider output.
+
+The shared decision combines only adjacent messages in the same chat and channel within 24 hours. An exact listing reference can qualify a viewing request. Short quantity and usage terms can qualify a creator's follow-up rate question. Conflicting times require staff review. Replayed calendar suggestions still cannot assert availability.
+
+Estio recorded `direct-rule-9182d8ee-aca4-4d34-86ba-639e823faf79` v2 and `direct-original-9182d8ee-aca4-4d34-86ba-639e823faf79` v1. Substo recorded `direct-rule-b18f0d94-8460-483c-a612-66ddc26b64a0` v2 and `direct-original-b18f0d94-8460-483c-a612-66ddc26b64a0` v1.

@@ -171,7 +171,44 @@ export function chooseReplySkill(realm: ReplyRealm, rules: ReplyRules, latestMes
     return null;
 }
 
-type Starter = { reply: string; next: string; recognized?: string; missing?: string };
+type EnquiryPart = {
+    body: string | null; type: string; emailThreadId: string | null; direction: string;
+    conversationId: string; createdAt: Date;
+};
+
+const continuationWindowMs = 24 * 60 * 60 * 1000;
+const rateQuestion = /^(?:and )?(?:what(?:'s| is| are) (?:your|the) rates?|how much(?: would (?:this|that) cost)?|(?:your )?rates?)[?.! ]*$/i;
+const creatorFact = /^(?:(?:one|two|three|\d{1,3}) (?:videos?|reels?)|\d{1,3}[ -]days? (?:of )?(?:usage(?: rights)?|rights)|organic only|paid ads?)$/i;
+const propertyReference = /^(?:villa|property|listing|apartment|house|ref) #?\d{1,9}[.!]?$/i;
+
+// Only a narrow continuation can inherit facts. A different task, a staff
+// reply, another email thread, or an ambiguous order ends the exchange.
+export function replyEnquiry(realm: ReplyRealm, rules: ReplyRules, newestFirst: readonly EnquiryPart[]) {
+    const [latest] = newestFirst;
+    const text = latest?.body?.trim() ?? "";
+    if (!text || latest.direction !== "inbound" || !rules.enabled ||
+        (/email/i.test(latest.type) && !latest.emailThreadId)) return text;
+    const viewing = realm === "estio" && chooseReplySkill(realm, rules, text)?.id === "viewing_management";
+    const rates = realm === "substo" && rules.setup?.role === "creator" && rateQuestion.test(text);
+    if (!viewing && !rates) return text;
+    const parts = [text];
+    for (const [index, row] of newestFirst.slice(1, 3).entries()) {
+        const prior = row.body?.trim();
+        if (!prior || row.direction !== "inbound" || row.type !== latest.type ||
+            row.conversationId !== latest.conversationId || row.emailThreadId !== latest.emailThreadId ||
+            row.createdAt >= newestFirst[index].createdAt || latest.createdAt.getTime() - row.createdAt.getTime() > continuationWindowMs) break;
+        if (viewing) {
+            if (propertyReference.test(prior)) parts.unshift(prior);
+            break;
+        }
+        if (!prior.replace(/[.!]$/, "").split(/,\s*|\s+and\s+/i).every(fact => creatorFact.test(fact))) break;
+        parts.unshift(prior);
+    }
+    const combined = parts.join("\n");
+    return rates && chooseReplySkill(realm, { ...rules, disabledSkills: [] }, combined)?.id !== "partnership" ? text : combined;
+}
+
+type Starter = { reply: string; next: string; recognized?: string; missing?: string; hasViewingRequest?: boolean };
 
 /** A limited, offline clarification. Never interpolate arbitrary message text. */
 export function replyStarter(realm: ReplyRealm, rules: ReplyRules, sample: string): Starter {
@@ -202,6 +239,7 @@ export function replyStarter(realm: ReplyRealm, rules: ReplyRules, sample: strin
         if (!known && sample.trim() !== skill.sample) return manual;
         const paid = /\b(?:paid ads?|paid media|advertising|organic only)\b/i.test(sample);
         return { recognized: known || "Partnership enquiry", next: "Review usage rights and the quote with the team.",
+            missing: !videos ? "Deliverables" : !rights ? "Usage period" : !paid ? "Whether usage includes paid ads" : "Team approval",
             reply: known ? "Thanks for the brief on " + known + ". " + (paid ? "Could we review the terms before quoting?" : "Would the usage include paid ads?")
                 : skill.example };
     }
@@ -210,17 +248,20 @@ export function replyStarter(realm: ReplyRealm, rules: ReplyRules, sample: strin
         const next = viewing ? "Check access and availability with the agent." : "Check the time zone and availability.";
         if (/να δω το/iu.test(sample)) return { reply: "Θα χρειαστεί να επιβεβαιώσουμε τη διαθεσιμότητα με τον υπεύθυνο.", next };
         if (/\b(?:not|except|instead|cancel|ignore)\b/i.test(sample)) return manual;
-        const property = viewing ? sample.match(/\b(?:villa|property|listing|apartment|house|ref) #?\d{1,9}\b/gi)?.at(-1) : null;
-        const day = sample.match(/\b(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|tomorrow|today)\b/gi)?.at(-1);
-        const time = sample.match(/\b(?:[01]?\d|2[0-3])(?::[0-5]\d\s*(?:am|pm)?|\s*(?:am|pm))\b/gi)?.at(-1);
+        const properties = viewing ? sample.match(/\b(?:villa|property|listing|apartment|house|ref) #?\d{1,9}\b/gi) : null;
+        const days = sample.match(/\b(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|tomorrow|today)\b/gi);
+        const times = sample.match(/\b(?:[01]?\d|2[0-3])(?::[0-5]\d\s*(?:am|pm)?|\s*(?:am|pm))\b/gi);
+        if (viewing && [properties, days, times].some(matches => matches && matches.length > 1)) return manual;
+        const property = properties?.at(-1), day = days?.at(-1), time = times?.at(-1);
         const when = [day, time].filter(Boolean).join(" at ");
         const recognized = [property, when].filter(Boolean).join(" · ");
         const missing = !day ? "Preferred day" : !time ? "Preferred time" : viewing && !property ? "Property reference" : "Availability";
         const reply = !day ? "Which day would suit you" + (time ? " at " + time : "") + "?"
             : !time ? "What time on " + day + " would suit you" + (property ? " for " + property : "") + "?"
             : viewing && !property ? "Which property would you like to see " + when + "?"
-            : "Thanks for suggesting " + when + (property ? " for " + property : "") + ". We need to check availability first.";
-        return { reply, recognized, next, missing };
+            : viewing ? "Thanks for suggesting " + when + " for " + property + ". I’ll check availability and access with the agent before confirming."
+            : "Thanks for suggesting " + when + ". We need to check availability first.";
+        return { reply, recognized, next, missing, hasViewingRequest: Boolean(viewing && property && day && time) };
     }
     return sample.trim() === skill.sample ? { reply: skill.example, next: skill.procedure } : manual;
 }

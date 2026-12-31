@@ -1,9 +1,10 @@
+import type { Prisma } from "@prisma/client";
 import db from "@/lib/db";
 import { settingsService } from "@/lib/settings/service";
 import { SETTINGS_DOMAINS } from "@/lib/settings/constants";
 import { draftMessageWhere } from "./internal-message-visibility";
 import { outreachDecision } from "./outreach";
-import { usesProductRole, changesBooking, chooseReplySkill, defaultReplyRules, replySkills, stopsOutreach, type ReplyRealm, type ReplyRules } from "./reply-rules";
+import { usesProductRole, changesBooking, chooseReplySkill, defaultReplyRules, replyEnquiry, replySkills, replyStarter, stopsOutreach, type ReplyRealm, type ReplyRules } from "./reply-rules";
 
 export function replyDocument(locationId: string) {
     return { scopeType: "LOCATION" as const, scopeId: locationId, domain: SETTINGS_DOMAINS.LOCATION_REPLIES };
@@ -12,6 +13,24 @@ export function replyDocument(locationId: string) {
 export async function readReplyRules(locationId: string) {
     return await settingsService.getDocument<ReplyRules>(replyDocument(locationId))
         ?? { payload: defaultReplyRules, version: 0 };
+}
+
+// The caller supplies the authorized conversation. Only the skill ID goes to the preview client.
+export async function readReplyEnquiry(realm: ReplyRealm, rules: ReplyRules,
+    scope: Pick<Prisma.MessageWhereInput, "conversation" | "conversationId">) {
+    const orderBy = [{ createdAt: "desc" as const }, { id: "desc" as const }];
+    const latest = await db.message.findFirst({
+        where: { ...draftMessageWhere(), ...scope, direction: "inbound", body: { not: null, notIn: [""] } },
+        orderBy, select: { id: true, body: true },
+    });
+    const text = latest?.body?.trim() ?? "";
+    if (!latest || !text || !rules.enabled ||
+        (rules.setup?.role !== "creator" && chooseReplySkill(realm, rules, text)?.id !== "viewing_management")) return text;
+    const recent = await db.message.findMany({
+        where: { ...draftMessageWhere(), ...scope }, orderBy, take: 3,
+        select: { id: true, conversationId: true, body: true, createdAt: true, type: true, direction: true, emailThreadId: true },
+    });
+    return recent[0] && recent[0].id === latest.id ? replyEnquiry(realm, rules, recent) : text;
 }
 
 export async function resolveReplyGuidance(input: {
@@ -28,20 +47,19 @@ export async function resolveReplyGuidance(input: {
         rules.disabledSkills.includes(planned.skillId));
     if (stop) return { instruction, version, hold: true, direct: false, requiresCalendarReview: false, summary: "Follow-up paused", teamGuidance: undefined, selectedSkillId: null, routeReason: "Follow-up paused" };
 
-    const latest = planned ? null : await db.message.findFirst({
-        where: {
-            ...draftMessageWhere(), conversationId, conversation: { locationId }, direction: "inbound",
-            body: { not: null, notIn: [""] },
-        },
-        orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { body: true },
+    const latestMessage = planned ? "" : await readReplyEnquiry(realm, rules, {
+        conversationId, conversation: { locationId, contactId: input.contactId },
     });
     const result = await composeReplyGuidance({ locationId, realm, rules, instruction, version, planned, contactId: input.contactId,
-        latestMessage: latest?.body ?? "", baseDraft: input.baseDraft });
+        latestMessage, baseDraft: input.baseDraft });
     // Editing a draft or turning off optional writing rules never certifies a booking.
     const requiresCalendarReview = !planned && !result.direct && realm === "estio" &&
-        [latest?.body, input.baseDraft, instruction].some(text => !!text &&
+        [latestMessage, input.baseDraft, instruction].some(text => !!text &&
             chooseReplySkill("estio", defaultReplyRules, text)?.id === "viewing_management");
-    return { ...result, requiresCalendarReview };
+    const viewing = requiresCalendarReview && result.selectedSkillId === "viewing_management"
+        ? replyStarter(realm, rules, latestMessage) : null;
+    return { ...result, requiresCalendarReview,
+        viewingDraft: viewing?.hasViewingRequest ? viewing.reply : undefined };
 }
 
 // The settings rehearsal supplies sample text and validated unsaved rules. It never loads a chat.

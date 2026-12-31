@@ -11,7 +11,7 @@ import { resolveActiveLocation } from "@/lib/auth/active-location";
 import { getActiveContactsAccess } from "@/lib/contacts/active-location-access";
 import { buildConversationVisibilityWhere } from "@/lib/conversations/contact-assignment-access";
 import { draftMessageWhere } from "@/lib/conversations/internal-message-visibility";
-import { composeReplyGuidance, replyDocument } from "@/lib/conversations/reply-guidance";
+import { composeReplyGuidance, readReplyEnquiry, replyDocument } from "@/lib/conversations/reply-guidance";
 import { chooseReplySkill, defaultReplyRules, replySkills, stopsOutreach, type ReplyRealm, type ReplyRules } from "@/lib/conversations/reply-rules";
 import db from "@/lib/db";
 import { SettingsVersionConflictError } from "@/lib/settings/errors";
@@ -155,15 +155,12 @@ export async function getReplyPreviewMessage(locationId: string, conversationId:
     if (typeof conversationId !== "string" || !conversationId || conversationId.length > 128) {
         return { success: false as const, error: "Choose a conversation to check." };
     }
-    const message = await db.message.findFirst({
-        where: { ...latestIncomingText, conversation: { is: { ...scope.where, id: conversationId } } },
-        orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { body: true },
-    });
-    if (!message?.body?.trim()) return { success: false as const, error: "There is no incoming text to check in this conversation." };
     // The browser applies unsaved toggles, style and instructions to the match. The text stays on the server.
     const rules = parseRules(scope.app, { ...defaultReplyRules, setup });
     if (!rules) return { success: false as const, error: "Select an audience for this workspace." };
-    const skillId = chooseReplySkill(scope.app, rules, message.body)?.id ?? null;
+    const sample = await readReplyEnquiry(scope.app, rules, { conversation: { is: { ...scope.where, id: conversationId } } });
+    if (!sample) return { success: false as const, error: "There is no incoming text to check in this conversation." };
+    const skillId = chooseReplySkill(scope.app, rules, sample)?.id ?? null;
     return { success: true as const, skillId };
 }
 

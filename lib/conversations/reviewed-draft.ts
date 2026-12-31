@@ -139,6 +139,10 @@ export async function prepareReviewedDraft(
         }
         return {
             ...result, requiresHumanApproval: true as const,
+            // Only a freshly reviewed composer can carry the requested place and time.
+            // Stored suggestions and trace replay keep the generic staff check.
+            draft: destination === "composer" && "viewingDraft" in guidance && guidance.viewingDraft
+                ? guidance.viewingDraft : result.draft,
             selectedSkillId: guidance.selectedSkillId, routeReason: guidance.routeReason,
         };
     };

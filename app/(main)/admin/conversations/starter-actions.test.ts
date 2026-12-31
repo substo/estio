@@ -57,6 +57,7 @@ function fixture(realm: replies.ReplyRealm = "substo", messages: typeof incoming
         } },
         "@/lib/conversations/reply-rules": {
             chooseReplySkill: replies.chooseReplySkill,
+            replyEnquiry: replies.replyEnquiry,
             replyStarter(app: replies.ReplyRealm, rules: replies.ReplyRules, sample: string) {
                 state.samples.push(sample);
                 return replies.replyStarter(app, rules, sample);

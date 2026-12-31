@@ -10,9 +10,9 @@ import { buildVisibleMessageSourceWhere, draftMessageWhere } from "@/lib/convers
 import { outreachHoldReason } from "@/lib/conversations/outreach-guard";
 import { outreachDecision } from "@/lib/conversations/outreach";
 import { readReplyRules } from "@/lib/conversations/reply-guidance";
-import { chooseReplySkill, replyStarter, type ReplyRules } from "@/lib/conversations/reply-rules";
+import { chooseReplySkill, replyEnquiry, replyStarter, type ReplyRules } from "@/lib/conversations/reply-rules";
 import db from "@/lib/db";
-import { conversationBrief, inboundSource } from "./_components/inbound-next-step";
+import { conversationBrief } from "./_components/inbound-next-step";
 
 const id = z.string().min(1).max(256);
 const request = z.object({
@@ -91,11 +91,8 @@ export async function getConversationStarter(input: StarterRequest) {
         }));
     const brief = conversationBrief(thread, messages, realm, rules);
     if (!brief) return null;
-    // Earlier facts can fill a gap, but an older job cannot replace the current one.
-    const recent = messages.filter(message => inboundSource(thread, [message]))
-        .slice(0, 3).reverse().map(message => message.body.trim()).join("\n");
-    const job = chooseReplySkill(realm, rules, brief.request);
-    const sample = job && chooseReplySkill(realm, rules, recent)?.id === job.id ? recent : brief.request;
+    const sample = replyEnquiry(realm, rules, chat.messages);
+    const job = chooseReplySkill(realm, rules, sample);
     const { reply, next, missing } = replyStarter(realm, rules, sample);
     return {
         reply, next, revision, blocked: null, skillId: job?.id ?? null,

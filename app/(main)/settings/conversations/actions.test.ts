@@ -75,6 +75,7 @@ test("workspace admins can preview and restore rules without overwriting a newer
             },
         },
         message: {
+            findMany: async () => [],
             findFirst: async ({ where, orderBy, select }: any) => {
                 checkConversationWhere(where.conversation.is);
                 assert.equal(where.direction, "inbound");
@@ -83,9 +84,9 @@ test("workspace admins can preview and restore rules without overwriting a newer
                 assert.ok(where.type.notIn.includes("NOTE"));
                 assert.deepEqual(where.OR, [{ source: null }, { source: { notIn: ["ai_property_evidence"] } }]);
                 assert.deepEqual(orderBy, [{ createdAt: "desc" }, { id: "desc" }]);
-                assert.deepEqual(select, { body: true });
+                assert.deepEqual(select, { id: true, body: true });
                 return where.conversation.is.id === "allowed"
-                    ? { body: app === "estio" ? "Could I book a viewing?" : "Could we schedule a call?" } : null;
+                    ? { id: "latest", body: app === "estio" ? "Could I book a viewing?" : "Could we schedule a call?" } : null;
             },
         },
     }, __esModule: true });

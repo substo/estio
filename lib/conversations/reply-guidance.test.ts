@@ -32,11 +32,11 @@ test("saved workspace rules reach the next draft without changing operator text 
     let policyReads = 0;
     let body = "Book a viewing";
     stub("@/lib/db", { __esModule: true, default: {
-        message: { findFirst: async ({ where }: any) => {
+        message: { findMany: async () => [], findFirst: async ({ where }: any) => {
             assert.equal(where.conversation.locationId, "team");
             assert.equal(where.conversationId, "thread");
             assert.equal(where.direction, "inbound");
-            return { body };
+            return { id: "latest", body };
         } },
         aiSkillPolicy: { findMany: async () => [{ skillId: "viewing_management", enabled, version: 3 }], findUnique: async ({ where }: any) => {
             assert.equal(where.locationId_skillId.locationId, "team");
