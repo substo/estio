@@ -1,5 +1,5 @@
 import { ollamaKnowledgeModel } from "../studio/companion/knowledge-ollama-policy";
-import { deviceOnline, deviceProcessingBlock, isCurrentModelReport } from "../studio/devices-policy";
+import { deviceOnline, deviceProcessingBlock, reportedSubscriptionModels } from "../studio/devices-policy";
 import { nativeAllowance, reportedSubscriptionLimit, usageBuckets } from "../studio/subscription-readiness";
 import { usageFloor, usageSpec } from "../build/contract";
 import { PAID_CONNECTION_KINDS, type AiConnectionKind } from "./workflow-capabilities";
@@ -69,13 +69,6 @@ export function usageFacts(usage: unknown, bucket: string, now = Date.now(), flo
   return { remaining: reading.remaining, ...(exhausted[0] ? { resetsAt: exhausted[0] } : {}), ...(usageResetsAt ? { usageResetsAt } : {}) };
 }
 
-function deviceModels(report: ProviderReport, now: number): AiModelOption[] {
-  // Older companions advertised a static list. A current heartbeat alone does not date that list.
-  if (!isCurrentModelReport(report.modelsCheckedAt, now) || !Array.isArray(report.models)) return [];
-  const ids = report.models.filter((id): id is string => typeof id === "string" && AI_MODEL_ID_PATTERN.test(id));
-  return [...new Set(ids)].slice(0, 50).map(id => ({ id, label: id }));
-}
-
 function deviceConnection(device: AiConnectionInputs["devices"][number], provider: "codex" | "claude", now: number, onlineSeconds: number): AiConnection | null {
   const report = device.capabilities[provider] as ProviderReport | undefined;
   if (!report?.installed) return null;
@@ -99,7 +92,7 @@ function deviceConnection(device: AiConnectionInputs["devices"][number], provide
     : report.ready === false ? ["unavailable", `${name} is unavailable on this Mac`]
     : capacity !== true ? ["unavailable", native ? "The native subscription on this Mac is temporarily unavailable" : "No current subscription allowance confirmed on this Mac"]
     : ["ready", undefined];
-  const models = status === "ready" ? deviceModels(report, now) : [];
+  const models = status === "ready" ? reportedSubscriptionModels(provider, report, now).map(id => ({ id, label: id })) : [];
   return {
     id: `device_${provider}:${device.id ?? device.name}`, kind: provider === "codex" ? "device_codex" : "device_claude", scope: "device",
     label: `${provider === "codex" ? "Codex (ChatGPT)" : "Claude"} on ${device.name}`, status, ...(reason ? { reason } : {}),

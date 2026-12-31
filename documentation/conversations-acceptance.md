@@ -159,3 +159,11 @@ Changed messages, rules, assignments, listings or time zones invalidate the chec
 The 50 focused checks passed. The final rerun included free and busy results, expiry, changed times and keyboard use at 320 pixels. The PostgreSQL test checked that reading an unseen restriction in calendar mode did not persist it. The tests used synthetic calendar responses. No customer data or live calendars were accessed. TypeScript checked all 130 changed files without diagnostics.
 
 Estio recorded `direct-rule-55cb2425-b177-4dc2-907f-315263979c63` v2 and `direct-original-55cb2425-b177-4dc2-907f-315263979c63` v1. Substo recorded `direct-rule-4910465a-5f1f-4604-977f-9c2583ed2c0f` v2 and `direct-original-4910465a-5f1f-4604-977f-9c2583ed2c0f` v1.
+
+### Subscription model withdrawal before a reply
+
+Run `PATH=/opt/homebrew/opt/postgresql@17/bin:$PATH bash scripts/test-studio-ai-routing.sh --reply-setup` for the offline database check. It uses the actual workspace router and a simulated CLI. The router has to read the current Mac report. The Settings model list must belong to the viewer. The approved model must reach the queued job, CLI argument and result. A missing or expired report blocks a named choice.
+
+Both apps previously reported an unknown outcome when the Mac lost the chosen model after approval. The test reproduced this with zero generation calls. The Companion now returns the existing unavailable status for this specific preflight failure. The UI stops polling. A person must review and start any new request. An uncertain generation still uses the original request ID. No migration or additional rollout permission is required for this distinction.
+
+The test used fixture identity, an isolated database and simulated transport. It exercised the style and rehearsal operations for each edition. The separate Chrome test checked recovery at 320 pixels. Customer drafting remains disabled. If a device cannot verify a choice, retain the manual setup path and pause admission for the affected adapter.

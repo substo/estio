@@ -43,6 +43,11 @@ export function createReplySetupHandler(deps: LocalRouteDeps & {
           onUsage: observed => Object.assign(usage, observed), onActualModel: name => { actualModel = name; },
         });
       }, (error) => {
+        // The adapter checks the current model list before it starts a provider turn.
+        // Only a known preflight failure can use the queue's definite unavailable receipt.
+        if (error instanceof StudioJobError && error.code === "subscription_model_unavailable") {
+          throw new StudioJobError("reply_unavailable", "Check the selected model on this Mac.", false);
+        }
         if (error instanceof StudioJobError && error.code === "oauth_org_not_allowed") throw error;
         throw new StudioJobError("reply_outcome_unknown", "The Mac could not verify the result. No automatic retry.", false);
       });

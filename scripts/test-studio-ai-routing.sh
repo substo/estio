@@ -36,7 +36,7 @@ if [[ "${1:-}" == --reply-setup ]]; then
       prisma/migrations/20261219{1[0-2],20}*_studio_*/migration.sql; do
     "${routing_psql[@]}" --file="$migration" >>"$routing_test_dir/setup.log"
   done
-  for migration in prisma/migrations/202612192{0,[1-3],4[0-6]}*_knowledge_v2_*/migration.sql; do
+  for migration in prisma/migrations/202612192{0,[1-3],4[0-7]}*_knowledge_v2_*/migration.sql; do
     "${routing_psql[@]}" --single-transaction --file="$migration" >>"$routing_test_dir/setup.log"
   done
   test_reply_setup postgres
