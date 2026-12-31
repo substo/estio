@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+if [[ "${1:-}" == --reply-setup ]]; then
+  [[ $# == 1 || ( $# == 2 && "$2" == --use-subscription ) ]] || exit 2
+  export TMPDIR=/tmp
+fi
 for binary in initdb pg_ctl psql; do command -v "$binary" >/dev/null; done
 routing_test_dir=$(mktemp -d "${TMPDIR:-/tmp}/estio-studio-test.XXXXXX")
 cleanup() { pg_ctl -D "$routing_test_dir/db" -m immediate -w stop >/dev/null 2>&1 || true; rm -rf "$routing_test_dir"; }
@@ -36,6 +40,9 @@ if [[ "${1:-}" == --reply-setup ]]; then
     "${routing_psql[@]}" --single-transaction --file="$migration" >>"$routing_test_dir/setup.log"
   done
   test_reply_setup postgres
+  shift
+  env -i PATH="$PATH" HOME="$HOME" TMPDIR=/tmp NODE_ENV=test REPLY_SOCKET="$routing_test_dir/socket" \
+    node_modules/.bin/tsx studio/tests/reply-setup-journey.ts "$@"
   exit 0
 fi
 "${routing_psql[@]}" --file=studio/tests/text-provider-assertions.sql --file=studio/tests/knowledge-outline-assertions.sql \

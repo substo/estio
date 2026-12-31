@@ -100,3 +100,36 @@ The original queue accepted a suspended administrator because the Studio members
 With PostgreSQL 17 and pgvector installed, run `bash scripts/test-studio-ai-routing.sh --reply-setup`. The two disposable database journeys and eight mocked tests passed. No provider received input in these checks.
 
 Estio recorded `direct-rule-76de9953-3830-4441-a82c-038a583601c5` v2 and `direct-original-76de9953-3830-4441-a82c-038a583601c5` v1. Substo recorded `direct-rule-015d35c5-efdd-4c1c-a9a6-420e5f4dafd8` v2 and `direct-original-015d35c5-efdd-4c1c-a9a6-420e5f4dafd8` v1.
+
+### Saved style on the Codex subscription
+
+Use the following command only when authorized to consume four subscription generations. Omit the final flag to use the fake provider.
+
+```sh
+PATH=/opt/homebrew/opt/postgresql@17/bin:$PATH bash scripts/test-studio-ai-routing.sh --reply-setup --use-subscription
+```
+
+All four native generations passed on 31 December. The test used fictional profiles, fixture identity, simulated routing and an in-process device connection. It used the real setup actions, PostgreSQL queue, lease checks, Codex CLI subscription and result receipts. The test wrote each approved style to disposable storage, closed the connection and verified the style in the next provider input.
+
+| Profile | Saved instruction | Example after reopening |
+|---|---|---|
+| Estio rental agency | Short, calm sentences. Skip the greeting. | Which property would you like to view on Friday? |
+| Substo cooking channel | Open with Thanks. Show interest without committing. | Thanks for reaching out! I’d love to hear more about the collection. What content do you have in mind for the collaboration? |
+
+The test did not change production settings, call paid APIs or process customer messages. It cannot certify the installed Companion transport or production rollout. Claude remains unavailable.
+
+Estio recorded `direct-rule-80595db2-22c0-4aa7-af15-55014e247d38` v2 and `direct-original-80595db2-22c0-4aa7-af15-55014e247d38` v1. Substo recorded `direct-rule-4636db97-cf47-454e-9111-8173e8742b5e` v2 and `direct-original-4636db97-cf47-454e-9111-8173e8742b5e` v1.
+
+### Reply starter and channel review
+
+See the [independent regression results](2026-12-31/conversations-pilot.md) for all 56 fictional inputs, the original 20 outputs and the revised responses. Separate checks passed for 30 scripted journeys and eight PostgreSQL workflow tests.
+
+### Signed-in browser checks at `338d47659e`
+
+Both personal inboxes showed the empty state and the settings gear. The gear opened the setup editor. In Estio, the software audience asked which part of the viewing workflow the user needs. The agency audience recognized Friday and requested a time. In Substo, the creator audience asked for the brief. The software audience asked about a saved Mac reference.
+
+The editor fit at 320, 390 and 1280 CSS pixels without horizontal scrolling. Both device pages reported an online Mac with processing enabled. The checks used temporary tabs, free examples and unsaved changes. No real contact, team rule or delivery changed. The new creator prompt in `e1de06de08` still requires production publication.
+
+The follow-up suite passed 536 checks, the 30 scripted journeys and eight PostgreSQL workflow checks. TypeScript checked all 125 changed TypeScript files without diagnostics. This did not check the entire repository.
+
+Estio recorded `direct-rule-3cd8beec-b4eb-4b1a-9be2-93984e172997` v2 and `direct-original-3cd8beec-b4eb-4b1a-9be2-93984e172997` v1. Substo recorded `direct-rule-311c5134-bf87-40d1-aebd-086a530bd69f` v2 and `direct-original-311c5134-bf87-40d1-aebd-086a530bd69f` v1.
