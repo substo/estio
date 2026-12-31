@@ -18,6 +18,15 @@ const listing=(patch={})=>({projectId,nextCursor:null,threads:[{...thread,...pat
 const launch={itemId:"start",type:"user_message",createdBy:"agent",creationSource:"mcp",sourceThreadId:id,senderThreadId:randomUUID(),
   position:0,text:"Unify navigation",textTruncated:false,visibility:"local",status:"completed",updatedAt:updated};
 const reply={...launch,itemId:"end",senderThreadId:null,position:30,type:"assistant_message",text:"Implemented",creationSource:"provider"};
+test("T3 desktop encodes launch IDs in both inventory and detail links",async()=>{
+  const link="https://app.t3.codes/threads/"+environment+"/"+encodeURIComponent(id);
+  const call=async(name:string)=>name==="t3_thread_list"?listing({link}):{thread:{...thread,link}};
+  assert.deepEqual(parseThreadLink(link),{environment,threadId:id});
+  assert.equal((await scanThreads(config,job,call))[0]?.id,id);
+  assert.equal((await inspectTrackedThread(projectId,id,call))?.title,thread.title);
+  for(const unsafe of [link+"%2Fchild",link.replace("%3A","%253A"),link+"?next",link.replace("app.t3.codes","other.invalid")])
+    assert.equal(parseThreadLink(unsafe),undefined);
+});
 test("independent launch retains its ID, full title and environment but never grants organization",async()=>{
   for(const link of [thread.link,"[Title]("+thread.link+")",thread.link.replace("t3-thread://v2","https://app.t3.codes/threads")])
     assert.deepEqual(parseThreadLink(link),{environment,threadId:id});
