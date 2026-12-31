@@ -66,7 +66,7 @@ Estio recorded `direct-rule-9182d8ee-aca4-4d34-86ba-639e823faf79` v2 and `direct
 
 ## Release checkpoint
 
-The release keeper accepted adoption at `0b3e7b0766` after two samples. Activation at `d828ed6744` reached blue. Both signed-in Conversations routes and health checks passed. Do not roll back to an unguarded build. Feature acceptance requires separate verification.
+The release keeper accepted adoption at `0b3e7b0766` after two samples. Activation at `d828ed6744` passed both signed-in routes, health checks and two samples on blue. The release keeper confirmed active enforcement and zero unfinished migrations. Do not roll back to an unguarded build. Feature acceptance requires separate verification.
 
 ## Subscription checks and privacy review
 
@@ -92,3 +92,11 @@ A separate regression cancelled setup and practice during CLI login. All four pr
 - Persistent subscription tests. Estio recorded `direct-rule-577ce1c2-4bd2-45ae-9480-3cf7b93b0c50` v2 and `direct-original-577ce1c2-4bd2-45ae-9480-3cf7b93b0c50` v1. Substo recorded `direct-rule-ecd6a021-5828-48a2-b668-cbde3dad704f` v2 and `direct-original-ecd6a021-5828-48a2-b668-cbde3dad704f` v1.
 - Generation evidence. Estio recorded `direct-rule-6b268232-d049-46f0-bbf0-402fd41c7ee6` v2 and `direct-original-6b268232-d049-46f0-bbf0-402fd41c7ee6` v1. Substo recorded `direct-rule-680e528a-ce2f-4edc-a406-f76c14b28b3d` v2 and `direct-original-680e528a-ce2f-4edc-a406-f76c14b28b3d` v1.
 - Access changes. Estio recorded `direct-rule-26b2e9e5-ec87-4965-b0e1-0415a5744f04` v2 and `direct-original-26b2e9e5-ec87-4965-b0e1-0415a5744f04` v1. Substo recorded `direct-rule-164422dd-13ba-4ea3-9ef7-6e650bd8e8de` v2 and `direct-original-164422dd-13ba-4ea3-9ef7-6e650bd8e8de` v1.
+
+### Setup access and provider rollout
+
+The original queue accepted a suspended administrator because the Studio membership remained valid. The new migration checks the active platform grant and its version. Cancellation, suspension and later reinstatement cannot restore that grant. The application and database both require an accepted app and provider pair for each operation. Unknown pairs remain unavailable. A missing grant fails closed. Keep setup and customer drafting disabled for rollout. Deploy server compatibility before updating the Companion.
+
+With PostgreSQL 17 and pgvector installed, run `bash scripts/test-studio-ai-routing.sh --reply-setup`. The two disposable database journeys and eight mocked tests passed. No provider received input in these checks.
+
+Estio recorded `direct-rule-76de9953-3830-4441-a82c-038a583601c5` v2 and `direct-original-76de9953-3830-4441-a82c-038a583601c5` v1. Substo recorded `direct-rule-015d35c5-efdd-4c1c-a9a6-420e5f4dafd8` v2 and `direct-original-015d35c5-efdd-4c1c-a9a6-420e5f4dafd8` v1.

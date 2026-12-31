@@ -1,6 +1,6 @@
 import { macEnabled } from "./mac-reply-access";
 import { claimMacReply, finishMacReply } from "./mac-reply-queue";
-import { enabledReplyOperations } from "./reply-device";
+import { replySetupRollout } from "./reply-device";
 import { readAutomationConfig } from "./automation-settings";
 import { automationReportSchema, legacyAutomationConfig } from "./automation-policy";
 import { executeTranscriptCorrection } from "./transcript-correction-device";
@@ -183,8 +183,8 @@ export async function executeStudioDeviceCommand(token: string, brand: "estio" |
     return { ...scheduled, jobs:await prepareDeviceJobs(scheduled.jobs) };
   }
   if (body.replySetupVersion === 1) {
-    const enabled = enabledReplyOperations();
-    if (operation !== "claim_scheduled" || enabled.length) {
+    const enabled = replySetupRollout(brand);
+    if (operation !== "claim_scheduled" || (enabled.operations.length && enabled.adapters.length)) {
       const result = await studioDb.call<unknown>("studio_reply_device_command", {
         p_token_hash: tokenHash, p_app: brand, p_operation: operation, p_body: body,
         p_estio_authorized_by: estioAuthorizedBy, p_enabled: enabled,

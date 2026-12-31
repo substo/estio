@@ -4,7 +4,7 @@ DO $$
 DECLARE
   realm text; loc text; actor text:='reply-owner'; local_id text; token text; device uuid; req uuid; p jsonb;
   j jsonb; lease jsonb; outcome jsonb; scenario text; op text; result jsonb;
-  enabled jsonb:='["style","rehearsal"]';
+  enabled jsonb; disabled jsonb; grant_id uuid;
   claim jsonb:='{"workerId":"mac:fixture","limit":1,"resourceMode":"normal","leaseSeconds":120,"textReady":true,"replySetupVersion":1}';
   fixture_report jsonb:='{"handlers":["studio.text_run","studio.reply_setup"],"replySetupVersion":1,"textRouteVersion":1,
     "nativeSubscriptionVersion":1,"codex":{"installed":true,"ready":true,"authenticated":true,"loginMethod":"chatgpt"},
@@ -13,6 +13,8 @@ BEGIN
   ASSERT NOT has_function_privilege('authenticated','studio.studio_reply_request(text,text,text,text,uuid,text,jsonb,jsonb)','EXECUTE');
   FOREACH realm IN ARRAY ARRAY['estio','substo'] LOOP
     loc:='reply-test-'||realm;
+    enabled:=jsonb_build_object('operations',jsonb_build_array('style','rehearsal'),'adapters',jsonb_build_array(realm||'/codex'));
+    disabled:=jsonb_set(enabled,'{adapters}',jsonb_build_array(realm||'/claude'));
     local_id:=realm||':'||actor;
     token:=encode(sha256(convert_to(gen_random_uuid()::text,'UTF8')),'hex');
     PERFORM public.test_location(loc,realm);
@@ -32,6 +34,16 @@ BEGIN
     EXCEPTION WHEN insufficient_privilege THEN NULL; END;
     ASSERT studio.studio_reply_request(loc,realm,actor,local_id,req,'enqueue',p||'{"consent":false}',enabled)->>'status'='failed';
     ASSERT studio.studio_reply_request(loc,realm,actor,local_id,req,'enqueue',p,'[]')->>'status'='failed';
+    INSERT INTO public.access_request(realm,email,subject,state) VALUES(realm,'owner@test.invalid',actor,'suspended') RETURNING id INTO grant_id;
+    p:=p||jsonb_build_object('access',jsonb_build_array(grant_id,1));
+    ASSERT studio.studio_reply_request(loc,realm,actor,local_id,req,'enqueue',p,enabled)->>'status'='failed','suspended account accepted';
+    UPDATE public.access_request SET state='active',version=version+1 WHERE id=grant_id;
+    ASSERT studio.studio_reply_request(loc,realm,actor,local_id,req,'enqueue',p,enabled)->>'status'='failed','stale review';
+    p:=p||jsonb_build_object('access',jsonb_build_array(grant_id,2));
+    ASSERT studio.studio_reply_request(loc,realm,actor,local_id,req,'enqueue',p-'access',enabled)->>'status'='failed','legacy review';
+    ASSERT studio.studio_reply_request(loc,realm,actor,local_id,req,'enqueue',p,'["style"]')->>'status'='failed','legacy rollout';
+    ASSERT studio.studio_reply_request(loc,realm,actor,local_id,req,'enqueue',p,disabled)->>'status'='failed','different adapter';
+    ASSERT studio.studio_reply_request(loc,realm,actor,local_id,req,'enqueue',p,enabled-'operations')->>'status'='failed','operation off';
     UPDATE studio.studio_devices SET report=report-'replySetupVersion' WHERE id=device;
     ASSERT studio.studio_reply_request(loc,realm,actor,local_id,req,'enqueue',p,enabled)->>'status'='failed';
     UPDATE studio.studio_devices SET report=report||'{"replySetupVersion":1}' WHERE id=device;
@@ -43,10 +55,12 @@ BEGIN
     ASSERT studio.studio_reply_request(loc,realm,actor,local_id,req,'cancel',NULL,enabled)->>'status'='cancelled';
     ASSERT studio.studio_reply_request(loc,realm,actor,local_id,req,'enqueue',p,enabled)->>'status'='cancelled','late start';
     ASSERT studio.studio_reply_device_command(token,realm,'claim_scheduled',claim,actor,enabled)->'jobs'='[]','late start claimed';
-    FOREACH scenario IN ARRAY ARRAY['success','rehearsal','cancel','rules','expired','lease','role','restored','rollback','interrupted'] LOOP
+    FOREACH scenario IN ARRAY ARRAY['success','rehearsal','cancel','rules','expired','lease','role','restored','rollback','interrupted',
+      'suspended_claim','restored_claim','disabled_claim','suspended_extend','suspended_complete','restored_complete','disabled_complete'] LOOP
       op:=CASE WHEN scenario='rehearsal' THEN 'rehearsal' ELSE 'style' END;
       req:=gen_random_uuid();
-      p:=p||jsonb_build_object('requestId',req,'operation',op);
+      SELECT p||jsonb_build_object('requestId',req,'operation',op,'access',jsonb_build_array(id,version)) INTO p
+        FROM public.access_request WHERE id=grant_id;
       ASSERT studio.studio_reply_request(loc,realm,actor,local_id,req,'enqueue',p,enabled)->>'status'='queued',scenario||' missing job';
       ASSERT studio.studio_reply_request(loc,realm,actor,local_id,req,'enqueue',p,enabled)->>'status'='queued';
       BEGIN
@@ -54,8 +68,22 @@ BEGIN
         RAISE EXCEPTION 'Another admin could open this request';
       EXCEPTION WHEN insufficient_privilege THEN NULL; END;
       ASSERT studio.studio_claim_scheduled_device(token,realm,claim-'replySetupVersion',actor,NULL)->'jobs'='[]','legacy claim';
+      IF scenario IN ('suspended_claim','restored_claim','disabled_claim') THEN
+        IF scenario IN ('suspended_claim','restored_claim') THEN
+          UPDATE public.access_request SET state='suspended',version=version+1 WHERE id=grant_id;
+        END IF;
+        IF scenario='restored_claim' THEN
+          UPDATE public.access_request SET state='active',version=version+1 WHERE id=grant_id;
+        END IF;
+        ASSERT studio.studio_reply_device_command(token,realm,'claim_scheduled',claim,actor,
+          CASE WHEN scenario='disabled_claim' THEN disabled ELSE enabled END)->'jobs'='[]',scenario;
+        UPDATE public.access_request SET state='active',version=version+1 WHERE id=grant_id AND state='suspended';
+        ASSERT studio.studio_reply_request(loc,realm,actor,local_id,req,'read',NULL,enabled)->>'status'='failed';
+        CONTINUE;
+      END IF;
       j:=studio.studio_reply_device_command(token,realm,'claim_scheduled',claim,actor,enabled)#>'{jobs,0}';
-      ASSERT j->>'kind'='studio.reply_setup' AND j#>>'{payload,requestId}'=req::text AND NOT (j->'payload' ? 'localUserId'),scenario||' claim';
+      ASSERT j->>'kind'='studio.reply_setup' AND j#>>'{payload,requestId}'=req::text
+        AND NOT (j->'payload' ?| ARRAY['localUserId','membership','access']),scenario||' claim';
       ASSERT studio.studio_reply_device_command(token,realm,'claim_scheduled',claim,actor,enabled)->'jobs'='[]','repeat claim';
       lease:=jsonb_build_object('workerId','mac:fixture','jobId',j->'id','leaseToken',j->'lease_token','replySetupVersion',1);
       ASSERT studio.studio_reply_device_command(token,realm,'extend',lease||'{"leaseSeconds":120}',actor,enabled)='true';
@@ -78,18 +106,32 @@ BEGIN
         UPDATE public."UserLocationRole" SET role='MEMBER' WHERE "userId"=local_id AND "locationId"=loc;
         UPDATE public."UserLocationRole" SET role='ADMIN',"updatedAt"="updatedAt"+interval '1 minute'
           WHERE "userId"=local_id AND "locationId"=loc;
+      ELSIF scenario IN ('suspended_extend','suspended_complete','restored_complete') THEN
+        UPDATE public.access_request SET state='suspended',version=version+1 WHERE id=grant_id;
+        IF scenario='suspended_extend' THEN
+          ASSERT studio.studio_reply_device_command(token,realm,'extend',lease||'{"leaseSeconds":120}',actor,enabled)='false';
+        END IF;
+        IF scenario='restored_complete' THEN
+          UPDATE public.access_request SET state='active',version=version+1 WHERE id=grant_id;
+        END IF;
       ELSIF scenario='interrupted' THEN
         ASSERT studio.studio_reply_device_command(token,realm,'fail',lease||'{"failure":{"code":"timeout","retryable":true}}',actor,enabled)='"failed"';
       END IF;
       BEGIN
-        outcome:=studio.studio_reply_device_command(token,realm,'complete',lease,actor,CASE WHEN scenario='rollback' THEN '[]' ELSE enabled END);
+        outcome:=studio.studio_reply_device_command(token,realm,'complete',lease,actor,
+          CASE WHEN scenario='rollback' THEN '[]' WHEN scenario='disabled_complete' THEN disabled ELSE enabled END);
       EXCEPTION WHEN insufficient_privilege THEN ASSERT scenario='role'; outcome:='false'; END;
       ASSERT outcome=to_jsonb(scenario IN ('success','rehearsal')),scenario||' unexpected completion';
+      UPDATE public.access_request SET state='active',version=version+1 WHERE id=grant_id AND state='suspended';
       IF scenario='role' THEN PERFORM public.test_member(loc,actor,'admin'); END IF;
       IF scenario='rules' THEN DELETE FROM public.settings_documents WHERE scope_id=loc; END IF;
       IF scenario IN ('success','rehearsal') THEN
         ASSERT studio.studio_reply_request(loc,realm,actor,local_id,req,'read',NULL,enabled)->'result'=result;
         ASSERT studio.studio_reply_device_command(token,realm,'complete',lease,actor,enabled)='false';
+        ASSERT studio.studio_reply_request(loc,realm,actor,local_id,req,'read',NULL,disabled)->>'status'='failed';
+        UPDATE public.access_request SET state='suspended',version=version+1 WHERE id=grant_id;
+        UPDATE public.access_request SET state='active',version=version+1 WHERE id=grant_id;
+        ASSERT studio.studio_reply_request(loc,realm,actor,local_id,req,'read',NULL,enabled)->>'status'='failed','restored receipt';
       ELSIF scenario='interrupted' THEN
         ASSERT studio.studio_reply_request(loc,realm,actor,local_id,req,'read',NULL,enabled)->>'status'='unknown';
         ASSERT studio.studio_reply_request(loc,realm,actor,local_id,req,'enqueue',p,enabled)->>'status'='unknown';

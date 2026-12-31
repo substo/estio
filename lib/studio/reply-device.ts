@@ -9,9 +9,12 @@ import type { StudioAccess } from "./access";
 import { studioDb } from "./studio-db";
 import { replyCompletion, replyOperation, replyPrompt, reviewedReplyProfile, stockReplyCase, type ReplyOperation } from "./reply-device-policy";
 
-export function enabledReplyOperations() {
+export function replySetupRollout(app: StudioAccess["app"]) {
   const configured = process.env.STUDIO_REPLY_DEVICE_OPERATIONS?.split(",") ?? [];
-  return replyOperation.options.filter(operation => configured.includes(operation));
+  const allowed = process.env.STUDIO_REPLY_SETUP_ADAPTERS?.split(",") ?? [];
+  const adapters = [app + "/codex", app + "/claude"].filter(pair => allowed.includes(pair));
+  const operations = replyOperation.options.filter(operation => configured.includes(operation));
+  return { operations, adapters };
 }
 
 export type ReplyDeviceActor = StudioAccess & { localUserId: string };
@@ -22,9 +25,9 @@ export type ReplyDeviceStatus = {
 export const uncertain: ReplyDeviceStatus = { status: "unknown", error: "Could not confirm the result. Check this request again before starting another." };
 
 export async function prepareReplyOffer(actor: ReplyDeviceActor, operation?: ReplyOperation) {
-  const operations = enabledReplyOperations();
-  if (!operations.length || (operation && !operations.includes(operation))) return null;
   const { locationId, app, userId, localUserId } = actor;
+  const { operations, adapters } = replySetupRollout(app);
+  if (!operations.length || !adapters.length || (operation && !operations.includes(operation))) return null;
   const selected = operation ?? operations[0];
   const [route, business, rules, routing] = await Promise.all([
     resolveLocationAiRoute(locationId, selected === "style" ? "reply_device_style" : "reply_device_rehearsal", { actorId: userId }),
@@ -33,12 +36,16 @@ export async function prepareReplyOffer(actor: ReplyDeviceActor, operation?: Rep
   const step = route.candidates[0];
   if (!step?.deviceId || step.paid || step.delegated || (step.kind !== "device_codex" && step.kind !== "device_claude")) return null;
   const provider = step.kind === "device_codex" ? "codex" : "claude";
-  const device = await studioDb.one<{ config_version: number; approved: boolean }>(Prisma.sql`
-    select d.config_version, exists(select from studio.studio_jobs j where j.location_id=d.location_id
+  if (!adapters.includes(app + "/" + provider)) return null;
+  const device = await studioDb.one<{ config_version: number; access: [string, number]; approved: boolean }>(Prisma.sql`
+    select d.config_version, jsonb_build_array(a.id,a.version) as access,
+      exists(select from studio.studio_jobs j where j.location_id=d.location_id
       and j.kind='studio.reply_setup' and j.status='succeeded' and j.created_by_clerk_user_id=d.created_by
+      and j.payload->'access'=jsonb_build_array(a.id,a.version)
       and j.payload->>'app'=d.app and j.payload->>'operation'='style' and j.result#>>'{output,style}'=${rules.payload.style}
       and j.payload->>'localUserId'=${localUserId}) as approved
-    from studio.studio_devices d where d.id=${step.deviceId}::uuid and d.location_id=${locationId} and d.app=${app}
+    from studio.studio_devices d join public.access_request a on a.realm=d.app and a.subject=d.created_by and a.state='active'
+    where d.id=${step.deviceId}::uuid and d.location_id=${locationId} and d.app=${app}
       and d.created_by=${userId} and d.report->'handlers' ? 'studio.reply_setup'
       and d.report @> '{"replySetupVersion":1,"textRouteVersion":1,"nativeSubscriptionVersion":1}'
       and d.desired_config->>'textProvider' in ('codex','claude') and d.config_version>0
@@ -52,7 +59,7 @@ export async function prepareReplyOffer(actor: ReplyDeviceActor, operation?: Rep
     if (policy?.enabled === false) return null;
   }
   const profile = reviewedReplyProfile(business.profile, rules.payload.enabled && device.approved ? rules.payload.style : undefined);
-  const binding = { app, deviceId: step.deviceId, provider, model: step.model, configVersion: device.config_version,
+  const binding = { app, access: device.access, deviceId: step.deviceId, provider, model: step.model, configVersion: device.config_version,
     sampleId: skill.id, profile, promptVersion: replyPrompt, rulesVersion: rules.version, profileVersion: business.version,
     routingVersion: routing.version };
   // Recompute from current server data on Start. The browser cannot supply profile fields, examples or routing.
@@ -65,7 +72,7 @@ export async function replyRequest(actor: ReplyDeviceActor, requestId: string, a
   payload?: Record<string, unknown>): Promise<ReplyDeviceStatus> {
   const reply = await studioDb.call<{ status: string; result?: unknown; reason?: string }>("studio_reply_request", {
     p_location: actor.locationId, p_app: actor.app, p_user: actor.userId, p_local_user: actor.localUserId,
-    p_request: requestId, p_action: action, p_payload: payload ?? null, p_enabled: enabledReplyOperations(),
+    p_request: requestId, p_action: action, p_payload: payload ?? null, p_enabled: replySetupRollout(actor.app),
   });
   if (reply.status === "succeeded") {
     const result = replyCompletion.parse(reply.result);

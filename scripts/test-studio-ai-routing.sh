@@ -13,6 +13,31 @@ routing_psql=(env -u PGSERVICE -u PGHOSTADDR -u PGOPTIONS psql --no-psqlrc --hos
 for migration in 20261028190000_brand_profile 20261105100000_studio_ai_key_from_settings 20261105140000_studio_library_summary 20261106120000_studio_device_onboarding_research 20261118120000_studio_text_subscription 20261118130000_studio_video_transcription 20261118160000_studio_knowledge_outline 20261118170000_studio_script_templates 20261118180000_studio_video_template_extraction 20261118190000_studio_youtube_mac_search 20261119100000_studio_youtube_egress_search 20261119120000_studio_related_search_ranking 20261119140000_studio_source_assistant 20261119170000_studio_knowledge_review_curation 20261119180000_studio_knowledge_batch_retry 20261120120000_studio_staged_creation 20261120120001_ai_route_chain 20261120120002_crm_ai_route_budget 20261120120003_studio_device_ai_routes 20261121120000_studio_agent_conversation 20261122120000_studio_agent_length 20261123120000_studio_agent_guidance 20261124120000_studio_agent_correction 20261125120000_studio_agent_research 20261126100000_studio_video_assembly 20261127100000_studio_voices 20261128100000_studio_edit_loop 20261130100000_studio_voices_studio 20261201120000_studio_agent_evidence_choice 20261203100000_studio_character_sheet 20261207183742_studio_bin 20261214100000_studio_source_details 20261215100000_studio_import_knowledge 20261218100000_studio_knowledge_base 20261218110000_studio_knowledge_curator 20261218120000_studio_knowledge_synthesis 20261218130000_studio_knowledge_watches 20261218135000_studio_knowledge_topic_rename 20261218140000_studio_knowledge_consumers 20261218150000_studio_knowledge_discovery; do
  "${routing_psql[@]}" --file="prisma/migrations/$migration/migration.sql" >>"$routing_test_dir/setup.log"
 done
+test_reply_setup() {
+  # Use the platform access tables without backfilling the abbreviated CRM fixture.
+  sed -n '/^CREATE TABLE access_policy (/,/^-- Snapshot existing/p' prisma/migrations/20261224080000_platform_access/migration.sql | "${routing_psql[@]}" --dbname="$1"
+  "${routing_psql[@]}" --dbname="$1" --single-transaction \
+    --file=prisma/migrations/20261231120000_conversation_reply_device/migration.sql \
+    --file=prisma/migrations/20261231133000_reviewed_mac_reply/migration.sql \
+    --file=prisma/migrations/20261231140000_reply_setup_access/migration.sql
+  "${routing_psql[@]}" --dbname="$1" --file=studio/tests/reply-device-assertions.sql
+  node_modules/.bin/tsx --test lib/studio/reply-device.test.ts lib/studio/companion/reply-setup.test.ts
+}
+if [[ "${1:-}" == --reply-setup ]]; then
+  # Apply the scheduler's prerequisites without starting unrelated suites or live acceptance.
+  "${routing_psql[@]}" --command='CREATE TABLE public.settings_documents(scope_type text,scope_id text,domain text,payload jsonb,version int);
+    CREATE SCHEMA test_vector; CREATE EXTENSION vector WITH SCHEMA test_vector'
+  for migration in prisma/migrations/{20261211100000,20261213100000,20261217100000}_studio_*/migration.sql \
+      prisma/migrations/20261218{1[6-9],[2-5]}*_studio_*/migration.sql \
+      prisma/migrations/20261219{1[0-2],20}*_studio_*/migration.sql; do
+    "${routing_psql[@]}" --file="$migration" >>"$routing_test_dir/setup.log"
+  done
+  for migration in prisma/migrations/202612192{0,[1-3],4[0-6]}*_knowledge_v2_*/migration.sql; do
+    "${routing_psql[@]}" --single-transaction --file="$migration" >>"$routing_test_dir/setup.log"
+  done
+  test_reply_setup postgres
+  exit 0
+fi
 "${routing_psql[@]}" --file=studio/tests/text-provider-assertions.sql --file=studio/tests/knowledge-outline-assertions.sql \
   --file=studio/tests/video-transcription-assertions.sql --file=studio/tests/video-template-assertions.sql --file=studio/tests/source-assist-assertions.sql --file=studio/tests/knowledge-curation-assertions.sql --file=studio/tests/knowledge-batch-retry-assertions.sql --file=studio/tests/ai-route-chain-assertions.sql --file=lib/ai/crm-route-budget.test.sql --file=studio/tests/staged-creation-assertions.sql --file=studio/tests/device-ai-route-assertions.sql --file=studio/tests/studio-agent-assertions.sql --file=studio/tests/import-knowledge-assertions.sql --file=studio/tests/knowledge-synthesis-assertions.sql --file=studio/tests/knowledge-curator-fixture.sql --file=studio/tests/knowledge-watches-assertions.sql --file=studio/tests/knowledge-consumers-assertions.sql --file=studio/tests/knowledge-discovery-assertions.sql \
   --file=prisma/migrations/20261218160000_studio_content_knowledge/migration.sql --file=studio/tests/knowledge-content-assertions.sql \
@@ -299,9 +324,7 @@ STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/knowledge_vid
   --file=prisma/migrations/20261219292000_studio_video_research/migration.sql \
   --file=prisma/migrations/20261219293000_studio_verified_video_context/migration.sql \
   2>&1 | sed -E 's#postgres(ql)?://[^ ]+#[redacted]#g'
-"${routing_psql[@]}" --dbname=knowledge_video_allowance --single-transaction --file=prisma/migrations/20261231120000_conversation_reply_device/migration.sql
-"${routing_psql[@]}" --dbname=knowledge_video_allowance --file=studio/tests/reply-device-assertions.sql
-npx tsx --test lib/studio/reply-device.test.ts lib/studio/companion/reply-setup.test.ts
+test_reply_setup knowledge_video_allowance
 "${routing_psql[@]}" --dbname=knowledge_video_allowance \
   --file=studio/tests/video-synthesis-assertions.sql \
   --file=studio/tests/video-remember-assertions.sql \
