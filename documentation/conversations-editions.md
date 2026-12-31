@@ -40,7 +40,7 @@ Use **Draft a reply** under the latest incoming text message to review an altern
 
 ## How teams guide AI replies
 
-Administrators open **Conversation settings** from the inbox. Set a writing style, select a procedure, add team instructions and try a made-up message. The offline preview checks English phrases and shows a fixed example. It does not generate a reply or contact a model. Other languages can still use the normal draft and translation paths. Each workspace stores its own versioned settings and audit trail. A conflicting save preserves the local edits for review.
+Administrators using their own account can open **Conversation settings** from the inbox. Members and people using impersonation do not see the link. The settings page also checks access directly. Set a writing style, select a procedure, add team instructions and try a made-up message. The offline preview checks English phrases and shows a fixed example. It does not generate a reply or contact a model. Other languages can still use the normal draft and translation paths. Each workspace stores its own versioned settings and audit trail. A conflicting save preserves the local edits for review.
 
 - Estio supports viewings, property search, objections, offers, paperwork and cancellations. Advanced policies can disable a matching skill. Language, voice, background policies and team learning remain separate controls.
 - Substo supports calls, partnerships, support, quotes and cancellations. It uses the brand’s CRM text route. A deal draft uses only the chosen participant.
@@ -107,6 +107,8 @@ The [DearBuild](https://estio.co/dearbuild) project is `estio-pilot`. Open the C
 | Substo | Review context, history and owner confirmation | `direct-rule-2cdd7c88-74f0-4ebd-910c-e682acf73199` v2 | `direct-original-2cdd7c88-74f0-4ebd-910c-e682acf73199` v1 |
 | Estio | Per-skill examples and unsaved sample text | `direct-rule-296be9c3-bc12-4b6d-9a98-ffb4b2ece4c0` v2 | `direct-original-296be9c3-bc12-4b6d-9a98-ffb4b2ece4c0` v1 |
 | Substo | Per-skill examples and unsaved sample text | `direct-rule-e50a5b91-340d-47d2-94c6-cc7a3456d6ab` v2 | `direct-original-e50a5b91-340d-47d2-94c6-cc7a3456d6ab` v1 |
+| Estio | Inbox settings access | `direct-rule-b4ef262f-c4f6-47c2-aaca-239ba0a13283` v2 | `direct-original-b4ef262f-c4f6-47c2-aaca-239ba0a13283` v1 |
+| Substo | Inbox settings access | `direct-rule-0807f89e-bc37-4344-bae6-53a20984145a` v2 | `direct-original-0807f89e-bc37-4344-bae6-53a20984145a` v1 |
 
 The AI briefing may omit records when space runs out. Use Decisions and feedback to see the full history for each edition.
 

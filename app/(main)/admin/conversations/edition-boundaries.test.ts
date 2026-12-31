@@ -1,12 +1,17 @@
 import test from "node:test";
+import * as React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { crmVocabulary } from "@/lib/branding/crm-vocabulary";
+import { visibleSettingsSections } from "../../settings/_components/sections";
+import { canViewLocationContacts } from "@/lib/contacts/active-location-access";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
 import { runInNewContext } from "node:vm";
-import { buildConversationVisibilityWhere } from "@/lib/conversations/contact-assignment-access";
+import { buildConversationVisibilityWhere, resolveConversationScope } from "@/lib/conversations/contact-assignment-access";
 import { composerDraftStorageKey } from "./_components/use-conversation-composer-drafts";
 
-// Execute just the production actions under test. Other dependencies, including providers,
+// Execute just the production functions under test. Other dependencies, including providers,
 // cannot run unless the test explicitly supplies them.
 function actions(file: string, names: string[], ports: Record<string, unknown>) {
     const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
@@ -14,7 +19,8 @@ function actions(file: string, names: string[], ports: Record<string, unknown>) 
         ts.isFunctionDeclaration(node) && node.name && names.includes(node.name.text));
     assert.equal(declarations.length, names.length);
     const code = ts.transpileModule(declarations.map(node => node.getText(source).replace(/^async function /, "export async function ")).join("\n"), {
-        compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+        fileName: file,
+        compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React },
     }).outputText;
     const output = {};
     runInNewContext(code, { ...ports, exports: output });
@@ -337,3 +343,33 @@ test("creating a task rechecks both assignment and the selected chat contact bef
     assert.equal((await api.createContactTask(input)).success, true);
     assert.equal(writes, 1);
 });
+
+for (const app of ["substo", "estio"] as const) {
+    test(`${app} inbox and settings navigation agree with the reply settings page during impersonation`, async () => {
+        for (const [role, actor] of [["ADMIN", null], ["MEMBER", null], ["ADMIN", { sub: "operator" }]] as const) {
+            const member = { ...access, role, userId: "account" };
+            const session = { auth: async () => ({ actor }), React };
+            const inbox = actions("app/(main)/admin/conversations/page.tsx", ["ConversationsPage"], {
+                ...session, crmVocabulary, getRequestAuthRealm: async () => app,
+                getLocationContext: async () => location, getActiveContactsAccess: async () => member,
+                canViewLocationContacts, resolveConversationScope, getConversationFeatureFlags: () => ({}),
+                fetchConversations: async () => ({ conversations: [] }), Link: "a", Suspense: React.Suspense,
+                ConversationInterface: () => null,
+            });
+            const settings = actions("app/(main)/settings/conversations/page.tsx", ["Page"], {
+                ...session, requireSettingsContext: async () => ({ app, access: member, locationId: location.id }),
+                notFound: () => { throw new Error("not found"); },
+                readReplyRules: async () => ({ payload: {}, version: 1 }),
+                db: app === "estio" ? { aiSkillPolicy: { findMany: async () => [] } } : undefined,
+                SettingsPage: React.Fragment, ReplySettings: () => null, CrmFeatureSettingsPage: () => null, FormButtonLink: "a",
+            });
+            const allowed = role === "ADMIN" && !actor;
+            const html = renderToStaticMarkup(await inbox.default({}));
+            assert.match(html, /My assignments/);
+            assert.equal(visibleSettingsSections(app, role, false, !!actor).some(s => s.href === "/settings/conversations"), allowed);
+            if (allowed) await settings.default();
+            else await assert.rejects(settings.default(), /not found/);
+            assert.equal(html.includes('/settings/conversations?from=crm'), allowed, `${role} actor=${!!actor}`);
+        }
+    });
+}

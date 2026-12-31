@@ -1,3 +1,4 @@
+import { auth } from '@clerk/nextjs/server';
 import { getRequestAuthRealm } from '@/lib/auth/request-realm';
 import { crmVocabulary } from '@/lib/branding/crm-vocabulary';
 import { Suspense } from 'react';
@@ -17,9 +18,10 @@ export const dynamic = 'force-dynamic';
 export default async function ConversationsPage({ searchParams }: { searchParams?: any }) {
     const realm = await getRequestAuthRealm();
     const vocabulary = crmVocabulary(realm);
-    const [location, access] = await Promise.all([
+    const [location, access, { actor }] = await Promise.all([
         getLocationContext(),
         getActiveContactsAccess(),
+        auth(),
     ]);
 
     if (!location || !access || location.id !== access.locationId) {
@@ -83,7 +85,7 @@ export default async function ConversationsPage({ searchParams }: { searchParams
                 ) : (
                     <span className="fm-tab" aria-current="page">My assignments</span>
                 )}
-                {access.role === 'ADMIN' && (
+                {access.role === 'ADMIN' && !actor && (
                     <Link className="fm-link-strong ml-auto inline-flex min-h-11 items-center" href="/settings/conversations?from=crm">Conversation settings</Link>
                 )}
             </nav>
