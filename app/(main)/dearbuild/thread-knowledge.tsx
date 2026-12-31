@@ -142,7 +142,7 @@ export function ThreadKnowledge({item,auto,busy,newer,settled,findKnowledge,edit
         {background && <p>Up to {item.background} more {item.background===1?"section":"sections"}. {item.processing?"The current section will finish even if you pause.":"The Mac will start after any active job."}</p>}
         {item.background===0 && <p>The approved analysis limit was reached. Select Process next to continue.</p>}
         {progress && !outdated && <p>{progress.outcomes?.length??0} draft outcomes found.</p>}
-        {upgrade && previous.outcomes?.length===8 && <p>The older report reached its eight-outcome limit. Other changes may be missing.</p>}
+        {upgrade && k.outcomes?.length===8 && <p>The older report reached its eight-outcome limit. Other changes may be missing.</p>}
 
       </Step>
       <Step state={problem?"attention":verification.state==="verified"?"done":"waiting"} title="Product"
