@@ -544,7 +544,7 @@ test("admin inbox keeps tools together and exposes contact scope and settings", 
     await scope.press("Enter");
     assert.match(await page.getByRole("menuitem", { name: "All Contacts" }).getAttribute("href") ?? "", /scope=location/);
     await page.keyboard.press("Escape");
-    assert.equal(await page.getByRole("link", { name: "Conversation settings" }).getAttribute("href"), "/settings/conversations?from=crm");
+    assert.equal(await page.getByRole("link", { name: "Conversation settings" }).getAttribute("href"), "/settings/conversations");
     for (const width of [246, 320, 390, 663]) {
         await page.setViewportSize({ width, height: 750 });
         await page.getByLabel("Chat view").selectOption("reply");

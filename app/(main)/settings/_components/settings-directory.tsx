@@ -1,13 +1,10 @@
-"use client";
-
 import { PlugZap } from "lucide-react";
 import { FormPage, ListRow } from "@/components/form/content";
-import { SettingsBreadcrumb, useSettingsHref } from "./settings-breadcrumb";
+import { SettingsBreadcrumb } from "./settings-breadcrumb";
 import { settingsIcons } from "./settings-icons";
 import type { DirectoryItem } from "./sections";
 
 export function SettingsDirectory({ title, lead, items }: { title: string; lead: string; items: DirectoryItem[] }) {
-  const href = useSettingsHref();
   const groups = new Map<string, DirectoryItem[]>();
   for (const item of items) {
     if (!groups.has(item.group)) groups.set(item.group, []);
@@ -26,7 +23,7 @@ export function SettingsDirectory({ title, lead, items }: { title: string; lead:
         <div className="fm-list">
           {entries.map(item => {
             const Icon = settingsIcons[item.href] ?? PlugZap;
-            return <ListRow key={item.href} symbol={<Icon />} href={href(item.href)} title={item.label} sub={item.description} />;
+            return <ListRow key={item.href} symbol={<Icon />} href={item.href} title={item.label} sub={item.description} />;
           })}
         </div>
       </section>)}

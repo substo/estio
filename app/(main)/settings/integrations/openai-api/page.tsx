@@ -8,12 +8,10 @@ import { SETTINGS_DOMAINS, SETTINGS_SECRET_KEYS } from "@/lib/settings/constants
 import { LocationAiKeyForm } from "../location-ai-key-form";
 import { saveOpenAiApiIntegration } from "../ai-provider-actions";
 
-export default async function OpenAiApiIntegrationPage({ searchParams }: { searchParams: Promise<{ from?: string }> }) {
+export default async function OpenAiApiIntegrationPage() {
     // Only custom domains need a separate editor. They cannot open the shared AI page.
     if (!(await requireSettingsContext()).tenantHost) {
-        const { from } = await searchParams;
-        const origin = from === "crm" || from === "studio" ? `?from=${from}` : "";
-        redirect(`/settings/ai/connections${origin}#openai`);
+        redirect(`/settings/ai/connections#openai`);
     }
     let context: Awaited<ReturnType<typeof resolveIntegrationAdminContext>>;
     try { context = await resolveIntegrationAdminContext(); } catch { redirect("/sign-in"); }

@@ -1,4 +1,4 @@
-import { BusinessProfileLink } from "./business-profile-link";
+import { FormButtonLink } from "@/components/form/button";
 import { getSubstoLocationActor } from "@/lib/locations/substo-locations";
 import { requireSettingsContext } from "../_components/context";
 import { SettingsCard, SettingsPage, SettingsRow } from "../_components/settings-ui";
@@ -15,7 +15,7 @@ export default async function GeneralSettingsPage() {
   return <SettingsPage title="General" lead={`Business details for ${access.locationName}.`}>
     <SettingsCard id="business-profile" title="Business profile" help="Business details, offer, market and brand used across CRM, Studio, website and AI.">
       <SettingsRow label="Review and update your profile">
-        <BusinessProfileLink />
+        <FormButtonLink href="/settings/general/profile" variant="secondary">Open business profile</FormButtonLink>
       </SettingsRow>
     </SettingsCard>
     <SettingsCard id="name" title="Name" help={actor

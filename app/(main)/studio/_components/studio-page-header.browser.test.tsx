@@ -7,12 +7,11 @@ import postcss from "postcss";
 import tailwindcss from "tailwindcss";
 import { FormPage } from "@/components/form/content";
 import { SettingsPage } from "../../settings/_components/settings-ui";
-import { StudioSettings } from "../../settings/_components/settings-breadcrumb";
 import { SubjectCrumbs } from "../(tenant)/knowledge/subjects/[subjectId]/subject-header";
 import { SubjectSettingsHeading } from "../(tenant)/knowledge/subjects/[subjectId]/settings/subject-settings-heading";
 import { StudioPageHeader } from "./studio-page-header";
 
-test("Studio trails keep one edge, a current page, a keyboard return and the original Settings context", async t => {
+test("Studio trails keep one edge, a current page, a keyboard return and the shared Settings root", async t => {
   const browser = await chromium.launch({ channel: "chrome", args: ["--disable-background-networking"] });
   t.after(() => browser.close());
   const page = await browser.newPage();
@@ -34,18 +33,18 @@ test("Studio trails keep one edge, a current page, a keyboard return and the ori
     <main key="subject-settings" className="knowledge-form mx-auto max-w-5xl p-4 md:p-8">
       <SubjectSettingsHeading subjectId="sample" subjectName={long} />
     </main>,
-    <StudioSettings.Provider key="settings" value={true}><SettingsPage title="Devices" /></StudioSettings.Provider>,
-    <StudioSettings.Provider key="nested" value={true}><SettingsPage title="Knowledge" crumbs={[{ label: "Settings", href: "/settings" }, { label: "Knowledge" }]} /></StudioSettings.Provider>,
+    <SettingsPage key="settings" title="Devices" />,
+    <SettingsPage key="nested" title="Knowledge" crumbs={[{ label: "Settings", href: "/settings" }, { label: "Knowledge" }]} />,
   ];
   const markup = renderToStaticMarkup(<div className="form-scope">
     {screens.map(screen => <section key={screen.key} className="studio-pages">{screen}</section>)}
     <div id="crm"><SettingsPage title="Devices" /></div>
   </div>);
   await page.setContent('<!doctype html><style>' + css + '</style>' + markup);
-  assert.equal(await page.locator('#crm nav a[href="/settings?from=crm"]').count(), 1);
+  assert.equal(await page.locator('#crm nav a[href="/settings"]').count(), 1);
   assert.equal(await page.getByRole("navigation", { name: "Breadcrumb" }).count(), screens.length + 1);
   assert.equal(await page.locator('.studio-pages [aria-current="page"]').count(), screens.length);
-  assert.equal(await page.locator('.studio-pages a[href="/studio"]').count(), screens.length - 1);
+  assert.equal(await page.locator('.studio-pages a[href="/studio"]').count(), screens.length - 3);
   assert.equal(await page.getByRole("link", { name: "Settings", exact: true }).count(), 3);
   for (const [width, sidebar] of [[390, 0], [767, 0], [768, 0], [1280, 208], [1280, 64], [1920, 208]]) {
     await page.setViewportSize({ width, height: 844 });

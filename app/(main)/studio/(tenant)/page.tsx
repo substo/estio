@@ -17,7 +17,7 @@ const areas = [
   { href: "/studio/library", label: "Research library", hint: "Sources, channels, notes" },
   { href: "/studio/content", label: "Content pipeline", hint: "Ideas to review" },
   { href: "/studio/knowledge", label: "Knowledge", hint: "Cited findings" },
-  { href: "/settings/automation?from=studio", label: "Automation", hint: "Pacing and schedules" },
+  { href: "/settings/automation", label: "Automation", hint: "Pacing and schedules" },
 ];
 
 export default async function StudioWorkspacePage({ params }: { params: Promise<{}> }) {

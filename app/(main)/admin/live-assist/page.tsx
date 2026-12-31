@@ -124,7 +124,7 @@ export default async function ViewingSessionsIndexPage({ searchParams }: PagePro
             <header className="fm-page-head">
                 <h1 className="fm-title fm-title--compact">Live Assist</h1>
                 <div className="fm-toolbar">
-                    {canConfigureLiveAssist && <Link className={formButtonClass({ variant: "surface", size: "sm" })} href="/settings/live-assist?from=crm">Settings</Link>}
+                    {canConfigureLiveAssist && <Link className={formButtonClass({ variant: "surface", size: "sm" })} href="/settings/live-assist">Settings</Link>}
                     <QuickAssistStartButton
                         label="Start session"
                         locationId={locationId}

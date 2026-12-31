@@ -42,7 +42,7 @@ export function formatSeconds(seconds: number | null): string {
 }
 const ago = (iso: string | null, now: number) => { const s = secondsBetween(iso, now); return s === null ? "a while ago" : s < 90 ? `${s}s ago` : s < 5400 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} h ago`; };
 
-const FIX_MAC = { label: "Open Mac Setup", href: "/settings/computer?from=studio" };
+const FIX_MAC = { label: "Open Mac Setup", href: "/settings/computer" };
 const FIX_AI = { label: "Open AI settings", href: "/settings/ai" };
 const KNOWLEDGE_ISSUES: Record<string, { text: string; fix?: ImportStep["fix"] }> = {
   knowledge_route_wait: { text: "No AI connection in this Location's order is ready. Re-enter or connect one in Settings › AI.", fix: FIX_AI },

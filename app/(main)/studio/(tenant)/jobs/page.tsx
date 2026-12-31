@@ -18,11 +18,10 @@ export const dynamic = "force-dynamic";
 const statusLabels = { queued: "Waiting", running: "Running", succeeded: "Done", failed: "Failed", cancelled: "Cancelled", dead: "Needs attention" } as const;
 const valid = (value: string | null) => Boolean(value && Number.isFinite(Date.parse(value)));
 
-export default async function StudioJobsPage({ params, searchParams }: { params: Promise<{  }>; searchParams: Promise<{ page?: string; job?: string; from?: string }> }) {
+export default async function StudioJobsPage({ params, searchParams }: { params: Promise<{  }>; searchParams: Promise<{ page?: string; job?: string }> }) {
   const { locationId } = await studioRouteParams(params);
-  const { page: pageParam, job: focus, from } = await searchParams;
-  const origin = from === "crm" || from === "studio" ? `from=${from}` : null;
-  const pageHref = (next: number) => `?page=${next}${origin ? `&${origin}` : ""}`;
+  const { page: pageParam, job: focus } = await searchParams;
+  const pageHref = (next: number) => `?page=${next}`;
   const page = Math.max(0, Math.min(1000, Math.trunc(Number(pageParam) || 0)));
   const [result, session] = await Promise.all([listStudioJobs(locationId, page, focus), auth()]);
   if (!result) notFound();
@@ -30,9 +29,10 @@ export default async function StudioJobsPage({ params, searchParams }: { params:
   return (
     <FormPage width="form">
       <AutoRefresh active={result.jobs.some(job => job.status === "queued" && !job.videoAllowance || job.status === "running")} />
-      <StudioPageHeader items={[...(origin ? [{ label: "Automation", href: `${automationHref}?${origin}` }] : []), { label: "Jobs" }]}>
+      <StudioPageHeader items={[{ label: "Jobs" }]}>
         <div className="fm-page-head">
           <h1 className="fm-title fm-title--compact">Jobs</h1>
+          <Link href={automationHref} className="fm-btn fm-btn--sm">Automation settings</Link>
           {canManageStudioAi(result.access) ? <Link href="/studio/jobs/reconciliation" className="fm-btn fm-btn--sm">Review uncertain AI charges</Link> : null}
         </div>
         <p className="fm-lead">Background work for this workspace. Jobs on your Mac wait for it to be online and never fall back to a paid API. Other jobs run on the server.</p>

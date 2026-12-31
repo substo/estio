@@ -13,7 +13,7 @@ test("a queued run names exactly what it waits for", () => {
   assert.match(buildImportSteps(input({ waiting: "mac_offline", mac: { name: "Studio Mac", online: false, lastSeenAt: at(-600) } }))[0].detail!, /Studio Mac is offline; last seen 10 min ago/);
   const busy = buildImportSteps(input({ waiting: "mac_busy", busyWith: "drawing a character sheet" }))[0];
   assert.equal(busy.label, "Waiting for your Mac to finish another job"); assert.match(busy.detail!, /busy drawing a character sheet; this starts next/);
-  const off = buildImportSteps(input({ waiting: "processing_off" }))[0]; assert.equal(off.fix?.href, "/settings/computer?from=studio");
+  const off = buildImportSteps(input({ waiting: "processing_off" }))[0]; assert.equal(off.fix?.href, "/settings/computer");
   assert.match(buildImportSteps(input())[0].detail!, /online and waiting for the import/);
   assert.equal(buildImportSteps(input({ mac: null }))[0].fix?.label, "Open Mac Setup");
 });
@@ -57,7 +57,7 @@ test("the Knowledge agent can read the transcript while slide scanning continues
   const queued = { status: "queued", createdAt: at(5), startedAt: null, finishedAt: null, errorCode: null, errorMessage: null };
   assert.equal(byKey(buildImportSteps(input({ ...base, knowledge: study(null) }))).knowledge.state, "waiting");
   const blocked = byKey(buildImportSteps(input({ ...base, knowledge: study(null, { blocked: "mac" }) }))).knowledge;
-  assert.equal(blocked.fix?.href, "/settings/computer?from=studio");
+  assert.equal(blocked.fix?.href, "/settings/computer");
   const active = byKey(buildImportSteps(input({ ...base, knowledge: study({ ...queued, status: "running", startedAt: at(5) }) })));
   assert.equal(active.knowledge.state, "running");
   assert.equal(active.knowledge_slides.state, "waiting");

@@ -101,7 +101,7 @@ test("AppHeader binds the tenant selector and product switch to the rendered pro
     const props: Record<string, any> = {};
     walk(tree, (node) => { if (typeof node.type === "function") props[node.type.name] = node.props; });
     assert.equal(props.MacStatusSlot.locationId, "a");
-    assert.equal(props.MacStatusSlot.product, product);
+    assert.equal(props.MacStatusSlot.product, undefined);
     assert.equal(props.TenantHeaderSelector.product, product);
     assert.equal(props.TenantHeaderSelector.activeLocationId, "a");
     assert.equal(props.ProductSwitcher.active, product);

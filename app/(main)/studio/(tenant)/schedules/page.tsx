@@ -18,21 +18,20 @@ import { TrendsMonitorSchedules } from "../../_components/trends-monitor";
 export const dynamic = "force-dynamic";
 export default async function SchedulesPage({ params, searchParams }: {
   params: Promise<{  }>;
-  searchParams: Promise<{ page?: string; from?: string }>;
+  searchParams: Promise<{ page?: string }>;
 }) {
   const { locationId } = await studioRouteParams(params);
-  const { page: pageParam, from } = await searchParams;
+  const { page: pageParam } = await searchParams;
   const page = knowledgePage(pageParam);
   const [result, monitoring] = await Promise.all([listStudioSchedules(locationId, page), monitors.list(locationId)]);
   if (!result) notFound();
   const canEdit = !(await auth()).actor;
   const newId = randomUUID();
   const base = studioSchedulesHref;
-  const back = `${automationHref}?from=${from === "crm" ? "crm" : "studio"}`;
-  const pageHref = (next: number) => `${base}?page=${next}${from === "crm" ? "&from=crm" : ""}`;
+  const pageHref = (next: number) => `${base}?page=${next}`;
   const empty = result.schedules.length === 0;
   return <FormPage width="form">
-    <StudioPageHeader items={[{ label: "Automation", href: back }, { label: "Schedules" }]}>
+    <StudioPageHeader items={[{ label: "Automation", href: automationHref }, { label: "Schedules" }]}>
       <h1 className="fm-title fm-title--compact">Schedules</h1>
       <p className="fm-lead">Repeat a research or content workflow for {result.access.locationName}. A new schedule starts off. Open it to run it once, then turn it on to repeat.</p>
     </StudioPageHeader>

@@ -102,6 +102,7 @@ function renderShell(app: string, product: "crm" | "studio", overrides: Record<s
   const AppHeader = () => {};
   const { productShellConfig, settingsNavGroup } = productConfigModule({ "@/app/(main)/studio/actions": { openEstioStudioLocation: () => {} } });
   const { AppShell } = uiModule("components/app-shell/app-shell.tsx", {
+    "react": { useEffect() {} },
     "./sidebar-preference": { useSidebarCollapsed: () => [false, () => {}], SidebarPreferenceScript: () => null },
     "@/app/(main)/admin/_components/admin-layout-policy": { useResolvedAdminLayoutPolicy: () => ({ appSurface: false }), AdminLayoutPolicyProvider: "policy" },
     "@/app/(main)/admin/_components/crm-realm": { CrmRealmProvider: "realm" },
@@ -153,7 +154,7 @@ test("CRM and Studio headers render the same tenant-only control including platf
     assert.equal(props.activeLocationId, "a");
   }
   const header = fs.readFileSync("components/app-shell/app-header.tsx", "utf8");
-  assert.match(header, /<TenantHeaderSelector app=\{app\} product=\{product\} activeLocationId=\{activeLocationId\} locations=\{locations\} platformLoginLocations=\{platformLoginLocations\} \/>/);
+  assert.match(header, /<TenantHeaderSelector app=\{app\} product=\{product\} inSettings=\{inSettings\} activeLocationId=\{activeLocationId\} locations=\{locations\} platformLoginLocations=\{platformLoginLocations\} \/>/);
   assert.doesNotMatch(header, /AppLogo|AppTenantIdentity|Support access|Manage brands|Manage locations/);
 });
 
@@ -169,7 +170,7 @@ test("CRM and Studio put one shared Settings entry in the sidebar footer", () =>
       assert.equal(settings.label, "Settings");
       assert.equal(settings.disclosure.bottom, true);
       const sections = visibleSettingsSections(app as "estio" | "substo", "MEMBER", false);
-      assert.deepEqual(Array.from(settings.items.slice(1), (item: any) => item.href), sections.map(item => `${item.href}?from=${product}`));
+      assert.deepEqual(Array.from(settings.items.slice(1), (item: any) => item.href), sections.map(item => item.href));
       for (const [path, label] of [
         ["/account/connections", "Connections"], ["/settings/ai/connections", "AI"],
         ["/settings/website/domains", "Website"], ["/studio/schedules", "Automation"],
@@ -177,8 +178,8 @@ test("CRM and Studio put one shared Settings entry in the sidebar footer", () =>
       ]) {
         assert.deepEqual(Array.from(settings.items.filter((item: any) => item.activePath(path)), (item: any) => item.label), [label]);
       }
-      assert.ok(settings.items.some((item: { href: string }) => item.href === `/settings?from=${product}`));
-      assert.ok(settings.items.some((item: { href: string }) => item.href === `/settings/connections?from=${product}`));
+      assert.ok(settings.items.some((item: { href: string }) => item.href === "/settings"));
+      assert.ok(settings.items.some((item: { href: string }) => item.href === "/settings/connections"));
     }
   }
 });

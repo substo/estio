@@ -28,7 +28,7 @@ function Row({ locationId, voice, selected, usable, need, onPick, name }: { loca
 
 /** Choose the voice for a video. Available voices first; voices that need a key or an install are listed below, disabled, with the step that unlocks them.
  *  Submits the chosen id under `name` (default "voiceId"), so it works inside a plain form or a dialog. Reusable on any page. */
-export function VoicePicker({ locationId, voices, availability, value, onChange, name = "voiceId", manageHref = "/settings/voices?from=studio" }: {
+export function VoicePicker({ locationId, voices, availability, value, onChange, name = "voiceId", manageHref = "/settings/voices" }: {
   locationId: string; voices: VoiceRow[]; availability: Availability; value: string; onChange: (id: string) => void; name?: string; manageHref?: string }) {
   const { usable, unavailable } = useMemo(() => splitByAvailability(voices.map(v => ({ ...v, tags: v.tags ?? [] })), availability), [voices, availability]);
   const chosen = voices.find(v => v.id === value);

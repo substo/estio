@@ -19,10 +19,12 @@ export function PlatformLocationLoginSwitcher({
   activeLocationId,
   locations,
   product = "crm",
+  inSettings,
 }: {
   activeLocationId: string;
   locations: PlatformLocationLoginOption[];
   product?: "crm" | "studio";
+  inSettings?: boolean;
 }) {
   const [selectedLocationId, setSelectedLocationId] = useState(activeLocationId);
   const selectedLocation = useMemo(
@@ -67,7 +69,7 @@ export function PlatformLocationLoginSwitcher({
         body: JSON.stringify({ locationId: selectedLocation.id }),
       });
       if (!response.ok) throw new Error("Could not open this location.");
-      window.location.assign("/admin");
+      window.location.assign(inSettings ? "/settings" : "/admin");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not open this location.");
       setBusy(false);

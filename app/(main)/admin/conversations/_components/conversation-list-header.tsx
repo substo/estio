@@ -395,7 +395,7 @@ export function ConversationListHeader({
                         </TabsList>
                     </Tabs>
                     )}
-                    {canOpenSettings && <Link href="/settings/conversations?from=crm" aria-label="Conversation settings" title="Conversation settings"
+                    {canOpenSettings && <Link href="/settings/conversations" aria-label="Conversation settings" title="Conversation settings"
                         className="grid size-9 shrink-0 place-items-center rounded-lg text-form-body hover:bg-form-soft focus-visible:outline-form-accent">
                         <Settings className="size-[17px]" aria-hidden />
                     </Link>}

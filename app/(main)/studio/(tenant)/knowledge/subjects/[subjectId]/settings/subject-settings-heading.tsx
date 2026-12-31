@@ -12,7 +12,7 @@ export function SubjectSettingsHeading({ subjectId, subjectName }: { subjectId: 
         <h1 className="fm-title fm-title--compact">Subject settings</h1>
         <p className="fm-meta">{subjectName}</p>
       </div>
-      <FormButtonLink href="/settings/knowledge?from=studio">Knowledge settings</FormButtonLink>
+      <FormButtonLink href="/settings/knowledge">Knowledge settings</FormButtonLink>
     </div>
   </StudioPageHeader>;
 }

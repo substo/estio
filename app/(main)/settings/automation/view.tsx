@@ -17,13 +17,12 @@ export type AutomationLinks = {
   connections: readonly ("meta" | "tiktok")[];
 };
 
-export function AutomationSettingsView({ locationId, locationName, tenantTitle, initial, canEdit, from, links }: {
+export function AutomationSettingsView({ locationId, locationName, tenantTitle, initial, canEdit, links }: {
   locationId: string;
   locationName: string;
   tenantTitle: string;
   initial: AutomationDashboard;
   canEdit: boolean;
-  from: "crm" | "studio" | null;
   links: AutomationLinks;
 }) {
   const live = useAutomationDashboard(locationId, initial);
@@ -32,12 +31,11 @@ export function AutomationSettingsView({ locationId, locationName, tenantTitle, 
   const { snapshot, now, stale } = live;
   const { macs, moreMacs } = snapshot;
   const config = canEdit ? live.formConfig : snapshot.config;
-  const origin = from ? `?from=${from}` : "";
-  const devicesHref = `/settings/computer${origin}`;
+  const devicesHref = "/settings/computer";
   return <SettingsPage width="page" title="Automation" lead={<span className="[overflow-wrap:anywhere]">Mac protection and activity limits for <bdi>{locationName}</bdi>.</span>}
     actions={<>
-      <FormButtonLink size="sm" href={`${studioSchedulesHref}${origin}`} icon={<CalendarClock className="hidden size-4 sm:inline" aria-hidden="true" />}>Studio Schedules</FormButtonLink>
-      <FormButtonLink size="sm" href={`/studio/jobs${origin}`} icon={<ListTodo className="hidden size-4 sm:inline" aria-hidden="true" />}>Jobs</FormButtonLink>
+      <FormButtonLink size="sm" href={studioSchedulesHref} icon={<CalendarClock className="hidden size-4 sm:inline" aria-hidden="true" />}>Studio Schedules</FormButtonLink>
+      <FormButtonLink size="sm" href="/studio/jobs" icon={<ListTodo className="hidden size-4 sm:inline" aria-hidden="true" />}>Jobs</FormButtonLink>
       <FormButtonLink size="sm" href={devicesHref} icon={<MonitorCog className="hidden size-4 sm:inline" aria-hidden="true" />}>Devices</FormButtonLink>
     </>}>
     <AutomationQueue live={live} />
@@ -70,9 +68,9 @@ export function AutomationSettingsView({ locationId, locationName, tenantTitle, 
     <SettingsCard id="other-automation-controls" title="Discovery and Trends"
       help="Discovery searches and Trends monitoring use separate controls.">
       {links.discovery || links.trends || links.connections.length > 0 ? <div className="flex flex-wrap gap-2">
-        {links.discovery ? <FormButtonLink size="sm" variant="surface" href={`/studio/youtube${origin}`}>YouTube Discovery</FormButtonLink> : null}
-        {links.trends ? <FormButtonLink size="sm" variant="surface" href={`/studio/library?view=trends${from ? `&from=${from}` : ""}`}>Studio Trends</FormButtonLink> : null}
-        {links.connections.map(provider => <FormButtonLink key={provider} size="sm" variant="surface" href={`/account/connections${origin}#${provider}-trends`}>
+        {links.discovery ? <FormButtonLink size="sm" variant="surface" href="/studio/youtube">YouTube Discovery</FormButtonLink> : null}
+        {links.trends ? <FormButtonLink size="sm" variant="surface" href="/studio/library?view=trends">Studio Trends</FormButtonLink> : null}
+        {links.connections.map(provider => <FormButtonLink key={provider} size="sm" variant="surface" href={`/account/connections#${provider}-trends`}>
           {provider === "meta" ? "Meta connection" : "TikTok connection"}
         </FormButtonLink>)}
       </div> : null}

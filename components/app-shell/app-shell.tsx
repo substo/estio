@@ -1,6 +1,6 @@
 "use client"
 
-import type { ReactNode } from "react"
+import { useEffect, type ReactNode } from "react"
 import { AppLogo } from "@/components/app-logo"
 import { ProductSwitcher, type ProductKey } from "@/components/product-switcher"
 import { cn } from "@/lib/utils"
@@ -15,7 +15,7 @@ import { TenantSessionGuard } from "@/app/(main)/studio/_components/tenant-sessi
 import { AppHeader } from "./app-header"
 import { AiUsageProvider } from "@/components/ai-usage/provider"
 import { AppSidebar } from "./app-sidebar"
-import { productShellConfig, settingsNavGroup } from "./product-config"
+import { lastProductKey, productShellConfig, settingsNavGroup, settingsSidebar } from "./product-config"
 import { SidebarPreferenceScript, useSidebarCollapsed } from "./sidebar-preference"
 import { visibleSettingsSections, type SettingsSection } from "@/app/(main)/settings/_components/sections"
 import type { AppShellData } from "./types"
@@ -35,10 +35,16 @@ export function AppShell({ product, children, settingsSections, ...shell }: AppS
   const layoutPolicy = useResolvedAdminLayoutPolicy()
   const { appSurface } = layoutPolicy
   const productConfig = productShellConfig(app, product, { locationId: activeLocationId, studioLocationId })
-  const groups = productConfig.navGroups
+  const inSettings = settingsSections !== undefined
+  useEffect(() => {
+    if (inSettings) return
+    try { sessionStorage.setItem(lastProductKey, product) } catch { /* Storage is optional. */ }
+  }, [inSettings, product])
   const role = activeLocationId ? (shell.locationAdmin ? "ADMIN" : "MEMBER") : null
   const sections = settingsSections ?? visibleSettingsSections(app, role, shell.tenantHost, shell.impersonating)
-  const footerGroups = [settingsNavGroup(product, sections)]
+  const settings = settingsNavGroup(sections)
+  const groups = inSettings ? settingsSidebar(settings, product) : productConfig.navGroups
+  const footerGroups = inSettings ? undefined : [settings]
   const content = <>
     <AppHeader
       product={product}
@@ -50,14 +56,15 @@ export function AppShell({ product, children, settingsSections, ...shell }: AppS
       canViewAiUsage={shell.canViewAiUsage}
       macStatus={shell.macStatus}
       productConfig={productConfig}
+      inSettings={inSettings}
       groups={groups}
       footerGroups={footerGroups}
       showSocialAccounts={!shell.tenantHost && !shell.impersonating}
       locationAdmin={shell.locationAdmin}
     />
-    {product === "studio" ? (
+    {(inSettings ? !shell.tenantHost : product === "studio") ? (
       <StudioTenantProvider locationId={activeLocationId}>
-        <TenantSessionGuard locationId={activeLocationId} />
+        <TenantSessionGuard locationId={activeLocationId} inSettings={inSettings} />
         {children}
       </StudioTenantProvider>
     ) : children}
@@ -84,7 +91,7 @@ export function AppShell({ product, children, settingsSections, ...shell }: AppS
             logo={
               <AppLogo
                 app={app}
-                href={productConfig.homeHref}
+                href={inSettings ? "/settings" : productConfig.homeHref}
                 size="sm"
                 showName
                 url={shell.logoUrl}
@@ -93,9 +100,9 @@ export function AppShell({ product, children, settingsSections, ...shell }: AppS
                 className={collapsed ? "justify-center" : "min-w-0"}
               />
             }
-            switcher={<ProductSwitcher active={product} compact={collapsed} className={collapsed ? "mx-2" : "mx-3"} targets={productConfig.targets} />}
-            navigation={<AdminNavigationGroups collapsed={collapsed} groups={groups} locationAdmin={shell.locationAdmin} />}
-            footer={<AdminNavigationGroups label="Settings" collapsed={collapsed} groups={footerGroups} />}
+            switcher={inSettings ? null : <ProductSwitcher active={product} compact={collapsed} className={collapsed ? "mx-2" : "mx-3"} targets={productConfig.targets} />}
+            navigation={<AdminNavigationGroups label={inSettings ? "Settings" : undefined} collapsed={collapsed} groups={groups} locationAdmin={shell.locationAdmin} />}
+            footer={footerGroups && <AdminNavigationGroups label="Settings" collapsed={collapsed} groups={footerGroups} />}
           />
           <div className={cn("flex min-w-0 flex-col", appSurface && "h-full min-h-0 overflow-hidden")}>
             {activeLocationId && shell.aiUsageSessionId

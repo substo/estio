@@ -18,7 +18,7 @@ import { searchKnowledgeHome } from "@/lib/studio/knowledge-home-search";
 
 export const dynamic = "force-dynamic";
 
-const knowledgeSettings = <Link href="/settings/knowledge?from=studio" className="studio-action">Knowledge settings</Link>;
+const knowledgeSettings = <Link href="/settings/knowledge" className="studio-action">Knowledge settings</Link>;
 
 export default async function StudioKnowledgePage({ params, searchParams }: {
   params: Promise<{  }>;

@@ -37,6 +37,6 @@ export function StudioTextProviderChoice({ provider, onChange, fullSource = fals
         : fullSource
           ? "Each batch reserves $0.01 and settles metered usage. A full extraction can use up to 48 batches."
           : "Reserves $0.01 and settles metered usage. An uncertain outcome retains the hold for review."}</p>
-    <a className="fm-link" href={provider === "subscription" ? "/settings/computer?from=studio" : "/settings/ai?from=studio"}>Connection settings</a>
+    <a className="fm-link" href={provider === "subscription" ? "/settings/computer" : "/settings/ai"}>Connection settings</a>
   </div>;
 }
