@@ -1,10 +1,12 @@
 "use client";
 import {useEffect,useState} from "react";
 import {z} from "zod";
-import {externalId,rootHeader,workLink} from "@/lib/build/thread-identity";
+import {externalId,rootHeader,workLink,parseThreadLink} from "@/lib/build/thread-identity";
 import {threadDetail} from "@/lib/build/thread-pages";
 import {productHash} from "@/lib/build/product-links";
-import type {TrackCommand,TrackedThread} from "@/lib/build/tracked-threads";
+import {trackingList,type TrackCommand,type TrackedThread} from "@/lib/build/tracked-threads";
+import {ConversationLinks} from "./conversation-links";
+import {conversationLink,pastedDestination} from "@/lib/build/conversation-links";
 import {useBuildRequests} from "./access-boundary";
 
 async function request(command:TrackCommand,signal:AbortSignal,deny:()=>void){
@@ -40,7 +42,7 @@ export function RecentThreads({app}:{app?:"estio"|"substo"}){
   </section>;
 }
 
-export function ThreadEvidence({item,disabled}:{item:TrackedThread;disabled:boolean}){
+export function ThreadEvidence({item,disabled,chat=false}:{item:TrackedThread;disabled:boolean;chat?:boolean}){
   const {threadId,revision,snapshot}=item;
   const {denyAccess,isDenied}=useBuildRequests();
   const [data,set]=useState<z.infer<typeof threadDetail>>();
@@ -66,7 +68,7 @@ export function ThreadEvidence({item,disabled}:{item:TrackedThread;disabled:bool
   const stale=!!data?.updated && data.updated!==snapshot?.updated;
   return <section className="space-y-3" aria-label="Thread evidence">
     {error && <p role="alert">Could not verify thread evidence. <button className="underline" onClick={()=>retry(n=>n+1)}>Reload evidence</button></p>}
-    {links && <div className="space-y-2 rounded-xl border border-form-line p-3">
+    {links && !chat && <div className="space-y-2 rounded-xl border border-form-line p-3">
       <h3 className="font-semibold">Linked release</h3>
       <p>Commit {links.commit.slice(0,9)} · {links.publication?
         <>Published in {links.publication.revision.slice(0,9)} · {new Date(links.publication.at).toLocaleString()} ·
@@ -78,12 +80,13 @@ export function ThreadEvidence({item,disabled}:{item:TrackedThread;disabled:bool
       </details>)}
       {!!links.missing && <p>Some linked decisions are no longer confirmed.</p>}
     </div>}
-    {data && <details className="space-y-3 rounded-xl bg-form-soft p-3">
+    {data && <details open={chat||undefined} className="space-y-3 rounded-xl bg-form-soft p-3">
       <summary className="cursor-pointer font-medium">Message history · {data.state==="none"?"Not imported":data.state==="pending"?"Importing":
         data.state==="failed"?"Import interrupted":stale?"Earlier version":data.omitted?"Partial":"Imported"}{data.count>0 && " · "+data.count+" messages"}</summary>
       <p>Import local messages into private Work history. The Mac removes code blocks and some sensitive text. Redaction can miss private details. Tool activity and child conversations stay in T3.</p>
       {data.updated && <p>Source updated {new Date(data.updated).toLocaleString()} · {data.omitted} omitted</p>}
-      {data.state!=="pending" && (data.state!=="complete" || stale) &&
+      {chat && (data.state!=="complete" || stale) && <a className="block text-form-accent underline" href={workLink(threadId)}>Manage private history in Work</a>}
+      {!chat && data.state!=="pending" && (data.state!=="complete" || stale) &&
         <button disabled={disabled||sending} className="font-medium text-form-accent underline" onClick={async()=>{
           send(true);
           try{
@@ -102,5 +105,49 @@ export function ThreadEvidence({item,disabled}:{item:TrackedThread;disabled:bool
         {data.page?.next!=null && <button className="underline" onClick={()=>page(data.page!.next!)}>Next messages</button>}
       </div>
     </details>}
+  </section>;
+}
+
+// These are private read-only conversations. Never submit a T3 ID to
+// owner-chat read/send or infer a writable app session from a title.
+export function T3Chats({id,app}:{id?:string;app?:"estio"|"substo"}){
+  const {denyAccess,isDenied}=useBuildRequests();
+  const [rows,set]=useState<TrackedThread[]>();
+  const [failed,fail]=useState(false);
+  const [attempt,retry]=useState(0);
+  const [includeSettled,showSettled]=useState(false);
+  const [query,search]=useState("");
+  useEffect(()=>{
+    const c=new AbortController();
+    request({kind:"list"},c.signal,denyAccess).then(data=>{
+      if(!c.signal.aborted && !isDenied()) set(trackingList.parse(data));
+    }).catch(()=>{if(!c.signal.aborted && !isDenied()) fail(true);});
+    return ()=>c.abort();
+  },[attempt,denyAccess,isDenied]);
+  const list=rows?.filter(r=>!!r.snapshot && (!app||r.app==="project"||app===r.app));
+  const row=list?.find(r=>r.threadId===id);
+  const t3Link=parseThreadLink(query.trim());
+  const target=query && pastedDestination(query,location.origin);
+  const needle=target?target.id:query.trim().toLowerCase();
+  const matches=list?.filter(r=>t3Link ? r.threadId===t3Link.threadId && r.snapshot?.environment===t3Link.environment : target ? target.source==="t3" && r.threadId===target.id :
+    (!r.snapshot!.settled || includeSettled || !!needle) && (r.snapshot!.title.toLowerCase().includes(needle)||r.threadId.includes(needle)))
+    .sort((a,b)=>Date.parse(b.snapshot!.updated)-Date.parse(a.snapshot!.updated));
+  return <section aria-label="T3 conversations" className="min-w-0 space-y-3 rounded-xl bg-form-surface p-4 text-sm [overflow-wrap:anywhere]">
+    <a className="inline-block py-2 text-form-accent underline" href={id?"#!chats/t3":"#!chats"}>{id?"Back to T3 threads":"Back to DearBuild chats"}</a>
+    {failed ? <p role="alert">Could not load T3 threads. <button className="underline" onClick={()=>{fail(false);retry(n=>n+1);}}>Retry</button></p> :
+      !rows ? <p role="status">Loading T3 threads…</p> : id ? row?.snapshot ? <>
+        <h2 className="text-xl font-semibold">{row.snapshot.title}</h2>
+        <ConversationLinks source="t3" id={id} view="chats"/>
+        <p>Read-only T3 thread. <a className="text-form-accent underline" href={`t3-thread://v2/${row.snapshot.environment}/${id}`}>Open in T3 Code</a></p>
+        <ThreadEvidence key={id} item={row} disabled chat/>
+      </> : <p role="status">Thread unavailable in this view. Check the edition or <a className="underline" href={workLink(id)}>find it in Work</a>.</p> : <>
+        <h2 className="text-xl font-semibold">T3 threads</h2>
+        <input aria-label="Find a T3 conversation" type="search" value={query} onChange={e=>search(e.target.value)}
+          className="w-full rounded-lg bg-form-soft p-3" placeholder="Search T3 threads"/>
+        {list?.some(t=>t.snapshot?.settled) && (needle ? <p className="text-form-muted">Results include settled threads.</p> :
+          <label className="flex items-center gap-2 py-2"><input type="checkbox" checked={includeSettled} onChange={e=>showSettled(e.target.checked)}/>Show settled</label>)}
+        {matches?.map(t=><a key={t.threadId} className="block border-b border-form-line py-3 hover:underline" href={conversationLink({source:"t3",id:t.threadId},"chats")}>{t.snapshot!.title}{t.snapshot!.settled && " · Settled"}</a>)}
+        {!matches?.length && <p>No matching T3 threads. <a className="underline" href="#!work">Find or import in Work</a></p>}
+      </>}
   </section>;
 }

@@ -1,6 +1,6 @@
 import "server-only";
 import {syncOwner,syncPoll} from "./thread-sync-store";
-import type {SyncCommand} from "./thread-sync";
+import {inventory,type SyncCommand} from "./thread-sync";
 import {publishedTasks} from "./published-task-memory";
 import {importId, matchesImport, importCheckText} from "./isolated-import";
 import {isolatedImportCommit} from "./release-evidence";
@@ -23,6 +23,7 @@ import { currentLibraryCheck, checkedBriefing } from "./library-check";
 import { confirmedProductSubject } from "./product-identity-store";
 import { reviewScopes } from "./owner-scope-review";
 import { type TaskAccess, handoffReviewHeader, fullRequestHeader, taskAccessHeader, needsProduct, revisionMessage, updateProductMessage, selectionMessage, scopeMessage, scopeReviewHeader, linkedCommits, linkedCommitsHeader, releaseGapsHeader, pushPublicationHeader, inclusionHeader, reviewedEditHeader, analysisStatusHeader, freshnessHeader, activityHeader, relatedCounts, relatedWorkHeader, chooseProductHeader, chooseProductConflict, scopeBeforePlanning, existingTask, taskWording, researchExcerpt, taskDefaults, projectedGuidance, chatModel, chatSnapshot, type ChatRequest, type ExistingTask, type ContextChange } from "./owner-chat-api";
+import {rootHeader} from "./thread-identity";
 import { reopenHeader, settlementDetailHeader, settlementHeader, settlementHold, type SettlementHold } from "./owner-chat-api";
 import { chatPrompt, reopenJob, settlementJob, chatAssignment, type PreflightRequest, type RelayRequest } from "./owner-chat-protocol";
 import { heldEditReport, handoffRequest, executionChecks, failedExecutionChecks, mayInterrupt, separatePublicationHead, delayedTaskLabel, failedReleaseHead, unconfirmedPushHead, unconfirmedReleaseHead, pushCheck, releaseCheck, completedPush, missingChildEvidence, needsChild, requiresSubagents, advance, conversationLimit, revisionRequest, turnsNeeded, canAutomate, requiredRoutes, validatePlan, nextCommand, reportText, routes, taskText, workflow, type Workflow, type Route } from "./chat-task";
@@ -865,12 +866,12 @@ async function ownerDefaults(tx: Tx, o: Identity, config: Policy, input: ChatReq
   return {version:defaultsVersion(o,revision),settings};
 }
 
-export async function ownerTracking(command:TrackCommand|{sync:SyncCommand}, actor:BuildAdmin, check:()=>Promise<void>, config:Policy, includeTasks:boolean|"v2"=false, includeImport:boolean|"v2"=false, includeQuestions=false, roots=false) {
+export async function ownerTracking(command:TrackCommand|{sync:SyncCommand}, actor:BuildAdmin, check:()=>Promise<void>, config:Policy, includeTasks:boolean|"v2"=false, includeImport:boolean|"v2"=false, includeQuestions=false, roots=false, showHistoryFlag=false) {
   const project=projectIdOf(adminProject(actor,"read"));
   return db.$transaction(async tx=>{
     const o=await owner(tx,project,actor.internalUserId,actor.clerkUserId);
     if(!o || !config.tasks || project!=="estio-pilot") throw new BuildForbidden();
-    const list="sync" in command ? await syncOwner(tx,o,config.policy,command.sync,roots) : await trackedWork(tx,o,command,includeTasks==="v2",includeQuestions,roots);
+    const list="sync" in command ? await syncOwner(tx,o,config.policy,command.sync,roots) : await trackedWork(tx,o,command,includeTasks==="v2",includeQuestions,roots,showHistoryFlag);
     requireCurrent(list);
     let result:unknown=list;
     if(includeTasks && "kind" in command && command.kind==="recall") {
@@ -1254,11 +1255,14 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
         ${follow ? Prisma.sql`AND coalesce("currentTask"->>'head','')=ANY(${[...completed]}::text[])` : Prisma.empty}))`;
     // A summary reports the last receipt only. Opening a task and asking
     // for settlement each revalidate its complete history independently.
-    const threads = await tx.$queryRaw<{ receipt?:unknown; id: string; title: string; app: Turn["app"]; model: string; productRevision?: number | null; productId: string | null; updated: Date; currentTask: Turn["workflow"]; askWaiting:"answer"|"native"|"submitted"|null; delivery: string }[]>`
+    const showSettled=supportsSettlement && request?.headers.get(rootHeader)==="v2";
+    const threads = await tx.$queryRaw<{ synced?:boolean; receipt?:unknown; id: string; title: string; app: Turn["app"]; model: string; productRevision?: number | null; productId: string | null; updated: Date; currentTask: Turn["workflow"]; askWaiting:"answer"|"native"|"submitted"|null; delivery: string }[]>`
       SELECT "threadId" AS id, left(question,90) AS title, app,model,"productId",
-        ${settlementOnly ? Prisma.sql`"t3Settlement" AS receipt,` : Prisma.empty}
+        ${settlementOnly || showSettled ? Prisma.sql`"t3Settlement" AS receipt,` : Prisma.empty}
+        ${showSettled && !settlementOnly ? Prisma.sql`("t3Thread" LIKE 'mcp:launch:%') AS synced,` : Prisma.empty}
         ${linked || releaseRead === "v2" ? Prisma.sql`revision AS "productRevision",` : Prisma.empty} last AS updated, "currentTask", "askWaiting", delivery FROM (
         SELECT "threadId",question,app,model,first_value("productId") OVER latest AS "productId",
+          ${showSettled && !settlementOnly ? Prisma.sql`"t3Settlement","t3Thread",` : Prisma.empty}
           ${settlementOnly ? Prisma.sql`"t3Settlement","t3Thread","t3Run",
             bool_and(policy=${config.policy} AND "accountVersion"=${o.accountVersion} AND workflow IS NOT NULL)
               OVER (PARTITION BY "threadId") AS compatible,` : Prisma.empty}
@@ -1293,6 +1297,19 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
         ORDER BY ("threadId"=${selected}::uuid) DESC,last DESC,"threadId" LIMIT 51`;
     const more = threads.length > 50;
     if (more) threads.pop();
+    // Ask-only conversations have no task receipt. Match only app identities
+    // in the current owner's inventory. Never send relay IDs or claims to Chats.
+    const appStates=new Map<string,{settled:boolean;checked:Date}>();
+    if(threads.some(row=>row.synced)) {
+      const [schema]=await tx.$queryRaw<{ready:boolean}[]>`SELECT to_regclass('"BuildThreadSync"') IS NOT NULL AS ready`;
+      if(schema.ready){
+        const [record]=await tx.$queryRaw<{inventory:unknown;checked:Date|null}[]>`SELECT inventory,checked
+          FROM "BuildThreadSync" WHERE ${scope(o)} AND "accountVersion"=${o.accountVersion}`;
+        if(record?.checked) for(const item of inventory.safeParse(record.inventory).data??[]) {
+          if(item.source==="app") appStates.set(item.id,{settled:item.settled,checked:record.checked});
+        }
+      }
+    }
     const turns = !selected ? [] : await tx.$queryRaw<Pick<Turn, "id" | "question" | "answer" | "status" | "created" | "workflow" | "askInput" | "taskAccess" | "evidence" | "app">[]>`
       SELECT id,question,answer,created,"taskAccess",
         CASE WHEN status='sending' AND workflow IS NULL AND updated > clock_timestamp()-interval '45 seconds'
@@ -1412,7 +1429,10 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
       page: browse ? {request:browse, more} : undefined,
       preferences, online: models.length > 0 || choices.length > 0, ...(active ? { busy: true } : {}), models, ...(config.tasks ? { routes: choices, changes: recent?.entries, releaseHistoryPartial: recent?.partial ? true : undefined } : {}),
       threads: threads.map(row => {
-        const {currentTask, askWaiting, delivery, productRevision, receipt, ...t} = row;
+        const {currentTask, askWaiting, delivery, productRevision, receipt, synced, ...t} = row;
+        const appState=synced ? appStates.get(t.id) : undefined;
+        const settled=showSettled && !pending(row) && !askWaiting &&
+          (appState && appState.checked>=t.updated ? appState.settled : settlementState.safeParse(receipt).data?.state==="settled");
         const saved = settlementOnly ? settlementState.nullable().parse(receipt) : null;
         const t3Status = saved?.state === "review" && saved.hold ? saved.hold : settlementStatus(saved);
         // A Mac completion can race the project occupancy read. Use the
@@ -1422,6 +1442,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
           ...t,
           ...(state ? { pending: state } : {}),
           ...(settlementOnly ? { t3Status } : {}),
+          ...(settled ? {settled:true} : {}),
           ...(productRevision && t.productId ? { productRevision } : {}),
           ...(releaseRead === "v2" && askWaiting ? { askWaiting } : {}),
           updated: t.updated.toISOString(),
@@ -1671,13 +1692,13 @@ async function boundRun(tx: Tx, turn: Turn, thread: string, access?: TaskAccess)
 
 // Poll discloses only a one-use reservation. The Mac must verify the empty or
 // previously bound T3 destination before release. A lost release never requeues.
-export async function relayChat(input: RelayRequest, config: Policy, access?: TaskAccess, tracking=false,sync=false,analysis=false,backfill=false,reader?:string,roots=false) {
+export async function relayChat(input: RelayRequest, config: Policy, access?: TaskAccess, tracking=false,sync=false,analysis=false,backfill=false,reader?:string,roots=false,independent=false) {
   const project = "estio-pilot";
   return db.$transaction(async tx => {
     requireCurrent(chatPolicy()?.taskPolicy === config.taskPolicy);
     if(input.action==="sync-check" || input.action==="sync-result") {
       requireCurrent(config.tasks);
-      return syncPoll(tx,project,owner,config.policy,input);
+      return syncPoll(tx,project,owner,config.policy,input,false,false,independent);
     }
     if(input.action==="tracked-result") {
       requireCurrent(config.tasks);
@@ -1719,7 +1740,7 @@ export async function relayChat(input: RelayRequest, config: Policy, access?: Ta
         ORDER BY created LIMIT 1 FOR UPDATE SKIP LOCKED`;
       if (!turn) {
         if(sync && choices.length) {
-          const job=await syncPoll(tx,project,owner,config.policy,undefined,backfill && analysis && choices.includes("sol-low"),roots);
+          const job=await syncPoll(tx,project,owner,config.policy,undefined,backfill && analysis && choices.includes("sol-low"),roots,independent);
           if(job) return job;
         }
         return tracking && choices.length ? trackedPoll(tx,project,owner,undefined,analysis && choices.includes("sol-low"),backfill,roots) : null;

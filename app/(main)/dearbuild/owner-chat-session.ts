@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { failedReleaseHead, unconfirmedReleaseHead } from "@/lib/build/chat-task";
+import {rootHeader} from "@/lib/build/thread-identity";
 import { reopenHeader, settlementDetailHeader, settlementHeader, fullRequestHeader, taskAccessHeader, needsProduct, selectionMessage, scopeReviewHeader, linkedCommitsHeader, releaseGapsHeader, pushPublicationHeader, handoffReviewHeader, inclusionHeader, reviewedEditHeader, analysisStatusHeader, freshnessHeader, activityHeader, relatedWorkHeader, releaseReadHeader, chatRunWindow, chatSnapshot, chooseProductHeader, chooseProductConflict, scopeBeforePlanning, existingTask, taskWording, type ExistingTask, type ChatRequest, type ChatSnapshot } from "@/lib/build/owner-chat-api";
 import { useCommittedCallback } from "./use-committed-callback";
 import { useBuildRequests } from "./access-boundary";
@@ -79,7 +80,7 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
     try {
       const response = await fetch("/api/build/owner-chat", {
         method: "POST", cache: "no-store", mode: "same-origin", redirect: "error",
-        headers: { "content-type": "application/json", [releaseReadHeader]:"v3", [chooseProductHeader]:"v1", [taskAccessHeader]:"v1", [settlementHeader]:"v1", [settlementDetailHeader]:"v1", [reopenHeader]:"v1", [fullRequestHeader]:"v1", [scopeReviewHeader]:"v1", [inclusionHeader]:"v1", [pushPublicationHeader]:"v1", [handoffReviewHeader]:"v1", [reviewedEditHeader]:"v1", [releaseGapsHeader]:"v1", [linkedCommitsHeader]:"v1", [relatedWorkHeader]:"v2", [analysisStatusHeader]:"v1", [freshnessHeader]:"v1", [activityHeader]:activityCheck ? "check-v1" : "v1" },
+        headers: { "content-type": "application/json", [rootHeader]:"v2", [releaseReadHeader]:"v3", [chooseProductHeader]:"v1", [taskAccessHeader]:"v1", [settlementHeader]:"v1", [settlementDetailHeader]:"v1", [reopenHeader]:"v1", [fullRequestHeader]:"v1", [scopeReviewHeader]:"v1", [inclusionHeader]:"v1", [pushPublicationHeader]:"v1", [handoffReviewHeader]:"v1", [reviewedEditHeader]:"v1", [releaseGapsHeader]:"v1", [linkedCommitsHeader]:"v1", [relatedWorkHeader]:"v2", [analysisStatusHeader]:"v1", [freshnessHeader]:"v1", [activityHeader]:activityCheck ? "check-v1" : "v1" },
         body: JSON.stringify(input),
         signal: AbortSignal.any([signal, deadline.signal]),
       });
@@ -280,13 +281,14 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
     else setWatch(current => current?.id === id ? undefined : current);
   }
 
-  function read(id: string) {
+  function read(id: string, resolved?:(chat?:ChatSummary)=>void) {
     return run("read", async signal => {
       setNotice("");
       try {
         const data = await request({ action: "read", threadId: id }, signal);
         apply(data, id);
         watchAnswer(id, data.thread);
+        resolved?.(data.thread?.id===id?data.threads.find(t=>t.id===id):undefined);
         if (!data.thread) setNotice("This conversation is unavailable.");
       } catch (error) {
         if (signal.aborted || isDenied() || disabled(error)) return;
@@ -295,6 +297,7 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
           setWatch(current => current?.id === id ? undefined : current);
           setThreads(current => ({ ...current, [id]: null }));
         }
+        resolved?.();
         setNotice("Couldn’t open this conversation. Check it again.");
       }
     }, id);

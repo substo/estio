@@ -58,12 +58,15 @@ export function useChatPages(
   const [navigation, setNavigation] = useState<{ scope: string; stack: Anchor[] }>({ scope: "", stack: [] });
   const stack = navigation.scope === scope ? navigation.stack : [];
   const before = allowOlder ? stack.at(-1) ?? null : null;
+  // Local relay expiry only changes capabilities. Keep the current history
+  // page and the original settlement check deadline until new rows arrive.
+  const generation=snapshot?.threads;
   const [result, setResult] = useState<{
     scope: string;
     before: Anchor;
     data?: ChatSnapshot;
     error?: boolean;
-    snapshot: ChatSnapshot;
+    generation: ChatSnapshot["threads"];
   }>();
   const [retry, setRetry] = useState(0);
   const target = useRef<HTMLDivElement>(null);
@@ -78,11 +81,11 @@ export function useChatPages(
   }, [scope, navigation, allowOlder]);
 
   useEffect(() => {
-    if (!scope || !snapshot || !kind) return;
+    if (!scope || !generation || !kind) return;
     const controller = new AbortController();
     const input: BrowseChats = { action: "browse", kind, app: app ?? null, before,
       ...(product && { product: { id: product.id, revision: product.revision } }) };
-    const identity = { scope, before, snapshot };
+    const identity = { scope, before, generation };
     void read(input, controller.signal)
       .then((data) => {
         if (controller.signal.aborted) return;
@@ -93,10 +96,10 @@ export function useChatPages(
         if (!controller.signal.aborted) setResult({ ...identity, error: true });
       });
     return () => controller.abort();
-  }, [scope, kind, app, before, snapshot, read, retry, product]);
+  }, [scope, kind, app, before, generation, read, retry, product]);
 
   const current = result?.scope === scope && result.before === before ? result : undefined;
-  const pending = current?.snapshot !== snapshot;
+  const pending = current?.generation !== generation;
   useEffect(() => {
     if (focus.current && current && !pending) {
       focus.current = false;
@@ -105,15 +108,15 @@ export function useChatPages(
   }, [current, pending]);
   const label = kind === "chats" ? "chats" : settlement ? "closed tasks" : "tasks";
   const page = (kind === "product-tasks" || settlement) && pending ? undefined : current?.data;
-  const rows = page?.threads ?? (before || product || settlement ? [] : (snapshot?.threads ?? []));
+  const rows = page?.threads ?? (before || product || settlement ? [] : (generation ?? []));
   // Check only the visible follow-up page. Never repeat an organization
   // request. Stop after the two-minute claim window and one final check.
   const follow = settlement && rows.some(row => row.t3Status === "pending") ? followReceipts : undefined;
   useEffect(() => {
-    if (!follow || !snapshot) return;
+    if (!follow || !generation) return;
     const controller = new AbortController();
     const input: BrowseChats = { action: "browse", kind: "settlement", app: app ?? null, before };
-    const identity = { scope, before, snapshot };
+    const identity = { scope, before, generation };
     const until = Date.now() + 135_000;
     const tick = async () => {
       if (controller.signal.aborted || Date.now() >= until) return;
@@ -139,7 +142,7 @@ export function useChatPages(
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [scope, app, before, snapshot, read, follow]);
+  }, [scope, app, before, generation, read, follow]);
 
   const go = (stack: Anchor[]) => {
     focus.current = true;

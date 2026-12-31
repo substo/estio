@@ -1,21 +1,19 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
-import {taskWorkspace} from "./owner-task.test.fixture";
+import {taskWorkspace,trackingTables} from "./owner-task.test.fixture";
 import {trackingHeader} from "@/lib/build/tracked-threads";
 import {rootHeader,workLink} from "@/lib/build/thread-identity";
-import {syncHeader} from "@/lib/build/thread-sync";
+import {rootSettlementHeader,syncHeader} from "@/lib/build/thread-sync";
 const bin=process.env.DEARBUILD_TEST_PG_BIN;
 test("independent roots survive a full legacy queue, replay, refresh, private history and removal",{skip:!bin,timeout:95000},async t=>{
   const {post,relay,session,poll,sql,secret,web,db}=await taskWorkspace(t,bin!);
-  for(const name of ["20261224090000_dearbuild_tracked_threads","20261224150000_dearbuild_thread_sync",
-    "20261224170000_dearbuild_project_threads","20261224180000_dearbuild_thread_knowledge","20261226090000_dearbuild_history",
-    "20261231160000_dearbuild_launch_import","20261231170000_dearbuild_launch_outcomes"]) sql("-f","prisma/migrations/"+name+"/migration.sql");
+  trackingTables(sql);
   const {POST}=await import("../../api/build/chat-relay/route");
-  const worker=async(sync=false,legacy=false,analysis=false)=>{
+  const worker=async(sync=false,legacy=false,analysis=false,input:object=poll,modern=false)=>{
     const response=await POST(new Request("https://estio.co/api/build/chat-relay",{method:"POST",
       headers:{host:"estio.co",authorization:"Bearer "+secret,"content-type":"application/json",[trackingHeader]:"v1",
-        ...(analysis?{"x-dearbuild-analysis":"v1"}:{}),...(!legacy?{[rootHeader]:"v1"}:{}),...(sync?{[syncHeader]:"v1"}:{})},body:JSON.stringify(poll)}));
+        ...(modern?{[rootSettlementHeader]:"v1"}:{}),...(analysis?{"x-dearbuild-analysis":"v1"}:{}),...(!legacy?{[rootHeader]:"v1"}:{}),...(sync?{[syncHeader]:"v1"}:{})},body:JSON.stringify(input)}));
     assert.equal(response.status,200);return response.json();
   };
   const id="mcp:launch:"+"d".repeat(64),environment=randomUUID(),updated="2026-12-30T12:00:00Z";
@@ -82,7 +80,25 @@ test("independent roots survive a full legacy queue, replay, refresh, private hi
   await page.getByText("Private report 18",{exact:true}).waitFor();
   await page.getByText(/Published in 777777777/).waitFor();
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+  await page.evaluate(()=>Object.defineProperty(navigator,"clipboard",{value:undefined}));
+  await page.getByRole("button",{name:"Copy work link"}).click();
+  const privateLink=await page.getByLabel("Private link").inputValue();
+  assert.equal(new URL(privateLink).hash,workLink(id));
+  await page.getByRole("link",{name:"View in Chats"}).click();
+  const chats=page.getByRole("region",{name:"T3 conversations"});
+  await chats.getByText("Private report 2").waitFor();
+  assert.equal(new URL(page.url()).hash,"#!chats/t3/"+id);
+  await page.reload();
+  await chats.getByText("Private report 2").waitFor();
+  assert.equal(await chats.getByRole("button",{name:/Send|Settle|Import message/}).count(),0);
+  await chats.getByRole("link",{name:"View in Work"}).click();
+  await page.getByRole("heading",{name:title}).waitFor();
   await page.getByRole("button",{name:/Back to Work/}).click();
+  await page.getByRole("button",{name:"Manual analysis 1"}).click();
+  assert.equal(await page.getByRole("region",{name:"Active tasks"}).locator("li > button").count(),1);
+  await page.getByRole("button",{name:"Clear outcome filter"}).click();
+  await page.getByLabel("Find a thread").fill(privateLink);
+  await page.getByRole("link",{name:"Open linked work"}).waitFor();
   await page.getByLabel("Find a thread").fill(title);
   assert.equal(await page.getByRole("button",{name:new RegExp(title)}).count(),1);
   const search=page.getByLabel("Find a thread");
@@ -104,6 +120,7 @@ test("independent roots survive a full legacy queue, replay, refresh, private hi
   await page.getByRole("button",{name:"Enable automatic outcomes"}).click();
   await page.getByText("Agent thread outcomes · Automatic").waitFor();
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+  await page.getByRole("button",{name:"Waiting 1"}).waitFor();
   await page.getByRole("button",{name:"Pause automatic outcomes"}).click();
   await page.getByText("Agent thread outcomes · Paused").waitFor();
   assert.equal(await worker(false,false,true),null,"Paused analysis cannot claim a new launch");
@@ -125,7 +142,69 @@ test("independent roots survive a full legacy queue, replay, refresh, private hi
   const saved=(await command({kind:"list"})).data.find((r:{threadId:string})=>r.threadId===id);
   assert.equal(saved.app,"estio");
   assert.deepEqual((await command({kind:"recent",app:"substo"})).data,[]);
-  assert.equal((await command({kind:"remove",threadId:id,revision:saved.revision})).status,200);
+  await sync();
+  const control=(command:Record<string,unknown>)=>page.evaluate(async command=>{
+    const response=await fetch("/api/build/owner-chat",{method:"POST",headers:{"Content-Type":"application/json","x-dearbuild-roots":"v2"},
+      body:JSON.stringify({action:"threads",command})});
+    return {status:response.status,data:await response.json()};
+  },command);
+  const review=async()=>({kind:"settle-launch",id,version:entry.version,threadRevision:saved.revision,
+    revision:(await control({kind:"read"})).data.revision});
+  const old=await review();
+  assert.equal((await post({action:"threads",command:old})).status,400);
+  assert.equal((await control({...old,threadRevision:randomUUID()})).status,409);
+  assert.equal((await control(old)).status,200);
+  assert.equal(await worker(true),null,"Legacy relay must not receive the instruction");
+  assert.equal((await control({kind:"read"})).data.result,"review");
+  await sync();
+  await page.reload();
+  await page.getByRole("button",{name:new RegExp(title)}).click();
+  await sync();
+  const settle=page.getByRole("button",{name:"Settle in T3",exact:true});
+  await settle.click();
+  await page.getByRole("button",{name:"Cancel",exact:true}).click();
+  assert.equal((await control({kind:"read"})).data.pending,false);
+  await settle.click();
+  const sent=page.waitForResponse(r=>r.request().postData()?.includes("settle-launch")===true);
+  await page.getByRole("button",{name:"Confirm settlement"}).click();
+  assert.equal((await sent).status(),200);
+  const modern=(input:object)=>worker(true,false,false,input,true);
+  const job=await modern(poll);
+  assert.equal(job.instruction.independent,environment);
+  assert.ok(job.tracked.includes(id),"The confirmed target must fit even with 50 older threads");
+  const check={action:"sync-check",sync:job.sync};
+  assert.equal(await relay(check),null);
+  assert.deepEqual((await modern(check)).instruction,job.instruction);
+  assert.equal(await modern(check),null);
+  const receipt={action:"sync-result",sync:job.sync,items:[{...entry,settled:true}],verified:true};
+  assert.deepEqual(await modern(receipt),{ok:true});
+  assert.equal(await modern(receipt),null);
+  assert.equal((await control({kind:"read"})).data.result,"verified");
+  assert.deepEqual((await command({kind:"recent"})).data,[]);
+  await page.getByRole("button",{name:/Back to Work/}).click();
+  await page.reload();
+  const show=page.getByRole("checkbox",{name:"Show settled"});
+  await show.waitFor();
+  const row=page.getByRole("button",{name:new RegExp(title)});
+  assert.equal(await row.count(),0);
+  await show.check();
+  await row.waitFor();
+  await show.uncheck();
+  await page.getByLabel("Find a thread").fill(title);
+  await row.click();
+  await page.getByRole("link",{name:"View in Chats"}).click();
+  await chats.getByText("Private report 2").waitFor();
+  await chats.getByRole("link",{name:"Back to T3 threads"}).click();
+  await show.waitFor();
+  assert.equal(await chats.getByText(new RegExp(title)).count(),0);
+  await show.check();
+  await chats.getByRole("link",{name:new RegExp(title)}).waitFor();
+  await show.uncheck();
+  await chats.getByLabel("Find a T3 conversation").fill(encoded);
+  await chats.getByRole("link",{name:new RegExp(title)}).waitFor();
+  const confirmed=(await command({kind:"list"})).data.find((r:{threadId:string})=>r.threadId===id);
+  assert.equal(confirmed.snapshot.settled,true);
+  assert.equal((await command({kind:"remove",threadId:id,revision:confirmed.revision})).status,200);
   await sync();
   assert.equal((await command({kind:"list"})).data.length,50);
   assert.deepEqual(await db.$queryRaw`SELECT count(*)::int AS n FROM "BuildThreadPage"`,[{n:0}]);

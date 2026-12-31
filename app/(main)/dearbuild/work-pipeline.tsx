@@ -1,5 +1,8 @@
 "use client";
-import {externalId,parseThreadLink,workLink,workTarget} from "@/lib/build/thread-identity";
+import {ConversationLinks} from "./conversation-links";
+import {conversationLink,destination,pastedDestination} from "@/lib/build/conversation-links";
+import {queueLabels,type QueueState} from "@/lib/build/thread-queue";
+import {externalId,parseThreadLink} from "@/lib/build/thread-identity";
 import {useEffect,useRef,useState,type ReactNode} from "react";
 import {Columns3,List,Search,RefreshCw,Import} from "lucide-react";
 import {WorkTask} from "./work-task";
@@ -8,7 +11,7 @@ const lanes={attention:"Needs you",progress:"In progress",blockers:"Blocked",res
 const knowledgeLabels={outcomes:"With outcomes",outside:"Outside edition",summary:"Summary only",waiting:"Waiting for updates",failed:"Analysis failed"};
 export type WorkRow={
   id:string; title:string; at:string; lane:keyof typeof lanes; status:string;
-  settledKnowledge?:keyof typeof knowledgeLabels;
+  settled?:boolean; queue?:QueueState; settledKnowledge?:keyof typeof knowledgeLabels;
   taskApp?:"estio"|"substo";
   exitDeliveryReview?:()=>void;
   detail?:boolean; report?:string; summary?:string; search?:string; open?:()=>void; pending?:boolean; source:"T3 Code"|"DearBuild"|"Build"; content:ReactNode;
@@ -21,24 +24,33 @@ const time=new Intl.DateTimeFormat(undefined,{month:"short",day:"numeric",hour:"
 export type T3Controls={
   importThread:(value:string)=>Promise<boolean|undefined>;busy:boolean;refresh:()=>void;locked:boolean;
 };
+const keyFor=(row:WorkRow)=>row.source+":"+row.id;
 export function WorkPipeline({rows,toolbar,leave,t3}:{t3?:T3Controls;rows:WorkRow[];toolbar:ReactNode;leave?:()=>void}){
   const [missing,setMissing]=useState("");
   const [importValue,setImportValue]=useState<string>();
   const trigger=useRef<HTMLButtonElement>(null);
-  const [selected,select]=useState(()=>rows.find(r=>r.exitDeliveryReview)?.id);
+  const [selected,select]=useState(()=>{
+    const review=rows.find(r=>r.exitDeliveryReview);
+    return review?keyFor(review):undefined;
+  });
   useEffect(()=>{
     const follow=()=>{
-      const id=workTarget(window.location.hash);
-      const found=id && rows.some(r=>r.id===id && r.source==="T3 Code" && r.detail);
-      setMissing(id && !found?id:"");
-      if(found) select(id);
-      else if(id) select(undefined);
+      const target=destination(location.hash);
+      if(target?.view!=="work"){setMissing("");return;}
+      const found=rows.find(r=>r.id===target.id && r.source===(target.source==="chat"?"DearBuild":"T3 Code") && (r.detail||r.taskApp||r.exitDeliveryReview));
+      setMissing(!found && target.source==="t3"?target.id:"");
+      select(found?keyFor(found):undefined);
     };
     follow();
-    window.addEventListener("hashchange",follow);
-    return ()=>window.removeEventListener("hashchange",follow);
+    const changed=()=>{
+      leave?.();
+      if(location.hash==="#!work"){setMissing("");select(undefined);}
+      else follow();
+    };
+    window.addEventListener("hashchange",changed);
+    return ()=>window.removeEventListener("hashchange",changed);
   },[rows]);
-  const current=selected?rows.find(r=>r.id===selected&&(r.detail||r.taskApp||r.exitDeliveryReview)):undefined;
+  const current=selected?rows.find(r=>keyFor(r)===selected&&(r.detail||r.taskApp||r.exitDeliveryReview)):undefined;
   const opener=useRef<HTMLElement|null>(null);
   const title=useRef<HTMLHeadingElement>(null);
   const search=useRef<HTMLInputElement>(null);
@@ -52,6 +64,8 @@ export function WorkPipeline({rows,toolbar,leave,t3}:{t3?:T3Controls;rows:WorkRo
       opener.current=null;
     }
   },[selected,current?.id]);
+  const [includeSettled,showSettled]=useState(false);
+  const [queue,setQueue]=useState<QueueState>();
   const [board,setBoard]=useState(false);
   const [query,setQuery]=useState("");
   const [lane,setLane]=useState("");
@@ -59,11 +73,18 @@ export function WorkPipeline({rows,toolbar,leave,t3}:{t3?:T3Controls;rows:WorkRo
   const [sort,setSort]=useState("latest");
   const order=Object.keys(lanes) as (keyof typeof lanes)[];
   const settled=rows.filter(r=>r.settledKnowledge);
-  const pasted=parseThreadLink(query.trim())?.threadId??externalId.safeParse(query.trim()).data;
+  const t3Link=parseThreadLink(query.trim());
+  const pasted=t3Link?.threadId??externalId.safeParse(query.trim()).data;
   const needle=(pasted??query.trim()).toLowerCase();
-  const visible=rows.filter(r=>(!lane||r.lane===lane)&&(!source||source===r.source||source===r.settledKnowledge||
+  const pastedRecord=query.trim() && typeof window!=="undefined" ? pastedDestination(query,window.location.origin):undefined;
+  const counts=new Map<QueueState,number>();
+  for(const row of rows) if(row.queue) counts.set(row.queue,(counts.get(row.queue)??0)+1);
+  // Explicit searches and queue counts cover history, even on a fresh page.
+  const historyRequested=!!queue || !!needle || source==="settled" || Object.hasOwn(knowledgeLabels,source);
+  const visible=rows.filter(r=>(!r.settled || includeSettled || historyRequested) && (!queue||r.queue===queue)&&(!lane||r.lane===lane)&&(!source||source===r.source||source===r.settledKnowledge||
     (source==="settled" && r.settledKnowledge))&&
-    (r.title+" "+r.status+" "+r.id+" "+(r.search??"")).toLowerCase().includes(needle))
+    (t3Link ? r.source==="T3 Code" && r.id===t3Link.threadId : pastedRecord ? r.id===pastedRecord.id && r.source===(pastedRecord.source==="t3"?"T3 Code":"DearBuild") :
+      (r.title+" "+r.status+" "+r.id+" "+(r.search??"")).toLowerCase().includes(needle)))
     .sort((a,b)=>(sort==="status"?order.indexOf(a.lane)-order.indexOf(b.lane):0)||
       Date.parse(b.at)-Date.parse(a.at)||a.id.localeCompare(b.id));
   const field="rounded-lg bg-form-soft px-2 py-2 text-sm";
@@ -77,16 +98,18 @@ export function WorkPipeline({rows,toolbar,leave,t3}:{t3?:T3Controls;rows:WorkRo
     </span>;
   }
   return <section aria-label="Active tasks" className="min-w-0 space-y-3">
-    {current&&<section data-thread-detail="" aria-label="Thread overview" key={current.id} className="mx-auto max-w-5xl scroll-mt-32 space-y-4 text-sm [overflow-wrap:anywhere]">
+    {current&&<section data-thread-detail="" aria-label="Thread overview" key={keyFor(current)} className="mx-auto max-w-5xl scroll-mt-32 space-y-4 text-sm [overflow-wrap:anywhere]">
       <button className="font-medium text-form-accent" onClick={()=>{
         if(current.exitDeliveryReview){opener.current=search.current;current.exitDeliveryReview();}
-        if(workTarget(location.hash)) window.history.replaceState(window.history.state,"",location.pathname+location.search);
+        if(destination(location.hash)?.view==="work") location.hash="#!work";
         leave?.();select(undefined);
       }}>← Back to Work</button>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <h2 tabIndex={-1} ref={title} className="min-w-0 flex-1 basis-64 text-xl font-semibold">{current.title}</h2>
         <span className={"rounded-md px-2 py-1 "+tone[current.lane]}>{current.status}</span>
       </div>
+      {(current.source==="T3 Code" || current.source==="DearBuild") &&
+        <ConversationLinks key={current.id} source={current.source==="T3 Code"?"t3":"chat"} view="work" id={current.id}/>}
       {current.content}
       {current.taskApp && <WorkTask key={current.taskApp+current.at} id={current.id} app={current.taskApp}/>}
     </section>}
@@ -119,6 +142,22 @@ export function WorkPipeline({rows,toolbar,leave,t3}:{t3?:T3Controls;rows:WorkRo
       {!board&&<select aria-label="Order work" className={field} value={sort} onChange={e=>setSort(e.target.value)}>
         <option value="latest">Latest first</option><option value="status">By status</option></select>}
     </div>
+    {(rows.some(r=>r.settled)||includeSettled) && (historyRequested ?
+      <p className="text-xs text-form-muted">Results include settled threads.</p> :
+      <label className="inline-flex items-center gap-2 py-1 text-sm">
+        <input type="checkbox" checked={includeSettled} onChange={e=>showSettled(e.target.checked)}/>Show settled
+      </label>)}
+    {(counts.size>0 || queue) && <div role="group" aria-label="T3 outcome processing" className="flex flex-wrap items-center gap-1 text-xs">
+      <span className="mr-1 font-medium">T3 outcomes</span>
+      {(Object.keys(queueLabels) as QueueState[]).filter(key=>key==="waiting" || counts.has(key)||queue===key).map(key=>
+        <button key={key} type="button" aria-pressed={queue===key}
+          className="rounded-full bg-form-soft px-3 py-2 aria-pressed:bg-form-accent aria-pressed:text-white"
+          onClick={()=>{setQueue(queue===key?undefined:key);setLane("");setSource("");setQuery("");}}>
+          {queueLabels[key]} {counts.get(key)??0}
+        </button>)}
+      {queue && <button className="px-2 py-2 underline" onClick={()=>setQueue(undefined)}>Clear outcome filter</button>}
+    </div>}
+    {pastedRecord && <a className="inline-block py-2 text-sm text-form-accent underline" href={conversationLink(pastedRecord,pastedRecord.view)}>Open linked {pastedRecord.view==="work"?"work":"chat"}</a>}
     {t3 && <div className="space-y-2 text-sm">
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" className="flex items-center gap-2 rounded-lg bg-form-soft px-3 py-2 font-medium disabled:opacity-60"
@@ -134,7 +173,7 @@ export function WorkPipeline({rows,toolbar,leave,t3}:{t3?:T3Controls;rows:WorkRo
         onKeyDown={event=>{if(event.key==="Escape"){setImportValue(undefined);trigger.current?.focus();}}}
         onSubmit={async event=>{
           event.preventDefault();
-          if(await t3.importThread(importValue)){setImportValue(undefined);setQuery("");setLane("");setSource("");}
+          if(await t3.importThread(importValue)){setImportValue(undefined);setQueue(undefined);setQuery("");setLane("");setSource("");}
         }}>
         <label className="block font-medium" htmlFor="t3-import">T3 thread ID or link</label>
         <div className="flex flex-wrap gap-2">
@@ -154,11 +193,12 @@ export function WorkPipeline({rows,toolbar,leave,t3}:{t3?:T3Controls;rows:WorkRo
         return <div key={group??"list"} className={board?"min-w-0 rounded-xl bg-form-soft p-2":""}>
           {group&&<h3 className="flex items-center justify-between p-2 text-sm font-semibold">{lanes[group]} <span>{entries.length}</span></h3>}
           <ul className={board?"space-y-2":"divide-y divide-form-line"}>
-            {entries.map(t=><li key={t.id} className={board?"rounded-xl bg-form-surface p-3":"py-2"}>
+            {entries.map(t=><li key={keyFor(t)} className={board?"rounded-xl bg-form-surface p-3":"py-2"}>
               {t.detail||t.taskApp||t.exitDeliveryReview?<button type="button" className="w-full py-1 text-left text-sm [overflow-wrap:anywhere]"
                 onClick={e=>{opener.current=e.currentTarget;
-                  if(t.source==="T3 Code") window.history.replaceState(window.history.state,"",workLink(t.id));
-                  select(t.id);}}>{label(t)}</button>:t.open?<div role={t.pending?"region":undefined} aria-label={t.pending?"Pending chats":undefined}>
+                  if(t.source!=="Build") window.history.pushState(window.history.state,"",
+                    conversationLink({source:t.source==="T3 Code"?"t3":"chat",id:t.id},"work"));
+                  select(keyFor(t));}}>{label(t)}</button>:t.open?<div role={t.pending?"region":undefined} aria-label={t.pending?"Pending chats":undefined}>
                 <button type="button" className="w-full py-1 text-left text-sm [overflow-wrap:anywhere]"
                   aria-label={t.pending?t.status+" · "+t.title:undefined} onClick={t.open}>{label(t)}</button>
               </div>:<details className="min-w-0 text-sm [overflow-wrap:anywhere]">

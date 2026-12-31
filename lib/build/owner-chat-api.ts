@@ -241,6 +241,7 @@ const turn = z.object({
     t.workflow?.stage==="plan" && t.workflow.result?.ok && t.workflow.guidance?.match==="none" &&
     t.workflow.guidance.review && !t.workflow.declined && !t.workflow.cancelled && !t.workflow.guidanceChanged)));
 const summary = z.object({
+  settled: z.literal(true).optional(),
   t3Status: z.union([settlementHold,z.enum(["pending","review","available"])]).optional(),
   pending: z.enum(["active", "delayed"]).optional(),
   productRevision: chatProduct.shape.revision.optional(),

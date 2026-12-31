@@ -30,7 +30,7 @@ async function openChat(t: TestContext, width: number, navigation = false, delay
       import { OwnerChat } from "./app/(main)/dearbuild/owner-chat";
       function App() {
         const [view, setView] = useState("home");
-        const navigate = window.location.hash === "#with-navigation" ? setView : undefined;
+        const navigate = useState(window.location.hash === "#with-navigation")[0] ? setView : undefined;
         const [app, setApp] = useState();
         const [draft, setDraft] = useState("");
         const [product, setProduct] = useState(${JSON.stringify(product)});
@@ -78,7 +78,7 @@ async function openChat(t: TestContext, width: number, navigation = false, delay
               checked: timestamp, result: null, apps: [], items: [] } });
           }
         }
-        if (route.request().method() === "POST" && tracked.success && tracked.data.command.kind === "recall") {
+        if (route.request().method() === "POST" && tracked.success && ["recall","recent"].includes(tracked.data.command.kind)) {
           return route.fulfill({ json: [] });
         }
         requests.push(route);
@@ -401,6 +401,7 @@ test("Work keeps saved T3 threads available during a missed heartbeat without se
   const threadId=crypto.randomUUID();
   const appId=crypto.randomUUID();
   const reads:string[]=[];
+  let failed=false;
   const data={revision:crypto.randomUUID(),pending:false,checked:timestamp,result:null,
     apps:[{id:appId,title:"Other device",app:"estio",kind:"task"}],
     items:[{id:appId,title:"Other device",source:"app",state:"finished",
@@ -408,10 +409,13 @@ test("Work keeps saved T3 threads available during a missed heartbeat without se
   await page.route(endpoint,route=>{
     const {action,command}=route.request().postDataJSON();
     if(action!=="tracked" && action!=="threads") return route.fallback();
+    if(action==="tracked" && command.kind==="recent") return route.fulfill({json:[]});
+    if(action==="tracked" && command.kind==="detail" && command.threadId===threadId)
+      return route.fulfill({json:{state:"none",updated:null,page:null,count:0,omitted:0,links:null}});
     reads.push(action+"."+command.kind);
     if(action==="threads" && command.kind==="read") return route.fulfill({json:data});
     if(action==="tracked" && command.kind==="list") return route.fulfill({json:[{
-      threadId,revision:crypto.randomUUID(),app:"project",note:"Check the heading",outcome:"open",
+      threadId,revision:crypto.randomUUID(),analysis:failed?"failed":null,app:"project",note:"Check the heading",outcome:"open",
       requested:null,checked:timestamp,snapshot:{
         environment:crypto.randomUUID(),title:"Saved on the Mac",model:"gpt-6.2-sol",branch:null,
         status:"completed",pending:0,runs:2,settled:false,snoozed:false,updated:timestamp,
@@ -435,6 +439,13 @@ test("Work keeps saved T3 threads available during a missed heartbeat without se
   assert.deepEqual(reads.sort(),["threads.read","tracked.list"]);
   assert.equal(count(),1);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await button(/Back to Work/).click();
+  await button(/Saved on the Mac/).waitFor();
+  failed=true;
+  await page.evaluate(id=>{location.hash="#!work/"+id;},threadId);
+  await page.getByText("Analysis unavailable. Your previous notes are safe.").waitFor();
+  assert.ok(await button("Retry analysis").isDisabled());
+  assert.deepEqual(reads.sort(),["threads.read","tracked.list","tracked.list"]);
   await button("Check connection").click();
   await (await next("list")).fail(403);
   await page.getByRole("alert").getByText("DearBuild access denied").waitFor();

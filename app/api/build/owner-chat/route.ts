@@ -26,7 +26,7 @@ export async function POST(request: Request) {
       if (input.action==="project-context") return Response.json(await manageContext(input.command,actor,check),{headers});
       if (input.action==="threads") {
         const version=request.headers.get(rootHeader);
-        if(input.command.kind==="launch-analysis" && version!=="v2") return fail(400);
+        if((input.command.kind==="launch-analysis" || input.command.kind==="settle-launch") && version!=="v2") return fail(400);
         const result=await ownerTracking({sync:input.command},actor,check,config,false,false,false,version==="v1"||version==="v2");
         // Older Work clients validate strict sync responses.
         if(version!=="v2" && result && typeof result==="object" && "launchAnalysis" in result) {
@@ -40,7 +40,9 @@ export async function POST(request: Request) {
         const current=recall==="v2" || recall==="v3";
         const version=current && request.headers.get(importCheckHeader);
         const importCheck=version==="v2" ? "v2" : version==="v1";
-        return Response.json(await ownerTracking(input.command,actor,check,config,current?"v2":recall==="v1",importCheck,recall==="v3",request.headers.get(rootHeader)==="v1"),{headers});
+        const client=request.headers.get(rootHeader);
+        const result=await ownerTracking(input.command,actor,check,config,current?"v2":recall==="v1",importCheck,recall==="v3",client==="v1"||client==="v2",client==="v2");
+        return Response.json(result,{headers});
       }
       const version = request.headers.get(releaseReadHeader);
       const releaseRead = version === "v1" || version === "v2" || version === "v3" ? version : undefined;

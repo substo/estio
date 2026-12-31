@@ -37,7 +37,7 @@ test("Chats pages through owner settlement receipts without changing any T3 or t
       CASE WHEN n=53 THEN gen_random_uuid() ELSE "ownerVersion" END,
       CASE WHEN n=54 THEN 'old' ELSE "accountVersion" END,
       1,CASE WHEN n=52 THEN 'substo' ELSE 'estio' END,model,CASE WHEN n=55 THEN 'older-policy' ELSE policy END,
-      'Closed plan '||n,'',updated-CASE WHEN n=2 THEN interval '2 minutes' ELSE interval '1 minute' END,'answered',workflow || '{"declined":true}',
+      'Closed plan '||n,'',updated-CASE WHEN n=56 THEN interval '0 seconds' WHEN n=2 THEN interval '2 minutes' ELSE interval '1 minute' END,'answered',workflow || '{"declined":true}',
       'private-thread-'||n,'private-run-'||n,answer,CASE
         WHEN n=1 THEN '{"state":"checking","claim":"${expiredClaim}","at":1}'::jsonb
         WHEN n=2 THEN '{"state":"requested"}'::jsonb
@@ -49,6 +49,12 @@ test("Chats pages through owner settlement receipts without changing any T3 or t
   const {page} = await session(1440);
   const button = (name:string) => page.getByRole("button",{name,exact:true});
   await button("Chats").click();
+  const show=page.getByRole("checkbox",{name:"Show settled"});
+  await show.waitFor();
+  assert.equal(await page.getByText("Closed plan 56",{exact:true}).count(),0);
+  await show.check();
+  await page.getByText("Closed plan 56",{exact:true}).waitFor();
+  await show.uncheck();
   const received = () => page.waitForResponse(r=>r.url().endsWith("/owner-chat") && r.request().postDataJSON()?.kind==="settlement");
   const read = async (control:string) => {
     const response = received();
