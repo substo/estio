@@ -174,6 +174,15 @@ const components: Record<string, string> = {
                     proposal: property ? "viewing" : null } };
         }
     `,
+    "../viewing-calendar-actions": `
+        export async function reviewViewingCalendar(target, selection) {
+            window.fixtureCalls.push(selection ? "calendar read" : "linked listings");
+            return { revision: "r1", properties: [{ id: "p", title: "Villa 42" }], timeZone: "Europe/Nicosia",
+                suggested: "2027-01-08T15:00", result: selection ? {
+                    status: selection.local.endsWith("17:00") ? "busy" : "free", checkedAt: new Date().toISOString(), validFor: 1800,
+                } : null };
+        }
+    `,
     "./mac-reply-review": "export const MacReplyReview = () => null;",
     "./customer-answer-lookup": "export const CustomerAnswerLookup = () => null;",
     "./staff-knowledge-lookup": 'export const StaffKnowledgeLookup = () => <button>Knowledge</button>;',
@@ -484,7 +493,10 @@ for (const realm of ["estio", "substo"]) test(realm + " shows the right review a
     if (realm === "estio") {
         await review.click();
         assert.deepEqual(await calls(page), ["viewing"]);
-    } else assert.equal(await review.count(), 0);
+    } else {
+        assert.equal(await review.count(), 0);
+        assert.equal(await panel.getByText("Check my calendar").count(), 0);
+    }
 });
 
 for (const realm of ["substo", "estio"]) test(realm + " ownership transfer confirms all chats and verifies the current owner", async t => {
@@ -642,8 +654,42 @@ test("Estio product support uses server steps and a starter without requesting A
     await page.getByText("Next steps").click();
     await page.getByText(/Ask support/).waitFor();
     assert.equal(await page.getByText("Review viewings").count(), 0);
+    assert.equal(await page.getByText("Check my calendar").count(), 0);
     await page.getByText("Reply starter").click();
     await page.getByText("Use in composer").click();
     await page.getByRole("dialog").waitFor({ state: "hidden" });
     assert.deepEqual(await calls(page), ["Which step needs help?"]);
+});
+
+test("viewing calendar is private, opt-in and cleared on time change or expiry", async t => {
+    const { page } = await open(t, "inbound&brief&realm=estio", 320);
+    await page.getByText("Next steps").click();
+    await page.getByText("Review viewings").waitFor();
+    const button = page.getByRole("button", { name: "Check my calendar" });
+    assert.equal(await button.count(), 1);
+    await button.focus();
+    await page.keyboard.press("Enter");
+    const listing = page.getByLabel("Linked listing");
+    await listing.waitFor();
+    assert.equal(await listing.inputValue(), "p");
+    assert.equal(await listing.locator("option:checked").innerText(), "Villa 42");
+    assert.deepEqual(await calls(page), ["linked listings"]);
+    const time = page.getByLabel("Viewing time", { exact: false });
+    assert.equal(await time.inputValue(), "2027-01-08T15:00");
+    const check = page.getByRole("button", { name: "Check Google Calendar" });
+    await check.click();
+    await page.getByText(/Calendar free/).waitFor();
+    await page.getByText(/owner approval/i).first().waitFor();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await time.fill("2027-01-08T16:00");
+    assert.equal(await page.getByText(/Calendar free/).count(), 0);
+    await check.click();
+    await page.getByText(/Calendar free/).waitFor();
+    await page.getByText(/Check expired/).waitFor({ timeout: 5000 });
+    assert.equal(await page.getByText(/Calendar free/).count(), 0);
+    await time.fill("2027-01-08T17:00");
+    await check.click();
+    await page.getByText(/Calendar busy/).waitFor();
+    assert.equal(await page.getByText(/Calendar free/).count(), 0);
+    assert.deepEqual(await calls(page), ["linked listings", "calendar read", "calendar read", "calendar read"]);
 });

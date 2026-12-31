@@ -9,6 +9,7 @@ import { CustomerAnswerLookup } from "./customer-answer-lookup";
 import { StaffKnowledgeLookup } from "./staff-knowledge-lookup";
 import type { Conversation, Message } from "@/lib/ghl/conversations";
 import { getConversationStarter, type StarterRequest } from "../starter-actions";
+import { ViewingCalendar } from "./viewing-calendar";
 import { ReplyReview } from "./reply-review";
 import { conversationBrief, inboundSource } from "./inbound-next-step";
 
@@ -78,6 +79,8 @@ export function InboundNextSteps({ conversationId, contactId, body, channel, con
                         onClick={() => { if (steps.proposal) onReviewProposal(steps.proposal); }}>
                         {steps.proposal === "viewing" ? "Review viewings" : "Review requirements"}
                     </Button>}
+                    {realm === "estio" && steps.proposal === "viewing" &&
+                        <ViewingCalendar key={JSON.stringify([target, body])} target={target} />}
                     <MacReplyReview target={target} />
                     <CustomerAnswerLookup target={target} />
                     <StaffKnowledgeLookup locationId={locationId} accountId={accountId} />

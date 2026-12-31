@@ -13,6 +13,7 @@ type OutreachContext = {
     automated?: boolean;
     body?: string | null;
     delivery?: boolean;
+    inspectCalendar?: boolean;
     actorUserId?: string | null;
     expectedPhone?: string | null;
     expectedRemoteId?: string;
@@ -102,16 +103,18 @@ export async function purgeTrashedConversations(access: ActiveContactsAccess, id
 async function restrictionScopes(context: OutreachContext) {
     // During adoption keep the protective read, with no writes to the new table.
     const activeAtStart = await enforcementActive(db);
-    const observed = await reconcileHistory(db, context, activeAtStart);
+    const inspect = context.inspectCalendar === true && !context.delivery;
+    const observed = await reconcileHistory(db, context, activeAtStart && !inspect);
     if (!activeAtStart) {
         if (!await enforcementActive(db)) return observed;
-        await reconcileHistory(db, context);
+        if (!inspect) await reconcileHistory(db, context);
     }
     const { locationId, contactId } = context;
     const active = await db.$queryRaw<{ scope: string }[]>`
         SELECT DISTINCT scope FROM "OutreachRestriction"
         WHERE "locationId" = ${locationId} AND "contactId" = ${contactId} AND "resolvedAt" IS NULL`;
-    return new Set(active.map(event => event.scope));
+    // Calendar inspection cannot persist evidence. Fail closed on any unrecorded stop.
+    return new Set([...active.map(event => event.scope), ...(inspect ? observed : [])]);
 }
 
 export async function outreachHoldReason(context: OutreachContext): Promise<string | null> {

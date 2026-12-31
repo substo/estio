@@ -24,7 +24,7 @@ const request = z.object({
 export type StarterRequest = z.infer<typeof request>;
 
 // Pasted input must never enter draft generation, prompt history, tasks or message storage.
-export async function getConversationStarter(input: StarterRequest) {
+export async function getConversationStarter(input: StarterRequest, inspection?: "calendar") {
     await assertCrmActionAllowed("conversations/starter-actions.ts", "getConversationStarter");
     const parsed = request.safeParse(input);
     if (!parsed.success) return null;
@@ -59,7 +59,7 @@ export async function getConversationStarter(input: StarterRequest) {
         ? "Review the contact’s request with your team before replying."
         : await outreachHoldReason({
             locationId, conversationId, contactId, actorUserId: access.internalUserId,
-            channel: realm === "estio" ? channel : null,
+            channel: realm === "estio" ? channel : null, inspectCalendar: inspection === "calendar",
         });
     if (blocked) {
         // Preserve the staff work without offering an alternative channel or a draft.

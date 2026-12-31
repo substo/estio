@@ -133,3 +133,29 @@ The editor fit at 320, 390 and 1280 CSS pixels without horizontal scrolling. Bot
 The follow-up suite passed 536 checks, the 30 scripted journeys and eight PostgreSQL workflow checks. TypeScript checked all 125 changed TypeScript files without diagnostics. This did not check the entire repository.
 
 Estio recorded `direct-rule-3cd8beec-b4eb-4b1a-9be2-93984e172997` v2 and `direct-original-3cd8beec-b4eb-4b1a-9be2-93984e172997` v1. Substo recorded `direct-rule-311c5134-bf87-40d1-aebd-086a530bd69f` v2 and `direct-original-311c5134-bf87-40d1-aebd-086a530bd69f` v1.
+
+### Release and fresh member verification
+
+The keeper accepted `338d47659e`, green build `W3QxWVCpjvKecqso99Q6m`. Two healthy samples passed after drain. The previous slot retired. One CRM worker was active and no migration was unfinished. Both ordinary signed-in inbox and settings routes passed. The two Mac rollout switches stayed off.
+
+`bash scripts/test-conversation-reply-workflow.sh` now passes 12 cases, including four browser stages. Both software teams completed setup in Chrome without typing. The real action persisted the reviewed style and role in disposable PostgreSQL. Separate member processes used that setup to open a matching inbox reply and staff guidance. Browser authentication and Next request state were fixtures. This did not change production rules.
+
+Estio recorded `direct-rule-5f47a70f-6018-4e17-8c56-edef45832d98` v2 and `direct-original-5f47a70f-6018-4e17-8c56-edef45832d98` v1. Substo recorded `direct-rule-5068a956-c660-41e1-9361-996a8fed430a` v2 and `direct-original-5068a956-c660-41e1-9361-996a8fed430a` v1.
+
+### Private Mac draft and revocation
+
+Run `PATH=/opt/homebrew/opt/postgresql@17/bin:$PATH bash scripts/test-mac-reply.sh` for offline checks. Append `--use-subscription` only with authorization for up to four Codex generations. The native run passed in both apps. The first request contained just the fictional inbound question, style and software procedure. No notes, earlier messages or identifiers were included. Estio asked which part of arranging viewings the agents needed help with. Substo asked what kind of Mac reference the user wanted to use.
+
+Each second request lost permission after the real model started and before its output. Reapproval did not recover the response. No preview or draft text remained in the job records. The test used PostgreSQL and the installed CLI. Identity, device registration, heartbeat, HTTP transport and Redis were simulated. This does not certify live customer processing. Disable admission and leave the manual composer available if the permission check fails.
+
+Estio recorded `direct-rule-232e6828-0f65-4703-962f-18e0b9e6c0cd` v2 and `direct-original-232e6828-0f65-4703-962f-18e0b9e6c0cd` v1. Substo recorded `direct-rule-a6d236ec-7922-4cde-834a-bd6a2e95fff6` v2 and `direct-original-a6d236ec-7922-4cde-834a-bd6a2e95fff6` v1.
+
+### Estio viewing calendar evidence
+
+The original Next steps control only opened the viewing manager. The new private check reads the current assigned agent and linked active listings. It uses the message date and workspace time zone for a proposed time. Staff must choose the listing and confirm the intended time before a Google Calendar read. The check covers an hour with a 30-minute buffer on either side. A clear calendar never establishes property access. Owner approval is still required.
+
+Changed messages, rules, assignments, listings or time zones invalidate the check. The result expires within a minute. Closing the check, editing the time or switching tabs clears the result. Unavailable evidence falls back to staff verification. The UI offers no booking or invitation. Substo and software support do not receive the control. To roll back, remove this control and retain the existing staff check and viewing manager.
+
+The 50 focused checks passed. The final rerun included free and busy results, expiry, changed times and keyboard use at 320 pixels. The PostgreSQL test checked that reading an unseen restriction in calendar mode did not persist it. The tests used synthetic calendar responses. No customer data or live calendars were accessed. TypeScript checked all 130 changed files without diagnostics.
+
+Estio recorded `direct-rule-55cb2425-b177-4dc2-907f-315263979c63` v2 and `direct-original-55cb2425-b177-4dc2-907f-315263979c63` v1. Substo recorded `direct-rule-4910465a-5f1f-4604-977f-9c2583ed2c0f` v2 and `direct-original-4910465a-5f1f-4604-977f-9c2583ed2c0f` v1.
