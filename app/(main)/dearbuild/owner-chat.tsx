@@ -184,7 +184,9 @@ export function OwnerChat({ direct, libraryWork, libraryProduct, selectDraftProd
   const setSelection = (chat?: ChatSummary) => setPicked(chat && { chat, scope: linked });
   const [showChanges, setShowChanges] = useState<OwnerChatProps["linked"]>();
   const displayed = view === "home" ? homeThread : view === "chats" ? selection?.id : undefined;
-  const session = useOwnerChatSession(displayed, !visible ? undefined : view === "work" || (view === "home" && !displayed) ? app ?? "all" : "task");
+  const session = useOwnerChatSession(displayed,
+    !visible ? undefined : view === "work" || (view === "home" && !displayed) ? app ?? "all" : "task",
+    visible && view === "work");
   const inquiryDraft=useInquiryDraft(session.threads);
   const started=useRef<Destination|undefined>(undefined);
   useEffect(()=>{if(direct) setPicked(undefined);},[direct]);

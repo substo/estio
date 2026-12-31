@@ -54,7 +54,7 @@ type ReleaseView = "task" | "all" | ChatSummary["app"];
 const publicationInterval = 60_000;
 const publicationWindow = 45 * publicationInterval;
 
-export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseView) {
+export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseView, workVisible = false) {
   const [followMessage, setFollowMessage] = useState("");
   const [interrupted, setInterrupted] = useState<string>();
   const { denyAccess, isDenied } = useBuildRequests();
@@ -225,7 +225,7 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
   }, [resume]);
 
   // The Mac can disappear while an idle tab stays visible. Expire the
-  // reported capabilities in place without polling or discarding history.
+  // reported capabilities in place even when a refresh is still pending.
   useEffect(()=>{
     if(!snapshot?.online) return;
     const expire=()=>setSnapshot(current=>current!==snapshot ? current : {
@@ -237,18 +237,30 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
     return ()=>{window.clearTimeout(timer);window.removeEventListener("offline",expire);};
   },[snapshot]);
 
+  // Work scans every minute, but the Mac heartbeat lasts at most 45 seconds.
+  // Remember a previous connection across navigation. A saved-only session
+  // that never received a heartbeat still waits for an explicit check.
+  const sawHeartbeat = useRef(false);
+
   // Reopening Home does not start a detail watch. Follow the saved turn
   // through a missed heartbeat until the server resolves or expires it.
   // A list check must not block a tap, replace settings or repeat a send.
   useEffect(() => {
+    if (!snapshot?.routes) sawHeartbeat.current = false;
+    else if (snapshot.relayRemainingMs !== undefined) sawHeartbeat.current = true;
     if (!snapshot || watch || recovery || availability !== "ready") return;
+    const followMac = workVisible && sawHeartbeat.current;
     const active = snapshot.relayIssue === "analysis" || snapshot.busy || snapshot.threads.some(t => t.pending === "active");
     const delayed = snapshot.threads.some(t => t.pending === "delayed" ||
       (t.task?.state === "running" && !t.task.awaitingPublication));
     // A locally expired display must not start a second publication poll.
     const checkRelay = !snapshot.online && snapshot.relayRemainingMs!==0 && snapshot.thread?.turns.at(-1)?.status === "answered";
-    if (!active && !delayed && !checkRelay) return;
+    if (!active && !delayed && !checkRelay && !followMac) return;
     const interval = active || checkRelay ? 12_000 : 30_000;
+    // Leave time for the request, without spinning on a nearly stale heartbeat.
+    const delay = followMac && snapshot.relayRemainingMs
+      ? Math.min(interval, Math.max(5_000, snapshot.relayRemainingMs - requestTimeout))
+      : interval;
     const controller = new AbortController();
     let failures = 0;
     let timer: number;
@@ -271,9 +283,9 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
       });
       if (!settled && !controller.signal.aborted) timer = window.setTimeout(tick, interval * 2 ** failures);
     };
-    timer = window.setTimeout(tick, interval);
+    timer = window.setTimeout(tick, delay);
     return () => { controller.abort(); window.clearTimeout(timer); };
-  }, [snapshot, watch, recovery, availability, run, request, apply, disabled, isDenied]);
+  }, [snapshot, workVisible, watch, recovery, availability, run, request, apply, disabled, isDenied]);
 
   function watchAnswer(id: string, thread: ChatSnapshot["thread"]) {
     const latest=thread?.turns.at(-1);
