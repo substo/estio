@@ -5,6 +5,7 @@ import { useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { FormButton } from "@/components/form/button";
 import { chooseReplySkill, replySkills, type ReplyRealm, type ReplyRules } from "@/lib/conversations/reply-rules";
+import { ReplyDevice } from "./reply-device";
 import { suggestReplyStyle } from "./actions";
 
 export type SetupProfile = { name: string; summary: string; audience: string; tone: string; style: string; version: number };
@@ -65,8 +66,9 @@ export function canAttempt(route?: Readiness) {
     return route?.state === "ready" || route?.state === "verify";
 }
 
-export function ReplySetup({ realm, locationId, rules, savedStyle, profile, readiness, inboxReadiness, blockedSkills,
+export function ReplySetup({ accountId, version, dirty, realm, locationId, rules, savedStyle, profile, readiness, inboxReadiness, blockedSkills,
     onChange, onSelect, onAdjust, busy, onBusy }: {
+    accountId?: string; version: number; dirty: boolean;
     realm: ReplyRealm; locationId: string; rules: ReplyRules; savedStyle: string; profile?: SetupProfile;
     readiness?: Readiness; inboxReadiness?: Readiness; blockedSkills: string[];
     onChange: (changes: Partial<ReplyRules>) => void; onSelect: (id: string) => void; onAdjust: () => void;
@@ -210,6 +212,8 @@ export function ReplySetup({ realm, locationId, rules, savedStyle, profile, read
                 </FormButton>
                 {error && <p className="fm-set-status fm-set-status--error" role="alert">{error}</p>}
             </details>}
+            <ReplyDevice realm={realm} locationId={locationId} accountId={accountId} version={version}
+                profileVersion={profileVersion} dirty={dirty} busy={busy} onApply={choose} />
         </div>
     </div>;
 }

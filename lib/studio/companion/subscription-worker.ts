@@ -1,3 +1,4 @@
+import { createReplySetupHandler } from "./reply-setup";
 import { randomUUID } from "node:crypto";
 import { DEVICE_BLOCK_REASONS } from "../devices-policy";
 import { nativeSubscriptionBlocked, nativeSubscriptionReady } from "../subscription-readiness";
@@ -25,9 +26,10 @@ export function subscriptionQueue(credentials: DeviceCredentials, hardware: () =
   const gate = () => localGate({ ...hardware(), state: settings.state, config: settings.config });
   const enabled = () => valid && settings.config.features.text && gate().processing;
   const queue = createDeviceStudioQueue(credentials, {
+    replySetupVersion: 1,
     fetcher, textReady: enabled, summaryReady: enabled,
     automationReady: () => ({ sourceCommentsReady: false, sourceMetadataReady: false, backgroundAutomationReady: false, videoMediaReady: false }),
-    capabilities: () => ({ ...report(), subscriptionProfile: true, textRouteVersion: TEXT_ROUTE_VERSION,
+    capabilities: () => ({ ...report(), subscriptionProfile: true, replySetupVersion: 1, textRouteVersion: TEXT_ROUTE_VERSION,
       deviceAiRouteVersion: 1, nativeSubscriptionVersion: 1, knowledgeResourceVersion: companionResourceVersion,
       processingBlocked: gate().reasons.filter(reason => reason in DEVICE_BLOCK_REASONS) }),
     configAck: () => settings.pendingAck,
@@ -70,6 +72,7 @@ export async function runSubscriptionWorker({ config, credentials }: { config: C
   const handlers = {
     "studio.diagnostic": shutdown(createCompanionDiagnostic(common.adapter)),
     "studio.library_summary": shutdown(createLibrarySummaryHandler(common)),
+    "studio.reply_setup": shutdown(createReplySetupHandler({ ...common, configVersion: () => settings.appliedVersion })),
     "studio.text_run": shutdown(createSubscriptionTextRunHandler({ ...common, log, configVersion: () => settings.appliedVersion })),
   };
   let refreshAt = Date.now() + 60_000;

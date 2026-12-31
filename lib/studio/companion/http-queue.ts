@@ -9,7 +9,7 @@ import { StudioCompletionPending, type StudioQueue } from "../worker/queue";
 import { createKnowledgeCompletionStore, type KnowledgeCompletion } from "./knowledge-completions";
 import { appOrigin, deviceTokenPattern, type DeviceCredentials } from "./config";
 
-const job = z.object({ id: z.string().uuid(), location_id: z.string().min(1).max(255), kind: z.enum(["studio.diagnostic", "studio.library_summary", "studio.onboarding_research", "studio.text_run", "studio.video_transcribe", "studio.youtube_search", "studio.video_assemble", "studio.video_edit", "studio.open_editor", "studio.voice_preview", "studio.character_sheet", "studio.source_details", "studio.knowledge_repository", "studio.knowledge_discover", "studio.knowledge_triage", "studio.knowledge_feature_card", "studio.knowledge_agent"]),
+const job = z.object({ id: z.string().uuid(), location_id: z.string().min(1).max(255), kind: z.enum(["studio.reply_setup", "studio.diagnostic", "studio.library_summary", "studio.onboarding_research", "studio.text_run", "studio.video_transcribe", "studio.youtube_search", "studio.video_assemble", "studio.video_edit", "studio.open_editor", "studio.voice_preview", "studio.character_sheet", "studio.source_details", "studio.knowledge_repository", "studio.knowledge_discover", "studio.knowledge_triage", "studio.knowledge_feature_card", "studio.knowledge_agent"]),
   payload: z.record(z.unknown()), lease_token: z.string().uuid(), lease_expires_at: z.string().datetime({ offset: true }),
   idempotency_key: z.string().nullish(), device_id: z.string().uuid().nullish(), created_by_clerk_user_id: z.string().nullish(),
   attempts: z.number().int().nonnegative(), max_attempts: z.number().int().positive(),
@@ -106,6 +106,7 @@ export function createDeviceStudioQueue(credentials: DeviceCredentials, options:
   knowledgeTriageReady?: () => boolean;
   knowledgeFeatureCardReady?: () => boolean;
   knowledgeRepositoryReady?: () => boolean;
+  replySetupVersion?: 1;
   capabilities?: () => Record<string, unknown>;
   /** Pending config acknowledgement to piggyback on the next heartbeat. */
   configAck?: () => ConfigAck | undefined;
@@ -118,9 +119,12 @@ export function createDeviceStudioQueue(credentials: DeviceCredentials, options:
   if (!deviceTokenPattern.test(token)) throw new Error("invalid_device_token");
   const call = <T>(operation: string, body: unknown, schema: z.ZodType<T, z.ZodTypeDef, unknown>) => deviceCall(origin, token, operation, body, schema, options);
   const completions = options.knowledgeCompletionDirectory ? createKnowledgeCompletionStore(options.knowledgeCompletionDirectory) : undefined;
+  // There is one heavy slot. Preserve the protocol marker for renewals and terminal failures.
+  let replyLease: string | undefined;
+  const replyMarker = (lease: string) => lease === replyLease ? { replySetupVersion: 1 } : {};
   let maintenanceAllowed = false;
   const fail: StudioQueue["fail"] = (jobId, workerId, failure, leaseToken) =>
-    call("fail", { jobId, workerId, failure, leaseToken }, z.enum(["retry_scheduled", "failed", "lease_lost", "deferred"]));
+    call("fail", { jobId, workerId, failure, leaseToken, ...replyMarker(leaseToken) }, z.enum(["retry_scheduled", "failed", "lease_lost", "deferred"]));
   const sendCompletion = async (body: KnowledgeCompletion, recovering: boolean) => {
     let recorded: boolean;
     try {
@@ -153,15 +157,16 @@ export function createDeviceStudioQueue(credentials: DeviceCredentials, options:
       if (completions) for (const body of await completions.pending()) await sendCompletion(body, true);
       const scheduled = mode === "normal" || mode === "interactive" || mode === "light";
       const body = { workerId, limit, leaseSeconds,
-        ...(scheduled ? { resourceMode: mode } : mode === "importKnowledge" ? { importKnowledgeOnly: true } : mode ? { ownerVideoOnly: true } : {}),
+        ...(scheduled ? { resourceMode: mode, ...(mode === "normal" && options.replySetupVersion === 1 ? { replySetupVersion: 1 } : {}) } : mode === "importKnowledge" ? { importKnowledgeOnly: true } : mode ? { ownerVideoOnly: true } : {}),
         textReady: options.textReady?.() === true, summaryReady: options.summaryReady?.() === true, researchReady: options.researchReady?.() === true, videoReady: options.videoReady?.() === true, youtubeReady: options.youtubeReady?.() === true, assembleReady: options.assembleReady?.() === true, previewReady: options.previewReady?.() === true, sheetReady: options.sheetReady?.() === true, sourceDetailsReady: options.sourceDetailsReady?.() === true, ...options.automationReady?.(), ...(options.knowledgeAgentReady?.() ? { knowledgeAgentReady: true, knowledgeLibrarySectionsVersion, knowledgeProjectAccessVersion, knowledgeProjectOverviewVersion, knowledgeProjectTopicVersion, knowledgeProjectContinuationVersion, knowledgeProjectOllamaVersion, knowledgeMaintenanceVersion } : {}), ...(options.knowledgeDiscoveryReady?.() ? { knowledgeDiscoveryReady: true } : {}), ...(options.knowledgeTriageReady?.() ? { knowledgeTriageReady: true } : {}), ...(options.knowledgeFeatureCardReady?.() ? { knowledgeFeatureCardReady: true } : {}), ...(options.knowledgeRepositoryReady?.() ? { knowledgeRepositoryReady: true } : {}) };
       if (!scheduled) return call("claim", body, z.array(job).max(50));
       const reply = await call("claim_scheduled", body, z.object({ jobs: z.array(job).max(1), maintenanceAllowed: z.boolean() }));
+      if (reply.jobs[0]?.kind === "studio.reply_setup") replyLease = reply.jobs[0].lease_token;
       maintenanceAllowed = reply.maintenanceAllowed;
       return reply.jobs;
     },
     canRunMaintenance: () => maintenanceAllowed,
-    extend: (jobId, workerId, leaseSeconds, leaseToken) => deviceCall(origin, token, "extend", { jobId, workerId, leaseSeconds, leaseToken }, z.boolean(), { ...options, timeoutMs: options.timeoutMs ?? 30_000 }),
+    extend: (jobId, workerId, leaseSeconds, leaseToken) => deviceCall(origin, token, "extend", { jobId, workerId, leaseSeconds, leaseToken, ...replyMarker(leaseToken) }, z.boolean(), { ...options, timeoutMs: options.timeoutMs ?? 30_000 }),
     complete: async (jobId, workerId, { routeActual, ...result }, leaseToken) => {
       const body = { jobId, workerId, result, leaseToken, ...(routeActual ? { routeActual } : {}) };
       if (completions && result.knowledgeAgent === true && (result.projectPass === true || result.pasteCheckpoint || result.sourceCheckpoint || result.maintenance || result.checkpointOnly === true)) {

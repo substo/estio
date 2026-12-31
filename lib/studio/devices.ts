@@ -1,3 +1,4 @@
+import { enabledReplyOperations } from "./reply-device";
 import { readAutomationConfig } from "./automation-settings";
 import { automationReportSchema, legacyAutomationConfig } from "./automation-policy";
 import { executeTranscriptCorrection } from "./transcript-correction-device";
@@ -168,6 +169,18 @@ export async function executeStudioDeviceCommand(token: string, brand: "estio" |
     throw new StudioCommandError("Remove credentials and personal contact details.");
   }
   if (operation === "knowledge_agent_tool") return executeKnowledgeAgentTool(studioDb, tokenHash, brand, estioAuthorizedBy, body);
+  if (body.replySetupVersion === 1) {
+    const enabled = enabledReplyOperations();
+    if (operation !== "claim_scheduled" || enabled.length) {
+      const result = await studioDb.call<unknown>("studio_reply_device_command", {
+        p_token_hash: tokenHash, p_app: brand, p_operation: operation, p_body: body,
+        p_estio_authorized_by: estioAuthorizedBy, p_enabled: enabled,
+      });
+      if (operation !== "claim_scheduled") return result;
+      const scheduled = result as { jobs: unknown; maintenanceAllowed: boolean };
+      return { ...scheduled, jobs: await prepareDeviceJobs(scheduled.jobs) };
+    }
+  }
   // The Knowledge agent fences its own run and delegates other operations to the existing device chain.
   if (operation === "claim_scheduled") {
     const result = await studioDb.call<{ jobs: unknown; maintenanceAllowed: boolean }>("studio_claim_scheduled_device", {

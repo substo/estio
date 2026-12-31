@@ -8,6 +8,8 @@ The user's ordered preference in AI settings decides which model runs, local or 
 
 ## Additional Mac connections
 
+Companion 116 adds optional Conversations setup for the signed-in workspace administrator. The handler is `studio.reply_setup` with `replySetupVersion: 1`. Its two operations are `style` and `rehearsal`. They require explicit review of the profile fields and fictional question. Rehearsal may use a matching previously generated style. A result stays a proposal until the administrator applies and saves it. Keep `STUDIO_REPLY_DEVICE_OPERATIONS` unset by default. Enable each operation only after an authorized installed-device test. The companion needs no live customer messages, internal notes, pasted enquiries or deal participants. It cannot deliver replies. A device receipt is valid for four minutes. An unknown outcome requires checking that receipt and must never start another provider automatically. CRM drafts still use the separate text route.
+
 Companion 115 adds [independent subscription connections](2026-12-20-dearbuild/mac-connections.md). Each uses one device token with its own origin, processing state and Location routing. Codex and Claude reuse eligible local sign-ins. Provider quotas remain shared. Only the primary agent manages sign-in. Additional agents accept text jobs, Library summaries and explicit diagnostics. No new cloud route or spend permission is granted.
 
 ## Owner System Health investigations

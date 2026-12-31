@@ -29,7 +29,7 @@ export function ReplySettings(props: ReplySettingsProps) {
     return <ReplySettingsForm key={JSON.stringify([props.accountId, props.realm, props.locationId])} {...props} />;
 }
 
-function ReplySettingsForm({ realm, locationId, initial, version, blockedSkills = [], setupProfile, readiness, inboxReadiness }: ReplySettingsProps) {
+function ReplySettingsForm({ accountId, realm, locationId, initial, version, blockedSkills = [], setupProfile, readiness, inboxReadiness }: ReplySettingsProps) {
     const router = useRouter();
     const manualDetails = useRef<HTMLDetailsElement>(null);
     const id = useId();
@@ -176,7 +176,8 @@ function ReplySettingsForm({ realm, locationId, initial, version, blockedSkills 
                     Writing guidance is off. Audience and contact restrictions still apply.
                     <button type="button" className="font-medium underline" onClick={() => updateRules({ enabled: true })}>Turn on guidance</button>
                 </div>}
-                <ReplySetup key={savedVersion} realm={realm} locationId={locationId} rules={rules} savedStyle={savedStyle}
+                <ReplySetup key={savedVersion} accountId={accountId} version={savedVersion} dirty={dirty || newer || !!unconfirmed}
+                    realm={realm} locationId={locationId} rules={rules} savedStyle={savedStyle}
                     profile={setupProfile} readiness={readiness} inboxReadiness={inboxReadiness} blockedSkills={blockedSkills}
                     onChange={updateRules} onSelect={setSelectedId} onAdjust={adjust} busy={preparing} onBusy={setPreparing} />
                 {selectedSkill && <ReplyRulePreview realm={realm} locationId={locationId} rules={rules} readiness={readiness} manual={manual}

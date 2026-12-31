@@ -30,7 +30,7 @@ export type NativeUsage = { input: number; cached: number | null; output: number
 export interface TextRequest<T> {
   /** Server-assembled video material from a leased Studio agent job. */
   verifiedVideoContext?: boolean;
-  workflowContext?: "subject_creation" | "knowledge_discovery" | "knowledge_web_research" | "knowledge_code" | "knowledge_reading_levels" | "knowledge_synthesis" | "knowledge_curate" | "knowledge_triage" | "knowledge_feature_card" | "knowledge_extract" | "idea_review" | "script_brief" | "library_summary" | "onboarding_research" | "video_relevance" | "transcript_correction" | "video_synthesis" | "video_template" | "source_assist" | "studio_agent" | "related_video_search";
+  workflowContext?: "reply_device_style" | "reply_device_rehearsal" | "subject_creation" | "knowledge_discovery" | "knowledge_web_research" | "knowledge_code" | "knowledge_reading_levels" | "knowledge_synthesis" | "knowledge_curate" | "knowledge_triage" | "knowledge_feature_card" | "knowledge_extract" | "idea_review" | "script_brief" | "library_summary" | "onboarding_research" | "video_relevance" | "transcript_correction" | "video_synthesis" | "video_template" | "source_assist" | "studio_agent" | "related_video_search";
   model?: string; prompt: string; jsonSchema: Record<string, unknown>; validate: (value: unknown) => T; signal: AbortSignal;
   /** Live web search (Codex `web_search="live"`, Claude WebSearch/WebFetch). Used by onboarding and explicit Knowledge research. */
   webSearch?: boolean;

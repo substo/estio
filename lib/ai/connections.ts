@@ -50,7 +50,7 @@ export async function getAiConnections(locationId: string, operation?: AiRoutedO
       const provider = connection.kind === "device_codex" ? "codex" : "claude";
       const handles = Array.isArray(report?.handlers) && report.handlers.includes(adapter.handler);
       const supported = !adapter.capability || adapter.versions?.includes(String(report?.[adapter.capability]));
-      const text = adapter.handler === "studio.text_run";
+      const text = adapter.handler === "studio.text_run" || adapter.handler === "studio.reply_setup";
       const permission = text || adapter.knowledgeRuntime ? "studio.text_run" : "studio.onboarding_research";
       if (!device?.allowed_kinds.includes(permission)) {
         return { ...connection, status: "unavailable", reason: "Allow this type of work in Connected computer settings." };
@@ -62,7 +62,7 @@ export async function getAiConnections(locationId: string, operation?: AiRoutedO
       if (text && report?.textRouteVersion !== 1 && config?.textProvider !== provider) {
         return { ...connection, status: "unavailable", reason: "Update the Studio companion to use this subscription from the Location order." };
       }
-      if (!handles || !supported || (adapter.handler !== "studio.text_run" && report?.deviceAiRouteVersion !== 1)) {
+      if (!handles || !supported || (!text && report?.deviceAiRouteVersion !== 1)) {
         return { ...connection, status: "unavailable", reason: "Update the Studio companion to run this operation." };
       }
       if (adapter.knowledgeRuntime && report?.knowledgeAgentBudgetVersion !== 1) {

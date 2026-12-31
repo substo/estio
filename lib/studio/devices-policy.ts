@@ -1,3 +1,4 @@
+import { replyCompletion } from "./reply-device-policy";
 import { automationReportSchema } from "./automation-policy";
 import { readTrendsBrowserCapability } from "./trends/devices/companion";
 import { readTrendsRelayCapability } from "./trends/devices/relay-policy";
@@ -36,10 +37,11 @@ export type DeviceProvider = "codex" | "claude";
 /** A device counts as running while its last heartbeat is this recent (same window as hosted workers). */
 export const DEVICE_ONLINE_SECONDS = 90;
 /** Work a paired computer may run. Mac checks are always allowed; the others are granted while processing is On. */
-export const DEVICE_WORK_KINDS = ["studio.diagnostic", "studio.library_summary", "studio.onboarding_research", "studio.text_run", "studio.video_transcribe", "studio.youtube_search", "studio.video_assemble", "studio.video_edit", "studio.open_editor", "studio.voice_preview", "studio.character_sheet", "studio.source_details", "studio.knowledge_repository", "studio.knowledge_agent", "studio.knowledge_discover", "studio.knowledge_triage", "studio.knowledge_feature_card"] as const;
+export const DEVICE_WORK_KINDS = ["studio.reply_setup", "studio.diagnostic", "studio.library_summary", "studio.onboarding_research", "studio.text_run", "studio.video_transcribe", "studio.youtube_search", "studio.video_assemble", "studio.video_edit", "studio.open_editor", "studio.voice_preview", "studio.character_sheet", "studio.source_details", "studio.knowledge_repository", "studio.knowledge_agent", "studio.knowledge_discover", "studio.knowledge_triage", "studio.knowledge_feature_card"] as const;
 export type DeviceWorkKind = typeof DEVICE_WORK_KINDS[number];
 export const ONBOARDING_RESEARCH_KIND: DeviceWorkKind = "studio.onboarding_research";
 export const deviceWorkLabels: Record<DeviceWorkKind, string> = {
+  "studio.reply_setup": "Conversations setup and fictional examples",
   "studio.text_run": "Knowledge, idea reviews and script briefs", "studio.diagnostic": "Mac checks", "studio.library_summary": "Library summaries", "studio.onboarding_research": "Business research", "studio.video_transcribe": "Video transcription (YouTube audio, captions, slides)", "studio.youtube_search": "Related YouTube search in your Mac's browser", "studio.video_assemble": "Script to edited video",
   "studio.video_edit": "Agent edits to a made video", "studio.open_editor": "Open the edit in Substo Video", "studio.voice_preview": "Voice previews", "studio.character_sheet": "Character sheets", "studio.source_details": "YouTube details and comments", "studio.knowledge_repository": "Read repository docs", "studio.knowledge_agent": "Compare new sources with Knowledge", "studio.knowledge_discover": "Find Knowledge sources", "studio.knowledge_triage": "Sort takeaways by your review preferences", "studio.knowledge_feature_card": "Build grounded Knowledge feature cards",
 };
@@ -183,6 +185,7 @@ export function safeDeviceCapabilities(value: unknown): Record<string, unknown> 
   if (v.knowledgeReadingLevelsVersion === 1 || v.knowledgeReadingLevelsVersion === 2 || v.knowledgeReadingLevelsVersion === 3) result.knowledgeReadingLevelsVersion = v.knowledgeReadingLevelsVersion;
   if (v.knowledgeSynthesisVersion === 1 || v.knowledgeSynthesisVersion === 2) result.knowledgeSynthesisVersion = v.knowledgeSynthesisVersion;
   if (v.videoSynthesisVersion === 1) result.videoSynthesisVersion = 1;
+  if (v.replySetupVersion === 1) result.replySetupVersion = 1;
   if (v.textRouteVersion === 1) result.textRouteVersion = 1;
   // Trends local browser (phase 5): protocol version, operations and the dedicated profile id. Whitelisted shape only.
   const trendsBrowser = readTrendsBrowserCapability(v.trendsBrowser);
@@ -482,6 +485,7 @@ export function readDeviceCommand(operation: DeviceOperation, value: unknown): R
     valid(Number.isInteger(v.leaseSeconds) && Number(v.leaseSeconds) >= 10 && Number(v.leaseSeconds) <= 3600);
     out.leaseSeconds = v.leaseSeconds;
   }
+  if (v.replySetupVersion === 1 && ["claim", "extend", "fail"].includes(operation)) out.replySetupVersion = 1;
   if (operation === "claim_scheduled") {
     valid(v.limit === 1 && (v.resourceMode === "normal" || v.resourceMode === "interactive" || v.resourceMode === "light"));
     const { importKnowledgeOnly, ownerVideoOnly, waitForOwnerVideo, ...claim } = readDeviceCommand("claim", v);
@@ -527,6 +531,11 @@ export function readDeviceCommand(operation: DeviceOperation, value: unknown): R
     valid(v.projectBlobs === undefined && v.projectTurns === undefined);
     return { ...out, capability: v.capability, tool,
       input: embedding?.success ? { ...input.data, _queryEmbedding: embedding.data } : input.data };
+  }
+  if (operation === "complete" && v.result && typeof v.result === "object" && "replySetupVersion" in v.result) {
+    const result = replyCompletion.safeParse(v.result);
+    valid(result.success);
+    return { ...out, result: result.data, replySetupVersion: 1 };
   }
   if (operation === "complete" && v.result && typeof v.result === "object" && "transcriptCorrection" in v.result) {
     valid(v.result.transcriptCorrection === true && Object.keys(v.result).length === 1);
