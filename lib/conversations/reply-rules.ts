@@ -12,6 +12,12 @@ export type ReplyRules = {
     followUpDays: number;
 };
 
+export const replyTones = [
+    { name: "Friendly", style: "Write in a warm, conversational voice. Acknowledge the request and ask one helpful question. Use everyday words." },
+    { name: "Professional", style: "Use a courteous, professional tone. Give a clear answer first. Ask for the next detail without assuming agreement." },
+    { name: "Brief", style: "Keep replies short and direct. Skip the introduction. Ask only for the most important missing detail." },
+] as const;
+
 export const defaultReplyRules: ReplyRules = {
     enabled: true, style: "", disabledSkills: [], instructions: {}, followUpDays: 0,
 };

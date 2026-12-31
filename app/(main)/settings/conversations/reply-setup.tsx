@@ -4,7 +4,7 @@ import { ArrowUpRight, Check, Sparkles } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { FormButton } from "@/components/form/button";
-import { chooseReplySkill, replySkills, type ReplyRealm, type ReplyRules } from "@/lib/conversations/reply-rules";
+import { chooseReplySkill, replySkills, replyTones as tones, type ReplyRealm, type ReplyRules } from "@/lib/conversations/reply-rules";
 import { ReplyDevice } from "./reply-device";
 import { suggestReplyStyle } from "./actions";
 
@@ -43,12 +43,6 @@ export function suggestedJobs(realm: ReplyRealm, rules: ReplyRules, blockedSkill
         return skill && !blockedSkills.includes(job) && chooseReplySkill(realm, rules, skill.sample)?.id === job ? [skill] : [];
     });
 }
-
-const tones = [
-    { name: "Friendly", style: "Write in a warm, conversational voice. Acknowledge the request and ask one helpful question. Use everyday words." },
-    { name: "Professional", style: "Use a courteous, professional tone. Give a clear answer first. Ask for the next detail without assuming agreement." },
-    { name: "Brief", style: "Keep replies short and direct. Skip the introduction. Ask only for the most important missing detail." },
-];
 
 const choice = "inline-flex min-h-10 items-center gap-1 rounded-xl border border-form-line px-3 py-2 text-left text-sm font-medium hover:bg-form-soft aria-pressed:bg-form-ink aria-pressed:text-form-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--form-focus)]";
 const link = "inline-flex items-center gap-1 text-sm font-medium underline underline-offset-4";
