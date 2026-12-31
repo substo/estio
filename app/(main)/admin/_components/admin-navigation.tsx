@@ -31,6 +31,7 @@ export type AdminNavItem = {
   icon: LucideIcon
   activePath: (pathname: string) => boolean
   formTarget?: { action: string; fields: Record<string, string> }
+  openInNewTabFrom?: string
   setupPending?: boolean
   groupLabel?: string
   substoAdminOnly?: boolean
@@ -153,6 +154,7 @@ function railClass(collapsed: boolean, variant: "desktop" | "mobile") {
 function AdminNavLink({ item, variant, collapsed = false }: { item: AdminNavItem; variant: "desktop" | "mobile"; collapsed?: boolean }) {
   const pathname = usePathname()
   const active = item.activePath(pathname)
+  const newTab = item.openInNewTabFrom === pathname
   const Icon = item.icon
   const label = <span className={collapsed ? "fm-sr" : "fm-rail-label"}>{item.label}</span>
 
@@ -184,12 +186,15 @@ function AdminNavLink({ item, variant, collapsed = false }: { item: AdminNavItem
   const link = (
     <Link
       href={item.href}
+      target={newTab ? "_blank" : undefined}
+      rel={newTab ? "noopener noreferrer" : undefined}
       prefetch
       aria-current={active ? "page" : undefined}
       className={railClass(collapsed, variant)}
     >
       <Icon aria-hidden="true" />
       {label}
+      {newTab && <span className={collapsed ? "fm-sr" : "fm-rail-aside"}>New tab</span>}
     </Link>
   )
 
