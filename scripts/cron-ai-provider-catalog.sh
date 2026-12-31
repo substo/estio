@@ -5,6 +5,7 @@
 # Refreshes dynamic AI provider catalogs, including Google Gemini model
 # availability and official Gemini pricing metadata. Also refreshes OpenAI
 # model names and official organization cost telemetry when configured.
+# Hosted ChatGPT logins refresh separately per account. Paired Macs report locally.
 # Intended to run once per day so user-facing AI calls do not fetch provider
 # pricing or model catalogs on the hot path.
 # =============================================================================

@@ -116,10 +116,10 @@ export function useConversationComposerAiDraft({
     autoTranslateTargetLabel: string;
 } {
     const [generatingDraft, setGeneratingDraft] = useState(false);
-    const { models } = useAiModelCatalog();
+    const { models, selectionScope, loading } = useAiModelCatalog(true);
     const availableModels = useMemo(() => [{ value: LOCATION_AI_ORDER, label: "Location AI order" }, ...models], [models]);
     const { selectedModel: modelSelection, handleModelChange } = usePersistentAiModelSelection({
-        usageKey: "conversation.draft",
+        usageKey: "conversation.draft." + (selectionScope || "loading"),
         models: availableModels,
         defaultModel: LOCATION_AI_ORDER,
     });
@@ -228,6 +228,15 @@ export function useConversationComposerAiDraft({
     }, [conversation?.id, conversation?.replyLanguageOverride]);
 
     const handleAiDraft = async (instructionOverride?: string, baseDraftOverride?: string | null) => {
+        if (loading || !selectionScope) {
+            toast.error(loading ? "Checking available models. Try again in a moment."
+                : "Could not check the models for this account. Reload and try again.");
+            return;
+        }
+        if (selectedModel.startsWith("chatgpt_subscription:") && !models.some(m => m.value === selectedModel)) {
+            toast.error("This model is no longer available. Choose another model or Location AI order.");
+            return;
+        }
         if (!onGenerateDraft || !canGenerateDraft || activeDraftRequestRef.current) return;
         if (currentReplyScopeRef.current !== replyScope || latestDraftRef.current !== draft) return;
         const startedAt = Date.now();

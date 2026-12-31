@@ -24,7 +24,9 @@ test("chatgpt subscription model helpers normalize provider-prefixed ids", () =>
     assert.equal(stripChatGptSubscriptionModelPrefix("chatgpt_subscription:gpt-5.4"), "gpt-5.4");
     assert.equal(resolveChatGptSubscriptionDefaultModel("gpt-6.2-sol"), "chatgpt_subscription:gpt-6.2-sol");
     assert.equal(resolveChatGptSubscriptionDefaultModel("gpt-5.5"), "chatgpt_subscription:gpt-5.5");
-    assert.equal(resolveChatGptSubscriptionDefaultModel("missing-model"), "chatgpt_subscription:gpt-5.4-mini");
+    assert.equal(resolveChatGptSubscriptionDefaultModel(), "chatgpt_subscription:");
+    const automatic = buildCodexCliCommand({model: "chatgpt_subscription:", prompt: "Reply", outputFile: "/tmp/example", codexHome: "/tmp/test"});
+    assert.equal(automatic.args.includes("-m"), false);
 });
 
 test("buildCodexCliCommand uses locked-down noninteractive Codex execution", () => {

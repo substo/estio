@@ -1,4 +1,5 @@
 import db from "@/lib/db";
+import { refreshSubscriptionCatalogs } from "./subscription-catalog-refresh";
 import { revalidateTag } from "next/cache";
 import { settingsService } from "@/lib/settings/service";
 import { SETTINGS_DOMAINS, SETTINGS_SECRET_KEYS } from "@/lib/settings/constants";
@@ -32,6 +33,7 @@ import {
 import { fetchOpenAiPricingCatalog, OPENAI_PRICING_URL, type OpenAiModelPricing } from "@/lib/ai/openai-pricing";
 
 export type AiProviderCatalogRefreshStats = {
+    subscriptions: Awaited<ReturnType<typeof refreshSubscriptionCatalogs>>;
     googleLocationsFound: number;
     googleLocationsRefreshed: number;
     googleGlobalRefreshed: boolean;
@@ -178,7 +180,9 @@ export async function runAiProviderCatalogRefresh(): Promise<AiProviderCatalogRe
         ...googleSecretScopes.map((secret) => secret.scopeId),
     ].filter(Boolean)));
 
+    const subscriptionRun = refreshSubscriptionCatalogs().catch(() => null);
     const stats: AiProviderCatalogRefreshStats = {
+        subscriptions: {found: 0, refreshed: 0, failed: 0, deferred: 0, skipped: 0},
         googleLocationsFound: googleLocationIds.length,
         googleLocationsRefreshed: 0,
         googleGlobalRefreshed: false,
@@ -367,5 +371,14 @@ export async function runAiProviderCatalogRefresh(): Promise<AiProviderCatalogRe
         }
     }
 
+    const report = await subscriptionRun;
+    if (report) {
+        stats.subscriptions = report;
+        if (report.failed || report.deferred) stats.failures.push({
+            scopeType: "PROVIDER", scopeId: "chatgpt_subscription",
+            error: `Subscription catalogs incomplete. Failed ${report.failed}, deferred ${report.deferred}.`,
+        });
+    }
+    else stats.failures.push({scopeType: "PROVIDER", scopeId: "chatgpt_subscription", error: "Could not read subscription catalog scopes."});
     return stats;
 }

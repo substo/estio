@@ -4,12 +4,12 @@ import Link from "next/link";
 import { FormButton, formButtonClass } from "@/components/form/button";
 import { useActionState, useEffect, useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { makeVideoAction } from "../../(tenant)/content/actions";
+import { getVideoModelChoicesAction, makeVideoAction } from "../../(tenant)/content/actions";
 import { VoicePicker } from "@/components/voices/voice-picker";
 import { voiceStatus, type Availability } from "@/lib/studio/voices/library";
 import type { VoiceRow } from "@/lib/studio/voices/policy";
 import { DEFAULT_MOTION_CHOICE, MOTION_STYLES, MOTION_STYLE_IDS, describeMotionStyle, type MotionChoice, type MotionStyleId } from "@/lib/studio/video-assembly/motion-style";
-import { DEFAULT_MODEL_PREFS, JOB_TYPES, JOB_TYPE_LABELS, encodePick, modelChoices, routeLabel, type ModelPrefs } from "@/lib/studio/video-assembly/model-prefs";
+import { DEFAULT_MODEL_PREFS, JOB_TYPES, JOB_TYPE_LABELS, canPickModel, encodePick, modelChoices, routeLabel, type ModelPrefs, type VideoModelChoice } from "@/lib/studio/video-assembly/model-prefs";
 
 /** The one place the options for a new video live: voice, music, vertical. Opens from the top bar, so the page itself carries no form. */
 export function MakeVideoDialog({ locationId, recordId, voices, availability, soundSources, motion, modelPrefs, disabledReason, busy, trigger }: {
@@ -31,6 +31,17 @@ export function MakeVideoDialog({ locationId, recordId, voices, availability, so
   const [notes, setNotes] = useState(saved.notes ?? "");
   const models = modelPrefs ?? DEFAULT_MODEL_PREFS;
   const [picks, setPicks] = useState(() => Object.fromEntries(JOB_TYPES.map(t => [t, encodePick(models.jobs[t])])) as Record<(typeof JOB_TYPES)[number], string>);
+  const [catalog, setCatalog] = useState<{ location: string; choices: VideoModelChoice[] }>();
+  useEffect(() => {
+    if (!open) { setCatalog(undefined); return; }
+    let current = true;
+    void getVideoModelChoicesAction(locationId).catch(() => []).then(choices => {
+      if (current) setCatalog({ location: locationId, choices });
+    });
+    return () => { current = false; };
+  }, [open, locationId]);
+  const choices = catalog?.location === locationId ? catalog.choices : undefined;
+  const missing = JOB_TYPES.some(type => !canPickModel(type, picks[type], choices ?? []));
   const [keepDesigner, setKeepDesigner] = useState(models.keepDesigner);
   useEffect(() => { if (state.notice && !state.error) setOpen(false); }, [state]);
   const blocked = Boolean(disabledReason) || busy;
@@ -72,7 +83,8 @@ export function MakeVideoDialog({ locationId, recordId, voices, availability, so
                     <label className="block font-medium" htmlFor={`model-${type}`}>{JOB_TYPE_LABELS[type].label} <span className="font-normal text-muted-foreground">· {JOB_TYPE_LABELS[type].hint}</span></label>
                     <select id={`model-${type}`} name={`model_${type}`} value={value} onChange={e => setPicks(p => ({ ...p, [type]: e.target.value }))} className="fm-field mt-1 w-full">
                       <option value="default">Mac default (recommended)</option>
-                      {modelChoices(type).map(m => <option key={`${m.provider}:${m.id}`} value={`${m.provider}:${m.id}`}>{m.provider === "codex" ? "Codex" : "Claude"} · {m.label}</option>)}
+                      {!canPickModel(type, value, choices ?? []) && <option disabled value={value}>{value} · {choices ? "Unavailable" : "Checking…"}</option>}
+                      {modelChoices(type, choices ?? []).map(m => <option key={`${m.provider}:${m.id}`} value={`${m.provider}:${m.id}`}>{m.provider === "codex" ? "Codex" : "Claude"} · {m.label}</option>)}
                     </select>
                     <span className="mt-0.5 block text-muted-foreground">Route: {routeLabel(pick)}{wired ? "" : ". Saved; script and text jobs still follow the route chosen in Settings → AI."}</span>
                   </div>
@@ -84,7 +96,8 @@ export function MakeVideoDialog({ locationId, recordId, voices, availability, so
           </details>
           <label className="flex min-h-11 items-center gap-2"><input type="checkbox" name="portrait" /> Force vertical (9:16); otherwise match the footage</label>
           <InternetResearchToggle ready={webReady} disabled={pending} name="internetResearch" />
-          <button type="submit" disabled={pending || (voiceover && !voices.some(v => v.id === voiceId && voiceStatus(v, avail).usable))} className={formButtonClass({ variant: "primary" })}>{pending ? (voiceover ? "Preparing narration…" : "Sending…") : "Make video"}</button>
+          {missing && <p role="status" className="text-sm">{choices ? "A saved model is unavailable. Open Options and choose another model or the Mac default." : "Checking saved models…"}</p>}
+          <button type="submit" disabled={pending || missing || (voiceover && !voices.some(v => v.id === voiceId && voiceStatus(v, avail).usable))} className={formButtonClass({ variant: "primary" })}>{pending ? (voiceover ? "Preparing narration…" : "Sending…") : "Make video"}</button>
           {state.error ? <p role="alert" className="fm-note">{state.error}</p> : null}
           {state.notice ? <p role="status">{state.notice}</p> : null}
         </form>

@@ -105,7 +105,13 @@ before(async () => {
                         });
                         export const rejectSuggestedResponse = async () => ({ success: true });
                         export const improveInternalNoteText = async () => ({ success: false });
-                        export const getAiModelPickerDefaultsAction = async () => ({ models: [] });
+                        export const getAiModelPickerDefaultsAction = async () => {
+                            if (location.search.includes("delayed")) {
+                                localStorage.setItem("estio.aiModelSelection.v1.conversation.draft.fixture.user", "chatgpt_subscription:retired");
+                                await new Promise(resolve => window.resumeCatalog = resolve);
+                            }
+                            return { models: [], selectionScope: "fixture.user" };
+                        };
                         export const getConversationChannelCapabilities = async () => ({ success: true, capabilities: {
                             Email: { available: true, status: "available" },
                             WhatsApp: { available: false, status: "unavailable", reason: "missing_phone" },
@@ -160,7 +166,7 @@ before(async () => {
 
 after(async () => { await browser?.close(); });
 
-async function openComposer(t: TestContext, realm: "estio" | "substo", width: number) {
+async function openComposer(t: TestContext, realm: "estio" | "substo", width: number, delayed = false) {
     const context = await browser.newContext({
         viewport: { width, height: 844 }, isMobile: width === 390, reducedMotion: "reduce", serviceWorkers: "block",
     });
@@ -188,7 +194,7 @@ async function openComposer(t: TestContext, realm: "estio" | "substo", width: nu
     page.on("console", (message) => {
         if (message.type() === "error") errors.push(message.text());
     });
-    await page.goto(`${origin}/?realm=${realm}`);
+    await page.goto(`${origin}/?realm=${realm}${delayed ? "&delayed" : ""}`);
     await page.locator("textarea").first().waitFor().catch((error) => {
         assert.fail(`Composer failed to render: ${errors.join("\n") || error.message}`);
     });
@@ -540,3 +546,22 @@ for (const realm of ["estio", "substo"] as const) {
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     });
 }
+
+test("a delayed model list and a retired personal choice both block generation", async t => {
+    const { page, reply } = await openComposer(t, "estio", 390, true);
+    const before = await reply.inputValue();
+    const tryRefine = async () => {
+        await page.getByRole("button", { name: "Refine", exact: true }).press("Enter");
+        const field = page.getByRole("textbox", { name: "Feedback for this reply" });
+        await field.fill("Shorter");
+        await field.press("Control+Enter");
+    };
+    await tryRefine();
+    await page.getByText("Checking available models. Try again in a moment.").waitFor();
+    await page.evaluate(() => (window as any).resumeCatalog());
+    await page.keyboard.press("Escape");
+    await tryRefine();
+    await page.getByText(/This model is no longer available/).waitFor();
+    assert.equal(await page.evaluate(() => (window as any).fixture.calls.length), 0);
+    assert.equal(await reply.inputValue(), before);
+});

@@ -6,11 +6,12 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import db from "@/lib/db";
 import { settingsService } from "@/lib/settings/service";
-import { SETTINGS_DOMAINS, SETTINGS_SECRET_KEYS } from "@/lib/settings/constants";
+import { SETTINGS_SECRET_KEYS } from "@/lib/settings/constants";
 import { buildIsolatedCodexEnvironment } from "@/lib/ai/codex-environment";
 
-export const CHATGPT_SUBSCRIPTION_MODEL_VALUE_PREFIX = "chatgpt_subscription:";
-export const CHATGPT_SUBSCRIPTION_DEFAULT_MODEL = "gpt-5.4-mini";
+import { getSubscriptionPicker, subscriptionChoices, subscriptionIdentity, subscriptionSettings, isEligibleLocationChatGptConnection, prefix, type SubscriptionScope } from "./subscription-catalog";
+export { isEligibleLocationChatGptConnection };
+export const CHATGPT_SUBSCRIPTION_MODEL_VALUE_PREFIX = prefix;
 export const CHATGPT_SUBSCRIPTION_IMAGE_MODEL = "gpt-image-2";
 
 export type ChatGptSubscriptionModelOption = {
@@ -18,37 +19,6 @@ export type ChatGptSubscriptionModelOption = {
     label: string;
     description?: string;
 };
-
-export const CHATGPT_SUBSCRIPTION_TEXT_MODELS: ChatGptSubscriptionModelOption[] = [
-    {
-        value: `${CHATGPT_SUBSCRIPTION_MODEL_VALUE_PREFIX}gpt-5.4-mini`,
-        label: "ChatGPT Subscription GPT-5.4 Mini",
-        description: "Fastest lower-usage Codex/ChatGPT subscription-backed text agent model",
-    },
-    {
-        value: `${CHATGPT_SUBSCRIPTION_MODEL_VALUE_PREFIX}gpt-6.2-sol`,
-        label: "ChatGPT Subscription GPT-6.2 Sol",
-        description: "Requires GPT-6.2 Sol access on this ChatGPT subscription",
-    },
-    {
-        value: `${CHATGPT_SUBSCRIPTION_MODEL_VALUE_PREFIX}gpt-5.5`,
-        label: "ChatGPT Subscription GPT-5.5",
-        description: "Codex/ChatGPT subscription-backed text agent model",
-    },
-    {
-        value: `${CHATGPT_SUBSCRIPTION_MODEL_VALUE_PREFIX}gpt-5.4`,
-        label: "ChatGPT Subscription GPT-5.4",
-        description: "Codex/ChatGPT subscription-backed text agent model",
-    },
-];
-
-export const CHATGPT_SUBSCRIPTION_IMAGE_MODELS: ChatGptSubscriptionModelOption[] = [
-    {
-        value: `${CHATGPT_SUBSCRIPTION_MODEL_VALUE_PREFIX}${CHATGPT_SUBSCRIPTION_IMAGE_MODEL}`,
-        label: "ChatGPT Subscription GPT Image 2",
-        description: "Codex/ChatGPT subscription-backed image generation",
-    },
-];
 
 export type ChatGptSubscriptionUsage = {
     promptTokens: number;
@@ -76,6 +46,9 @@ export type ChatGptExecutionContext = {
 
 type ResolvedChatGptCredential = {
     fundingScope: ChatGptFundingScope;
+    scope?: SubscriptionScope;
+    binding?: string;
+    revision?: string;
     executionKey?: string | null;
     defaultTextModel?: string | null;
     accessToken?: string | null;
@@ -86,7 +59,11 @@ type ResolvedChatGptCredential = {
 
 const credentialExecutionTails = new Map<string, Promise<void>>();
 
-async function withCredentialExecutionLock<T>(key: string, action: () => Promise<T>): Promise<T> {
+export function credentialBusy(key: string) {
+    return credentialExecutionTails.has(key);
+}
+
+export async function withCredentialExecutionLock<T>(key: string, action: () => Promise<T>): Promise<T> {
     const previous = credentialExecutionTails.get(key) || Promise.resolve();
     let release!: () => void;
     const current = new Promise<void>((resolve) => { release = resolve; });
@@ -113,18 +90,7 @@ export function chooseChatGptFundingScope(input: {
     return null;
 }
 
-export function isEligibleLocationChatGptConnection(connection: any): boolean {
-    const credentialKind = String(connection?.credentialKind || "");
-    const eligibility = String(connection?.eligibility || "");
-    const workspaceCredential = ["workspace_access_token", "enterprise_access_token"].includes(credentialKind)
-        && ["business_or_enterprise_automation", "workspace_automation", "enterprise_automation"].includes(eligibility);
-    const locationOwnedCredential = credentialKind === "managed_chatgpt"
-        && eligibility === "location_owned_subscription";
-    return connection?.enabled === true
-        && (workspaceCredential || locationOwnedCredential)
-        && connection?.health === "connected"
-        && Boolean(connection?.verifiedAt);
-}
+
 
 export type ChatGptSubscriptionImageTextResult = ChatGptSubscriptionResult;
 
@@ -181,178 +147,65 @@ export function stripChatGptSubscriptionModelPrefix(modelId: string): string {
 
 export function withChatGptSubscriptionModelPrefix(modelId: string): string {
     const trimmed = String(modelId || "").trim();
-    if (!trimmed) return `${CHATGPT_SUBSCRIPTION_MODEL_VALUE_PREFIX}${CHATGPT_SUBSCRIPTION_DEFAULT_MODEL}`;
+    if (!trimmed) return prefix;
     return trimmed.startsWith(CHATGPT_SUBSCRIPTION_MODEL_VALUE_PREFIX)
         ? trimmed
         : `${CHATGPT_SUBSCRIPTION_MODEL_VALUE_PREFIX}${trimmed}`;
 }
 
 export function resolveChatGptSubscriptionDefaultModel(configured?: string | null): string {
-    const normalized = withChatGptSubscriptionModelPrefix(configured || CHATGPT_SUBSCRIPTION_DEFAULT_MODEL);
-    return CHATGPT_SUBSCRIPTION_TEXT_MODELS.some((model) => model.value === normalized)
-        ? normalized
-        : `${CHATGPT_SUBSCRIPTION_MODEL_VALUE_PREFIX}${CHATGPT_SUBSCRIPTION_DEFAULT_MODEL}`;
+    // An empty suffix means the provider chooses. Explicit choices are checked against the
+    // selected account after routing, never against a process-wide list.
+    return withChatGptSubscriptionModelPrefix(configured ?? "");
 }
 
-async function resolveUserChatGptSubscriptionCredential(userId: string): Promise<ResolvedChatGptCredential | null> {
-    const normalizedUserId = String(userId || "").trim();
-    if (!normalizedUserId) return null;
+async function resolveScopedCredential(scope: SubscriptionScope, catalogOnly = false): Promise<ResolvedChatGptCredential | null> {
+    const personal = scope.scopeType === "USER";
+    const identity = await subscriptionIdentity(scope);
+    if (!identity || (personal && !catalogOnly && !identity.prefer)) return null;
+    const where = subscriptionSettings(scope);
+    const secret = await settingsService.getSecret({ ...where, secretKey: identity.secretKey });
+    if (!secret) return null;
+    const current = await subscriptionIdentity(scope);
+    if (!current || current.revision !== identity.revision || (personal && !catalogOnly && !current.prefer)) {
+        throw new Error("ChatGPT access changed. Review your selection.");
+    }
 
-    const doc = await settingsService.getDocument<any>({
-        scopeType: "USER",
-        scopeId: normalizedUserId,
-        domain: SETTINGS_DOMAINS.USER_CHATGPT_SUBSCRIPTION_INTEGRATIONS,
-    }).catch(() => null);
-    if (
-        doc?.payload?.enabled !== true
-        || doc.payload.preferMyConnection !== true
-        || doc.payload.credentialKind !== "managed_chatgpt"
-        || doc.payload.health !== "connected"
-        || !doc.payload.verifiedAt
-    ) return null;
-
-    const authCache = await settingsService.getSecret({
-        scopeType: "USER",
-        scopeId: normalizedUserId,
-        domain: SETTINGS_DOMAINS.USER_CHATGPT_SUBSCRIPTION_INTEGRATIONS,
-        secretKey: SETTINGS_SECRET_KEYS.CHATGPT_CODEX_AUTH_CACHE,
-    }).catch(() => null);
-    if (!authCache) return null;
-
-    return {
-        fundingScope: "user_chatgpt",
-        executionKey: `user:${normalizedUserId}`,
-        defaultTextModel: String(doc.payload.defaultTextModel || "").trim() || null,
-        authCache,
-        persistAuthCache: async (nextAuthCache) => {
-            const current = await settingsService.getDocument<any>({
-                scopeType: "USER",
-                scopeId: normalizedUserId,
-                domain: SETTINGS_DOMAINS.USER_CHATGPT_SUBSCRIPTION_INTEGRATIONS,
-            });
-            if (
-                !current
-                || current.payload?.enabled !== true
-                || current.payload?.credentialKind !== "managed_chatgpt"
-                || current.payload?.health !== "connected"
-            ) return;
-            await db.$transaction(async (tx) => {
-                await settingsService.setSecret({
-                    scopeType: "USER",
-                    scopeId: normalizedUserId,
-                    domain: SETTINGS_DOMAINS.USER_CHATGPT_SUBSCRIPTION_INTEGRATIONS,
-                    secretKey: SETTINGS_SECRET_KEYS.CHATGPT_CODEX_AUTH_CACHE,
-                    plaintext: nextAuthCache,
-                    actorUserId: normalizedUserId,
-                    tx,
-                });
-                await settingsService.upsertDocument({
-                    scopeType: "USER",
-                    scopeId: normalizedUserId,
-                    domain: SETTINGS_DOMAINS.USER_CHATGPT_SUBSCRIPTION_INTEGRATIONS,
-                    payload: { ...(current.payload || {}), verifiedAt: new Date().toISOString() },
-                    actorUserId: normalizedUserId,
-                    expectedVersion: current.version,
-                    schemaVersion: 1,
-                    tx,
-                });
-            });
-        },
-        markUnhealthy: async () => {
-            const current = await settingsService.getDocument<any>({
-                scopeType: "USER",
-                scopeId: normalizedUserId,
-                domain: SETTINGS_DOMAINS.USER_CHATGPT_SUBSCRIPTION_INTEGRATIONS,
-            });
-            if (!current || current.payload?.enabled !== true) return;
-            await settingsService.upsertDocument({
-                scopeType: "USER",
-                scopeId: normalizedUserId,
-                domain: SETTINGS_DOMAINS.USER_CHATGPT_SUBSCRIPTION_INTEGRATIONS,
-                payload: { ...(current.payload || {}), health: "needs_attention" },
-                actorUserId: normalizedUserId,
-                expectedVersion: current.version,
-                schemaVersion: 1,
-            });
-        },
-    };
-}
-
-async function resolveLocationChatGptSubscriptionCredential(locationId: string): Promise<ResolvedChatGptCredential | null> {
-    const normalizedLocationId = String(locationId || "").trim();
-    if (!normalizedLocationId) return null;
-    const doc = await settingsService.getDocument<any>({
-        scopeType: "LOCATION",
-        scopeId: normalizedLocationId,
-        domain: SETTINGS_DOMAINS.LOCATION_INTEGRATIONS,
-    }).catch(() => null);
-    const connection = doc?.payload?.chatGptSubscription;
-    if (!isEligibleLocationChatGptConnection(connection)) return null;
-
-    const managedChatGpt = connection.credentialKind === "managed_chatgpt";
-    const secretKey = managedChatGpt
-        ? SETTINGS_SECRET_KEYS.CHATGPT_CODEX_AUTH_CACHE
-        : SETTINGS_SECRET_KEYS.CHATGPT_CODEX_ACCESS_TOKEN;
-    const credential = await settingsService.getSecret({
-        scopeType: "LOCATION",
-        scopeId: normalizedLocationId,
-        domain: SETTINGS_DOMAINS.LOCATION_INTEGRATIONS,
-        secretKey,
-    }).catch(() => null);
-    if (!credential) return null;
-
-    const updateLocationConnection = async (changes: Record<string, unknown>, nextAuthCache?: string) => {
-        const current = await settingsService.getDocument<any>({
-            scopeType: "LOCATION",
-            scopeId: normalizedLocationId,
-            domain: SETTINGS_DOMAINS.LOCATION_INTEGRATIONS,
-        });
-        if (
-            !current
-            || current.payload?.chatGptSubscription?.enabled !== true
-            || current.payload?.chatGptSubscription?.credentialKind !== connection.credentialKind
-        ) return;
-        await db.$transaction(async (tx) => {
-            if (nextAuthCache) {
-                await settingsService.setSecret({
-                    scopeType: "LOCATION",
-                    scopeId: normalizedLocationId,
-                    domain: SETTINGS_DOMAINS.LOCATION_INTEGRATIONS,
-                    secretKey: SETTINGS_SECRET_KEYS.CHATGPT_CODEX_AUTH_CACHE,
-                    plaintext: nextAuthCache,
-                    tx,
-                });
+    async function updateConnection(changes: Record<string, unknown>, nextCache?: string) {
+        await db.$transaction(async tx => {
+            // Disconnecting, reconnecting or replacing a token invalidates callbacks from earlier jobs.
+            await tx.$queryRaw`SELECT id FROM settings_secrets WHERE id = ${identity!.secretId} FOR UPDATE`;
+            if ((await subscriptionIdentity(scope, tx))?.revision !== identity!.revision) return;
+            const doc = await settingsService.getDocument<any>({ ...where, tx });
+            if (!doc) return;
+            const actorUserId = personal ? scope.scopeId : undefined;
+            if (nextCache) {
+                await settingsService.setSecret({ ...where, secretKey: SETTINGS_SECRET_KEYS.CHATGPT_CODEX_AUTH_CACHE,
+                    plaintext: nextCache, actorUserId, tx });
             }
             await settingsService.upsertDocument({
-                scopeType: "LOCATION",
-                scopeId: normalizedLocationId,
-                domain: SETTINGS_DOMAINS.LOCATION_INTEGRATIONS,
-                payload: {
-                    ...(current.payload || {}),
-                    chatGptSubscription: {
-                        ...(current.payload?.chatGptSubscription || {}),
-                        ...changes,
-                    },
-                },
-                expectedVersion: current.version,
-                schemaVersion: 1,
-                tx,
+                ...where, tx, actorUserId, expectedVersion: doc.version, schemaVersion: 1,
+                payload: personal ? { ...doc.payload, ...changes }
+                    : { ...doc.payload, chatGptSubscription: { ...doc.payload.chatGptSubscription, ...changes } },
             });
         });
-    };
+    }
 
+    const managed = identity.secretKey === SETTINGS_SECRET_KEYS.CHATGPT_CODEX_AUTH_CACHE;
     return {
-        fundingScope: "location_chatgpt",
-        executionKey: `location:${normalizedLocationId}`,
-        accessToken: managedChatGpt ? null : credential,
-        authCache: managedChatGpt ? credential : null,
-        persistAuthCache: managedChatGpt
-            ? async (nextAuthCache) => updateLocationConnection({ verifiedAt: new Date().toISOString() }, nextAuthCache)
-            : undefined,
-        markUnhealthy: async () => {
-            await updateLocationConnection({ health: "needs_attention" });
-        },
+        scope, binding: identity.binding, revision: identity.revision,
+        fundingScope: personal ? "user_chatgpt" : "location_chatgpt",
+        executionKey: scope.scopeType.toLowerCase() + ":" + scope.scopeId,
+        defaultTextModel: identity.defaultTextModel,
+        authCache: managed ? secret : null,
+        accessToken: managed ? null : secret,
+        persistAuthCache: managed ? next => updateConnection({ verifiedAt: new Date().toISOString() }, next) : undefined,
+        markUnhealthy: () => updateConnection({ health: "needs_attention" }),
     };
+}
+
+export function resolveCatalogCredential(scope: SubscriptionScope) {
+    return resolveScopedCredential(scope, true);
 }
 
 export async function resolveChatGptSubscriptionCredential(
@@ -373,10 +226,10 @@ export async function resolveChatGptSubscriptionCredential(
     }
 
     const personal = interactiveUserId
-        ? await resolveUserChatGptSubscriptionCredential(interactiveUserId)
+        ? await resolveScopedCredential({ scopeType: "USER", scopeId: interactiveUserId })
         : null;
-    const location = normalizedLocationId
-        ? await resolveLocationChatGptSubscriptionCredential(normalizedLocationId)
+    const location = !personal && normalizedLocationId
+        ? await resolveScopedCredential({ scopeType: "LOCATION", scopeId: normalizedLocationId })
         : null;
     const globalToken = context.allowEstioGlobal === true
         ? String(process.env.ESTIO_GLOBAL_CODEX_ACCESS_TOKEN || "").trim()
@@ -415,19 +268,16 @@ export async function callPreferredPersonalChatGptWithMetadata(
         select: { id: true },
     });
     if (!membership) return null;
-    const credential = await resolveUserChatGptSubscriptionCredential(userId);
-    if (!credential?.authCache) return null;
+    const credential = await subscriptionIdentity({scopeType:"USER",scopeId:userId});
+    if (!credential?.prefer) return null;
 
     return callChatGptSubscriptionWithMetadata(
-        options.modelId ? withChatGptSubscriptionModelPrefix(options.modelId)
-            : credential.defaultTextModel || `${CHATGPT_SUBSCRIPTION_MODEL_VALUE_PREFIX}${CHATGPT_SUBSCRIPTION_DEFAULT_MODEL}`,
+        resolveChatGptSubscriptionDefaultModel(options.modelId ?? credential.defaultTextModel),
         systemPrompt,
         userContent,
         {
-            authCache: credential.authCache,
-            executionKey: credential.executionKey,
-            persistAuthCache: credential.persistAuthCache,
-            markUnhealthy: credential.markUnhealthy,
+            executionContext: context,
+            personalBinding: credential.binding,
             jsonSchema: options.jsonSchema,
             runner: options.runner,
         }
@@ -438,18 +288,10 @@ export async function hasChatGptSubscriptionAuth(locationId?: string): Promise<b
     if (!isChatGptSubscriptionTransportEnabled()) return false;
     const normalizedLocationId = String(locationId || "").trim();
     if (!normalizedLocationId) return false;
-    return Boolean(await resolveLocationChatGptSubscriptionCredential(normalizedLocationId));
+    return Boolean(await subscriptionIdentity({scopeType: "LOCATION",scopeId: normalizedLocationId}));
 }
 
-export async function getChatGptSubscriptionModelPickerState(configured?: string | null): Promise<{
-    models: ChatGptSubscriptionModelOption[];
-    defaultModel: string;
-}> {
-    return {
-        models: CHATGPT_SUBSCRIPTION_TEXT_MODELS,
-        defaultModel: resolveChatGptSubscriptionDefaultModel(configured),
-    };
-}
+export const getChatGptSubscriptionModelPickerState = getSubscriptionPicker;
 
 export function isChatGptSubscriptionImageGenerationEnabled(): boolean {
     return false;
@@ -486,7 +328,7 @@ export function buildCodexCliCommand(args: {
     webSearch?: boolean;
 }): CodexCliCommand {
     const command = String(process.env.CODEX_CLI_PATH || "codex").trim() || "codex";
-    const model = stripChatGptSubscriptionModelPrefix(args.model) || CHATGPT_SUBSCRIPTION_DEFAULT_MODEL;
+    const model = stripChatGptSubscriptionModelPrefix(args.model);
     const cwd = String(process.env.CHATGPT_SUBSCRIPTION_CODEX_CWD || tmpdir()).trim() || tmpdir();
 
     const accessToken = String(args.accessToken || "").trim();
@@ -507,8 +349,7 @@ export function buildCodexCliCommand(args: {
         "read-only",
         "-C",
         cwd,
-        "-m",
-        model,
+        ...(model ? ["-m", model] : []),
     ];
     if (args.outputSchemaFile) {
         commandArgs.push("--output-schema", args.outputSchemaFile);
@@ -535,6 +376,7 @@ export async function callChatGptSubscriptionWithMetadata(
         accessToken?: string | null;
         authCache?: string | null;
         executionContext?: ChatGptExecutionContext;
+        personalBinding?: string;
         executionKey?: string | null;
         persistAuthCache?: (authCache: string) => Promise<void>;
         markUnhealthy?: () => Promise<void>;
@@ -547,7 +389,7 @@ export async function callChatGptSubscriptionWithMetadata(
         throw new AiRouteUnavailableError("ChatGPT subscription is currently unavailable. Ask a location admin to check the connection.");
     }
 
-    const explicitCredential = options.accessToken || options.authCache
+    const explicitCredential: ResolvedChatGptCredential | null = options.accessToken || options.authCache
         ? {
             fundingScope: "user_chatgpt" as ChatGptFundingScope,
             executionKey: options.executionKey,
@@ -560,79 +402,106 @@ export async function callChatGptSubscriptionWithMetadata(
             ? await resolveChatGptSubscriptionCredential(options.executionContext)
             : null;
     if (!explicitCredential) {
+        if (options.personalBinding) throw new Error("ChatGPT access changed. Review your selection.");
         throw new AiRouteUnavailableError("No authorized ChatGPT subscription connection is available for this request.");
     }
     const execute = async (credential: ResolvedChatGptCredential): Promise<ChatGptSubscriptionResult> => {
+        if (options.personalBinding && (credential.fundingScope !== "user_chatgpt" || credential.binding !== options.personalBinding)) throw new Error("Personal ChatGPT access changed.");
+        let model = stripChatGptSubscriptionModelPrefix(modelId);
+        if (credential.scope) {
+            const account = await subscriptionIdentity(credential.scope);
+            if (!account || account.revision !== credential.revision || (credential.scope.scopeType === "USER" && !account.prefer)) throw new Error("ChatGPT access changed.");
+            const choices = await subscriptionChoices(credential.scope, account);
+            if (model && !choices.some(item => item.id === model)) {
+                // A stale selection must never silently switch to a different account or paid API.
+                throw new Error("This model is no longer listed for your ChatGPT connection. Choose automatic or another model.");
+            }
+            if (!model) model = choices.find(item => item.isDefault)?.id ?? "";
+        }
         const accessToken = String(credential.accessToken || "").trim();
         const tempDir = await mkdtemp(path.join(tmpdir(), "estio-chatgpt-subscription-"));
-        const codexHome = path.join(tempDir, "codex-home");
-        await mkdir(codexHome, { recursive: true, mode: 0o700 });
-        if (credential.authCache) {
-            await writeFile(path.join(codexHome, "auth.json"), credential.authCache, { encoding: "utf8", mode: 0o600 });
-        }
-        const outputFile = path.join(tempDir, "last-message.txt");
-        const outputSchemaFile = options.jsonSchema ? path.join(tempDir, "output-schema.json") : null;
-        const prompt = buildCodexTextPrompt(systemPrompt, userContent);
-        if (outputSchemaFile) {
-            await writeFile(outputSchemaFile, JSON.stringify(options.jsonSchema), "utf8");
-        }
-        const command = buildCodexCliCommand({
-            model: modelId,
-            prompt,
-            outputFile,
-            outputSchemaFile,
-            accessToken,
-            codexHome,
-            webSearch: options.webSearch === true,
-        });
-
         try {
-            await (options.runner || runCodexCli)(command.command, command.args, {
-                env: command.env,
-                maxBuffer: 1024 * 1024 * 4,
-                timeout: Number(process.env.CHATGPT_SUBSCRIPTION_CODEX_TIMEOUT_MS || 120000),
+            const codexHome = path.join(tempDir, "codex-home");
+            await mkdir(codexHome, { recursive: true, mode: 0o700 });
+            if (credential.authCache) {
+                await writeFile(path.join(codexHome, "auth.json"), credential.authCache, { encoding: "utf8", mode: 0o600 });
+            }
+            const outputFile = path.join(tempDir, "last-message.txt");
+            const outputSchemaFile = options.jsonSchema ? path.join(tempDir, "output-schema.json") : null;
+            const prompt = buildCodexTextPrompt(systemPrompt, userContent);
+            if (outputSchemaFile) {
+                await writeFile(outputSchemaFile, JSON.stringify(options.jsonSchema), "utf8");
+            }
+            const command = buildCodexCliCommand({
+                model,
+                prompt,
+                outputFile,
+                outputSchemaFile,
+                accessToken,
+                codexHome,
+                webSearch: options.webSearch === true,
             });
 
-            const text = (await readFile(outputFile, "utf8")).trim();
-            if (!text) {
-                throw new Error("ChatGPT subscription Codex transport returned an empty response.");
-            }
-
-            const promptTokens = Math.ceil(prompt.length / 4);
-            const completionTokens = Math.ceil(text.length / 4);
-            if (credential.authCache && credential.persistAuthCache) {
-                const refreshed = await readFile(path.join(codexHome, "auth.json"), "utf8").catch(() => null);
-                if (refreshed && refreshed !== credential.authCache) {
-                    await credential.persistAuthCache(refreshed);
+            if (credential.scope) {
+                const context = options.executionContext;
+                if (context?.executionMode === "interactive" && context.userId && !await db.user.findFirst({
+                    where: { id: context.userId, locations: { some: { id: context.locationId || "" } } },
+                    select: { id: true },
+                })) throw new Error("ChatGPT access changed. Review your selection.");
+                const latest = await subscriptionIdentity(credential.scope);
+                if (!latest || latest.revision !== credential.revision ||
+                    (credential.scope.scopeType === "USER" && !latest.prefer)) {
+                    throw new Error("ChatGPT access changed. Review your selection.");
                 }
             }
-            return {
-                text,
-                model: stripChatGptSubscriptionModelPrefix(modelId),
-                fundingScope: credential.fundingScope,
-                usage: {
-                    promptTokens,
-                    completionTokens,
-                    totalTokens: promptTokens + completionTokens,
-                    raw: JSON.stringify({
-                        source: "codex_cli_estimate",
-                        promptChars: prompt.length,
-                        completionChars: text.length,
-                    }),
-                },
-            };
-        } catch (error) {
-            // A model refusal says nothing about the login. Do not retry on a paid route
-            // or retain the CLI error, which may contain the entire prompt.
-            const stderr = error instanceof Error && "stderr" in error ? error.stderr : null;
-            const lastLine = (typeof stderr === "string" || Buffer.isBuffer(stderr))
-                ? stderr.toString().trimEnd().split(/\r?\n/).at(-1) : null;
-            const requestedModel = stripChatGptSubscriptionModelPrefix(modelId) || CHATGPT_SUBSCRIPTION_DEFAULT_MODEL;
-            if (lastLine === `ERROR: The '${requestedModel}' model is not supported when using Codex with a ChatGPT account.`) {
-                throw new Error("ChatGPT does not support this model on your subscription. Choose another model in AI settings.");
+            try {
+                await (options.runner || runCodexCli)(command.command, command.args, {
+                    env: command.env,
+                    maxBuffer: 1024 * 1024 * 4,
+                    timeout: Number(process.env.CHATGPT_SUBSCRIPTION_CODEX_TIMEOUT_MS || 120000),
+                });
+
+                const text = (await readFile(outputFile, "utf8")).trim();
+                if (!text) {
+                    throw new Error("ChatGPT subscription Codex transport returned an empty response.");
+                }
+
+                const promptTokens = Math.ceil(prompt.length / 4);
+                const completionTokens = Math.ceil(text.length / 4);
+                if (credential.authCache && credential.persistAuthCache) {
+                    const refreshed = await readFile(path.join(codexHome, "auth.json"), "utf8").catch(() => null);
+                    if (refreshed && refreshed !== credential.authCache) {
+                        await credential.persistAuthCache(refreshed);
+                    }
+                }
+                return {
+                    text,
+                    model: model || "default",
+                    fundingScope: credential.fundingScope,
+                    usage: {
+                        promptTokens,
+                        completionTokens,
+                        totalTokens: promptTokens + completionTokens,
+                        raw: JSON.stringify({
+                            source: "codex_cli_estimate",
+                            promptChars: prompt.length,
+                            completionChars: text.length,
+                        }),
+                    },
+                };
+            } catch (error) {
+                // A model refusal says nothing about the login. Do not retry on a paid route
+                // or retain the CLI error, which may contain the entire prompt.
+                const stderr = error instanceof Error && "stderr" in error ? error.stderr : null;
+                const lastLine = (typeof stderr === "string" || Buffer.isBuffer(stderr))
+                    ? stderr.toString().trimEnd().split(/\r?\n/).at(-1) : null;
+                const requestedModel = model;
+                if (lastLine === `ERROR: The '${requestedModel}' model is not supported when using Codex with a ChatGPT account.`) {
+                    throw new Error("ChatGPT does not support this model on your subscription. Choose another model in AI settings.");
+                }
+                await credential.markUnhealthy?.().catch(() => undefined);
+                throw new Error("The ChatGPT connection needs attention. Reconnect it or use the location provider.");
             }
-            await credential.markUnhealthy?.().catch(() => undefined);
-            throw new Error("The ChatGPT connection needs attention. Reconnect it or use the location provider.", { cause: error });
         } finally {
             await rm(tempDir, { recursive: true, force: true }).catch(() => undefined);
         }
@@ -643,7 +512,8 @@ export async function callChatGptSubscriptionWithMetadata(
         const freshCredential = options.executionContext
             ? await resolveChatGptSubscriptionCredential(options.executionContext)
             : explicitCredential;
-        if (!freshCredential) throw new AiRouteUnavailableError("No authorized ChatGPT subscription connection is available for this request.");
+        if (!freshCredential) throw new Error("ChatGPT access changed. Review your selection.");
+        if (freshCredential.executionKey !== explicitCredential.executionKey || freshCredential.binding !== explicitCredential.binding) throw new Error("ChatGPT account changed. Review your selection.");
         return execute(freshCredential);
     });
 }
@@ -671,7 +541,7 @@ export async function callChatGptSubscriptionWithImageMetadata(
     const imageFile = path.join(tempDir, String(image.mimeType || "").includes("png") ? "source-image.png" : "source-image.jpg");
     const outputFile = path.join(tempDir, "last-message.txt");
     const command = String(process.env.CODEX_CLI_PATH || "codex").trim() || "codex";
-    const model = stripChatGptSubscriptionModelPrefix(modelId) || CHATGPT_SUBSCRIPTION_DEFAULT_MODEL;
+    const model = stripChatGptSubscriptionModelPrefix(modelId);
     const cwd = String(process.env.CHATGPT_SUBSCRIPTION_CODEX_CWD || tempDir).trim() || tempDir;
     const env = buildIsolatedCodexEnvironment({ codexHome: tempDir, accessToken });
 
@@ -688,8 +558,7 @@ export async function callChatGptSubscriptionWithImageMetadata(
             "read-only",
             "-C",
             cwd,
-            "-m",
-            model,
+            ...(model ? ["-m", model] : []),
             "-i",
             imageFile,
             "--output-last-message",

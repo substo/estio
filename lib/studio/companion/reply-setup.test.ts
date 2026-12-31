@@ -47,6 +47,10 @@ for (const provider of ["codex", "claude"] as const) for (const operation of ["s
       if (request.args.includes("--help")) return { stdout: "--ignore-user-config --ignore-rules --ephemeral --output-schema --json --safe-mode --restricted --tools --strict-mcp-config --json-schema --no-session-persistence", stderr: "" };
       if (request.args[0] === "login") return { stdout: "Logged in using ChatGPT", stderr: "" };
       if (request.args[0] === "auth") return { stdout: '{"loggedIn":true,"authMethod":"claude.ai"}', stderr: "" };
+      if (request.args[0] === "app-server") return { stdout: JSON.stringify({ id: 2, result: { data: [{ id: base.model }] } }), stderr: "" };
+      if (request.args.includes("--input-format")) return { stdout: JSON.stringify({ type: "control_response", response: {
+        request_id: "list-models", subtype: "success", response: { models: [{ value: base.model }] },
+      } }), stderr: "" };
       generated++;
       const prompt = request.input!;
       assert.ok(prompt.includes(AI_WORKFLOW_CONTRACT_VERSION));
@@ -107,6 +111,9 @@ test("Claude organization refusal is distinct from sign-in and never copies prov
       if (request.args[0] === "--version") return { stdout:"1.2.3", stderr:"" };
       if (request.args.includes("--help")) return { stdout:"--safe-mode --restricted --tools --strict-mcp-config --json-schema --no-session-persistence", stderr:"" };
       if (request.args[0] === "auth") return { stdout:'{"loggedIn":true,"authMethod":"claude.ai"}', stderr:"" };
+      if (request.args.includes("--input-format")) return { stdout: JSON.stringify({ type: "control_response", response: {
+        request_id: "list-models", subtype: "success", response: { models: [{ value: base.model }] },
+      } }), stderr: "" };
       request.onFailureStdout?.([
         JSON.stringify({ type:"assistant", ...(metadata ? {error:"oauth_org_not_allowed"} : {}) }),
         JSON.stringify({ type:"result", is_error:true, result:"PRIVATE oauth_org_not_allowed" })

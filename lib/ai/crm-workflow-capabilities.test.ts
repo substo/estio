@@ -15,7 +15,7 @@ test("eligible hosted text subscription cannot unlock API audio, vision or image
     assert.equal(result.quota, "unknown");
     assert.equal(result.liveAcceptance, "unknown");
   }
-  const options = quickAssistModelOptions({ google: false, openai: false, codex: true });
+  const options = quickAssistModelOptions({ google: false, openai: false, codex: { defaultModel: "chatgpt_subscription:current", models: [{ value: "chatgpt_subscription:current" }] } });
   assert.ok(options.assistant.length > 0);
   assert.deepEqual(options.transcribe, []);
   assert.equal(isLikelyPropertyImageAnalysisModel({ value: "chatgpt_subscription:gpt-5.4" }), false);

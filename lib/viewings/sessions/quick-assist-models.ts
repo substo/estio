@@ -1,14 +1,23 @@
 import { resolveCrmWorkflowCapabilities } from "../../ai/crm-workflow-capabilities";
 export type QuickAssistModelOption = { value: string; provider: string; model: string };
-export function quickAssistModelOptions(providers: { google: boolean; openai: boolean; codex: boolean }) {
+type SubscriptionCatalog = { defaultModel: string; models: { value: string }[] };
+export function quickAssistModelOptions(providers: { google: boolean; openai: boolean; codex: SubscriptionCatalog | false }) {
     // Session auth/edition gates run before this helper. These flags must come
     // from the actual scoped resolvers, never generic connection availability.
-    const sources = { google_api: { eligible: providers.google }, openai_api: { eligible: providers.openai }, hosted_subscription: { eligible: providers.codex } };
+    const sources = { google_api: { eligible: providers.google }, openai_api: { eligible: providers.openai }, hosted_subscription: { eligible: !!providers.codex && providers.codex.models.length > 0 } };
     const canUse = (workflow: "live_assistant" | "live_transcription", source: "google_api" | "openai_api" | "hosted_subscription") =>
         resolveCrmWorkflowCapabilities({ app: "estio", workflow, sources }).routes.some(route => route.source === source && route.eligible);
     const assistant: QuickAssistModelOption[] = [];
     const transcribe: QuickAssistModelOption[] = [];
-    if (canUse("live_assistant", "hosted_subscription")) for (const model of ["gpt-5.4-mini", "gpt-5.4", "gpt-5.5"]) assistant.push({ value: `chatgpt_subscription:${model}`, model, provider: "ChatGPT/Codex" });
+    if (providers.codex && canUse("live_assistant", "hosted_subscription")) {
+        const { models, defaultModel } = providers.codex;
+        for (const { value } of models) {
+            if (!/^chatgpt_subscription:[a-zA-Z0-9][a-zA-Z0-9._:/@+-]*$/.test(value) || value.length > 120) continue;
+            const option = { value, model: value.slice("chatgpt_subscription:".length), provider: "ChatGPT/Codex" };
+            if (value === defaultModel) assistant.unshift(option);
+            else assistant.push(option);
+        }
+    }
     if (canUse("live_assistant", "google_api")) {
         for (const model of ["gemini-2.5-flash-lite", "gemini-2.5-flash"]) {
             const option = { value: model, model, provider: "Google" };
@@ -23,6 +32,6 @@ export function quickAssistModelOptions(providers: { google: boolean; openai: bo
 }
 export function selectQuickAssistModel(options: QuickAssistModelOption[], requested: string = "automatic") {
     const option = requested === "automatic" ? options[0] : options.find(o => o.value === requested);
-    if (!option) throw new Error("The selected model is not connected for this mode. Check Settings → Integrations.");
+    if (!option) throw new Error("This model is unavailable. Select another model in Advanced.");
     return option;
 }

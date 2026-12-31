@@ -42,7 +42,7 @@ test("a saved chain decides the provider; task models beat step models, hints an
   const settings = saved([{ kind: "device_claude", model: null }, { kind: "chatgpt_subscription", model: null }, { kind: "gemini_key", model: "gemini-2.5-flash" }],
     { translation: { gemini_key: "gemini-flash-lite-latest" } });
   const text = planCrmRoute({ operation: "crm_text", settings, payload: { googleAiModel: "gemini-2.5-pro" }, connections: all, interactive: false, budget, defaults, hintModel: "gemini-3-pro" });
-  assert.deepEqual(text.steps.map(s => [s.kind, s.model]), [["chatgpt_subscription", "gpt-5.4-mini"], ["gemini_key", "gemini-2.5-flash"]]);
+  assert.deepEqual(text.steps.map(s => [s.kind, s.model]), [["chatgpt_subscription", null], ["gemini_key", "gemini-2.5-flash"]]);
   assert.match(text.skipped.find(s => s.kind === "device_claude")!.reason, /don't run on a Mac/);
   const translation = planCrmRoute({ operation: "crm_translation", settings, payload: {}, connections: all, interactive: false, budget, defaults, hintModel: "gemini-3-pro" });
   assert.equal(translation.steps[1].model, "gemini-flash-lite-latest");
@@ -73,6 +73,27 @@ test("onboarding cannot select a personal credential even with an interactive ca
     const plan = planCrmRoute({ operation, settings, connections: all, interactive: true, budget, defaults });
     assert.deepEqual(plan.steps.map(s => s.kind), ["chatgpt_subscription"]);
   }
+});
+
+test("an explicit subscription choice never falls through to a metered API", async () => {
+  const settings = saved([{kind:"device_codex",model:null},{kind:"chatgpt_subscription",model:null},{kind:"openai_key",model:null}]);
+  const plan = planCrmRoute({operation:"crm_text",settings,interactive:true,budget,connections:[conn("openai_key")],
+    explicitModel:true,hintModel:"chatgpt_subscription:removed"});
+  const calls: string[] = [];
+  await assert.rejects(runCrmRoute(plan,async step => {
+    calls.push(step.kind);
+    throw new AiRouteUnavailableError("Disconnected");
+  }));
+  assert.deepEqual(calls, ["device_codex"]);
+});
+
+test("hosted subscriptions use the reported default, never a built-in model", () => {
+  const settings = saved([{ kind: "chatgpt_subscription", model: null }]);
+  const connections = [conn("chatgpt_subscription", "ready", { defaultModel: "future-model" })];
+  const base = { operation: "crm_text" as const, settings, connections, interactive: false, budget, defaults };
+  assert.equal(planCrmRoute(base).steps[0].model, "future-model");
+  assert.equal(planCrmRoute({ ...base, hintModel: "chatgpt_subscription:retired" }).steps[0].model, "future-model");
+  assert.equal(planCrmRoute({ ...base, explicitModel:true, hintModel:"chatgpt_subscription:chosen" }).steps[0].model, "chosen");
 });
 
 test("the runner switches only on failures before generation and records requested vs actual", async () => {

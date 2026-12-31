@@ -7954,16 +7954,19 @@ export async function getAvailableAiModelsAction() {
 
 export async function getAiDraftModelPickerStateAction() {
     await assertCrmActionAllowed("conversations/actions.ts", "getAiDraftModelPickerStateAction");
-    const location = await getBasicLocationContext();
+    const access = await getActiveContactsAccess();
+    if (!access) throw new Error("Unauthorized");
     const { getAiDraftModelPickerState } = await import("@/lib/ai/fetch-models");
-    return getAiDraftModelPickerState(location.id);
+    return getAiDraftModelPickerState(access.locationId, access.internalUserId);
 }
 
-export async function getAiModelPickerDefaultsAction() {
+export async function getAiModelPickerDefaultsAction(interactive = false) {
     await assertCrmActionAllowed("conversations/actions.ts", "getAiModelPickerDefaultsAction");
-    const location = await getBasicLocationContext();
+    const access = await getActiveContactsAccess();
+    if (!access) throw new Error("Unauthorized");
     const { getAiModelPickerDefaults } = await import("@/lib/ai/fetch-models");
-    return getAiModelPickerDefaults(location.id);
+    const state = await getAiModelPickerDefaults(access.locationId, interactive ? access.internalUserId : undefined);
+    return { ...state, selectionScope: interactive ? access.locationId + "." + access.internalUserId : undefined };
 }
 
 export async function getPropertyImageEnhancementModelCatalogAction(locationId?: string) {

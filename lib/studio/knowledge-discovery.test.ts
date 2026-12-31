@@ -36,6 +36,7 @@ test("Discovery sends bounded subject context through the Mac web-search adapter
     if (request.args.includes("--version")) return { stdout: "1.2.3", stderr: "" };
     if (request.args.includes("--help")) return { stdout: "--ignore-user-config --ignore-rules --ephemeral --output-schema --json", stderr: "" };
     if (request.args[0] === "login") return { stdout: "Logged in using ChatGPT", stderr: "" };
+    if (request.args[0] === "app-server") return { stdout: JSON.stringify({ id: 2, result: { data: [{ id: "fixture-model" }] } }), stderr: "" };
     assert.ok(request.args.includes('web_search="live"'));
     assert.ok(request.args.includes("features.shell_tool=false"));
     assert.equal(request.args[request.args.indexOf("--model") + 1], "fixture-model");

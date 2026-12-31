@@ -267,6 +267,7 @@ test("actual native CLI input for the relevance call carries the capability cont
     if (request.args[0] === "--version") return { stdout: "1.2.3", stderr: "" };
     if (request.args.includes("--help")) return { stdout: "--ignore-user-config --ignore-rules --ephemeral --output-schema --json", stderr: "" };
     if (request.args[0] === "login") return { stdout: "Logged in using ChatGPT", stderr: "" };
+    if (request.args[0] === "app-server") return { stdout: JSON.stringify({ id: 2, result: { data: [{ id: "test-model" }] } }), stderr: "" };
     input = request.input!; args = request.args;
     return { stdout: JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: JSON.stringify({ relevant: true, score: 91, reason: "Fits", matches: ["Pricing talks"] }) } }) + "\n" + JSON.stringify({ type: "turn.completed" }), stderr: "" };
   });

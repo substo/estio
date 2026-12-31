@@ -3,7 +3,7 @@
  * nothing here can select a paid API. "default" means whatever the Mac's CLI uses without a flag, which is also the starting value.
  * Pure data and text, shared by the Make video dialog (what the user picks and sees) and the Mac companion (what it runs), so they cannot drift.
  */
-import { AI_MODEL_ID_PATTERN, CLAUDE_MODELS, CODEX_FALLBACK_MODELS } from "../../ai/connections-model";
+import { AI_MODEL_ID_PATTERN, type AiConnection } from "../../ai/connections-model";
 
 export const JOB_TYPES = ["plan", "motion", "edit", "text"] as const;
 export type JobType = typeof JOB_TYPES[number];
@@ -20,10 +20,26 @@ export type ModelPick = { provider: "default" } | { provider: ModelProvider; mod
 export interface ModelPrefs { jobs: Record<JobType, ModelPick>; /** A revision of a graphic goes back to the model that designed it. */ keepDesigner: boolean }
 export const DEFAULT_MODEL_PREFS: ModelPrefs = { jobs: { plan: { provider: "default" }, motion: { provider: "default" }, edit: { provider: "default" }, text: { provider: "default" } }, keepDesigner: false };
 
-/** The models offered for a kind of work; the agent kinds only have Claude because the editor is driven by Claude Code. */
-export function modelChoices(type: JobType): { provider: ModelProvider; id: string; label: string }[] {
-  const claude = CLAUDE_MODELS.map(m => ({ provider: "claude" as const, id: m.id, label: m.label }));
-  return JOB_TYPE_LABELS[type].agent ? claude : [...claude, ...CODEX_FALLBACK_MODELS.map(m => ({ provider: "codex" as const, id: m.id, label: m.label }))];
+export type VideoModelChoice = { provider: ModelProvider; id: string; label: string };
+
+/** Offer only the requesting account's ready Mac subscriptions. Never infer a model from its name or another account. */
+export function videoModelChoices(connections: AiConnection[], ownerId: string): VideoModelChoice[] {
+  const choices = new Map<string, VideoModelChoice>();
+  for (const c of connections) {
+    if (!ownerId || c.scope !== "device" || c.ownerUserId !== ownerId || c.status !== "ready" || c.modelsSource !== "reported") continue;
+    const provider = c.kind === "device_claude" ? "claude" : c.kind === "device_codex" ? "codex" : null;
+    if (!provider) continue;
+    for (const { id, label } of c.models) choices.set(`${provider}:${id}`, { provider, id, label });
+  }
+  return [...choices.values()];
+}
+
+export function modelChoices(type: JobType, choices: VideoModelChoice[]) {
+  return JOB_TYPE_LABELS[type].agent ? choices.filter(m => m.provider === "claude") : choices;
+}
+
+export function canPickModel(type: JobType, value: string, choices: VideoModelChoice[]) {
+  return value === "default" || modelChoices(type, choices).some(m => value === `${m.provider}:${m.id}`);
 }
 
 const one = (type: JobType, value: unknown): ModelPick => {
@@ -53,7 +69,11 @@ export function readModelPrefsFromForm(form: FormData): ModelPrefs {
   return { jobs: Object.fromEntries(JOB_TYPES.map(t => [t, decodePick(t, form.get(`model_${t}`))])) as Record<JobType, ModelPick>, keepDesigner: form.get("keepDesigner") === "on" };
 }
 
-const modelLabel = (pick: ModelPick) => pick.provider === "default" ? "Mac default model" : ([...CLAUDE_MODELS, ...CODEX_FALLBACK_MODELS].find(m => m.id === pick.model)?.label ?? pick.model);
+const modelLabel = (pick: ModelPick) => {
+  if (pick.provider === "default") return "Mac default model";
+  return pick.model.replace(/^gpt-/, "GPT-").replace(/^claude-(\w+)-(\d+)-(\d+)$/,
+    (_, family: string, major: string, minor: string) => `Claude ${family[0].toUpperCase() + family.slice(1)} ${major}.${minor}`);
+};
 /** Where the work runs, as shown in the UI: always the creator's own Mac subscription. */
 export const routeLabel = (pick: ModelPick) => `Mac subscription · ${pick.provider === "codex" ? "Codex" : "Claude"} · ${modelLabel(pick)}`;
 

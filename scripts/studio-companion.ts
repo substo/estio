@@ -79,7 +79,7 @@ import { createTrendsDeviceApi } from "../lib/studio/companion/trends-browser-ap
 import { runTrendsRelay } from "../lib/studio/companion/trends-relay-command";
 import { TRENDS_RELAY_PROTOCOL_VERSION } from "../lib/studio/trends/devices/relay-policy";
 
-const version = "studio-companion-117";
+const version = "studio-companion-118";
 const rediscoverMs = 10 * 60_000;
 const usage = "Usage: npm run start:studio-companion -- pair --origin <https origin> [--name 'My Mac'] [--additional | --replace] | start [--once] [--profile <device-id>] | readiness | youtube-login | youtube-resume --verified | trends-browser | trends-send [--url <https link>] | trends-relay --lease <lease id>\nRun in the background: bash scripts/studio-companion-launchagent.sh install";
 const messages: Record<string, string> = {
@@ -178,7 +178,7 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
     const admission = await loadKnowledgeCliAdmission({ deviceId: pairing?.config.deviceId, onModelResult: () => pulse() });
     const adapters = { codex: createLocalTextAdapter("codex", undefined, (v, m, signal) => admission.admitModel("codex", v, m, signal)),
       claude: createLocalTextAdapter("claude", undefined, (v, m, signal) => admission.admitModel("claude", v, m, signal)) };
-    // Capability reports carry the advisory model lists (Codex app-server `model/list`, Claude curated); job checks skip them.
+    // Capability reports carry the advisory model lists (Codex app-server `model/list`, Claude SDK initialization); job checks skip them.
     const readiness = async () => ({ codex: await adapters.codex.readiness(controller.signal, { listModels: true }), claude: await adapters.claude.readiness(controller.signal, { listModels: true }) });
     let [discovery, videoTools]: [Discovery, VideoTools] = await Promise.all([discover(), discoverVideoTools()]);
     if (!pairing) { console.log(JSON.stringify({ ...await readiness(), ...discovery, video: videoTools.report })); return; }
@@ -292,7 +292,7 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
       const task = executeProviderCommand(cmd, { signal: controller.signal, readiness: provider => adapters[provider].readiness(),
         post: status => postCommandStatus(credentials, workerId, status) })
         .then(async status => { log({ event: "provider_command_finished", kind: cmd.kind, provider: cmd.provider, status });
-          providers = { ...providers, [cmd.provider]: await adapters[cmd.provider].readiness(controller.signal) };
+          providers = { ...providers, [cmd.provider]: await adapters[cmd.provider].readiness(controller.signal, { listModels: true }) };
           nextDiscovery = 0;
           pulse(); })
         .catch(() => log({ event: "provider_command_failed", provider: cmd.provider }))

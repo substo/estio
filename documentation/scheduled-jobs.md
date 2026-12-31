@@ -26,7 +26,7 @@ Run `scripts/install-cron.sh` on the production server to install or refresh sch
 | Hourly | Property feed sync |
 | Hourly at minute 37 | Property-match profile refresh |
 | Daily at 03:00 server time | Conversation trash purge |
-| Daily at 03:17 server time | AI provider catalog refresh |
+| Daily at 03:17 server time | AI provider catalog refresh for Google, OpenAI and [hosted ChatGPT subscriptions](ai-configuration.md#chatgpt-subscription-model-discovery) |
 
 ## Retired schedules
 

@@ -16,6 +16,7 @@ test("Mac triage runs the Research route with the triage contract and returns on
     if (request.args.includes("--version")) return { stdout: "1.2.3", stderr: "" };
     if (request.args.includes("--help")) return { stdout: "--ignore-user-config --ignore-rules --ephemeral --output-schema --json", stderr: "" };
     if (request.args[0] === "login") return { stdout: "Logged in using ChatGPT", stderr: "" };
+    if (request.args[0] === "app-server") return { stdout: JSON.stringify({ id: 2, result: { data: [{ id: "fixture-model" }] } }), stderr: "" };
     assert.ok(request.input?.includes(AI_WORKFLOW_CONTRACT_VERSION));
     assert.match(request.input ?? "", /knowledge_triage/);
     assert.match(request.input ?? "", /Keep concrete tactics/);

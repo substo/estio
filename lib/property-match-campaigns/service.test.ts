@@ -5,7 +5,7 @@ import {
   applyInteractionSimilarityToStructuredMatch,
   buildPropertyMatchDecisionContext,
   buildAiReviewClaimWhere,
-  buildPropertyMatchModelAttempts,
+  propertyMatchAllowedKinds,
   buildPriorPropertyShareSearchTerms,
   buildPropertyMatchContactWhere,
   canCandidateDraftOrSend,
@@ -40,26 +40,15 @@ const SOURCE_TEST_MARKET = {
 
 test("property campaign fallback policy stays with the selected provider by default", () => {
   assert.equal(normalizePropertyMatchFallbackPolicy(undefined), "same_provider");
-  assert.deepEqual(
-    buildPropertyMatchModelAttempts("chatgpt_subscription:gpt-5.4-mini", "same_provider"),
-    [
-      "chatgpt_subscription:gpt-5.4-mini",
-      "chatgpt_subscription:gpt-5.4-mini",
-      "chatgpt_subscription:gpt-5.4",
-    ],
-  );
+  assert.deepEqual(propertyMatchAllowedKinds("chatgpt_subscription:my-current-model", "same_provider"), ["chatgpt_subscription"]);
+  assert.deepEqual(propertyMatchAllowedKinds("openai:chosen", "same_provider"), ["openai_key"]);
+  assert.deepEqual(propertyMatchAllowedKinds("gemini-chosen", "allow_paid"), ["gemini_key"]);
 });
 
-test("property campaign paid fallback is explicit and follows subscription retries", () => {
-  assert.deepEqual(
-    buildPropertyMatchModelAttempts("chatgpt_subscription:gpt-5.4-mini", "allow_paid"),
-    [
-      "chatgpt_subscription:gpt-5.4-mini",
-      "chatgpt_subscription:gpt-5.4-mini",
-      "chatgpt_subscription:gpt-5.4",
-      "gemini-2.5-flash",
-    ],
-  );
+test("property campaign paid fallback requires opt-in and follows authorized Location providers", () => {
+  assert.deepEqual(propertyMatchAllowedKinds("chatgpt_subscription:my-current-model", "allow_paid"), [
+    "chatgpt_subscription", "openai_key", "gemini_key",
+  ]);
 });
 
 test("failed AI reviews remain visible as retryable errors instead of unsuitable leads", () => {
@@ -117,6 +106,7 @@ test("AI run evidence preserves candidate evidence and records requested and use
     scoredAt: "2026-07-09T10:00:00.000Z",
   });
 
+  assert.ok("structured" in evidence && "warnings" in evidence);
   assert.deepEqual(evidence.structured, { verdict: "yes" });
   assert.deepEqual(evidence.warnings, ["Requirement is sparse."]);
   assert.deepEqual(evidence.aiRun, {

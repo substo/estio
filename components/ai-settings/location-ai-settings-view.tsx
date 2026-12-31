@@ -270,7 +270,7 @@ function ModelSelect({ id, kind, summary, value, disabled, onChange, defaultLabe
     <SelectTrigger id={id} className="w-full min-w-0 sm:w-64 [&>span]:truncate"><SelectValue /></SelectTrigger>
     <SelectContent>
       <SelectItem value={DEFAULT_MODEL}>{providerModelLabel(kind, defaultLabel)}</SelectItem>
-      {options.map(m => <SelectItem key={m.id} value={m.id}>{providerModelLabel(kind, m)}</SelectItem>)}
+      {options.map(m => <SelectItem key={m.id} value={m.id} disabled={!summary.models.some(choice => choice.id === m.id)}>{providerModelLabel(kind, m)}</SelectItem>)}
     </SelectContent>
   </Select>;
 }

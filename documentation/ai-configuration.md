@@ -56,7 +56,7 @@ Underlying storage remains:
 
 ## Model Catalog Source
 
-Model options come from two sources:
+Google model options come from two sources:
 
 1. Dynamic fetch from Google Models API (`v1beta/models`, paginated).
 2. Curated fallback/alias list in `lib/ai/models.ts`.
@@ -75,31 +75,19 @@ OpenAI server API calls use bearer API keys or short-lived access tokens; consum
 - https://developers.openai.com/api/reference/overview#authentication
 - https://developers.openai.com/api/reference/resources/models/methods/list
 
-### Experimental ChatGPT Subscription Provider
+### ChatGPT subscription model discovery
 
-The ChatGPT subscription provider uses model IDs with the `chatgpt_subscription:` prefix, for example:
+Estio and Substo keep each subscription catalog separate from the API-key lists above. A provider adapter defines how to connect. The connection reports the model choices.
 
-- `chatgpt_subscription:gpt-5.5`
-- `chatgpt_subscription:gpt-5.4`
-- `chatgpt_subscription:gpt-5.4-mini`
+- Hosted Codex uses `CHATGPT_SUBSCRIPTION_TRANSPORT=codex_cli` and an optional `CODEX_CLI_PATH`. Authorize the personal or Location connection in the app. A paired Mac does not supply a hosted credential.
+- After device authorization and on the daily 03:17 server schedule, the hosted worker reads each eligible connection separately. The isolated Codex app-server checks the account type and pages through `model/list`. It submits no prompt. The existing provider catalog stores visible text models and the provider default for that login.
+- Two workers start probes for up to two minutes. Each probe has a 15-second deadline. Busy credentials defer. Daily rotation gives later accounts a turn. Check the subscription counts for failed or deferred scopes, even on HTTP 200.
+- Only a complete report replaces a catalog. A failed refresh preserves the last complete report for up to 48 hours from discovery. A new login invalidates the old report. Personal choices require membership and personal preference. Background tasks use eligible workspace connections.
+- A named choice uses the `chatgpt_subscription:` prefix. Automatic selection follows the reported default. Without a reported default, Codex chooses its native default. Never substitute the first alphabetical entry. Reject a retired named choice before generation. A specific subscription request cannot fall back to a paid API.
+- The paired Mac reports its own signed-in CLI options at startup and during regular discovery. The server rejects reports older than 24 hours. An offline Mac cannot refresh through the hosted cron. See [AI workflows](ai-workflows.md).
+- A listed model can still fail a provider entitlement or capacity check. A model refusal does not invalidate the login. Keep provider approval, budget, task permissions and the no-replay rule in force.
 
-This provider follows the OpenClaw-style pattern: authenticated Codex/ChatGPT subscription access drives text-agent turns through a Codex CLI transport instead of OpenAI Platform API keys. OpenAI documents ChatGPT sign-in for Codex CLI, app, and IDE sessions; it does not document a general hosted OAuth callback that third-party web apps can use as a drop-in replacement for the OpenAI Platform API.
-
-The current Estio transport is deliberately opt-in:
-
-- `CHATGPT_SUBSCRIPTION_TRANSPORT=codex_cli`
-- optional `CODEX_CLI_PATH=/absolute/path/to/codex`
-- optional `CHATGPT_SUBSCRIPTION_CODEX_CWD=/private/tmp`
-- optional `CHATGPT_SUBSCRIPTION_CODEX_TIMEOUT_MS=120000`
-- optional deployment fallback `CODEX_ACCESS_TOKEN`
-
-Per-user tokens can be configured from `/settings/integrations/chatgpt-subscription`, but they are optional when the trusted runner has an authenticated Codex login cache from `codex login --device-auth`. Codex access tokens are supported for ChatGPT Business and Enterprise workspaces and are intended for trusted automation. This is appropriate only for trusted servers/runners. Do not use browser session cookies, scraped ChatGPT tokens, or shared personal credentials in a multi-user deployment.
-
-The Codex transport is locked down with `codex exec --ephemeral --ignore-rules --skip-git-repo-check --sandbox read-only --ask-for-approval never` and writes the final answer through `--output-last-message`. It is slower and less deterministic than the API-key path, so it should be limited to human-triggered text drafting/selection workflows. Live transcript, realtime voice, audio transcription, and image generation remain outside this provider.
-
-The OpenAI integration page shows whether the server transport flag is enabled and includes a **Sign in with ChatGPT** / reconnect action. That action runs the same provider path with a tiny prompt, using the saved per-user token, deployment `CODEX_ACCESS_TOKEN`, or the trusted runner's Codex device-auth cache, so it validates real Codex CLI readiness instead of only checking that a token exists. When validation succeeds, Estio enables the ChatGPT subscription model preference for the current user.
-
-This is intentionally a guided setup rather than a hosted OAuth callback. Codex device-auth produces local Codex credentials for the trusted runner, and the Estio transport can use that cache directly when no explicit token is configured. Estio should not capture browser session cookies or attempt to impersonate a normal OpenAI API OAuth provider.
+Use `scripts/test-subscription-catalog.sh` with local PostgreSQL tools to check the scheduled service, Settings, login changes and execution arguments. It uses disposable records and a simulated CLI.
 
 Because Codex subscription usage does not expose normal per-call token pricing, runtime cost metadata uses `provider_pricing_unavailable` with estimated token counts derived from prompt/output text length.
 
@@ -111,7 +99,7 @@ That cost endpoint returns historical billed cost buckets, not a per-model token
 
 ### Provider Catalog Refresh
 
-Provider catalog discovery is refreshed by cron so user-facing AI calls do not fetch provider pricing or model lists on the hot path. The cron route below refreshes Google Gemini model availability and official Gemini pricing metadata, invalidates and warms the OpenAI text-model cache for every location and enabled user with an encrypted OpenAI key, and attempts to refresh OpenAI organization cost telemetry for the last day when a deployment-level OpenAI key is configured:
+Provider catalog discovery is refreshed by cron so user-facing AI calls do not fetch provider pricing or model lists on the hot path. The cron route below refreshes hosted ChatGPT subscription catalogs, Google Gemini model availability and official Gemini pricing metadata, invalidates and warms the OpenAI text-model cache for every location and enabled user with an encrypted OpenAI key, and attempts to refresh OpenAI organization cost telemetry for the last day when a deployment-level OpenAI key is configured:
 
 - `GET /api/cron/ai-provider-catalog`
 

@@ -31,6 +31,7 @@ function companion(reply: unknown, seen: { prompt?: string } = {}) {
     if (request.args[0] === "--version") return { stdout: "codex-cli 0.171.0", stderr: "" };
     if (request.args.includes("--help")) return { stdout: help, stderr: "" };
     if (request.args[0] === "login") return { stdout: "Logged in using ChatGPT", stderr: "" };
+    if (request.args[0] === "app-server") return { stdout: JSON.stringify({ id: 2, result: { data: [{ id: "test-model" }] } }), stderr: "" };
     seen.prompt = request.input;
     return { stdout: [{ type: "item.completed", item: { type: "agent_message", text: JSON.stringify(reply) } }, { type: "turn.completed" }].map(e => JSON.stringify(e)).join("\n"), stderr: "" };
   });
@@ -108,6 +109,7 @@ test("v5 web consent opens only the restricted research pass on round one", asyn
     if (request.args[0] === "--version") return { stdout: "codex-cli 0.171.0", stderr: "" };
     if (request.args.includes("--help")) return { stdout: help, stderr: "" };
     if (request.args[0] === "login") return { stdout: "Logged in using ChatGPT", stderr: "" };
+    if (request.args[0] === "app-server") return { stdout: JSON.stringify({ id: 2, result: { data: [{ id: "test-model" }] } }), stderr: "" };
     calls.push({ args: request.args, prompt: request.input });
     const output = request.args.includes('web_search="live"') ? { sources } : script(3000, true);
     return { stdout: [{ type: "item.completed", item: { type: "agent_message", text: JSON.stringify(output) } },

@@ -88,6 +88,10 @@ function fixture(provider: "codex" | "claude", final?: unknown) {
     if (request.args.includes("--help")) return { stdout: "--ignore-user-config --ignore-rules --ephemeral --output-schema --json --safe-mode --restricted --tools --strict-mcp-config --json-schema --no-session-persistence", stderr: "" };
     if (request.args[0] === "login") return { stdout: "", stderr: "Logged in using ChatGPT" };
     if (request.args[0] === "auth") return { stdout: '{"loggedIn":true,"authMethod":"claude.ai","email":"private@example.com"}', stderr: "" };
+    if (request.args[0] === "app-server") return { stdout: JSON.stringify({ id: 2, result: { data: [{ id: "selected-model" }] } }), stderr: "" };
+    if (request.args.includes("--input-format")) return { stdout: JSON.stringify({ type: "control_response", response: {
+      request_id: "list-models", subtype: "success", response: { models: [{ value: "selected-model" }] },
+    } }), stderr: "" };
     const value = final ?? { ok: true, message: diagnosticMessage };
     const events = provider === "codex" ? [{ type: "item.completed", item: { type: "agent_message", text: JSON.stringify(value) } }, { type: "turn.completed" }]
       : [{ type: "result", subtype: "success", is_error: false, structured_output: value }];

@@ -193,6 +193,7 @@ export async function getStoredProviderModels(input: {
     scopeType?: AiProviderModelScopeType;
     scopeId?: string;
     includeUnavailable?: boolean;
+    tx?: Prisma.TransactionClient;
 } = {}): Promise<StoredProviderModel[]> {
     try {
         const provider = input.provider || null;
@@ -200,7 +201,7 @@ export async function getStoredProviderModels(input: {
         const scopeId = input.scopeId ? normalizeScopeId(input.scopeId) : null;
         const includeUnavailable = input.includeUnavailable === true;
 
-        const rows = await db.$queryRaw<RawProviderModelRow[]>(Prisma.sql`
+        const rows = await (input.tx ?? db).$queryRaw<RawProviderModelRow[]>(Prisma.sql`
             SELECT
                 id,
                 provider,
@@ -261,7 +262,9 @@ export async function refreshProviderModelCatalog(input: {
     models: DiscoveredProviderModel[];
     checkedAt?: Date;
     staleToUnavailableDays?: number;
+    tx?: Prisma.TransactionClient;
 }): Promise<ProviderCatalogRefreshResult> {
+    const client = input.tx ?? db;
     const checkedAt = input.checkedAt || new Date();
     const scopeId = normalizeScopeId(input.scopeId);
     const deduped = new Map<string, DiscoveredProviderModel>();
@@ -279,7 +282,7 @@ export async function refreshProviderModelCatalog(input: {
     }
 
     for (const model of deduped.values()) {
-        await db.$executeRaw(Prisma.sql`
+        await client.$executeRaw(Prisma.sql`
             INSERT INTO ai_provider_models (
                 id,
                 provider,
@@ -335,6 +338,7 @@ export async function refreshProviderModelCatalog(input: {
         scopeType: input.scopeType,
         scopeId,
         includeUnavailable: true,
+        tx: input.tx,
     });
     const seen = new Set(deduped.keys());
     let stale = 0;
@@ -351,7 +355,7 @@ export async function refreshProviderModelCatalog(input: {
         if (nextStatus === "unavailable") unavailable += 1;
         else stale += 1;
 
-        await db.$executeRaw(Prisma.sql`
+        await client.$executeRaw(Prisma.sql`
             UPDATE ai_provider_models
             SET
                 status = ${nextStatus},

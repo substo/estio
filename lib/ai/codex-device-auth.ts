@@ -234,7 +234,7 @@ async function completeLogin(attempt: Attempt, account: any, usageLimits: SafeCh
                     chatGptSubscription: {
                         ...(existing.payload?.chatGptSubscription || {}),
                         enabled: true,
-                        credentialKind: "managed_chatgpt",
+                        credentialKind: "managed_chatgpt", catalogSession: randomUUID(),
                         eligibility: "location_owned_subscription",
                         identityMasked: maskChatGptIdentity(account?.email),
                         planType: String(account?.planType || "").trim() || null,
@@ -247,7 +247,7 @@ async function completeLogin(attempt: Attempt, account: any, usageLimits: SafeCh
                     pendingDeviceAttemptId: null,
                     enabled: true,
                     preferMyConnection: existing.payload?.preferMyConnection === true,
-                    credentialKind: "managed_chatgpt",
+                    credentialKind: "managed_chatgpt", catalogSession: randomUUID(),
                     emailMasked: maskChatGptIdentity(account?.email),
                     planType: String(account?.planType || "").trim() || null,
                     verifiedAt: new Date().toISOString(),
@@ -272,6 +272,10 @@ async function completeLogin(attempt: Attempt, account: any, usageLimits: SafeCh
         : "Your ChatGPT subscription is connected.";
     delete attempt.userCode;
     await cleanup(attempt);
+    // Warm the new account outside the reply path. The daily job retries discovery failures.
+    void import("./subscription-catalog-refresh").then(({ refreshSubscriptionScope }) =>
+        refreshSubscriptionScope({ scopeType: attempt.scope, scopeId: attempt.scopeId })
+    ).catch(() => undefined);
 }
 
 function handleMessage(attempt: Attempt, message: any) {

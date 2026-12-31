@@ -90,6 +90,7 @@ export function resolveAiRoute(input: {
   const skip = (kind: AiConnectionKind, reason: string) => { skipped.push({ kind, reason }); };
   let requested: AiRouteDecision["requested"] = null;
   const chain = orderAiRouteSteps(input.settings.chain);
+  let missingSubscriptionModel = false;
   const owners = new Set(input.requester ? [input.requester.userId] : []);
   if (input.background && input.requester && AI_DEVICE_ADAPTERS[input.operation]?.teamSubscription) {
     for (const owner of input.optedInOwners ?? []) owners.add(owner);
@@ -111,6 +112,8 @@ export function resolveAiRoute(input: {
     }
     if (!pool.length) { skip(step.kind, (personal || local) ? `${label} isn't set up on your Mac` : `${label} isn't connected`); continue; }
     if (PAID_CONNECTION_KINDS.includes(step.kind)) {
+      // A stale model preference is not permission to move work to a paid API.
+      if (missingSubscriptionModel) { skip(step.kind, "Choose an available subscription model before using paid fallback."); continue; }
       const limits = input.budget?.limits;
       const runCap = input.budget?.knowledge?.paidMicros;
       if (input.operation === "knowledge_synthesis" && runCap != null && runCap < (input.budget?.estimateMicros ?? 0)) {
@@ -140,6 +143,7 @@ export function resolveAiRoute(input: {
     });
     if (!connection) {
       const chosen = modelFor(step, spec.family, input.settings.taskDefaults, ready[0]);
+      if (chosen && personal && ready.some(c => c.scope === "device")) missingSubscriptionModel = true;
       skip(step.kind, chosen ? `${label}: model ${chosen} isn't available` : `${label}: choose an installed model in Research settings`);
       continue;
     }

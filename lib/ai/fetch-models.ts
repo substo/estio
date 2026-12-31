@@ -21,6 +21,7 @@ export interface ModelOption {
     value: string;
     label: string;
     description?: string;
+    unavailable?: boolean;
 }
 
 export type AiModelDefaultKind = "general" | "draft" | "extraction" | "design" | "imageGeneration" | "transcription" | "translation";
@@ -87,6 +88,7 @@ function dedupeModelOptions(models: ModelOption[]): ModelOption[] {
             value,
             label: model.label || value,
             description: model.description,
+            ...(model.unavailable && { unavailable: true }),
         });
     }
 
@@ -417,25 +419,17 @@ export async function resolveAiModelDefault(
     return GEMINI_FLASH_STABLE_FALLBACK;
 }
 
-export async function getAiDraftModelPickerState(locationId?: string): Promise<{ models: ModelOption[]; defaultModel: string }> {
+export async function getAiDraftModelPickerState(locationId?: string, userId?: string): Promise<{ models: ModelOption[]; defaultModel: string }> {
     const googleState = await getAiModelPickerState(locationId, "draft");
     const { getOpenAiTextModelPickerState, hasOpenAiApiKey } = await import("@/lib/ai/openai-models");
-    const { getChatGptSubscriptionModelPickerState, hasChatGptSubscriptionAuth } = await import("@/lib/ai/chatgpt-subscription");
-    const [openAiAvailable, chatGptSubscriptionAvailable] = await Promise.all([
-        hasOpenAiApiKey(locationId),
-        hasChatGptSubscriptionAuth(locationId),
-    ]);
-    if (!openAiAvailable && !chatGptSubscriptionAvailable) {
-        return googleState;
-    }
+    const { getChatGptSubscriptionModelPickerState } = await import("@/lib/ai/chatgpt-subscription");
+    const openAiAvailable = await hasOpenAiApiKey(locationId);
 
     const [openAiState, chatGptSubscriptionState] = await Promise.all([
         openAiAvailable
             ? getOpenAiTextModelPickerState(locationId)
             : Promise.resolve({ models: [] as ModelOption[], defaultModel: "" }),
-        chatGptSubscriptionAvailable
-            ? getChatGptSubscriptionModelPickerState()
-            : Promise.resolve({ models: [] as ModelOption[], defaultModel: "" }),
+        getChatGptSubscriptionModelPickerState(locationId, userId),
     ]);
 
     return buildAiDraftModelPickerStateResult(
@@ -508,6 +502,7 @@ export function buildAiModelPickerDefaultsResult(
         return {
             value,
             label: available ? baseLabel : `${baseLabel} (currently unavailable)`,
+            ...(!available && { unavailable: true }),
             description: available ? undefined : "Saved selection preserved; reconnect the provider or choose another compatible model.",
         };
     };
@@ -529,7 +524,7 @@ export function buildAiModelPickerDefaultsResult(
     };
 }
 
-export async function getAiModelPickerDefaults(locationId?: string): Promise<{
+export async function getAiModelPickerDefaults(locationId?: string, userId?: string): Promise<{
     models: ModelOption[];
     defaults: Record<AiModelDefaultKind, string>;
 }> {
@@ -539,12 +534,8 @@ export async function getAiModelPickerDefaults(locationId?: string): Promise<{
     const {
         getChatGptSubscriptionImageModelPickerState,
         getChatGptSubscriptionModelPickerState,
-        hasChatGptSubscriptionAuth,
     } = await import("@/lib/ai/chatgpt-subscription");
-    const [openAiAvailable, chatGptSubscriptionAvailable] = await Promise.all([
-        hasOpenAiApiKey(locationId),
-        hasChatGptSubscriptionAuth(locationId),
-    ]);
+    const openAiAvailable = await hasOpenAiApiKey(locationId);
     const [openAiState, openAiImageState, chatGptSubscriptionState, chatGptSubscriptionImageState] = await Promise.all([
         openAiAvailable
             ? getOpenAiTextModelPickerState(locationId)
@@ -552,12 +543,8 @@ export async function getAiModelPickerDefaults(locationId?: string): Promise<{
         openAiAvailable
             ? getOpenAiImageModelPickerState(locationId)
             : Promise.resolve({ models: [] as ModelOption[], defaultModel: "" }),
-        chatGptSubscriptionAvailable
-            ? getChatGptSubscriptionModelPickerState()
-            : Promise.resolve({ models: [] as ModelOption[], defaultModel: "" }),
-        chatGptSubscriptionAvailable
-            ? getChatGptSubscriptionImageModelPickerState()
-            : Promise.resolve({ models: [] as ModelOption[], defaultModel: "" }),
+        getChatGptSubscriptionModelPickerState(locationId, userId),
+        getChatGptSubscriptionImageModelPickerState(),
     ]);
 
     const [general, draft, extraction, design, imageGeneration, transcription, translation] = await Promise.all([

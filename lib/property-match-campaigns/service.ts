@@ -5,11 +5,8 @@ import { GEMINI_FLASH_LITE_LATEST_ALIAS, GEMINI_FLASH_STABLE_FALLBACK } from "@/
 import { securelyRecordAiUsage } from "@/lib/ai/usage-metering";
 import { callLLMWithMetadata } from "@/lib/ai/llm";
 import { resolveAiModelDefault } from "@/lib/ai/fetch-models";
-import {
-  CHATGPT_SUBSCRIPTION_MODEL_VALUE_PREFIX,
-  stripChatGptSubscriptionModelPrefix,
-} from "@/lib/ai/chatgpt-subscription";
-import { OPENAI_MODEL_VALUE_PREFIX } from "@/lib/ai/openai-models";
+import { modelKind } from "@/lib/ai/crm-routing";
+import type { AiConnectionKind } from "@/lib/ai/workflow-capabilities";
 import { settingsService } from "@/lib/settings/service";
 import { SETTINGS_DOMAINS } from "@/lib/settings/constants";
 import { deriveComposerInitialChannel } from "@/lib/conversations/channel-summary";
@@ -103,44 +100,13 @@ export function normalizePropertyMatchFallbackPolicy(value: unknown): PropertyMa
   return value === "allow_paid" ? "allow_paid" : DEFAULT_PROPERTY_MATCH_FALLBACK_POLICY;
 }
 
-function propertyMatchModelProvider(model: string): "chatgpt_subscription" | "openai" | "gemini" {
-  if (model.startsWith(CHATGPT_SUBSCRIPTION_MODEL_VALUE_PREFIX)) return "chatgpt_subscription";
-  if (model.startsWith(OPENAI_MODEL_VALUE_PREFIX)) return "openai";
-  return "gemini";
-}
-
-function sameProviderFallbackModel(model: string): string | null {
-  const provider = propertyMatchModelProvider(model);
-  if (provider === "chatgpt_subscription") {
-    const raw = stripChatGptSubscriptionModelPrefix(model);
-    return raw === "gpt-5.4"
-      ? `${CHATGPT_SUBSCRIPTION_MODEL_VALUE_PREFIX}gpt-5.5`
-      : `${CHATGPT_SUBSCRIPTION_MODEL_VALUE_PREFIX}gpt-5.4`;
-  }
-  if (provider === "gemini") {
-    return model === GEMINI_FLASH_STABLE_FALLBACK ? null : GEMINI_FLASH_STABLE_FALLBACK;
-  }
-  return model === `${OPENAI_MODEL_VALUE_PREFIX}gpt-4.1`
-    ? null
-    : `${OPENAI_MODEL_VALUE_PREFIX}gpt-4.1`;
-}
-
-export function buildPropertyMatchModelAttempts(
+export function propertyMatchAllowedKinds(
   primaryModel: string,
   fallbackPolicy: PropertyMatchFallbackPolicy,
-): string[] {
-  const primary = normalizeText(primaryModel, 120) || PROPERTY_MATCH_FAST_MODEL;
-  const attempts = [primary, primary];
-  const sameProvider = sameProviderFallbackModel(primary);
-  if (sameProvider && sameProvider !== primary) attempts.push(sameProvider);
-  if (
-    fallbackPolicy === "allow_paid"
-    && propertyMatchModelProvider(primary) === "chatgpt_subscription"
-    && !attempts.includes(GEMINI_FLASH_STABLE_FALLBACK)
-  ) {
-    attempts.push(GEMINI_FLASH_STABLE_FALLBACK);
-  }
-  return attempts;
+): AiConnectionKind[] {
+  const primary = modelKind(primaryModel);
+  return primary === "chatgpt_subscription" && fallbackPolicy === "allow_paid"
+    ? [primary, "openai_key", "gemini_key"] : [primary];
 }
 
 async function mapWithConcurrency<T, R>(
@@ -2098,52 +2064,36 @@ ${decisionContext.contactSummary}
 PROPERTY SUMMARY
 ${decisionContext.propertySummary}`;
 
-  const attemptedModels: string[] = [];
-  const attemptErrors: string[] = [];
-  let result: Awaited<ReturnType<typeof callLLMWithMetadata>> | null = null;
-  // Evidence gains `aiRun` below, so widen the evidence type from the base assessment.
-  let normalized: (Omit<ReturnType<typeof normalizeAiMatchAssessment>, "evidence"> & { evidence: AnyRecord }) | null = null;
-  for (const modelName of buildPropertyMatchModelAttempts(primaryModel, fallbackPolicy)) {
-    attemptedModels.push(modelName);
-    try {
-      const attemptResult = await callLLMWithMetadata(modelName, prompt, userContent, {
-        jsonMode: true,
-        jsonSchema: PROPERTY_MATCH_RESPONSE_SCHEMA,
-        jsonSchemaName: "property_match_assessment",
-        temperature: 0.1,
-        maxOutputTokens: 700,
-        thinkingBudget: PROPERTY_MATCH_THINKING_BUDGET,
-        locationId: args.locationId,
-      });
-      const parsed = extractJsonObject(attemptResult.text);
-      normalized = normalizeAiMatchAssessment(parsed, {
-        ...(args.candidate.evidence || {}),
-        warnings,
-        decisionContext,
-      });
-      result = attemptResult;
-      break;
-    } catch (error) {
-      attemptErrors.push(error instanceof Error ? error.message : String(error));
-    }
-  }
-  if (!result || !normalized) {
-    const failure = attemptErrors[attemptErrors.length - 1] || "AI review failed.";
-    throw new Error(`AI review failed after ${attemptedModels.length} attempt${attemptedModels.length === 1 ? "" : "s"}: ${failure}`);
-  }
+  // The shared chain owns budget admission and any switch before generation.
+  // Never run it again after an uncertain result or a malformed response.
+  const result = await callLLMWithMetadata(primaryModel, prompt, userContent, {
+    jsonMode: true,
+    jsonSchema: PROPERTY_MATCH_RESPONSE_SCHEMA,
+    jsonSchemaName: "property_match_assessment",
+    temperature: 0.1,
+    maxOutputTokens: 700,
+    thinkingBudget: PROPERTY_MATCH_THINKING_BUDGET,
+    locationId: args.locationId,
+    modelSelection: "explicit",
+    allowedKinds: propertyMatchAllowedKinds(primaryModel, fallbackPolicy),
+  });
+  const assessment = normalizeAiMatchAssessment(extractJsonObject(result.text), {
+    ...(args.candidate.evidence || {}),
+    warnings,
+    decisionContext,
+  });
   const promptTokens = Number(result.usage.promptTokens || 0);
   const completionTokens = Number(result.usage.completionTokens || 0);
   const totalTokens = Number(result.usage.totalTokens || promptTokens + completionTokens);
-  const meteredModel = result.model || attemptedModels[attemptedModels.length - 1] || primaryModel;
-  normalized.evidence = attachPropertyMatchAiRunEvidence(normalized.evidence, {
+  const meteredModel = result.model || primaryModel;
+  const evidence = attachPropertyMatchAiRunEvidence(assessment.evidence, {
     modelRequested: primaryModel,
     modelUsed: meteredModel,
     provider: result.provider,
   });
-  normalized.evidence.aiRun = {
-    ...normalized.evidence.aiRun,
-    fallbackPolicy,
-    attemptedModels,
+  const normalized = {
+    ...assessment,
+    evidence: { ...evidence, aiRun: { ...evidence.aiRun, fallbackPolicy, route: result.route } },
   };
   const estimatedCostUsd = calculateRunCost(meteredModel, promptTokens, completionTokens);
 
@@ -2164,7 +2114,7 @@ ${decisionContext.propertySummary}`;
       modelRequested: primaryModel,
       modelUsed: meteredModel,
       fallbackPolicy,
-      attemptedModels,
+      route: result.route,
       totalTokens,
       estimatedCostUsd,
       verdict: normalized.verdict,
