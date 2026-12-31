@@ -28,13 +28,16 @@ export function RecentThreads({app}:{app?:"estio"|"substo"}){
     const timer=setInterval(()=>{if(document.visibilityState==="visible") void load();},60000);
     return ()=>{clearInterval(timer);c.abort();};
   },[app,denyAccess,isDenied]);
-  return rows.length?<section aria-label="Recent T3 work" className="space-y-1 text-sm">
-    <h3 className="font-medium">Recent T3 work</h3>
+  return <section aria-label="Recent T3 work" className="space-y-1 text-sm">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h3 className="font-medium">Recent T3 work</h3>
+      <a href="#!work" className="py-2 text-form-accent underline">Find or import a thread</a>
+    </div>
     {rows.map(t=><a key={t.id} href={workLink(t.id)} className="flex items-center justify-between gap-3 py-1 hover:underline">
       <span className="min-w-0 truncate text-form-accent">{t.title}</span>
       <time className="shrink-0 text-xs text-form-muted" dateTime={t.updated}>{new Date(t.updated).toLocaleDateString()}</time>
     </a>)}
-  </section>:null;
+  </section>;
 }
 
 export function ThreadEvidence({item,disabled}:{item:TrackedThread;disabled:boolean}){

@@ -19,7 +19,7 @@ test("Product, fresh Ask AI and a fresh plan use the same correction after an ol
   ]});
   const {prepare,db,post,relay,session,poll,sql,secret,plannerModel}=await taskWorkspace(t,bin!);
   for(const name of ["20261224090000_dearbuild_tracked_threads","20261224150000_dearbuild_thread_sync",
-    "20261224170000_dearbuild_project_threads","20261224180000_dearbuild_thread_knowledge","20261226090000_dearbuild_history","20261231160000_dearbuild_launch_import"])
+    "20261224170000_dearbuild_project_threads","20261224180000_dearbuild_thread_knowledge","20261226090000_dearbuild_history","20261231160000_dearbuild_launch_import","20261231170000_dearbuild_launch_outcomes"])
     sql("-f","prisma/migrations/"+name+"/migration.sql");
   const {POST}=await import("../../api/build/chat-relay/route");
   const worker=async(sync=false)=>await (await POST(new Request("https://estio.co/api/build/chat-relay",{

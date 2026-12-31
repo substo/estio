@@ -13,13 +13,13 @@ export function outcomeView(item:TrackedThread, outcome:ExtractedOutcome, editio
   return edition && edition!==app ? app : "here";
 }
 
-export function ThreadKnowledge({item,busy,retry,newer,settled,findKnowledge,edition,recheck}:{recheck:()=>void;edition?:Edition;findKnowledge?:(text:string,threadId:string,edition?:Edition)=>void;item:TrackedThread;busy:boolean;retry:()=>void;newer:boolean;settled:boolean}){
+export function ThreadKnowledge({item,auto,busy,retry,newer,settled,findKnowledge,edition,recheck}:{auto?:boolean|null;recheck:()=>void;edition?:Edition;findKnowledge?:(text:string,threadId:string,edition?:Edition)=>void;item:TrackedThread;busy:boolean;retry:()=>void;newer:boolean;settled:boolean}){
   const {knowledge:k,snapshot:s}=item;
   const live=s && (s.pending || s.waiting || s.background || s.status!=="completed");
   const stale=!!k && (!s || k.runs!==s.runs || newer || Date.parse(s.updated)<Date.parse(k.updated));
   const processing=item.analysis==="queued" && item.requested && Date.now()-Date.parse(item.requested)<180000;
   const failed=item.analysis==="failed" || (item.analysis==="queued" && !processing);
-  const needsConsent=!k && launchId.safeParse(item.threadId).success;
+  const needsConsent=(!k || stale) && launchId.safeParse(item.threadId).success && !(auto??!!k);
   const outcomes=k?.outcomes ?? [];
   const views=outcomes.map(o=>outcomeView(item,o,edition));
   const destination=views.includes("here")?"here":views.find(view=>view!=="conflict");
@@ -31,9 +31,9 @@ export function ThreadKnowledge({item,busy,retry,newer,settled,findKnowledge,edi
         "Analyzed "+new Date(k.analyzed).toLocaleString()}</span>
       {needsConsent && s && !live && !!s.runs && !item.requested && !failed && <div>
         <button type="button" className="font-medium text-form-accent underline" disabled={busy} onClick={retry}>Analyze outcomes</button>
-        <p>Sol will use selected messages from this thread and future completed runs. Redaction is partial. This uses your subscription.</p>
+        <p>Sol will use selected messages from this thread{auto===false?" for this run":" and future completed runs"}. Redaction is partial. This uses your subscription.</p>
       </div>}
-      {s && !live && !!s.runs && !processing && !item.requested && !failed && k && <div>
+      {s && !live && !!s.runs && !processing && !item.requested && !failed && k && !needsConsent && <div>
         <button type="button" className="min-h-10 font-medium text-form-accent disabled:opacity-50" disabled={busy}
           onClick={recheck}>Analyze again</button>
         <p className="text-xs">Check this thread for a new run. Unchanged runs use no model allowance. An eligible new run uses one Sol analysis.</p>

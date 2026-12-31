@@ -16,6 +16,7 @@ test("Plan approval, same-thread execution, verification, release gate and autom
   sql("-f","prisma/migrations/20261224180000_dearbuild_thread_knowledge/migration.sql");
   sql("-f","prisma/migrations/20261226090000_dearbuild_history/migration.sql");
   sql("-f","prisma/migrations/20261231160000_dearbuild_launch_import/migration.sql");
+  sql("-f","prisma/migrations/20261231170000_dearbuild_launch_outcomes/migration.sql");
   await relay({...poll,taskProtocol:undefined});
   const oldList = await post({action:"list"});
   assert.deepEqual((await oldList.json()).routes,[]);

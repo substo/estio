@@ -189,7 +189,7 @@ export function OwnerLookupView({ initial, libraryFeedback, pageFeatures, atlas,
   }
 
   function navigate(next: OwnerView) {
-    if(next!=="work" && workTarget(window.location.hash)) window.history.replaceState(window.history.state,"",location.pathname+location.search);
+    if(next!=="work" && (window.location.hash==="#!work" || workTarget(window.location.hash))) window.history.replaceState(window.history.state,"",location.pathname+location.search);
     setView(next);
     if (next !== "chats") setLinked(undefined);
     if (next === "work" || next === "home" || next === "chats" || next === "settings") setChatView(next);
@@ -267,7 +267,7 @@ export function OwnerLookupView({ initial, libraryFeedback, pageFeatures, atlas,
 
   const followHash = useCommittedCallback(() => {
     const hash = window.location.hash;
-    if(workTarget(hash)){navigate("work");return;}
+    if(hash==="#!work" || workTarget(hash)){navigate("work");return;}
     if (mapReady && products.length && parseProductHash(hash)?.kind === "subject") {
       navigate("product");
       setSourceThread(undefined);

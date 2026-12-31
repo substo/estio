@@ -140,6 +140,7 @@ test("track outside work, verify receipt, save a blocker and draft a separate Re
   sql("-f","prisma/migrations/20261224180000_dearbuild_thread_knowledge/migration.sql");
   sql("-f","prisma/migrations/20261226090000_dearbuild_history/migration.sql");
   sql("-f","prisma/migrations/20261231160000_dearbuild_launch_import/migration.sql");
+  sql("-f","prisma/migrations/20261231170000_dearbuild_launch_outcomes/migration.sql");
   const {POST}=await import("../../api/build/chat-relay/route");
   const inspect=async(analysis=false)=>await (await POST(new Request("https://estio.co/api/build/chat-relay",{
     method:"POST",headers:{host:"estio.co",authorization:"Bearer "+secret,"content-type":"application/json",[trackingHeader]:"v1",...(analysis?{"x-dearbuild-analysis":"v1"}:{})},
@@ -151,10 +152,10 @@ test("track outside work, verify receipt, save a blocker and draft a separate Re
   const {page}=await session(390);
   const button=(name:string)=>page.getByRole("button",{name,exact:true});
   await button("Work").click();
-  await page.getByText("Find older T3 thread").click();
+  await button("Import T3 thread").press("Enter");
   await page.getByLabel("T3 thread ID or link").fill(thread.link);
-  await button("Track task").click();
-  await page.getByRole("button").filter({hasText:threadId}).click();
+  await button("Import and open").click();
+  await page.getByRole("heading",{name:threadId}).waitFor();
   await page.getByText("Checking with the Mac…").waitFor();
   assert.equal((await track({kind:"add",threadId,app:"project"})).status,200);
   assert.equal((await track({kind:"add",threadId,app:"substo"})).status,409);
@@ -193,7 +194,7 @@ test("track outside work, verify receipt, save a blocker and draft a separate Re
   assert.equal((await track({kind:"analyze",threadId,revision:(await read())[0].revision})).status,409);
 
   await button("← Back to Work").click();
-  await button("Reload list").click();
+  await button("Refresh T3").click();
   await page.getByLabel("Find a thread").fill("breadcrumbs");
   await page.getByRole("button",{name:/Review navigation/}).click();
   await page.getByText("Keep breadcrumbs",{exact:true}).waitFor();
