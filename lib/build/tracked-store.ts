@@ -1,4 +1,7 @@
 import "server-only";
+import {remoteKey,unbound,insertKeys} from "./thread-storage";
+import {launchId} from "./thread-identity";
+import {privateThread,pagePoll} from "./thread-page-store";
 import { Prisma } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 import { recallSources, priorFindings, outcomeIdentity, missingCorrections, singleTopic } from "./thread-recall";
@@ -11,7 +14,7 @@ import type { z } from "zod";
 
 type Tx=Prisma.TransactionClient;
 type Owner={projectId:string;userId:string;ownerVersion:string;accountVersion:string};
-type Entry=Owner & {app:"project"|"estio"|"substo";historical:boolean;knowledge:{runs:number;outcomes?:unknown[]}|null;threadId:string;requested:Date|null; claim:string|null;analysis:string|null;snapshot:{updated:string;runs:number}|null};
+type Entry=Owner & {launchId:string|null;expectedEnvironment:string|null;app:"project"|"estio"|"substo";historical:boolean;knowledge:{runs:number;outcomes?:unknown[]}|null;threadId:string;requested:Date|null; claim:string|null;analysis:string|null;snapshot:{updated:string;runs:number}|null};
 const scope=(o:Owner)=>Prisma.sql`"projectId"=${o.projectId} AND "userId"=${o.userId} AND "ownerVersion"=${o.ownerVersion}::uuid AND "accountVersion"=${o.accountVersion}`;
 
 // Only finished, idle roots are eligible. Metadata-only changes such as
@@ -33,15 +36,16 @@ export async function readRecall(tx:Tx,o:Owner,app?:"estio"|"substo",linkFeature
   // A rolling upgrade can still have the older chat-only schema.
   const [schema]=await tx.$queryRaw<{ready:boolean}[]>`SELECT EXISTS (
     SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('"BuildTrackedThread"')
-    AND attname='knowledge' AND NOT attisdropped) AND to_regclass('"BuildThreadKnowledgeRevision"') IS NOT NULL AS ready`;
+    AND attname='launchId' AND NOT attisdropped) AND to_regclass('"BuildThreadKnowledgeRevision"') IS NOT NULL AS ready`;
   if(!schema.ready) return [];
   const rows=await tx.$queryRaw<{threadId:string;app:Entry["app"];requested:Date|null;snapshot:unknown;knowledge:unknown;prior:unknown[]|null}[]>`
-    SELECT "threadId",app,requested,snapshot,knowledge,
+    SELECT coalesce(t."launchId",t."threadId"::text) AS "threadId",app,requested,snapshot,knowledge,
       (SELECT jsonb_agg(h.knowledge ORDER BY h.saved DESC) FROM "BuildThreadKnowledgeRevision" h
         WHERE h."projectId"=t."projectId" AND h."userId"=t."userId" AND h."ownerVersion"=t."ownerVersion"
           AND h."accountVersion"=t."accountVersion" AND h."threadId"=t."threadId") AS prior
     FROM "BuildTrackedThread" t
     WHERE ${scope(o)} AND knowledge IS NOT NULL
+      AND (t."launchId" IS NULL OR NOT EXISTS (SELECT FROM "BuildChatTurn" c WHERE c."projectId"=t."projectId" AND c."t3Thread"=t."launchId"))
       ${app?Prisma.sql`AND app IN ('project',${app})`:Prisma.empty}
     ORDER BY knowledge->>'updated' DESC,"threadId"`;
   const bind=linkFeatures && rows.length?await recallProducts(tx,o.projectId,app):undefined;
@@ -104,31 +108,50 @@ export async function readRecall(tx:Tx,o:Owner,app?:"estio"|"substo",linkFeature
   return sources;
 }
 
-export async function trackedWork(tx:Tx,o:Owner,command:TrackCommand,linkFeatures=false,includeQuestions=false) {
-  if(command.kind==="recall") return readRecall(tx,o,command.app,linkFeatures,includeQuestions);
-  if(command.kind==="add") {
+export async function trackedWork(tx:Tx,o:Owner,command:TrackCommand,linkFeatures=false,includeQuestions=false,roots=false) {
+  if(command.kind==="detail" || command.kind==="archive" || command.kind==="link") return roots?privateThread(tx,o,command):null;
+  if(command.kind==="recent") return tx.$queryRaw`SELECT ${remoteKey} AS id,snapshot->>'title' AS title,snapshot->>'updated' AS updated
+    FROM "BuildTrackedThread" WHERE ${scope(o)} AND ${unbound} AND snapshot IS NOT NULL
+    ${command.app?Prisma.sql`AND app IN ('project',${command.app})`:Prisma.empty}
+    ORDER BY (snapshot->>'updated')::timestamptz DESC,id LIMIT 6`;
+  if("threadId" in command && !roots && launchId.safeParse(command.threadId).success) return null;
+  if(command.kind==="recall"){
+    const sources=await readRecall(tx,o,command.app,linkFeatures,includeQuestions);
+    return roots?sources:sources.filter(s=>!launchId.safeParse(s.threadId).success);
+  }
+  if(command.kind==="add" || command.kind==="remove") {
+    await tx.$executeRaw`INSERT INTO "BuildThreadSync" ("projectId","userId","ownerVersion","accountVersion")
+      VALUES (${o.projectId},${o.userId},${o.ownerVersion}::uuid,${o.accountVersion}) ON CONFLICT DO NOTHING`;
     await tx.$executeRaw`SELECT 1 FROM "BuildThreadSync" WHERE ${scope(o)} FOR UPDATE`;
-    // Limit this owner only. A second click cannot overwrite a decision or create a second task.
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${"tracked-"+o.ownerVersion},0))`;
-    const [existing]=await tx.$queryRaw<{app:string}[]>`SELECT app FROM "BuildTrackedThread" WHERE ${scope(o)}
-      AND "threadId"=${command.threadId}::uuid`;
-    if(existing && existing.app!==command.app && command.app!=="project") return null;
+  }
+  if(command.kind==="add") {
+    const id=command.threadId,launch=launchId.safeParse(id).success;
+    const [existing]=await tx.$queryRaw<{app:string;environment:string|null}[]>`SELECT app,
+      coalesce(snapshot->>'environment',"expectedEnvironment"::text) AS environment FROM "BuildTrackedThread"
+      WHERE ${scope(o)} AND ${unbound} AND ${remoteKey}=${id}`;
+    if(existing && ((existing.app!==command.app && command.app!=="project") ||
+      (command.environment && existing.environment && existing.environment!==command.environment))) return null;
     if(!existing && !(await tx.$executeRaw`INSERT INTO "BuildTrackedThread"
-      ("projectId","userId","ownerVersion","accountVersion","threadId",app)
-      SELECT ${o.projectId},${o.userId},${o.ownerVersion}::uuid,${o.accountVersion},${command.threadId}::uuid,${command.app}
-      WHERE (SELECT count(*) FROM "BuildTrackedThread" WHERE ${scope(o)} AND NOT historical)<50
-      AND NOT EXISTS (SELECT 1 FROM "BuildChatTurn" WHERE "projectId"=${o.projectId} AND "t3Thread"=${command.threadId})
+      ("projectId","userId","ownerVersion","accountVersion","threadId","launchId","expectedEnvironment",app)
+      SELECT ${o.projectId},${o.userId},${o.ownerVersion}::uuid,${o.accountVersion},key,launch,${command.environment??null}::uuid,${command.app}
+      FROM (${insertKeys([id])}) AS candidate
+      WHERE (SELECT count(*) FROM "BuildTrackedThread" WHERE ${scope(o)} AND NOT historical
+        AND ("launchId" IS NOT NULL)=${launch})<${launch?60:50}
+      AND NOT EXISTS (SELECT 1 FROM "BuildChatTurn" WHERE "projectId"=${o.projectId} AND "t3Thread"=${id})
       ON CONFLICT DO NOTHING`)) return null;
-    await tx.$executeRaw`UPDATE "BuildThreadSync" SET ignored=array_remove(ignored,${command.threadId}::uuid)
-      WHERE ${scope(o)} AND ${command.threadId}::uuid=ANY(ignored)`;
+    await tx.$executeRaw`UPDATE "BuildThreadSync" SET ${launch?Prisma.sql`"ignoredLaunch"=array_remove("ignoredLaunch",${id})`:
+      Prisma.sql`ignored=array_remove(ignored,${id}::uuid)`} WHERE ${scope(o)}`;
   } else if(command.kind!=="list") {
-    const current=Prisma.sql`${scope(o)} AND "threadId"=${command.threadId}::uuid AND revision=${command.revision}::uuid`;
-    // A deliberate removal must survive the next automatic project scan.
+    const current=Prisma.sql`${scope(o)} AND ${remoteKey}=${command.threadId} AND revision=${command.revision}::uuid AND ${unbound}`;
     if(command.kind==="remove") await tx.$executeRaw`UPDATE "BuildThreadSync"
-      SET ignored=array_append(ignored,${command.threadId}::uuid)
-      WHERE ${scope(o)} AND NOT ${command.threadId}::uuid=ANY(ignored)
-        AND EXISTS(SELECT FROM "BuildTrackedThread" WHERE ${current})`;
-    const count=command.kind==="remove"
+      SET ${launchId.safeParse(command.threadId).success?Prisma.sql`"ignoredLaunch"=array_append("ignoredLaunch",${command.threadId})`:
+        Prisma.sql`ignored=array_append(ignored,${command.threadId}::uuid)`}
+      WHERE ${scope(o)} AND EXISTS(SELECT FROM "BuildTrackedThread" WHERE ${current})`;
+    const count=command.kind==="file"
+      ? await tx.$executeRaw`UPDATE "BuildTrackedThread" SET app=${command.app},revision=gen_random_uuid()
+          WHERE ${current} AND app='project' AND snapshot IS NOT NULL AND requested IS NULL`
+      : command.kind==="remove"
       ? await tx.$executeRaw`DELETE FROM "BuildTrackedThread" WHERE ${current}`
       : command.kind==="update"
       ? await tx.$executeRaw`UPDATE "BuildTrackedThread" SET outcome=${command.outcome},note=${command.note},
@@ -144,8 +167,8 @@ export async function trackedWork(tx:Tx,o:Owner,command:TrackCommand,linkFeature
           AND (requested IS NULL OR requested<clock_timestamp()-CASE WHEN analysis='queued' THEN interval '3 minutes' ELSE interval '1 minute' END)`;
     if(count!==1) return null;
   }
-  const rows=await tx.$queryRaw<unknown[]>`SELECT "threadId",revision,app,outcome,note,snapshot,requested,checked,knowledge,analysis
-    FROM "BuildTrackedThread" WHERE ${scope(o)} ORDER BY coalesce(requested,checked) DESC,"threadId"`;
+  const rows=await tx.$queryRaw<unknown[]>`SELECT ${remoteKey} AS "threadId",revision,app,outcome,note,snapshot,requested,checked,knowledge,analysis
+    FROM "BuildTrackedThread" WHERE ${scope(o)} AND ${unbound} AND (${roots} OR "launchId" IS NULL) ORDER BY coalesce(requested,checked) DESC,"threadId"`;
   const list=trackingList.parse(JSON.parse(JSON.stringify(rows)));
   // Older Work clients reject unknown snapshot fields.
   if(!linkFeatures) for(const row of list) if(row.snapshot) delete row.snapshot.context;
@@ -154,27 +177,40 @@ export async function trackedWork(tx:Tx,o:Owner,command:TrackCommand,linkFeature
 
 // A claim is valid only for this owner generation and a single read. Never automatically repeat a claimed model request.
 export async function trackedPoll(tx:Tx,project:string,owner:(tx:Tx,p:string,u:string)=>Promise<Owner|undefined>,
-  result?:z.infer<typeof trackResult>,canAnalyze=false,canBackfill=false) {
+  result?:z.infer<typeof trackResult>,canAnalyze=false,canBackfill=false,roots=false) {
+  if(result?.archive) return pagePoll(tx,project,owner,result);
+  if(result?.page) return null;
+  if(!result && roots){
+    const job=await pagePoll(tx,project,owner);
+    if(job) return job;
+  }
   if(!result && canAnalyze) {
     // A timed-out analysis needs explicit recovery, even when the reply was lost.
     await tx.$executeRaw`UPDATE "BuildTrackedThread" SET analysis='failed',requested=NULL,claim=NULL,"claimAt"=NULL,
       revision=gen_random_uuid() WHERE "projectId"=${project} AND analysis='queued'
       AND requested<clock_timestamp()-interval '3 minutes'`;
   }
-  const match=result ? Prisma.sql`claim=${result.claim}::uuid AND "threadId"=${result.inspect}::uuid
+  const match=result ? Prisma.sql`claim=${result.claim}::uuid AND ${remoteKey}=${result.inspect}
       AND "claimAt">clock_timestamp()-CASE WHEN analysis='queued' THEN interval '150 seconds' ELSE interval '60 seconds' END`
-    : Prisma.sql`(NOT historical OR (${canBackfill} AND ${historyConsent})) AND
+    : Prisma.sql`(${roots} OR "launchId" IS NULL) AND (NOT historical OR (${canBackfill} AND ${historyConsent})) AND
       ((requested IS NULL AND ${canAnalyze} AND analysis IS NULL AND
+       ("launchId" IS NULL OR knowledge IS NOT NULL) AND
        ((${ready}) OR (${canBackfill} AND ${historyConsent} AND ${legacy}))) OR (requested IS NOT NULL
       AND CASE WHEN analysis='queued' THEN ${canAnalyze} AND claim IS NULL AND requested>clock_timestamp()-interval '3 minutes'
         ELSE claim IS NULL OR "claimAt"<clock_timestamp()-interval '60 seconds' END))`;
-  const [row]=await tx.$queryRaw<Entry[]>`SELECT * FROM "BuildTrackedThread" WHERE "projectId"=${project} AND ${match}
-    ORDER BY historical,requested NULLS LAST,knowledge IS NOT NULL,checked DESC,"threadId" LIMIT 1 FOR UPDATE SKIP LOCKED`;
+  const [row]=await tx.$queryRaw<Entry[]>`SELECT * FROM "BuildTrackedThread" WHERE "projectId"=${project} AND ${unbound} AND ${match}
+    ORDER BY (analysis='queued') IS TRUE DESC,historical,requested NULLS LAST,knowledge IS NOT NULL,checked DESC,"threadId" LIMIT 1 FOR UPDATE SKIP LOCKED`;
   if(!row) return null;
   const who=await owner(tx,project,row.userId);
   const allowed=who && who.ownerVersion===row.ownerVersion && who.accountVersion===row.accountVersion;
   const key=Prisma.sql`${scope(row)} AND "threadId"=${row.threadId}::uuid`;
   const analyzing=row.analysis==="queued" || (!result && !row.requested);
+  if(result?.snapshot && row.expectedEnvironment && row.expectedEnvironment!==result.snapshot.environment) return null;
+  if(allowed && result?.snapshot && !analyzing && !result.analyze && !result.knowledge && row.snapshot &&
+     Date.parse(result.snapshot.updated)<Date.parse(row.snapshot.updated)) {
+    await tx.$executeRaw`UPDATE "BuildTrackedThread" SET requested=NULL,claim=NULL,"claimAt"=NULL WHERE ${key}`;
+    return {ok:true};
+  }
   if(result && (analyzing!==!!result.analyze || (analyzing && result.analyze!==row.snapshot?.updated) ||
     (result.knowledge && (!analyzing || result.knowledge.runs!==row.snapshot?.runs || result.knowledge.runs!==result.snapshot?.runs || result.knowledge.updated!==result.analyze || result.snapshot?.updated!==result.analyze)))) return null;
   if(!allowed || result) {
@@ -199,12 +235,13 @@ export async function trackedPoll(tx:Tx,project:string,owner:(tx:Tx,p:string,u:s
   await tx.$executeRaw`UPDATE "BuildTrackedThread" SET claim=${claim}::uuid,"claimAt"=clock_timestamp(),
     requested=CASE WHEN ${analyzing} THEN clock_timestamp() ELSE requested END,
     analysis=CASE WHEN ${analyzing} THEN 'queued' ELSE analysis END WHERE ${key}`;
-  if(!analyzing) return {inspect:row.threadId,claim};
+  const ticket={inspect:row.launchId??row.threadId,claim,...(roots && row.expectedEnvironment?{environment:row.expectedEnvironment}:{})};
+  if(!analyzing) return ticket;
   // Give later analyses a small, owner-scoped vocabulary. Never forward a
   // previous conclusion, a title, an identifier, or the private source text.
   const hints: {area:string;feature:string;topic:string}[]=[];
   if(canBackfill) {
-    const rows=await tx.$queryRaw<{knowledge:unknown}[]>`SELECT knowledge FROM "BuildTrackedThread" WHERE ${scope(row)}
+    const rows=await tx.$queryRaw<{knowledge:unknown}[]>`SELECT knowledge FROM "BuildTrackedThread" WHERE ${scope(row)} AND ${unbound}
       AND app=${row.app} AND knowledge ? 'outcomes' AND snapshot->>'runs'=knowledge->>'runs'
       ORDER BY ("threadId"=${row.threadId}::uuid) DESC, checked DESC, "threadId" LIMIT 64`;
     const seen=new Set<string>();
@@ -219,5 +256,5 @@ export async function trackedPoll(tx:Tx,project:string,owner:(tx:Tx,p:string,u:s
       }
     }
   }
-  return {inspect:row.threadId,claim,analyze:row.snapshot!.updated,...(hints.length?{hints}:{})};
+  return {...ticket,analyze:row.snapshot!.updated,...(hints.length?{hints}:{})};
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import {workTarget} from "@/lib/build/thread-identity";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useCommittedCallback } from "./use-committed-callback";
 import { ClipboardCheck, Search, Sparkles } from "lucide-react";
@@ -188,6 +189,7 @@ export function OwnerLookupView({ initial, libraryFeedback, pageFeatures, atlas,
   }
 
   function navigate(next: OwnerView) {
+    if(next!=="work" && workTarget(window.location.hash)) window.history.replaceState(window.history.state,"",location.pathname+location.search);
     setView(next);
     if (next !== "chats") setLinked(undefined);
     if (next === "work" || next === "home" || next === "chats" || next === "settings") setChatView(next);
@@ -265,6 +267,7 @@ export function OwnerLookupView({ initial, libraryFeedback, pageFeatures, atlas,
 
   const followHash = useCommittedCallback(() => {
     const hash = window.location.hash;
+    if(workTarget(hash)){navigate("work");return;}
     if (mapReady && products.length && parseProductHash(hash)?.kind === "subject") {
       navigate("product");
       setSourceThread(undefined);

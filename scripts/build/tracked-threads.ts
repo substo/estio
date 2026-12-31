@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { parseThreadLink, threadSnapshot, type LookupCheck } from "../../lib/build/tracked-threads";
+import {externalRoot} from "../../lib/build/thread-identity";
+import { threadSnapshot, type LookupCheck } from "../../lib/build/tracked-threads";
 
 const pageSchema=z.object({
   projectId:z.string(),nextCursor:z.number().int().nonnegative().nullable(),
@@ -7,14 +8,14 @@ const pageSchema=z.object({
 });
 const metadata=z.object({
   projectId:z.string(),threadId:z.string(),link:z.string(),title:z.string(),
-  createdBy:z.literal("user"),parentThreadId:z.null(),archived:z.literal(false),
+  createdBy:z.enum(["user","agent"]),parentThreadId:z.null(),archived:z.literal(false),
   latestRunId:z.string().nullish(),updatedAt:z.string(),runCount:z.number(),pendingRequestCount:z.number(),
   model:z.string(),branch:z.string().nullable(),status:z.string(),
   readOnly:z.literal(false).nullish(),activeRunId:z.string().nullish(),blockedOnThreadWait:z.boolean().nullish(),
   queuedMessageCount:z.number().int().nonnegative().nullish(),waitingForInput:z.boolean().nullish(),
   pendingBackgroundTasks:z.array(z.unknown()).nullish(),
   settled:z.boolean(),snoozed:z.boolean(),pinned:z.boolean().nullish()
-});
+}).passthrough();
 
 type Call=(name:string,args:Record<string,unknown>)=>Promise<unknown>;
 const toolItem=z.object({
@@ -75,7 +76,7 @@ async function contextCheck(call:Call,t:z.infer<typeof metadata>,page:unknown,de
 
 // Check project membership before the metadata read. Never forward messages.
 export async function inspectTrackedThread(projectId:string,id:string,
-  call:Call) {
+  call:Call,expectedEnvironment?:string) {
   let cursor:number|null=0;
   const deadline=Date.now()+40000;
   while(cursor!==null && Date.now()<deadline) {
@@ -83,15 +84,16 @@ export async function inspectTrackedThread(projectId:string,id:string,
     if(data.projectId!==projectId) return null;
     const found=data.threads.find(t=>t.threadId===id);
     if(found) {
-      if(found.projectId!==projectId || found.createdBy!=="user" || found.parentThreadId!==null || found.readOnly || found.archived) return null;
+      const membership=externalRoot(found,id);
+      if(found.projectId!==projectId || !membership || (expectedEnvironment && membership.environment!==expectedEnvironment)) return null;
       const page=await call("t3_thread_read",{
         threadId:id,view:"activity",limit:100,runLimit:12,maxCharsPerItem:1
       });
       const {thread:t,recentRuns}=z.object({thread:metadata,recentRuns:z.array(z.object({
         ordinal:z.number().int().positive(),status:z.string().max(40),requestedAt:z.string().datetime({offset:true})
       })).max(12).optional()}).parse(page);
-      const link=parseThreadLink(t.link);
-      if(!link || link.threadId!==id || t.threadId!==id || t.projectId!==projectId) return null;
+      const link=externalRoot(t,id);
+      if(!link || link.environment!==membership.environment || t.threadId!==id || t.projectId!==projectId) return null;
       const stable=t.updatedAt===found.updatedAt && t.status===found.status;
       const context=stable?await contextCheck(call,t,page,deadline):undefined;
       return threadSnapshot.parse({...(context?{context}:{}),environment:link.environment,title:t.title,model:t.model,branch:t.branch,

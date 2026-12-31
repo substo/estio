@@ -1,4 +1,6 @@
 import "server-only";
+import {remoteKey,unbound,insertKeys} from "./thread-storage";
+import {launchId} from "./thread-identity";
 import {Prisma} from "@prisma/client";
 import {randomUUID} from "node:crypto";
 import {isDeepStrictEqual} from "node:util";
@@ -35,7 +37,8 @@ async function context(tx:Tx,r:Row,policy:string) {
     WHERE f.ordinal=1 AND f.status='answered' AND f."t3Thread" ~ '^mcp:launch:[a-f0-9]{64}$' AND f."t3Run" IS NOT NULL
     ORDER BY l.updated DESC,f.id LIMIT 30`;
   const tracked=await tx.$queryRaw<{threadId:string;revision:string;snapshot:{environment:string}|null}[]>`
-    SELECT "threadId",revision,snapshot FROM "BuildTrackedThread" WHERE ${scope(r)} ORDER BY historical,"threadId" LIMIT 50`;
+    SELECT ${remoteKey} AS "threadId",revision,snapshot FROM "BuildTrackedThread" WHERE ${scope(r)} AND ${unbound}
+    ORDER BY historical,checked NULLS FIRST,"threadId" LIMIT 50`;
   const eligible=(c:Chat)=>c.success && c.status==="answered" && (c.stage==="push"||c.stage==="ship") && c.head;
   const published=chats.some(eligible)?await readPublicationStatus():undefined;
   const apps:SyncView["apps"]=chats.map(c=>({
@@ -53,6 +56,7 @@ function authorize(r:Row,ctx:Context,c:Change) {
   const item=inventory.parse(r.inventory).find(t=>t.id===c.id && t.version===c.version);
   if(!item || item.state!=="finished" || item.settled!==(c.operation==="reopen")) return;
   if(item.source==="external") {
+    if(launchId.safeParse(item.id).success) return;
     const entry=ctx.tracked.find(t=>t.threadId===item.id);
     if(!entry?.snapshot || c.replacement) return;
     return {item,operation:c.operation,revision:entry.revision};
@@ -71,14 +75,14 @@ async function progress(tx:Tx,r:Row) {
   const [counts]=await tx.$queryRaw<{imported:number;pending:number;failed:number}[]>`
     SELECT count(*) FILTER(WHERE historical)::int AS imported,
       count(*) FILTER(WHERE analysis IS DISTINCT FROM 'failed' AND
-        (requested IS NOT NULL OR (snapshot->>'status'='completed' AND
+        (requested IS NOT NULL OR (snapshot->>'status'='completed' AND ("launchId" IS NULL OR knowledge IS NOT NULL) AND
           (knowledge IS NULL OR NOT knowledge ? 'outcomes' OR (knowledge->>'runs')::bigint < (snapshot->>'runs')::bigint))))::int AS pending,
       count(*) FILTER(WHERE analysis='failed' OR (snapshot IS NULL AND requested IS NULL))::int AS failed
     FROM "BuildTrackedThread" WHERE ${scope(r)} AND (historical OR (knowledge IS NOT NULL AND NOT knowledge ? 'outcomes'))`;
   return {enabled:r.historyEnabled,complete:r.historyComplete,scanned:Number(r.historySeen),...counts};
 }
 
-export async function syncOwner(tx:Tx,o:Owner,policy:string,c:SyncCommand){
+export async function syncOwner(tx:Tx,o:Owner,policy:string,c:SyncCommand,roots=false){
   if(c.kind==="scan") await tx.$executeRaw`INSERT INTO "BuildThreadSync"
       ("projectId","userId","ownerVersion","accountVersion") VALUES
       (${o.projectId},${o.userId},${o.ownerVersion}::uuid,${o.accountVersion})
@@ -110,12 +114,16 @@ export async function syncOwner(tx:Tx,o:Owner,policy:string,c:SyncCommand){
       instruction=${op?JSON.stringify(op):null}::jsonb,claim=NULL,released=false,result=${r.result} WHERE ${scope(o)}`;
     pending=true;
   }
+  const visible=inventory.parse(r.inventory).filter(i=>roots || !launchId.safeParse(i.id).success);
+  const external=visible.filter(i=>i.source==="external" && launchId.safeParse(i.id).success);
+  const bound=external.length ? await tx.$queryRaw<{id:string}[]>`SELECT DISTINCT "t3Thread" AS id FROM "BuildChatTurn"
+    WHERE "projectId"=${r.projectId} AND "t3Thread"=ANY(${external.map(i=>i.id)}::text[])` : [];
   return syncView.parse({revision:r.revision,backfill:await progress(tx,r),pending,checked:r.checked?.toISOString()??null,
-    result:expired?"unavailable":r.result,items:r.inventory,apps:ctx.apps});
+    result:expired?"unavailable":r.result,items:visible.filter(i=>!bound.some(row=>row.id===i.id)),apps:ctx.apps});
 }
 
 export async function syncPoll(tx:Tx,project:string,owner:(tx:Tx,p:string,u:string)=>Promise<Owner|undefined>,
-    policy:string,input?:z.infer<typeof syncCheck>|z.infer<typeof syncResult>,canBackfill=false){
+    policy:string,input?:z.infer<typeof syncCheck>|z.infer<typeof syncResult>,canBackfill=false,roots=false){
   // Once an owner has opened Work, the idle Mac keeps this project current.
   // Never retry an expired organization instruction as a background scan.
   if(!input) await tx.$executeRaw`UPDATE "BuildThreadSync" SET requested=clock_timestamp(),revision=gen_random_uuid(),claim=NULL
@@ -135,7 +143,7 @@ export async function syncPoll(tx:Tx,project:string,owner:(tx:Tx,p:string,u:stri
   const ctx=await context(tx,r,policy),op=r.instruction;
   const includeHistory=!op && r.historyEnabled && canBackfill;
   const job=syncJob.parse({sync:r.claim??randomUUID(),apps:ctx.chats.map(target),
-    tracked:ctx.tracked.map(t=>t.threadId),instruction:op,...(includeHistory?{backfill:r.historyCursor}:{})});
+    tracked:ctx.tracked.map(t=>t.threadId).filter(id=>roots || !launchId.safeParse(id).success),instruction:op,...(includeHistory?{backfill:r.historyCursor}:{})});
   const valid=!op || isDeepStrictEqual(op,authorize(r,ctx,{...op,...op.item}));
   if(!input && valid) {
     await tx.$executeRaw`UPDATE "BuildThreadSync" SET claim=${job.sync}::uuid,"historyClaim"=${includeHistory?job.sync:null}::uuid WHERE ${scope(r)}`;
@@ -149,6 +157,13 @@ export async function syncPoll(tx:Tx,project:string,owner:(tx:Tx,p:string,u:stri
   let items=input?.items;
   const history=input?.backfill;
   if(history && (!items || op || !r.historyEnabled || input.sync!==r.historyClaim || history.cursor!==r.historyCursor)) return null;
+  // The target window is not the ownership boundary. This also covers
+  // old policies, unanswered turns, other owners and recently bound launches.
+  const idsToCheck=[...(items??[]).filter(i=>i.source==="external").map(i=>i.id),
+    ...(history?.roots??[]).map(i=>i.id),...(history?.reopened??[]).map(i=>i.id)];
+  const owned=new Set((await tx.$queryRaw<{id:string}[]>`SELECT DISTINCT "t3Thread" AS id FROM "BuildChatTurn"
+    WHERE "projectId"=${project} AND "t3Thread"=ANY(${idsToCheck}::text[])`).map(t=>t.id));
+  items=items?.filter(i=>i.source==="app" || !owned.has(i.id));
   const confirmed=valid && op && r.released && input?.verified && items?.some(t=>
     t.id===op.item.id && t.source===op.item.source && t.settled===(op.operation==="settle") && t.state==="finished");
   if(confirmed && op) {
@@ -166,7 +181,7 @@ export async function syncPoll(tx:Tx,project:string,owner:(tx:Tx,p:string,u:stri
     if(!op.target) await tx.$executeRaw`UPDATE "BuildTrackedThread" SET outcome=${op.operation==="settle"?"done":"open"},
       revision=gen_random_uuid() WHERE ${scope(r)} AND "threadId"=${op.item.id}::uuid AND revision=${op.revision}::uuid`;
   }
-  // Only the project-bound relay can supply new user roots. Never infer an
+  // Only the project-bound relay can supply independent roots. Never infer an
   // edition, duplicate a chat, replace a note, or undo an explicit removal.
   const discovered=items?.filter(i=>i.source==="external" && !i.settled &&
     !ctx.tracked.some(t=>t.threadId===i.id)).map(i=>i.id) ?? [];
@@ -175,50 +190,60 @@ export async function syncPoll(tx:Tx,project:string,owner:(tx:Tx,p:string,u:stri
     // A reopened history row outside the live scan window must not consume
     // the last available slot before ON CONFLICT drops the duplicate.
     const candidates=await tx.$queryRaw<{id:string}[]>`SELECT candidate.id
-      FROM unnest(${discovered}::uuid[]) WITH ORDINALITY AS candidate(id,position)
-      WHERE NOT EXISTS (SELECT FROM "BuildThreadSync" WHERE ${scope(r)} AND candidate.id=ANY(ignored))
+      FROM (${insertKeys(discovered)}) AS candidate
+      WHERE NOT EXISTS (SELECT FROM "BuildThreadSync" WHERE ${scope(r)} AND (candidate.key=ANY(ignored) OR candidate.id=ANY("ignoredLaunch")))
         AND NOT EXISTS (SELECT FROM "BuildChatTurn" WHERE "projectId"=${project} AND "t3Thread"=candidate.id::text)
         AND NOT EXISTS (SELECT FROM "BuildTrackedThread" WHERE "projectId"=${project} AND "userId"=${r.userId}
-          AND "ownerVersion"=${r.ownerVersion}::uuid AND "threadId"=candidate.id)
+          AND "ownerVersion"=${r.ownerVersion}::uuid AND ${remoteKey}=candidate.id)
       ORDER BY candidate.position LIMIT 20`;
     if(candidates.length){
-      const [capacity]=await tx.$queryRaw<{free:number}[]>`SELECT greatest(0,50-count(*))::int AS free
+      const [capacity]=await tx.$queryRaw<{free:number;launches:number}[]>`SELECT greatest(0,50-count(*) FILTER(WHERE "launchId" IS NULL))::int AS free, greatest(0,50-count(*) FILTER(WHERE "launchId" IS NOT NULL))::int AS launches
         FROM "BuildTrackedThread" WHERE ${scope(r)} AND NOT historical`;
       // Use only the consented history page. Both scans and the saved detail
       // must agree before moving an idle, analyzed project root in place.
       const settled=history?.roots.filter(h=>!history.reopened?.some(t=>t.id===h.id) &&
         items?.some(t=>t.id===h.id && t.source==="external" && t.settled && t.state==="finished" &&
           Date.parse(t.updated)===Date.parse(h.updated)))??[];
-      const needed=candidates.length-capacity.free;
-      const moved=needed>0 && settled.length ? await tx.$queryRaw<{threadId:string}[]>`WITH idle AS (
-        SELECT "threadId" FROM "BuildTrackedThread" WHERE ${scope(r)} AND NOT historical AND app='project'
-          AND outcome IN ('open','done') AND requested IS NULL AND claim IS NULL AND analysis IS NULL
-          AND knowledge ? 'outcomes' AND snapshot->>'runs'=knowledge->>'runs'
-          AND snapshot @> '{"settled":true,"snoozed":false,"status":"completed","pending":0}'::jsonb
-          AND coalesce(snapshot->>'waiting','false')='false' AND coalesce(snapshot->>'pinned','false')='false'
-          AND coalesce(snapshot->>'background','0')='0'
-          AND EXISTS (SELECT FROM jsonb_to_recordset(${JSON.stringify(settled)}::jsonb) AS h(id uuid,updated timestamptz)
-            WHERE h.id="threadId" AND h.updated=(snapshot->>'updated')::timestamptz)
-        ORDER BY checked,"threadId" LIMIT ${needed} FOR UPDATE SKIP LOCKED
-      ) UPDATE "BuildTrackedThread" SET historical=true WHERE ${scope(r)} AND "threadId" IN (SELECT "threadId" FROM idle)
-        RETURNING "threadId"` : [];
+      const moved:{threadId:string}[]=[];
+      for(const launch of [false,true]){
+        const needed=candidates.filter(c=>launchId.safeParse(c.id).success===launch).length-
+          (launch?capacity.launches:capacity.free);
+        if(needed<=0 || !settled.length) continue;
+        const rows=await tx.$queryRaw<{threadId:string}[]>`WITH idle AS (
+          SELECT "threadId" FROM "BuildTrackedThread" WHERE ${scope(r)} AND NOT historical
+            AND ("launchId" IS NOT NULL)=${launch} AND (app='project' OR ${launch})
+            AND outcome IN ('open','done') AND requested IS NULL AND claim IS NULL AND analysis IS NULL
+            AND ((${launch} AND knowledge IS NULL) OR (knowledge ? 'outcomes' AND snapshot->>'runs'=knowledge->>'runs'))
+            AND snapshot @> '{"settled":true,"snoozed":false,"status":"completed","pending":0}'::jsonb
+            AND coalesce(snapshot->>'waiting','false')='false' AND coalesce(snapshot->>'pinned','false')='false'
+            AND coalesce(snapshot->>'background','0')='0'
+            AND EXISTS (SELECT FROM jsonb_to_recordset(${JSON.stringify(settled)}::jsonb) AS h(id text,updated timestamptz)
+              WHERE h.id=${remoteKey} AND h.updated=(snapshot->>'updated')::timestamptz)
+          ORDER BY checked,"threadId" LIMIT ${needed} FOR UPDATE SKIP LOCKED
+        ) UPDATE "BuildTrackedThread" SET historical=true WHERE ${scope(r)} AND "threadId" IN (SELECT "threadId" FROM idle)
+          RETURNING ${remoteKey} AS "threadId"`;
+        moved.push(...rows);
+        if(launch) capacity.launches+=rows.length;
+        else capacity.free+=rows.length;
+      }
       // Work keeps the saved snapshot. Drop the expired live reopen action.
       if(moved.length) items=items?.filter(t=>!moved.some(row=>row.threadId===t.id));
-      const ids=candidates.slice(0,capacity.free+moved.length).map(c=>c.id);
+      const ids=[...candidates.filter(c=>!launchId.safeParse(c.id).success).slice(0,capacity.free),
+        ...candidates.filter(c=>launchId.safeParse(c.id).success).slice(0,capacity.launches)].map(c=>c.id);
       if(ids.length) await tx.$executeRaw`INSERT INTO "BuildTrackedThread"
-        ("projectId","userId","ownerVersion","accountVersion","threadId",app)
-        SELECT ${r.projectId},${r.userId},${r.ownerVersion}::uuid,${r.accountVersion},id,'project'
-        FROM unnest(${ids}::uuid[]) AS candidate(id) ON CONFLICT DO NOTHING`;
+        ("projectId","userId","ownerVersion","accountVersion","threadId","launchId",app)
+        SELECT ${r.projectId},${r.userId},${r.ownerVersion}::uuid,${r.accountVersion},key,launch,'project'
+        FROM (${insertKeys(ids)}) AS candidate ON CONFLICT DO NOTHING`;
     }
   }
   if(history) {
     // Record the cursor with the insert. A dropped response or repeated page
     // cannot duplicate a row or reset an existing owner's status or note.
     await tx.$executeRaw`INSERT INTO "BuildTrackedThread"
-      ("projectId","userId","ownerVersion","accountVersion","threadId",app,historical)
-      SELECT ${r.projectId},${r.userId},${r.ownerVersion}::uuid,${r.accountVersion},candidate.id,'project',true
-      FROM unnest(${history.roots.map(t=>t.id)}::uuid[]) AS candidate(id)
-      WHERE NOT EXISTS (SELECT FROM "BuildThreadSync" WHERE ${scope(r)} AND candidate.id=ANY(ignored))
+      ("projectId","userId","ownerVersion","accountVersion","threadId","launchId",app,historical)
+      SELECT ${r.projectId},${r.userId},${r.ownerVersion}::uuid,${r.accountVersion},key,launch,'project',true
+      FROM (${insertKeys(history.roots.map(t=>t.id))}) AS candidate
+      WHERE NOT EXISTS (SELECT FROM "BuildThreadSync" WHERE ${scope(r)} AND (candidate.key=ANY(ignored) OR candidate.id=ANY("ignoredLaunch")))
         AND NOT EXISTS (SELECT FROM "BuildChatTurn" WHERE "projectId"=${project} AND "t3Thread"=candidate.id::text)
       ON CONFLICT DO NOTHING`;
     // Keep sweeping after the first pass. Offset cursors can move when a
@@ -230,16 +255,16 @@ export async function syncPoll(tx:Tx,project:string,owner:(tx:Tx,p:string,u:stri
     const watch=[...history.roots.map(t=>({...t,settled:true})),...(history.reopened??[]).map(t=>({...t,settled:false}))];
     await tx.$executeRaw`UPDATE "BuildTrackedThread" SET requested=clock_timestamp(),claim=NULL,"claimAt"=NULL
       WHERE ${scope(r)} AND requested IS NULL AND snapshot IS NOT NULL AND EXISTS (
-        SELECT 1 FROM jsonb_to_recordset(${JSON.stringify(watch)}::jsonb) AS h(id uuid,updated timestamptz,settled boolean)
-          WHERE h.id="threadId" AND (h.updated>(snapshot->>'updated')::timestamptz
-            OR h.settled IS DISTINCT FROM (snapshot->>'settled')::boolean))`;
+        SELECT 1 FROM jsonb_to_recordset(${JSON.stringify(watch)}::jsonb) AS h(id text,updated timestamptz,settled boolean)
+          WHERE h.id=${remoteKey} AND (h.updated>(snapshot->>'updated')::timestamptz
+            OR (h.updated=(snapshot->>'updated')::timestamptz AND h.settled IS DISTINCT FROM (snapshot->>'settled')::boolean)))`;
   }
-  if(items) for(const entry of ctx.tracked){
-    const t=items.find(i=>i.source==="external" && i.id===entry.threadId);
-    if(!t) continue;
+  if(items) for(const t of items){
+    if(t.source!=="external") continue;
     await tx.$executeRaw`UPDATE "BuildTrackedThread" SET requested=clock_timestamp(),claim=NULL,"claimAt"=NULL
-      WHERE ${scope(r)} AND "threadId"=${t.id}::uuid AND requested IS NULL
-      AND (snapshot->>'updated' IS DISTINCT FROM ${t.updated} OR snapshot->>'settled' IS DISTINCT FROM ${String(t.settled)})`;
+      WHERE ${scope(r)} AND ${remoteKey}=${t.id} AND requested IS NULL
+      AND (snapshot IS NULL OR (snapshot->>'updated')::timestamptz < ${t.updated}::timestamptz OR
+        ((snapshot->>'updated')::timestamptz = ${t.updated}::timestamptz AND snapshot->>'settled' IS DISTINCT FROM ${String(t.settled)}))`;
   }
   const result=op?(confirmed?"verified":"review"):items?null:"unavailable";
   await tx.$executeRaw`UPDATE "BuildThreadSync" SET revision=gen_random_uuid(),requested=NULL,instruction=NULL,

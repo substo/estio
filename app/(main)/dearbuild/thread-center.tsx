@@ -1,4 +1,5 @@
 "use client";
+import {rootHeader,launchId} from "@/lib/build/thread-identity";
 import {ProjectContext} from "./project-context";
 import {outcomeView} from "./thread-knowledge";
 import type {ReactNode} from "react";
@@ -42,7 +43,7 @@ export function ThreadCenter({savedOnly,edition,tracked,busy,tasks,toolbar,detai
     setError("");
     try{
       const response=await fetch("/api/build/owner-chat",{method:"POST",mode:"same-origin",cache:"no-store",
-        redirect:"error",headers:{"Content-Type":"application/json"},
+        redirect:"error",headers:{[rootHeader]:"v1","Content-Type":"application/json"},
         signal:AbortSignal.any([c.signal,AbortSignal.timeout(12000)]),
         body:JSON.stringify(syncRequest.parse({action:"threads",command}))});
       if(response.status===401 || response.status===403) {denyAccess();return;}
@@ -92,7 +93,7 @@ export function ThreadCenter({savedOnly,edition,tracked,busy,tasks,toolbar,detai
     const replacements=linked.filter(t=>t.app===app && t.published && t.id!==item.id);
     const needsProof=mode==="uncertain";
     if(needsProof && data.result==="unavailable") return;
-    const allow=item.state==="finished" && (item.settled || mode!=="task") && (!needsProof || !item.settled && !!replacements.length);
+    const allow=!launchId.safeParse(item.id).success && item.state==="finished" && (item.settled || mode!=="task") && (!needsProof || !item.settled && !!replacements.length);
     return <>
       <span className="text-sm text-form-muted">{item.settled?"Settled in T3":({
         finished:"Run finished",busy:"In progress",waiting:"Input needed",protected:"Protected in T3",failed:"Run failed"
@@ -162,8 +163,9 @@ export function ThreadCenter({savedOnly,edition,tracked,busy,tasks,toolbar,detai
   let settledCount=0,withOutcomes=0;
   for(const row of tracked){
     if(edition && row.app!=="project" && row.app!==edition) continue;
-    const item=items.find(t=>t.source==="external" && t.id===row.threadId);
+    const listed=items.find(t=>t.source==="external" && t.id===row.threadId);
     const s=row.snapshot;
+    const item=listed && (!s || Date.parse(listed.updated)>=Date.parse(s.updated))?listed:undefined;
     const settled=item?.settled??s?.settled;
     const waiting=item?item.state==="waiting":s?.waiting||s?.pending;
     const finished=item?item.state==="finished":s?.status==="completed";
@@ -181,8 +183,8 @@ export function ThreadCenter({savedOnly,edition,tracked,busy,tasks,toolbar,detai
     const findings=available ? available+(available===1?" outcome":" outcomes") : k?.outcomes?.length?"Outside edition":
       k?.decisions.length ? k.decisions.length+(k.decisions.length===1?" decision":" decisions") : "Summary only";
     const summary=row.analysis==="queued"?"Analyzing":row.analysis==="failed"?"Check analysis":
-      ready?findings+(k?.partial?" · Partial evidence":""):finished?"Analysis pending":undefined;
-    rows.set(row.threadId,{id:row.threadId,source:"T3 Code",title:item?.title??s?.title??row.threadId,
+      ready?findings+(k?.partial?" · Partial evidence":""):finished?(!k && launchId.safeParse(row.threadId).success?"Analysis available":"Analysis pending"):undefined;
+    rows.set(row.threadId,{id:row.threadId,source:"T3 Code",title:newer?item!.title:s?.title??item?.title??row.threadId,
       at:item?.updated??s?.updated??row.requested??row.checked??new Date(0).toISOString(),
       lane:waiting?"attention":done?"results":failed?"blockers":review?"attention":"progress",
       status:waiting?"Input needed":settled?"Settled":done?"Done":failed?"Blocked":review?"Review result":
@@ -221,9 +223,9 @@ export function ThreadCenter({savedOnly,edition,tracked,busy,tasks,toolbar,detai
           <p className="font-medium">Feature outcomes in {withOutcomes} of {settledCount} settled T3 {settledCount===1?"thread":"threads"}</p>
           <p>Counts include threads linked before the scan. Only outcomes that match the thread and edition count. Use the source filter to see each group.</p>
         </div>}
-        <p>DearBuild links eligible settled conversations you started in T3. It skips pinned threads, subagents and tasks already in DearBuild.</p>
+        <p>DearBuild links eligible settled project conversations started by you or an agent. It skips pinned threads, subagents and tasks already in DearBuild.</p>
         {data.backfill.complete && data.backfill.enabled && <p>The Mac keeps checking for changes. The first scan count stays fixed.</p>}
-        <p>The Mac sends selected messages to Sol through your ChatGPT subscription. Redaction is partial. This uses model allowance.</p>
+        <p>For agent-created threads, choose Analyze outcomes in the thread first. The Mac sends selected messages to Sol through your ChatGPT subscription. Redaction is partial. This uses model allowance.</p>
         <p>Threads stay settled. Pausing stops new historical jobs after current work finishes.</p>
         <button type="button" className={button} disabled={loading||!!confirmation||(!data.backfill.enabled&&locked)}
           onClick={()=>void request({kind:"backfill",enabled:!data.backfill!.enabled,revision:data.revision})}>

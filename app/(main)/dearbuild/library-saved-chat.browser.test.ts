@@ -11,7 +11,7 @@ test("Saved comments opens a separate Ask only question without copying private 
   { skip: !bin, timeout: 60000 }, async t => {
   const { session, relay, poll, db, web, sql } = await taskWorkspace(t, bin!);
   for (const name of ["20261224090000_dearbuild_tracked_threads","20261224150000_dearbuild_thread_sync",
-    "20261224170000_dearbuild_project_threads","20261224180000_dearbuild_thread_knowledge","20261226090000_dearbuild_history"])
+    "20261224170000_dearbuild_project_threads","20261224180000_dearbuild_thread_knowledge","20261226090000_dearbuild_history","20261231160000_dearbuild_launch_import"])
     sql("-f","prisma/migrations/"+name+"/migration.sql");
   await web.publish(release, { ...release, revision: "c".repeat(40), slot: "green" });
   // Run the real release producer against the isolated slot. No web test

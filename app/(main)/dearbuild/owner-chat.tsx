@@ -1,5 +1,6 @@
 "use client";
 
+import {RecentThreads} from "./thread-evidence";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import Markdown from "react-markdown";
@@ -979,6 +980,7 @@ export function OwnerChat({ libraryWork, libraryProduct, selectDraftProduct, fin
     {attention}
     {pendingChats}
     {taskList}
+    {visible && navigate && session.snapshot?.routes && <RecentThreads app={app} key={app??"all"}/>}
     {visible && navigate && session.availability === "ready" && session.snapshot?.changes &&
       <LatestRelease key={"release-"+(app ?? "all")} app={app ?? null} summary={session.snapshot.changes}
         read={session.request} open={() => {

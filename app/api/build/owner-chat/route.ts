@@ -1,3 +1,4 @@
+import {rootHeader} from "@/lib/build/thread-identity";
 import { z } from "zod";
 import {contextAction} from "@/lib/build/context-api";
 import {manageContext} from "@/lib/build/context-store";
@@ -23,13 +24,13 @@ export async function POST(request: Request) {
       const input = await readOwnerRequest(request, z.union([chatRequest,trackingRequest,syncRequest,contextAction])).catch(() => null);
       if (!input) return fail(400);
       if (input.action==="project-context") return Response.json(await manageContext(input.command,actor,check),{headers});
-      if (input.action==="threads") return Response.json(await ownerTracking({sync:input.command},actor,check,config),{headers});
+      if (input.action==="threads") return Response.json(await ownerTracking({sync:input.command},actor,check,config,false,false,false,request.headers.get(rootHeader)==="v1"),{headers});
       if (input.action==="tracked") {
         const recall=request.headers.get(taskRecallHeader);
         const current=recall==="v2" || recall==="v3";
         const version=current && request.headers.get(importCheckHeader);
         const importCheck=version==="v2" ? "v2" : version==="v1";
-        return Response.json(await ownerTracking(input.command,actor,check,config,current?"v2":recall==="v1",importCheck,recall==="v3"),{headers});
+        return Response.json(await ownerTracking(input.command,actor,check,config,current?"v2":recall==="v1",importCheck,recall==="v3",request.headers.get(rootHeader)==="v1"),{headers});
       }
       const version = request.headers.get(releaseReadHeader);
       const releaseRead = version === "v1" || version === "v2" || version === "v3" ? version : undefined;

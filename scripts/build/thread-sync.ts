@@ -6,7 +6,7 @@ import {historyPage,inventoryItem,syncJob,type AppTarget,type SyncJob,type Inven
 import type {RelayRequest} from "../../lib/build/owner-chat-protocol";
 import {readPrivateJson} from "../../lib/build/worker-storage";
 import {taskBranch} from "../../lib/build/chat-task";
-import {parseThreadLink} from "../../lib/build/tracked-threads";
+import {externalRoot,launchId} from "../../lib/build/thread-identity";
 
 type Call=(name:string,args:Record<string,unknown>)=>Promise<unknown>;
 type Config={directory:string;projectId:string;checkout:string;settle?:(id:string)=>Promise<void>;reopen?:(id:string)=>Promise<void>};
@@ -20,15 +20,14 @@ function item(t:Row,target?:AppTarget):InventoryItem|undefined {
   if(target) {
     if(t.threadId!==target.thread || t.createdBy!=="agent" || t.creationSource!=="mcp") return;
   } else {
-    const link=typeof t.link==="string" && parseThreadLink(t.link);
-    if(t.createdBy!=="user" || !link || link.threadId!==t.threadId) return;
+    if(!externalRoot(t,t.threadId)) return;
   }
   const state=t.pinned!==false || t.snoozed!==false ? "protected" :
     t.waitingForInput ? "waiting" : t.waitingForInput!==false || t.blockedOnThreadWait!==false ||
       !Array.isArray(t.pendingBackgroundTasks) || t.pendingBackgroundTasks.length ? "busy" :
     t.status==="completed" ? "finished" : t.status==="failed" ? "failed" : "busy";
   const parsed=inventoryItem.safeParse({id:target?.id??t.threadId,source:target?"app":"external",
-    title:t.title.replace(/[\x00-\x1f\x7f]/g," ").trim().slice(0,160),updated:t.updatedAt,settled:t.settled,state,
+    title:t.title.replace(/[\x00-\x1f\x7f]/g," ").trim().slice(0,320),updated:t.updatedAt,settled:t.settled,state,
     version:createHash("sha256").update(JSON.stringify([t.projectId,t.threadId,t.latestRunId,t.status,t.updatedAt,t.settled,state])).digest("hex")});
   return parsed.success?parsed.data:undefined;
 }
@@ -48,11 +47,11 @@ export async function scanThreads(config:Config,job:SyncJob,call:Call) {
       const entry=item(t,targets.get(t.threadId));
       if(!entry) continue;
       if(entry.source==="app" || known.has(entry.id)) items.push(entry);
-      else if(!entry.settled && recent.length<20) recent.push(entry);
+      else if(!entry.settled && recent.length<100-targets.size-known.size) recent.push(entry);
     }
     if(data.nextCursor!==null) check(data.nextCursor>cursor);
     cursor=data.nextCursor;
-    if(items.length===targets.size+known.size && recent.length===20) break;
+    if(items.length===targets.size+known.size && recent.length===100-targets.size-known.size) break;
   }
   return [...items,...recent];
 }
@@ -83,6 +82,7 @@ export async function scanHistory(projectId:string,cursor:number,call:Call) {
 // children rather than taking ownership of them outside normal task settlement.
 async function idle(config:Config,cmd:NonNullable<SyncJob["instruction"]>,call:Call) {
   const a=cmd.target,id=a?.thread??cmd.item.id;
+  check(a || !launchId.safeParse(id).success);
   check((cmd.item.source==="app")===!!a && (!a || a.id===cmd.item.id));
   const seen=new Set<string>();
   let cursor:number|null=0,found:Row|undefined,total:number|undefined;
