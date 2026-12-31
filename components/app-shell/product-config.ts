@@ -1,5 +1,6 @@
 import { settingsIcons } from "@/app/(main)/settings/_components/settings-icons"
 import {
+  ArrowLeft,
   BookOpenText,
   Clapperboard,
   Compass,
@@ -44,14 +45,16 @@ export function studioNavGroups(studioLocationId: string | null): AdminNavGroup[
   return groups
 }
 
-export function settingsNavGroup(product: ProductKey, sections: SettingsSection[]): AdminNavGroup {
+export const lastProductKey = "estio.settings.from"
+
+export function settingsNavGroup(sections: SettingsSection[]): AdminNavGroup {
   const entries = [{ href: "/settings", label: "Overview", group: "" }, ...sections]
   return {
     label: "Settings",
     disclosure: { icon: Settings, bottom: true },
     items: entries.map(({ href, label, group }, index) => ({
       groupLabel: group && group !== entries[index - 1]?.group ? group : undefined,
-      href: `${href}?from=${product}`,
+      href,
       label,
       icon: settingsIcons[href] ?? Settings,
       activePath: pathname => pathname === href || (href !== "/settings" && pathname.startsWith(`${href}/`))
@@ -60,6 +63,19 @@ export function settingsNavGroup(product: ProductKey, sections: SettingsSection[
         || (href === automationHref && (pathname === studioSchedulesHref || pathname.startsWith(`${studioSchedulesHref}/`))),
     })),
   }
+}
+
+/** Expand the same entries into permanent groups while browsing Settings. */
+export function settingsSidebar(menu: AdminNavGroup, previous: ProductKey): AdminNavGroup[] {
+  const groups: AdminNavGroup[] = [
+    { items: [{ label: "Back to app", href: previous === "studio" ? "/studio" : "/admin", icon: ArrowLeft, activePath: () => false }] },
+    { label: "Settings", items: [] },
+  ]
+  for (const item of menu.items) {
+    if (item.groupLabel) groups.push({ label: item.groupLabel, items: [] })
+    groups[groups.length - 1].items.push(item)
+  }
+  return groups
 }
 
 /**

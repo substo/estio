@@ -21,7 +21,7 @@ export default async function KnowledgePublicationPage({ params }: { params: Pro
     <header>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-2xl font-semibold">Website publication</h1>
-        <WebsiteSettingsLink from="studio" />
+        <WebsiteSettingsLink />
       </div>
       {state.subjectName && <p className="break-words text-muted-foreground">{state.subjectName}</p>}
     </header>

@@ -41,6 +41,9 @@ function assets() {
       "next/image": `import { createElement } from "react"; export default function Image({ src, alt, priority, ...props }) { return createElement("img", { src: typeof src === "string" ? src : "", alt: alt || "", ...props }); }`,
       "next/navigation": `export const useRouter = () => ({ refresh() { window.__refreshes = (window.__refreshes || 0) + 1; }, push() {}, replace() {} });
         export function notFound() { throw new Error("notFound"); }`,
+      "@/app/(main)/_review/document": `export async function reviewDocument() { return null; }`,
+      "@/lib/build/library-draft-owner": `export async function libraryDraftOwner() { return false; }`,
+      "@/lib/build/library-feedback": `export async function feedbackPage() { return null; }`,
       "@/lib/studio/trends/inbox": `export async function getTrendsInboxAccess() { return window.__CFG__.access; }
         export async function getContender(locationId, id) {
           const contender = window.__CFG__.items.find(item => item.id === id);
@@ -1635,7 +1638,7 @@ test("Phase 5 T6 shows scoped permissions and keeps remote execution disabled in
       const fixture = phase5Fixture(edition, api, { historicalLease: true });
       const { page, context } = await open(browser, width, fixture.config, api);
       const entry = page.getByRole("link", { name: "Trends device settings" });
-      assert.equal(await entry.getAttribute("href"), "/settings/computer?from=studio&trends=1#trends-devices");
+      assert.equal(await entry.getAttribute("href"), "/settings/computer?trends=1#trends-devices");
       await entry.focus();
       await page.keyboard.press("Enter");
       const panel = page.locator("#trends-devices");
@@ -1696,7 +1699,7 @@ test("Phase 5 T6 shows scoped permissions and keeps remote execution disabled in
         const closedApi = new FakeApi([]);
         const closed = phase5Fixture(edition, closedApi, { devicesOff: true, denied });
         const closedPage = await open(browser, width, closed.config, closedApi);
-        await closedPage.page.goto(`${origin}/settings/computer?from=studio`);
+        await closedPage.page.goto(`${origin}/settings/computer`);
         const disclosure = closedPage.page.locator("#trends-devices summary");
         await disclosure.waitFor();
         assert.equal(closedApi.calls("GET", /^devices$/).length, 0);
@@ -1729,7 +1732,7 @@ test("owner cloud display uses explicit consent, controls, link confirmation and
         return canvas.toDataURL("image/jpeg").split(",")[1];
       });
       ownerBrowser.frame = Buffer.from(data, "base64");
-      await page.goto(`${origin}/settings/computer?from=studio&trends=1`);
+      await page.goto(`${origin}/settings/computer?trends=1`);
       const panel = page.locator("#trends-devices");
       const opener = panel.getByRole("button", { name: "Open cloud browser" });
       await opener.waitFor();

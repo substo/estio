@@ -38,6 +38,7 @@ export function AppHeader({
   macStatus,
   productConfig,
   groups,
+  inSettings,
   footerGroups,
   showSocialAccounts,
   locationAdmin,
@@ -45,6 +46,7 @@ export function AppHeader({
   product: ProductKey
   productConfig: ProductShellConfig
   groups?: AdminNavGroup[]
+  inSettings?: boolean
   footerGroups?: AdminNavGroup[]
   showSocialAccounts?: boolean
   locationAdmin?: boolean
@@ -54,7 +56,7 @@ export function AppHeader({
   // Notifications and AI usage are scoped to the tenant shown in the selector.
   const tenantWidgets = Boolean(activeLocationId)
   // CRM has no Studio navigation key. Both products use the same authorized Location.
-  const macScopeMatches = studioLocationId === activeLocationId || (product === "crm" && studioLocationId === null)
+  const macScopeMatches = studioLocationId === activeLocationId || ((inSettings || product === "crm") && studioLocationId === null)
 
   return (
     <header data-app-header className="fm-header !h-auto min-h-14 max-sm:!gap-0 max-sm:!px-2">
@@ -73,11 +75,11 @@ export function AppHeader({
         >
           <SheetHeader className="p-4 pb-2 text-left">
             <SheetTitle className="fm-h3">
-              <Link href={productConfig.homeHref}>{appIdentity(app).name}</Link>
+              <Link href={inSettings ? "/settings" : productConfig.homeHref}>{appIdentity(app).name}</Link>
             </SheetTitle>
           </SheetHeader>
           <div className="flex-1 space-y-4 overflow-y-auto overflow-x-hidden p-4 pt-2">
-            {liveAssist ? (
+            {liveAssist && !inSettings ? (
               <QuickAssistStartButton
                 label="Start Live Assist session"
                 mode={VIEWING_SESSION_MODES.assistantLiveTranslate}
@@ -88,13 +90,13 @@ export function AppHeader({
                 icon="languages"
               />
             ) : null}
-            <ProductSwitcher active={product} targets={productConfig.targets} />
-            <AdminNavigationGroups variant="mobile" groups={groups ?? productConfig.navGroups} locationAdmin={locationAdmin} />
+            {!inSettings && <ProductSwitcher active={product} targets={productConfig.targets} />}
+            <AdminNavigationGroups variant="mobile" label={inSettings ? "Settings" : undefined} groups={groups ?? productConfig.navGroups} locationAdmin={locationAdmin} />
           </div>
           {footerGroups ? <div className="shrink-0 bg-form-soft p-3"><AdminNavigationGroups variant="mobile" label="Settings" groups={footerGroups} /></div> : null}
         </SheetContent>
       </Sheet>
-      <TenantHeaderSelector app={app} product={product} activeLocationId={activeLocationId} locations={locations} platformLoginLocations={platformLoginLocations} />
+      <TenantHeaderSelector app={app} product={product} inSettings={inSettings} activeLocationId={activeLocationId} locations={locations} platformLoginLocations={platformLoginLocations} />
       <div className="ml-auto flex shrink-0 items-center min-[375px]:gap-1 sm:gap-2">
         {liveAssist ? (
           <div className="hidden sm:flex">
@@ -111,14 +113,14 @@ export function AppHeader({
         <AppUpdateSlot />
         {tenantWidgets ? <AdminNotificationBell /> : null}
         {activeLocationId && macStatus && macScopeMatches ? (
-          <MacStatusSlot key={JSON.stringify([app, activeLocationId, macStatus.sessionId])} locationId={activeLocationId} product={product} {...macStatus} />
+          <MacStatusSlot key={JSON.stringify([app, activeLocationId, macStatus.sessionId])} locationId={activeLocationId} {...macStatus} />
         ) : null}
         {tenantWidgets ? (
           <div className={canViewAiUsage ? AI_USAGE_SLOT_CLASS : "empty:hidden"}>
             <AICostBadge showSpend={canViewAiUsage} />
           </div>
         ) : null}
-        {config?.auth?.enabled ? <UserProfile socialHref={showSocialAccounts ? `/account/connections?from=${product}` : undefined} /> : null}
+        {config?.auth?.enabled ? <UserProfile socialHref={showSocialAccounts ? "/account/connections" : undefined} /> : null}
         <ModeToggle />
       </div>
     </header>

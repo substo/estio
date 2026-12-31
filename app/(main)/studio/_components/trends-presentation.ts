@@ -5,7 +5,7 @@
 import { LINK_MESSAGES } from "@/lib/studio/trends/inbox-policy";
 import type { ContenderItem, ContenderState } from "@/lib/studio/trends/inbox-service";
 
-export const trendsDevicesHref = "/settings/computer?from=studio&trends=1#trends-devices";
+export const trendsDevicesHref = "/settings/computer?trends=1#trends-devices";
 
 export const PLATFORM_LABELS: Record<string, string> = { instagram: "Instagram", tiktok: "TikTok", facebook: "Facebook", youtube: "YouTube" };
 export const FORMAT_LABELS: Record<string, string> = {

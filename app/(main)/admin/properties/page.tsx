@@ -242,7 +242,7 @@ export default async function PropertiesPage(props: PageProps) {
                     <p className="fm-meta">{error ? 'Could not load the list' : shown}</p>
                 </div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }} aria-label="Property actions" role="group">
-                    {canConfigureProperties && <Link href="/settings/property-media?from=crm" className={formButtonClass({ variant: 'ghost' })}>Property settings</Link>}
+                    {canConfigureProperties && <Link href="/settings/property-media" className={formButtonClass({ variant: 'ghost' })}>Property settings</Link>}
                     <Link href="/admin/properties/feed-inbox" className={formButtonClass({ variant: 'surface' })}>Feed inbox</Link>
                     <Link href="/admin/properties/import" className={formButtonClass({ variant: 'surface' })}>Import from a link</Link>
                     <Link href="/admin/properties?propertyId=new" className={formButtonClass({ variant: 'primary' })}>Add property</Link>

@@ -326,7 +326,7 @@ export function ScriptBlockEditor({ locationId, recordId, version, appliedVersio
               <option value="">Location default{voices.find(v => v.isDefault) ? ` (${voices.find(v => v.isDefault)!.name})` : voices[0] ? ` (${voices[0].name})` : ""}</option>
               {voices.map(v => <option key={v.id} value={v.id}>{v.name} · {providerLabels[v.provider]}</option>)}
             </select></label>
-            : <p className="text-sm text-muted-foreground">No voices yet. <Link className="text-primary hover:underline" href="/settings/voices?from=studio">Set up voices</Link> to hear your narration.</p>}
+            : <p className="text-sm text-muted-foreground">No voices yet. <Link className="text-primary hover:underline" href="/settings/voices">Set up voices</Link> to hear your narration.</p>}
           {effectiveVoice && !hosted ? <p className="text-xs text-muted-foreground">This voice runs on this Mac. Its audio is made when you make the video.</p> : null}
         </details>
       </div>

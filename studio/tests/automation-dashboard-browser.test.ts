@@ -153,7 +153,7 @@ const assets = async () => {
 };
 
 let resources: ReturnType<typeof assets> | undefined;
-async function setup(browser: Browser, data: typeof fixture & { jobs?: object[]; actor?: object } = fixture, path = "/settings/automation?from=studio", fakeClock = false) {
+async function setup(browser: Browser, data: typeof fixture & { jobs?: object[]; actor?: object } = fixture, path = "/settings/automation", fakeClock = false) {
   const { js, css } = await (resources ??= assets());
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: "en-US", timezoneId: "America/New_York" });
   page.setDefaultTimeout(6000);
@@ -240,12 +240,12 @@ test("Mac protection is responsive, localizes retry times and stops showing stal
   await page.waitForFunction(() => document.activeElement?.id === "automation-mac-mac-one");
   assert.equal(await macs.locator("code").count(), 1);
   assert.equal(await macs.getByText(/asked for verification/).count(), 1);
-  assert.equal(await page.getByRole("link", { name: "Studio Schedules" }).getAttribute("href"), "/studio/schedules?from=studio");
-  assert.equal(await page.getByRole("link", { name: "Jobs", exact: true }).getAttribute("href"), "/studio/jobs?from=studio");
-  assert.equal(await page.getByRole("link", { name: "Meta connection" }).getAttribute("href"), "/account/connections?from=studio#meta-trends");
+  assert.equal(await page.getByRole("link", { name: "Studio Schedules" }).getAttribute("href"), "/studio/schedules");
+  assert.equal(await page.getByRole("link", { name: "Jobs", exact: true }).getAttribute("href"), "/studio/jobs");
+  assert.equal(await page.getByRole("link", { name: "Meta connection" }).getAttribute("href"), "/account/connections#meta-trends");
   assert.equal(await page.getByRole("link", { name: "TikTok connection" }).count(), 0);
-  assert.equal(await page.getByRole("link", { name: "Studio Trends" }).getAttribute("href"), "/studio/library?view=trends&from=studio");
-  assert.equal(await page.getByRole("link", { name: "YouTube Discovery" }).getAttribute("href"), "/studio/youtube?from=studio");
+  assert.equal(await page.getByRole("link", { name: "Studio Trends" }).getAttribute("href"), "/studio/library?view=trends");
+  assert.equal(await page.getByRole("link", { name: "YouTube Discovery" }).getAttribute("href"), "/studio/youtube");
   await assertFits(page, 1440);
   await shot(page, "desktop-admin-holds");
 
@@ -296,7 +296,7 @@ test("Mac protection is responsive, localizes retry times and stops showing stal
 test("presets stay editable, save is explicit, and the override survives failed saves and default edits", async t => {
   const browser = await chromium.launch({ channel: "chrome" });
   t.after(() => browser.close());
-  const { page, errors } = await setup(browser, fixture, "/settings/automation?from=crm#youtube-pacing");
+  const { page, errors } = await setup(browser, fixture, "/settings/automation#youtube-pacing");
   const save = page.getByRole("button", { name: "Save limits" });
   const overrideSummary = page.locator("summary").filter({ hasText: "YouTube override" });
   const field = (name: string) => page.locator(`input[name="${name}"]`);
@@ -383,20 +383,20 @@ test("members see saved limits; working-hours links open and focus the correct M
   const browser = await chromium.launch({ channel: "chrome" });
   t.after(() => browser.close());
   const member = { ...fixture, access: { ...access, role: "MEMBER" }, trends: false, devices: [] };
-  const blank = await setup(browser, member, "/settings/automation?from=crm");
+  const blank = await setup(browser, member, "/settings/automation");
   await blank.page.setViewportSize({ width: 390, height: 844 });
   await blank.page.getByText(/No Macs are paired/).waitFor();
   assert.equal(await blank.page.getByRole("button", { name: /Save limits|Refresh status/ }).count(), 0);
   assert.equal(await blank.page.getByRole("spinbutton").count(), 0);
   assert.equal(await blank.page.getByRole("link", { name: /Studio Trends|Meta connection/ }).count(), 0);
-  assert.equal(await blank.page.getByRole("link", { name: "Devices", exact: true }).getAttribute("href"), "/settings/computer?from=crm");
+  assert.equal(await blank.page.getByRole("link", { name: "Devices", exact: true }).getAttribute("href"), "/settings/computer");
   await assertFits(blank.page, 390);
   await shot(blank.page, "mobile-member-empty");
 
-  const { page, errors } = await setup(browser, { ...member, devices: fixture.devices }, "/settings/automation?from=crm");
+  const { page, errors } = await setup(browser, { ...member, devices: fixture.devices }, "/settings/automation");
   await page.getByRole("link", { name: "Working hours for Edit Mac" }).focus();
   await page.keyboard.press("Enter");
-  await page.waitForURL("**/settings/computer?from=crm#setup-mac-two");
+  await page.waitForURL("**/settings/computer#setup-mac-two");
   await page.waitForFunction(() => document.activeElement?.id === "setup-mac-two");
   assert.equal(await page.locator("#setup-mac-two").locator("..").getAttribute("open"), "");
   assert.equal(await page.locator("#setup-mac-one").locator("..").getAttribute("open"), null);

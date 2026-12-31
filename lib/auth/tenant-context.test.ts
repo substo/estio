@@ -47,16 +47,18 @@ test("native tenant switches reauthorize before provisioning or changing the coo
       "@/lib/auth/product-navigation": { studioDestination: async (id: string) => { checks.push(id); return allowed ? { locationId: id, path: `/studio` } : null; } },
       "@/lib/auth/active-location": { ACTIVE_LOCATION_COOKIE: "active_location_id", ACTIVE_LOCATION_COOKIE_OPTIONS: { httpOnly: true, path: "/", sameSite: "lax" }, validateActiveLocationSelection: async (id: string) => { checks.push(id); return allowed ? { status: "authorized", location: { id } } : { status: "no_access" }; } },
     });
-    for (const product of ["studio", "crm", "team"]) {
+    const paths = { studio: "/studio", crm: "/admin", team: "/settings/team", settings: "/settings" };
+    for (const [product, path] of Object.entries(paths)) {
       const body = new FormData(); body.set("product", product); body.set("locationId", "tenant-b");
       const response = await api.POST(new NextRequest("https://substo.com/api/studio/tenant-switch", { method: "POST", headers: { host: "substo.com", origin: "https://substo.com" }, body }));
       assert.equal(response.status, 303); assert.equal(response.cookies.get("active_location_id")?.value, allowed ? "tenant-b" : undefined);
-      assert.equal(new URL(response.headers.get("location")!).pathname, allowed ? product === "studio" ? `/studio` : product === "team" ? "/settings/team" : "/admin" : "/studio/select");
+      const destination = new URL(response.headers.get("location")!);
+      assert.equal(destination.pathname + destination.search, allowed ? path : "/studio/select?error=access");
     }
-    assert.deepEqual(checks, Array(3).fill("tenant-b"));
+    assert.deepEqual(checks, Object.keys(paths).map(() => "tenant-b"));
     const foreignBody = new FormData(); foreignBody.set("product", "studio"); foreignBody.set("locationId", "foreign");
     const foreign = await api.POST(new NextRequest("https://substo.com/api/studio/tenant-switch", { method: "POST", headers: { host: "substo.com", origin: "https://estio.co" }, body: foreignBody }));
-    assert.equal(foreign.status, 403); assert.equal(checks.length, 3);
+    assert.equal(foreign.status, 403); assert.equal(checks.length, Object.keys(paths).length);
   }
 });
 

@@ -15,19 +15,18 @@ export const dynamic = "force-dynamic";
 export const metadata = { title: "Devices" };
 
 export default async function DevicesPage({ searchParams }: {
-  searchParams: Promise<{ code?: string | string[]; type?: string | string[]; from?: string | string[]; trends?: string | string[] }>;
+  searchParams: Promise<{ code?: string | string[]; type?: string | string[]; trends?: string | string[] }>;
 }) {
   const { app, locationId, access, tenantHost } = await requireSettingsContext();
   if (tenantHost) notFound();
   if (!locationId || !access) return null;
 
-  const { code: rawCode, type, from, trends } = await searchParams;
+  const { code: rawCode, type, trends } = await searchParams;
   const { tenantTitle, tenant: tenantWord } = crmVocabulary(app);
   const code = typeof rawCode === "string" && /^[A-Za-z0-9-]{4,16}$/.test(rawCode) ? rawCode : null;
   const mobile = type === "mobile" && !code;
-  const originQuery = from === "crm" || from === "studio" ? `from=${from}` : "";
-  const computersHref = "/settings/computer" + (originQuery ? `?${originQuery}` : "");
-  const mobileHref = "/settings/computer?type=mobile" + (originQuery ? `&${originQuery}` : "");
+  const computersHref = "/settings/computer";
+  const mobileHref = "/settings/computer?type=mobile";
 
   let content;
   if (mobile) {

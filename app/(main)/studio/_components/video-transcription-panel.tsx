@@ -100,7 +100,7 @@ export function VideoTranscriptionPanel({ locationId, recordId, status, hasTrans
         {busy && !pending && !status.steps.length ? <p className="mt-1 break-words text-muted-foreground">{currentStep?.detail || (latest?.status === "queued" && (status.waiting || latest.error_message) ? text
           : "You can stay here while Studio checks for updates.")}</p> : null}
         {progress && progress.stalledSeconds > 120 ? <p className="mt-1 text-muted-foreground">No recent update from your Mac. Studio is still checking.</p> : null}
-        {automationHold ? <Link className="fm-link mt-1 inline-block" href={`${automationHref}?from=studio#youtube-pacing`}>Automation settings</Link> : null}
+        {automationHold ? <Link className="fm-link mt-1 inline-block" href={`${automationHref}#youtube-pacing`}>Automation settings</Link> : null}
         {!busy && recovery ? <p className="mt-1 break-words text-muted-foreground">{recovery}</p> : null}
         {!busy && ready && !recovery ? <p className="mt-1 text-muted-foreground">{latest?.transcript_applied === false
           ? "Your existing transcript is still saved. Retry transcription to use the Mac’s version."
@@ -118,7 +118,7 @@ export function VideoTranscriptionPanel({ locationId, recordId, status, hasTrans
     {!busy || computerSetup || (!videoBusy && redo === "slides") ? <div className="flex flex-wrap items-center gap-2">
       {!videoBusy && redo === "slides" ? <Button type="button" size="sm" className="min-h-10" onClick={() => void request("slides")}>Redo slides only</Button> : null}
       {!busy ? <Button type="button" size="sm" variant={ready ? "outline" : "default"} className="min-h-10" onClick={() => void request()}>{failure || recovery || ready ? "Retry transcription" : "Transcribe on my Mac"}</Button> : null}
-      {computerSetup ? <Button size="sm" variant="outline" className="min-h-10" asChild><Link href="/settings/computer?from=studio">Open Mac Setup</Link></Button> : null}
+      {computerSetup ? <Button size="sm" variant="outline" className="min-h-10" asChild><Link href="/settings/computer">Open Mac Setup</Link></Button> : null}
       {!busy && hasTranscript ? <Button type="button" size="sm" variant="ghost" className="min-h-10" onClick={() => openTranscript()}>Read transcript</Button> : null}
       {!busy && !hasTranscript ? <Button type="button" size="sm" variant="ghost" className="min-h-10" onClick={() => openTranscript(true)}>Paste a transcript</Button> : null}
     </div> : null}

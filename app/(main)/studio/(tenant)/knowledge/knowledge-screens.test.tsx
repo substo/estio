@@ -596,7 +596,7 @@ test("the Subject settings heading names the subject and links to the two parent
   assert.match(html, new RegExp(`href="/studio/knowledge/subjects/${id}"[^>]*>Platform research</a>`));
   assert.match(html, /aria-current="page">Subject settings<\/span>/);
   assert.match(html, /<h1[^>]*>Subject settings<\/h1><p[^>]*>Platform research<\/p>/);
-  assert.match(html, /href="\/settings\/knowledge\?from=studio"[^>]*>Knowledge settings<\/a>/);
+  assert.match(html, /href="\/settings\/knowledge"[^>]*>Knowledge settings<\/a>/);
 });
 
 test("the rail marks the topic a change waits in", async () => {

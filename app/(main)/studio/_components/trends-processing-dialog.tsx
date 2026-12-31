@@ -202,7 +202,7 @@ function ProcessingForm({ locationId, contenderId, tenantWord, recovery, onRecov
     </section> : null}
     {current && summary ? <>
       {summary.reason ? <div className="grid gap-1"><p className="fm-body">{PLAN_BLOCKED[summary.reason]}</p>
-        {summary.reason === "mac_route_unavailable" ? <Link prefetch={false} href="/settings/computer?from=studio" className="fm-link">Open computer settings</Link> : null}
+        {summary.reason === "mac_route_unavailable" ? <Link prefetch={false} href="/settings/computer" className="fm-link">Open computer settings</Link> : null}
       </div> : null}
       {summary.allowed && !hasRequest && !recovery ? <form className="grid gap-3" onSubmit={event => { event.preventDefault(); confirm(); }}>
         {saved ? <p className="fm-body">Use the current Library transcript and any saved correction.</p>

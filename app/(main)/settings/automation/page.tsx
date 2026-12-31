@@ -13,16 +13,15 @@ import { AutomationSettingsView } from "./view";
 
 export const metadata = { title: "Automation" };
 
-export default async function AutomationPage({ searchParams }: { searchParams: Promise<{ from?: string }> }) {
+export default async function AutomationPage() {
   const { access, tenantHost } = await requireSettingsContext();
   if (tenantHost) notFound();
   if (!access) return null;
-  const [identity, initial, params, profile, trendsAccess] = await Promise.all([
-    auth(), readAutomationDashboard(access.locationId), searchParams, getPlatformProfile(),
+  const [identity, initial, profile, trendsAccess] = await Promise.all([
+    auth(), readAutomationDashboard(access.locationId), getPlatformProfile(),
     getTrendsInboxAccess(access.locationId).catch(() => null),
   ]);
   if (!initial) notFound();
-  const from = params.from === "studio" || params.from === "crm" ? params.from : null;
   const discovery = sameYoutubePrincipal(profile, { brand: access.app, userId: access.userId });
   const trends = trendsAccess?.member === true && trendsAccess.available;
   const connections = discovery && trends && hasStudioSecretsKey()
@@ -30,7 +29,7 @@ export default async function AutomationPage({ searchParams }: { searchParams: P
     : [];
 
   return <AutomationSettingsView key={access.locationId} locationId={access.locationId} locationName={access.locationName}
-    tenantTitle={crmVocabulary(access.app).tenantTitle} initial={initial} from={from}
+    tenantTitle={crmVocabulary(access.app).tenantTitle} initial={initial}
     links={{ discovery, trends, connections }}
     canEdit={canEditAutomation(access.role, tenantHost, Boolean(identity.actor))} />;
 }

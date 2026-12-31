@@ -104,7 +104,7 @@ export function SourceDetailsPanel({ locationId, recordId, initial, canFetch, yo
     return text || hold ? <div role={error ? "alert" : "status"} className="text-sm text-muted-foreground">
       {text ? <p>{text}</p> : null}
       {hold ? <p>{automationHoldMessage(hold)}{"retryAt" in hold ? <> Earliest retry <time dateTime={new Date(hold.retryAt).toISOString()}>{automationRetryLabel(hold.retryAt)}</time>.</> : null}
-        {" "}<Link className="fm-link" href={`${automationHref}?from=studio#youtube-pacing`}>Automation settings</Link>
+        {" "}<Link className="fm-link" href={`${automationHref}#youtube-pacing`}>Automation settings</Link>
       </p> : null}
     </div> : null;
   };

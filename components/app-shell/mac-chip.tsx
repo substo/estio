@@ -5,7 +5,6 @@ import { Close as PopoverClose } from "@radix-ui/react-popover";
 import { Monitor, X } from "lucide-react";
 import { Suspense, use, useCallback, useEffect, useRef, useState } from "react";
 import { FormButton } from "@/components/form/button";
-import type { ProductKey } from "@/components/product-switcher";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type { InitialMacStatus, MacStatus } from "@/lib/studio/workspace/mac-status";
 
@@ -24,7 +23,7 @@ function failure(code: number): Check {
   return { kind: "error", message };
 }
 
-type ChipScope = { locationId: string; product: ProductKey; sessionId: string };
+type ChipScope = { locationId: string; sessionId: string };
 
 export function MacStatusSlot({ snapshot, ...scope }: ChipScope & { snapshot: Promise<InitialMacStatus> }) {
   const { isLoaded, sessionId, actor } = useAuth();
@@ -47,7 +46,7 @@ function initialCheck(initial: MacStatus | "unavailable" | "loading"): Check {
   return { kind: "report", status: initial };
 }
 
-function MacChip({ initial, locationId, product, sessionId }: ChipScope & { initial: MacStatus | "unavailable" | "loading" }) {
+function MacChip({ initial, locationId, sessionId }: ChipScope & { initial: MacStatus | "unavailable" | "loading" }) {
   const [check, setCheck] = useState<Check>(() => initialCheck(initial));
   const active = useRef<AbortController | null>(null);
 
@@ -150,7 +149,7 @@ function MacChip({ initial, locationId, product, sessionId }: ChipScope & { init
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <FormButton type="button" size="sm" aria-disabled={pending} onClick={recheck}>Recheck</FormButton>
-          <a href={`/settings/computer?from=${product}`} className="fm-link">Open Devices</a>
+          <a href="/settings/computer" className="fm-link">Open Devices</a>
           <PopoverClose asChild>
             <FormButton type="button" variant="ghost" size="icon-sm" className="ml-auto" aria-label="Close Mac status"><X aria-hidden /></FormButton>
           </PopoverClose>

@@ -179,7 +179,7 @@ test("overlapping sweeps preserve owner, app, Location, content and the bell cli
     }
     const href = check.result === "failed" && model
       ? "/settings/ai#ai-task-research"
-      : `/settings/computer?from=studio#knowledge-cli-${id}`;
+      : `/settings/computer#knowledge-cli-${id}`;
     clickAccess = { internalUserId: owner, locationId: "cli-other" };
     assert.deepEqual(await markUserNotificationRead(notice.id, { clicked: true }),
       { success: false, error: "Notification is unavailable" });
@@ -202,7 +202,7 @@ test("legacy notices allow recovery and a repeated failure for the same CLI vers
       (id,"userId","locationId",type,title,"createdAt","updatedAt","readAt","clickedAt","deepLinkUrl",payload)
       VALUES (${result},${userId},${location},'studio_knowledge_cli',${result},
         now()-make_interval(days=>${daysAgo}::int),now()+make_interval(days=>${daysAgo}::int),
-        now(),now(),${`/settings/computer?from=studio#knowledge-cli-${mac}`},jsonb_build_object('key',${key(result)}))`;
+        now(),now(),${`/settings/computer#knowledge-cli-${mac}`},jsonb_build_object('key',${key(result)}))`;
   }
   const history = await db.userNotification.findMany({ where, orderBy: { createdAt: "asc" } });
   const delivered = async () => db.userNotification.findMany({
@@ -323,7 +323,7 @@ test("the selected model receives one recovery and one repeat failure after a le
     payload: { path: ["key"], equals: `${mac}:codex:${admitted.version}:admitted:${model}` } } });
   assert.equal(notice.title, `${model} passed the Knowledge retry`);
   assert.match(notice.body!, /after an earlier failure/);
-  assert.equal(notice.deepLinkUrl, `/settings/computer?from=studio#knowledge-cli-${mac}`);
+  assert.equal(notice.deepLinkUrl, `/settings/computer#knowledge-cli-${mac}`);
 });
 
 test("delivery rechecks the device, current access and recovery action after selection", async () => {
@@ -354,7 +354,7 @@ test("delivery rechecks the device, current access and recovery action after sel
   assert.equal(transactionCount, 7);
   const notices = await db.userNotification.findMany({ where: { locationId: location, title: { not: "Existing CLI admission" } } });
   assert.deepEqual(notices.map(item => [item.userId, item.deepLinkUrl]),
-    [[userId, `/settings/computer?from=studio#knowledge-cli-${current}`]]);
+    [[userId, `/settings/computer#knowledge-cli-${current}`]]);
   // The unselected check stays suppressed on subsequent sweeps.
   await deliverKnowledgeCliNotifications();
   assert.equal(await db.userNotification.count({ where: { locationId: location, title: { not: "Existing CLI admission" } } }), 1);

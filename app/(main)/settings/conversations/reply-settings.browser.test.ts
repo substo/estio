@@ -29,7 +29,6 @@ type FixtureWindow = Window & {
 const entry = `
 import { createRoot } from "react-dom/client";
 import { ReplySettings } from "./reply-settings";
-import { StudioSettings } from "../_components/settings-breadcrumb";
 
 const realm = new URLSearchParams(location.search).get("realm");
 const locationId = realm + "-workspace";
@@ -40,11 +39,11 @@ const ready = {state: "ready", label: "Fixture model", reason: "Connected"};
 window.refresh = () => {
 const saved = JSON.parse(sessionStorage.getItem(locationId) ?? "null");
 root.render(<main className="form-scope mx-auto max-w-3xl p-4">
-    <StudioSettings.Provider value={realm === "substo"}><ReplySettings realm={realm} locationId={locationId} accountId={window.account ?? "admin"}
+    <ReplySettings realm={realm} locationId={locationId} accountId={window.account ?? "admin"}
         setupProfile={location.search.includes("profile") ? {name:location.search.includes("long") ? "Q".repeat(150) : "Fixture", summary:"We make videos.", audience:location.search.includes("broad") ? "Families ".repeat(80) : "Local brands", tone:"Friendly", style:"Keep it simple.", version:4} : undefined}
         readiness={location.search.includes("offline") ? offline : location.search.includes("unknown") ? undefined : location.search.includes("verify") ? verify : ready}
         inboxReadiness={offline}
-        blockedSkills={location.search.includes("blocked") ? ["viewing_management"] : []} initial={saved?.rules ?? ${JSON.stringify(initial)}} version={saved?.version ?? 5} /></StudioSettings.Provider>
+        blockedSkills={location.search.includes("blocked") ? ["viewing_management"] : []} initial={saved?.rules ?? ${JSON.stringify(initial)}} version={saved?.version ?? 5} />
 </main>);
 };
 window.refresh();
@@ -159,7 +158,7 @@ async function open(t: TestContext, realm: "estio" | "substo", width: number, fl
     await context.route("**/*", route => {
         const url = new URL(route.request().url());
         if (url.origin === origin) {
-            if (["/settings/ai", "/studio/onboarding", "/admin/onboarding"].includes(url.pathname)) {
+            if (["/settings/ai", "/settings/general/profile"].includes(url.pathname)) {
                 return route.fulfill({ contentType: "text/html", body: "<title>Fixture settings</title>" });
             }
             if (url.pathname === "/") return route.fulfill({ contentType: "text/html", body:
@@ -243,7 +242,7 @@ for (const [realm, width] of [["substo", 320], ["estio", 1280]] as const) {
         await page.getByText("Enter a sample message to see which skill applies.", { exact: true }).waitFor();
         await page.getByRole("checkbox", { name: "Use reply rules for drafts" }).uncheck();
         await page.getByText("Reply rules are off.", { exact: true }).waitFor();
-        assert.equal(await page.getByRole("link", { name: /AI settings/ }).getAttribute("href"), `/settings/ai?from=${realm === "estio" ? "crm" : "studio"}`);
+        assert.equal(await page.getByRole("link", { name: /AI settings/ }).getAttribute("href"), "/settings/ai");
         assert.deepEqual(await calls(page), []);
     });
 }
@@ -494,7 +493,7 @@ for (const [realm, width] of [["estio", 663], ["substo", 390]] as const) {
         await instructions.fill("Preserve my edit.");
         const days = page.getByRole("spinbutton");
         await days.fill("9");
-        for (const href of ["/settings/ai", realm === "estio" ? "/admin/onboarding" : "/studio/onboarding"]) {
+        for (const href of ["/settings/ai", "/settings/general/profile"]) {
             const link = page.locator('a[href^="' + href + '"]').first();
             if (await link.getAttribute("target") === "_blank") {
                 const [other] = await Promise.all([page.waitForEvent("popup"), link.press("Enter")]);

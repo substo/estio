@@ -9,12 +9,15 @@ export async function POST(request: NextRequest) {
   const form = await request.formData();
   const locationId = form.get("locationId");
   const product = form.get("product");
-  if (typeof locationId !== "string" || locationId.length > 255 || !["studio", "crm", "team"].includes(String(product))) return new NextResponse("Invalid selection", { status: 400 });
+  if (typeof locationId !== "string" || locationId.length > 255 || !["studio", "crm", "team", "settings"].includes(String(product))) return new NextResponse("Invalid selection", { status: 400 });
   let destination;
   if (product === "studio") destination = await studioDestination(locationId);
   else {
     const resolution = await validateActiveLocationSelection(locationId);
-    if (resolution.status === "authorized" && resolution.location) destination = { locationId: resolution.location.id, path: product === "team" ? "/settings/team?from=studio" : "/admin" };
+    if (resolution.status === "authorized" && resolution.location) {
+      const path = product === "team" ? "/settings/team" : product === "settings" ? "/settings" : "/admin";
+      destination = { locationId: resolution.location.id, path };
+    }
   }
   if (!destination) return NextResponse.redirect(new URL("/studio/select?error=access", origin), 303);
   const response = NextResponse.redirect(new URL(destination.path, origin), 303);

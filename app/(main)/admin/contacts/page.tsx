@@ -341,7 +341,7 @@ export default async function LeadsPage(props: { searchParams: Promise<ContactSe
                     </p>
                 </div>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem" }}>
-                    {canConfigureContacts && <Link href="/settings/contacts?from=crm" className={formButtonClass({ variant: "surface" })}>Contact settings</Link>}
+                    {canConfigureContacts && <Link href="/settings/contacts" className={formButtonClass({ variant: "surface" })}>Contact settings</Link>}
                     <GoogleContactImportDialogTrigger locationId={locationId} isGoogleConnected={isGoogleConnected} />
                     <AddContactDialog locationId={locationId} leadSources={leadSourceNames} />
                 </div>

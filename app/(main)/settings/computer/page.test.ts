@@ -85,7 +85,7 @@ async function renderSettings({ app, role, devices, code, type, impersonating }:
       ];
     } },
   }, "MobileDevices");
-  const page = loadRoute<{ searchParams: Promise<{ code?: string; type?: "mobile"; from: "crm" }> }>(new URL("./page.tsx", import.meta.url), {
+  const page = loadRoute<{ searchParams: Promise<{ code?: string; type?: "mobile" }> }>(new URL("./page.tsx", import.meta.url), {
     "react/jsx-runtime": jsx,
     "next/navigation": { notFound: () => assert.fail("Unexpected notFound") },
     "next/link": Link,
@@ -106,7 +106,7 @@ async function renderSettings({ app, role, devices, code, type, impersonating }:
     "../_components/context": { requireSettingsContext },
     "./companion-settings": { CompanionSettings },
   });
-  const route = await page({ searchParams: Promise.resolve({ code, type, from: "crm" }) });
+  const route = await page({ searchParams: Promise.resolve({ code, type }) });
   assert.ok(React.isValidElement<{ children: ReactNode[] }>(route));
   // Resolve the nested server component before rendering through React's synchronous SSR test runtime.
   const children = await Promise.all(route.props.children.map(child => React.isValidElement<Parameters<typeof MobileDevices>[0]>(child)
@@ -206,13 +206,13 @@ test("Devices shows bounded recent Mac work, throughput, memory pressure and a s
 });
 
 
-test("The mobile filter preserves the originating product and limits the relay inventory to Estio admins", async () => {
+test("The mobile filter limits the relay inventory to Estio admins", async () => {
   const admin = await renderSettings({ app: "estio", role: "ADMIN", devices: [], type: "mobile" });
   assert.match(admin, /Fixture Android<\/span>Online/);
   assert.match(admin, /Old Android<\/span>Offline/);
   assert.match(admin, /Fixture iPhone<\/span>Approval required/);
   assert.match(admin, /Manage mobile devices/);
-  assert.match(admin, /aria-current="page" href="\/settings\/computer\?type=mobile&amp;from=crm"/);
+  assert.match(admin, /aria-current="page" href="\/settings\/computer\?type=mobile"/);
   for (const [app, role, impersonating] of [["estio", "MEMBER", false], ["estio", "ADMIN", true], ["substo", "ADMIN", false]] as const) {
     const html = await renderSettings({ app, role, impersonating, devices: [], type: "mobile" });
     assert.doesNotMatch(html, /Fixture Android|Manage mobile devices/);
@@ -222,7 +222,7 @@ test("The mobile filter preserves the originating product and limits the relay i
 test("A Mac pairing code opens Computers when the mobile filter is also present", async () => {
   const html = await renderSettings({ app: "substo", role: "ADMIN", devices: [], type: "mobile", code: "TEST-1234" });
   assert.match(html, /TEST-1234/);
-  assert.match(html, /aria-current="page" href="\/settings\/computer\?from=crm"/);
+  assert.match(html, /aria-current="page" href="\/settings\/computer"/);
 });
 
 test("subscription-only Mac shows the independent start command and hides global device controls", async () => {
