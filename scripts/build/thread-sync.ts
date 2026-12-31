@@ -23,7 +23,7 @@ function item(t:Row,target?:AppTarget):InventoryItem|undefined {
     if(!externalRoot(t,t.threadId)) return;
   }
   const state=t.pinned!==false || t.snoozed!==false ? "protected" :
-    t.waitingForInput ? "waiting" : t.waitingForInput!==false || t.blockedOnThreadWait!==false ||
+    t.waitingForInput ? "waiting" : t.activeRunId || t.pendingRequestCount || t.queuedMessageCount || t.waitingForInput!==false || t.blockedOnThreadWait!==false ||
       !Array.isArray(t.pendingBackgroundTasks) || t.pendingBackgroundTasks.length ? "busy" :
     t.status==="completed" ? "finished" : t.status==="failed" ? "failed" : "busy";
   const parsed=inventoryItem.safeParse({id:target?.id??t.threadId,source:target?"app":"external",
@@ -78,11 +78,29 @@ export async function scanHistory(projectId:string,cursor:number,call:Call) {
   return historyPage.parse({cursor,next:data.nextCursor,scanned:data.threads.length,roots:Array.from(roots.values()),reopened:Array.from(reopened.values())});
 }
 
-// Organization never starts a run. Revalidate the exact idle root and reject
-// children rather than taking ownership of them outside normal task settlement.
+// A settled review is not an active dependency. Do not organize any child.
+// Block incomplete, protected or active families, including nested work.
+function finishedFamily(rows:Row[],id:string){
+  const family=new Set([id]);
+  for(let n=0;n<rows.length;n++){
+    const children=rows.filter(t=>t.parentThreadId && family.has(t.parentThreadId) && !family.has(t.threadId));
+    if(!children.length) return;
+    for(const child of children){
+      check(child.relationshipToParent==="subagent" && child.settled===true && child.status==="completed" &&
+        child.pinned===false && child.snoozed===false && child.waitingForInput===false &&
+        !child.activeRunId && child.blockedOnThreadWait===false && !child.pendingRequestCount && !child.queuedMessageCount &&
+        Array.isArray(child.pendingBackgroundTasks) && !child.pendingBackgroundTasks.length);
+      family.add(child.threadId);
+    }
+  }
+}
+
+// Organization never starts a run. Revalidate the exact idle root.
 async function idle(config:Config,cmd:NonNullable<SyncJob["instruction"]>,call:Call) {
   const a=cmd.target,id=a?.thread??cmd.item.id;
-  check(a || !launchId.safeParse(id).success);
+  const independent=!a && launchId.safeParse(id).success;
+  check(independent ? cmd.independent && cmd.operation==="settle" && !cmd.replacement : !cmd.independent);
+  const family:Row[]=[];
   check((cmd.item.source==="app")===!!a && (!a || a.id===cmd.item.id));
   const seen=new Set<string>();
   let cursor:number|null=0,found:Row|undefined,total:number|undefined;
@@ -91,7 +109,8 @@ async function idle(config:Config,cmd:NonNullable<SyncJob["instruction"]>,call:C
     if(!i) total=data.total;
     check(data.projectId===config.projectId && data.total===total);
     for(const r of data.threads) {
-      check(!seen.has(r.threadId) && r.projectId===config.projectId && r.parentThreadId!==id);
+      check(!seen.has(r.threadId) && r.projectId===config.projectId && (independent || r.parentThreadId!==id));
+      if(independent && r.parentThreadId) family.push(r);
       seen.add(r.threadId);
       if(r.threadId===id) found=r;
     }
@@ -99,6 +118,10 @@ async function idle(config:Config,cmd:NonNullable<SyncJob["instruction"]>,call:C
     cursor=data.nextCursor;
   }
   check(cursor===null && (total===undefined || total===seen.size) && found);
+  if(independent){
+    check(total===seen.size && externalRoot(found,id)?.environment===cmd.independent);
+    finishedFamily(family,id);
+  }
   const current=item(found,a);
   check(current?.state==="finished" && typeof found.latestRunId==="string");
   const {thread:t}=z.object({thread:row}).parse(await call("t3_thread_read",{threadId:id,view:"messages",limit:1,runLimit:1,maxCharsPerItem:1}));
@@ -107,6 +130,7 @@ async function idle(config:Config,cmd:NonNullable<SyncJob["instruction"]>,call:C
     t.activeRunId===null && t.archived===false && t.snoozed===false && !t.pinned && !t.readOnly && !t.waitingForInput &&
     t.pendingRequestCount===0 && !t.queuedMessageCount && !t.blockedOnThreadWait &&
     (!t.pendingBackgroundTasks || z.tuple([]).safeParse(t.pendingBackgroundTasks).success));
+  if(independent) check(externalRoot(t,id)?.environment===cmd.independent && t.title===found.title);
   if(a){
     const local=z.object({thread:z.string(),run:z.string(),count:z.number(),task:z.boolean().optional(),branch:z.string(),
       checkout:z.string().optional(),setup:z.never().optional()}).parse(readPrivateJson(join(config.directory,a.id+".json")));

@@ -1,6 +1,7 @@
 import {externalId,launchId} from "./thread-identity";
 import {z} from "zod";
 
+export const rootSettlementHeader="x-dearbuild-root-settlement";
 export const syncHeader="x-dearbuild-thread-sync";
 const uuid=z.string().uuid();
 const stamp=z.string().datetime({offset:true});
@@ -18,7 +19,7 @@ export const inventory=z.array(inventoryItem).max(100).refine(rows=>new Set(rows
 export const appTarget=z.object({id:uuid,thread:launchId,run:z.string().min(1).max(500),task:z.boolean()}).strict();
 export type AppTarget=z.infer<typeof appTarget>;
 const instruction=z.object({item:inventoryItem,operation:z.enum(["settle","reopen"]),replacement:head.optional(),
-  target:appTarget.optional(),revision:uuid}).strict();
+  independent:uuid.optional(),target:appTarget.optional(),revision:uuid}).strict();
 const cursor=z.number().int().min(0).max(2147483647);
 export const historyPage=z.object({
   cursor, next:cursor.nullable(), scanned:z.number().int().min(0).max(100),
@@ -35,6 +36,7 @@ export const syncResult=z.object({action:z.literal("sync-result"),sync:uuid,item
 export const syncRequest=z.object({action:z.literal("threads"),command:z.discriminatedUnion("kind",[
   z.object({kind:z.enum(["read","scan"])}).strict(),
   z.object({kind:z.enum(["backfill","launch-analysis"]),enabled:z.boolean(),revision:uuid}).strict(),
+  z.object({kind:z.literal("settle-launch"),id:launchId,version,revision:uuid,threadRevision:uuid}).strict(),
   z.object({kind:z.enum(["settle","reopen"]),id:uuid,version,revision:uuid,replacement:head.optional()}).strict()
 ])}).strict();
 export type SyncCommand=z.infer<typeof syncRequest>["command"];

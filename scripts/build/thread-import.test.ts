@@ -71,3 +71,29 @@ test("agent brief can supply the goal with no owner messages, never an owner dec
   assert.equal(result.ownerMessages,0);assert.equal(result.agentBrief,true);
   await assert.rejects(analyzeThread(projectId,id,environment,updated,read,async()=>({...answer,decisions:[{...intent,reason:null}]})));
 });
+
+test("owner-confirmed launch settlement rechecks the root, environment and complete family",async()=>{
+  for(const scenario of ["idle","active child","active child run","nested","wrong environment","incomplete","new run","revoked","pinned","busy root"]){
+    let current={...thread};
+    const [item]=await scanThreads(config,job,async()=>listing());
+    const instruction={operation:"settle" as const,revision:randomUUID(),item,independent:scenario==="wrong environment"?randomUUID():environment};
+    const input={...job,tracked:[id],instruction};
+    const child={...thread,threadId:randomUUID(),parentThreadId:id,activeRunId:scenario==="active child run"?"new":null,relationshipToParent:"subagent",settled:scenario!=="active child"};
+    const children=scenario==="nested"?[child,{...child,parentThreadId:child.threadId,threadId:randomUUID(),settled:false}]:[child];
+    let writes=0,confirmed=false;
+    await syncThreads({...config,settle:async target=>{
+      assert.equal(target,id);
+      writes++;
+      current={...current,settled:true};
+    }},input,async name=>{
+      if(name==="t3_thread_read")return {thread:{...current,activeRunId:scenario==="busy root"?"new":null}};
+      return {projectId,threads:[{...current,latestRunId:scenario==="new run"?"new":current.latestRunId,pinned:scenario==="pinned"},...children],
+        nextCursor:null,total:scenario==="incomplete"?99:children.length+1};
+    },async message=>{
+      if(message.action==="sync-check") return scenario==="revoked"?null:input;
+      if(message.action==="sync-result") confirmed=message.verified;
+    });
+    assert.equal(writes,scenario==="idle"?1:0,scenario);
+    assert.equal(confirmed,scenario==="idle",scenario);
+  }
+});

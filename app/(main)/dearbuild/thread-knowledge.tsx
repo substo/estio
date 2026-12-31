@@ -26,7 +26,7 @@ export function ThreadKnowledge({item,auto,busy,retry,newer,settled,findKnowledg
   const card="min-w-0 space-y-3 rounded-2xl border border-form-line p-4";
   return <section aria-label="Thread knowledge" className="space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-form-muted" role="status">
-      <span>{processing?"Analyzing on your Mac…":failed?"Analysis unavailable. Your previous notes are safe.":
+      <span>{processing?(item.processing===false?"Waiting for your Mac…":"Analyzing on your Mac…"):failed?"Analysis unavailable. Your previous notes are safe.":
         !s?"Waiting for T3 status":live?needsConsent?"Analysis is available after this run finishes.":"Analysis updates after the run finishes.":needsConsent?"Agent-created thread":!k||stale?"Waiting for automatic analysis":
         "Analyzed "+new Date(k.analyzed).toLocaleString()}</span>
       {needsConsent && s && !live && !!s.runs && !item.requested && !failed && <div>

@@ -4,9 +4,6 @@ export const launchId=z.string().regex(/^mcp:launch:[a-f0-9]{64}$/);
 export const externalId=z.union([z.string().uuid().regex(/^[0-9a-f-]+$/),launchId]);
 export const rootHeader="x-dearbuild-roots";
 export function workLink(id:string){return "#!work/"+externalId.parse(id);}
-export function workTarget(hash:string){
-  if(hash.startsWith("#!work/")) return externalId.safeParse(hash.slice(7)).data;
-}
 export function parseThreadLink(input:string) {
   const raw=/^\[.*\]\(((?:t3-thread|https):\/\/[^()]+)\)$/.exec(input)?.[1] ?? input;
   const canonical=raw.replace(/^https:\/\/app\.t3\.codes\/threads\//, "t3-thread://v2/")

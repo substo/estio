@@ -10,7 +10,7 @@ T3 listed two independent conversations with an agent creator, MCP launch source
 
 The T3 list and read contracts supply the source ID, environment link, project, message positions and paging cursors. Keep the existing internal UUID. A separate nullable launch ID uses an owner-scoped unique index. PostgreSQL [unique indexes](https://www.postgresql.org/docs/17/indexes-unique.html) allow existing null values. Replays use [ON CONFLICT](https://www.postgresql.org/docs/17/sql-insert.html). Removing a record removes its private pages and knowledge revisions. Ignore subsequent automatic discovery until explicit addition.
 
-Independent review identified late app binding, full tracking slots, legacy readers, privacy, fragment boundaries and stale titles. The scanner checks independent roots. The server checks app ownership across the project outside its recent chat window. New Mac and browser clients advertise launch support separately. A launch has no external settle or reopen action. The existing app task controls retain their original checks. A project can track 50 live launches per owner plus 10 manual slots independently of the 50 legacy slots. Settled history still requires the existing owner grant.
+Independent review identified late app binding, full tracking slots, legacy readers, privacy, fragment boundaries and stale titles. The scanner checks independent roots. The server checks app ownership across the project outside its recent chat window. New Mac and browser clients advertise launch support separately. Import and discovery grant no organization permission. The existing app task controls retain their original checks. A project can track 50 live launches per owner plus 10 manual slots independently of the 50 legacy slots. Settled history still requires the existing owner grant.
 
 ## Owner workflow
 
@@ -20,6 +20,25 @@ Open Home → Recent T3 work or Work. Search the exact title. Latest first uses 
 2. Check the message counts, omissions, first and last pages and source positions. Tool activity and inherited or child records stay in T3. Redaction removes code blocks and common sensitive patterns. It cannot guarantee removal of all personal information. Only the private detail operation returns messages. Work lists, Product, context and model input do not read this archive.
 3. For independent agent threads, open **Agent thread outcomes** in Work. Choose **Enable automatic outcomes** once for this owner and project. The Mac uses the existing Sol subscription for selected messages from completed runs. It also checks existing eligible threads. Historical jobs require the separate settled history setting. Pause stops future automatic jobs after current work finishes. Without a project choice, **Analyze outcomes** starts analysis for an individual thread and future runs. During a pause it checks that run only. Changing the account resets the project choice. The bounded prompt can omit details. The launch brief supplies the goal. Only local owner messages can supply decisions. Agent messages never grant approval.
 4. Check the reported results in Product. The separate owner link operation accepts an exact commit and references to existing accepted decisions. It checks the release trail and the current journals again on read. A link associates evidence with the record. It creates no rule, task, execution permission or publication.
+
+## Linked conversations and settlement
+
+Home, Work and Chats hide settled conversations by default. Choose **Show settled** to include them. Searching Work or T3 threads also includes settled conversations. Direct links still open them. A finished run can remain open in T3.
+
+Work shows the T3 outcome counts for the selected edition, including linked history. Select **Waiting** to see completed runs awaiting analysis. **Processing** requires a claimed job. **Checking T3** covers metadata checks. Active, paused, manual and failed work have separate filters. **Processed** means the current run has an outcome analysis. The result can contain zero findings. Private message imports have their own status.
+
+Open a record and choose **View in Chats** or **View in Work**. Use **Copy chat link** or **Copy work link** to share a private address. The recipient still needs access. Each conversation uses the same ID in both views.
+
+| Source | Chats | Work |
+| --- | --- | --- |
+| DearBuild | `#!chats/<chat-id>` | `#!work/chat/<chat-id>` |
+| Independent T3 | `#!chats/t3/<t3-id>` | `#!work/<t3-id>` |
+
+DearBuild can create a chat before T3 assigns a launch ID. An independent thread has no writable DearBuild conversation. The separate routes prevent a UUID from opening the wrong record. Open **Chats → T3 threads** to read imported messages. Manage private history in Work. A direct link cannot create a chat or authorize an import.
+
+For a finished independent launch, select **Settle in T3** in Work. Confirm the named thread separately. The owner request binds the inventory version and the saved record revision. The relay checks the project, environment, current run and descendants. Unfinished children, protected work, changed details and incomplete scans stop settlement. The relay never changes a child. A one-use check precedes the action. The relay reads the result again. Check T3 manually if confirmation fails. Reopen an independent launch in T3 Code.
+
+The web service and Mac relay must both support launch settlement. An older relay cannot receive this instruction. The follow-up needs no new database migration. Keep existing task settlement and publication checks in force.
 
 ## Release and verification
 

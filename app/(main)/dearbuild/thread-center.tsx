@@ -1,5 +1,6 @@
 "use client";
 import {rootHeader,launchId} from "@/lib/build/thread-identity";
+import {queueState} from "@/lib/build/thread-queue";
 import {ProjectContext} from "./project-context";
 import {outcomeView} from "./thread-knowledge";
 import type {ReactNode} from "react";
@@ -16,7 +17,7 @@ type Props={
   refresh:()=>void; resume:(id:string,summary:{title:string;app:"estio"|"substo";updated:string})=>void;
 };
 const button="rounded-full bg-form-soft px-3 py-2 text-sm font-medium disabled:opacity-50";
-type Confirm={item:InventoryItem;revision:string;replacement?:string};
+type Confirm={item:InventoryItem;revision:string;replacement?:string;threadRevision?:string};
 function historyStatus(history:NonNullable<SyncView["backfill"]>) {
   if (!history.enabled && !history.scanned && !history.failed && !history.imported && !history.pending) return "";
   const states = [
@@ -87,22 +88,31 @@ export function ThreadCenter({savedOnly,edition,tracked,busy,tasks,toolbar,detai
   const items=data?.items??[];
 
   const locked=!!(busy || loading || data?.pending);
-  function controls(item:InventoryItem,mode:"ask"|"task"|"uncertain"|"closed"|"external",app:string){
+  function controls(item:InventoryItem,mode:"ask"|"task"|"uncertain"|"closed"|"external",app:string,row?:TrackedThread){
     if(!data || savedOnly) return;
     const selected=confirmation?.item.id===item.id && confirmation.item.source===item.source ? confirmation:undefined;
     const replacements=linked.filter(t=>t.app===app && t.published && t.id!==item.id);
     const needsProof=mode==="uncertain";
     if(needsProof && data.result==="unavailable") return;
-    const allow=!launchId.safeParse(item.id).success && item.state==="finished" && (item.settled || mode!=="task") && (!needsProof || !item.settled && !!replacements.length);
+    const independent=launchId.safeParse(item.id).success;
+    const s=row?.snapshot;
+    const reason=!independent || item.settled ? "" :
+      item.state==="protected"?"Unpin or unsnooze this thread in T3 Code first.":
+      item.state!=="finished"?"Settlement requires a finished run with no pending work.":
+      !s || s.updated!==item.updated || s.title!==item.title || s.status!=="completed" || s.waiting || s.pending || s.background ||
+      s.pinned || s.snoozed || s.settled || row?.requested || data.result==="unavailable" ?
+        "Wait for the latest thread check and outcome processing before settlement.":"";
+    const allow=(!independent || (!item.settled && !reason)) && item.state==="finished" && (item.settled || mode!=="task") && (!needsProof || !item.settled && !!replacements.length);
     return <>
       <span className="text-sm text-form-muted">{item.settled?"Settled in T3":({
         finished:"Run finished",busy:"In progress",waiting:"Input needed",protected:"Protected in T3",failed:"Run failed"
       })[item.state]}</span>
+      {reason && <p>{reason}</p>}
       {needsProof && item.state==="finished" && !item.settled && !replacements.length &&
         <p>No published replacement is available in this edition. Do not resend the plan.</p>}
       {allow && !selected && <button className={button} disabled={locked || !!confirmation}
-        onClick={()=>setConfirmation({item,revision:data.revision})}>
-        {item.settled?"Reopen in T3":needsProof?"Link published replacement":mode==="closed"?"Settle in T3":"Close and settle"}
+        onClick={()=>setConfirmation({item,revision:data.revision,threadRevision:row?.revision})}>
+        {item.settled?"Reopen in T3":needsProof?"Link published replacement":(mode==="closed"||independent)?"Settle in T3":"Close and settle"}
       </button>}
       {selected && <div role="group" aria-label="Confirm thread change" className="w-full space-y-2 rounded-xl bg-form-soft p-3 text-sm">
         {needsProof && <label className="block">Which published change completed this request?
@@ -112,15 +122,21 @@ export function ThreadCenter({savedOnly,edition,tracked,busy,tasks,toolbar,detai
             {replacements.map(t=><option key={t.id} value={t.published}>{t.published!.slice(0,9)} · {t.title}</option>)}
           </select>
         </label>}
+        {independent && <p>Settle “{item.title}” in T3 Code? The Mac checks for active work and unfinished child threads. This does not approve or publish changes.</p>}
         <p>{item.settled?"Reopen the T3 conversation. A closed implementation stays closed. No prompt will be sent.":
           needsProof?"The original delivery stays unconfirmed. Close this plan permanently without sending it again. Keep the chat and branch.":
           "Keep the conversation and branch. T3 can retire an idle checkout after verified publication."}</p>
         <div className="flex flex-wrap gap-2">
           <button className={button} onClick={()=>setConfirmation(undefined)}>Cancel</button>
           <button className="rounded-full bg-form-accent px-3 py-2 text-white disabled:opacity-50"
-            disabled={locked || (needsProof && !selected.replacement)}
+            disabled={locked || !allow || (independent && selected.threadRevision!==row?.revision) || (needsProof && !selected.replacement)}
             onClick={()=>{
               setConfirmation(undefined);
+              if(independent){
+                if(allow && selected.threadRevision && row?.revision===selected.threadRevision)
+                  void request({kind:"settle-launch",id:item.id,version:selected.item.version,revision:selected.revision,threadRevision:selected.threadRevision});
+                return;
+              }
               void request({kind:item.settled?"reopen":"settle",id:item.id,version:selected.item.version,
                 revision:selected.revision,...(selected.replacement?{replacement:selected.replacement}:{})});
             }}>{item.settled?"Confirm reopen":"Confirm settlement"}</button>
@@ -130,7 +146,8 @@ export function ThreadCenter({savedOnly,edition,tracked,busy,tasks,toolbar,detai
   }
   const savedNotice=<div className="flex flex-wrap items-center gap-2 text-sm">
     <span role="status">{error?"Could not load all saved T3 status.":"Showing saved T3 status. Live updates are unavailable."}</span>
-    <button className="underline" disabled={loading || busy} onClick={refresh}>Check connection</button>
+    <button className="underline" disabled={loading || busy} onClick={()=>{refresh();void request({kind:"read"});}}>Check connection</button>
+    <span className="text-xs text-form-muted">Check the connection to refresh saved results.</span>
   </div>;
   const rows=new Map(tasks.map(row=>[row.id,row]));
   const review=tasks.find(t=>t.exitDeliveryReview);
@@ -149,7 +166,7 @@ export function ThreadCenter({savedOnly,edition,tracked,busy,tasks,toolbar,detai
     const closed=a.kind==="closed" || !!a.published || (a.kind==="ask"&&item?.settled);
     const status=a.replacement?"Replaced by "+a.replacement.slice(0,9):task?.status??(a.published?"Published":
       closed?"Closed":a.kind==="uncertain"?"Delivery uncertain · Do not resend":a.kind==="ask"?"Ask only":"Coding task");
-    rows.set(a.id,{id:a.id,title:a.title,at,source:"DearBuild",status,exitDeliveryReview:task?.exitDeliveryReview,
+    rows.set(a.id,{id:a.id,title:a.title,at,detail:task?.detail || a.kind==="ask",settled:item.settled,source:"DearBuild",status,exitDeliveryReview:task?.exitDeliveryReview,
       taskApp:task?.taskApp ?? (a.kind==="ask" ? undefined : a.app),
       lane:task?.lane??(closed?"results":a.kind==="uncertain"||item?.state==="waiting"?"attention":"progress"),
       content:<div className="flex flex-wrap items-center gap-2">
@@ -182,21 +199,23 @@ export function ThreadCenter({savedOnly,edition,tracked,busy,tasks,toolbar,detai
     if(settledKnowledge==="outcomes") withOutcomes++;
     const findings=available ? available+(available===1?" outcome":" outcomes") : k?.outcomes?.length?"Outside edition":
       k?.decisions.length ? k.decisions.length+(k.decisions.length===1?" decision":" decisions") : "Summary only";
-    const summary=row.analysis==="queued"?"Analyzing":row.analysis==="failed"?"Check analysis":
+    const queue=queueState(row,data,newer);
+    const summary=queue==="processing"?"Analyzing":queue==="paused"?"Analysis paused":queue==="failed"?"Check analysis":
       ready?findings+(k?.partial?" · Partial evidence":""):finished?(launchId.safeParse(row.threadId).success && !(data?.launchAnalysis??!!k)?"Analyze outcomes":"Outcomes pending"):undefined;
-    rows.set(row.threadId,{id:row.threadId,source:"T3 Code",title:newer?item!.title:s?.title??item?.title??row.threadId,
+    rows.set("t3:"+row.threadId,{id:row.threadId,source:"T3 Code",title:newer?item!.title:s?.title??item?.title??row.threadId,
       at:item?.updated??s?.updated??row.requested??row.checked??new Date(0).toISOString(),
       lane:waiting?"attention":done?"results":failed?"blockers":review?"attention":"progress",
       status:waiting?"Input needed":settled?"Settled":done?"Done":failed?"Blocked":review?"Review result":
         item?.state==="protected"?"Protected":s?"In progress":"Checking T3",
-      detail:true,summary,settledKnowledge,
+      detail:true,summary,settled,settledKnowledge,queue,
       report:ready ? k?.outcomes?.find(o=>outcomeView(row,o,edition)==="here")?.summary : undefined,
       search:[row.note,k?.intent.text,...(k?.decisions.flatMap(d=>[d.text,d.reason])??[]),
         ...(k?.outcomes?.flatMap(o=>[o.area,o.feature,o.topic,o.summary,...o.pages])??[])].join(" "),
       content:<>
         {details(row,newer,!!settled,data?.launchAnalysis)}
         {savedOnly ? savedNotice : <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-form-line pt-3">
-          {item&&s&&controls(item,"external",row.app)}
+          {item&&s&&controls(item,"external",row.app,row)}
+          {s&&!item&&!settled&&launchId.safeParse(row.threadId).success && <p>Refresh T3 to verify settlement eligibility. You can also open the thread in T3 Code.</p>}
           {error&&<span role="alert">{error}</span>}
           <button disabled={locked||!!confirmation} className="underline" onClick={()=>void request({kind:"scan"})}>Refresh T3</button>
           <span role="status">{data?.pending?"Checking T3…":data?.result==="verified"?"T3 confirmed the change.":

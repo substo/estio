@@ -1,5 +1,6 @@
 import "server-only";
 import {remoteKey,unbound,insertKeys} from "./thread-storage";
+import {threadSnapshot} from "./tracked-threads";
 import {launchId} from "./thread-identity";
 import {Prisma} from "@prisma/client";
 import {randomUUID} from "node:crypto";
@@ -19,7 +20,7 @@ const fresh=(date:Date|null,limit:number)=>date && Date.now()-date.getTime()<lim
 type Chat={id:string;thread:string;run:string;task:boolean;app:"estio"|"substo";title:string;stage:string|null;
   status:string;head:string|null;success:boolean;closed:boolean;turn:string;safePlan:boolean;busy:boolean};
 // Only a verified push or release is evidence. A plan's base SHA is never a result.
-async function context(tx:Tx,r:Row,policy:string) {
+async function context(tx:Tx,r:Row,policy:string,preferred=r.instruction?.item.id) {
   const chats=await tx.$queryRaw<Chat[]>`WITH turns AS (
     SELECT * FROM "BuildChatTurn" WHERE ${scope(r)} AND policy=${policy}
   ) SELECT f."threadId" AS id,f."t3Thread" AS thread,(SELECT x."t3Run" FROM turns x
@@ -36,9 +37,11 @@ async function context(tx:Tx,r:Row,policy:string) {
     FROM turns f CROSS JOIN LATERAL (SELECT * FROM turns WHERE "threadId"=f."threadId" ORDER BY ordinal DESC LIMIT 1) l
     WHERE f.ordinal=1 AND f.status='answered' AND f."t3Thread" ~ '^mcp:launch:[a-f0-9]{64}$' AND f."t3Run" IS NOT NULL
     ORDER BY l.updated DESC,f.id LIMIT 30`;
-  const tracked=await tx.$queryRaw<{threadId:string;revision:string;snapshot:{environment:string}|null}[]>`
-    SELECT ${remoteKey} AS "threadId",revision,snapshot FROM "BuildTrackedThread" WHERE ${scope(r)} AND ${unbound}
-    ORDER BY historical,checked NULLS FIRST,"threadId" LIMIT 50`;
+  const tracked=await tx.$queryRaw<{threadId:string;revision:string;snapshot:unknown;occupied:boolean}[]>`
+    SELECT ${remoteKey} AS "threadId",revision,snapshot,
+      (requested IS NOT NULL OR claim IS NOT NULL OR "archiveRequest"->>'state'='pending') IS TRUE AS occupied
+      FROM "BuildTrackedThread" WHERE ${scope(r)} AND ${unbound}
+    ORDER BY (${remoteKey}=${preferred??null}) DESC NULLS LAST,historical,checked NULLS FIRST,"threadId" LIMIT 50`;
   const eligible=(c:Chat)=>c.success && c.status==="answered" && (c.stage==="push"||c.stage==="ship") && c.head;
   const published=chats.some(eligible)?await readPublicationStatus():undefined;
   const apps:SyncView["apps"]=chats.map(c=>({
@@ -50,15 +53,23 @@ async function context(tx:Tx,r:Row,policy:string) {
   return {chats,apps,tracked};
 }
 type Context=Awaited<ReturnType<typeof context>>;
-type Change=Pick<NonNullable<SyncJob["instruction"]>,"operation"|"replacement"> & {id:string;version:string};
+type Change=Pick<NonNullable<SyncJob["instruction"]>,"operation"|"replacement"> & {id:string;version:string;threadRevision?:string};
 const target=({id,thread,run,task}:Chat)=>({id,thread,run,task});
 function authorize(r:Row,ctx:Context,c:Change) {
   const item=inventory.parse(r.inventory).find(t=>t.id===c.id && t.version===c.version);
   if(!item || item.state!=="finished" || item.settled!==(c.operation==="reopen")) return;
   if(item.source==="external") {
-    if(launchId.safeParse(item.id).success) return;
     const entry=ctx.tracked.find(t=>t.threadId===item.id);
     if(!entry?.snapshot || c.replacement) return;
+    if(launchId.safeParse(item.id).success){
+      // A pasted ID or import grants nothing. Require an independent owner
+      // confirmation bound to both the live scan and verified detail.
+      const s=threadSnapshot.safeParse(entry.snapshot).data;
+      if(c.operation!=="settle" || c.threadRevision!==entry.revision || entry.occupied || !s ||
+        s.status!=="completed" || s.settled || s.pending || s.waiting || s.background || s.snoozed || s.pinned ||
+        s.updated!==item.updated || s.title!==item.title) return;
+      return {item,operation:c.operation,revision:entry.revision,independent:s.environment};
+    }
     return {item,operation:c.operation,revision:entry.revision};
   }
   const chat=ctx.chats.find(t=>t.id===item.id),app=ctx.apps.find(t=>t.id===item.id);
@@ -92,7 +103,7 @@ export async function syncOwner(tx:Tx,o:Owner,policy:string,c:SyncCommand,roots=
       WHERE "BuildThreadSync"."accountVersion"<>EXCLUDED."accountVersion"`;
   const [r]=await tx.$queryRaw<Row[]>`SELECT * FROM "BuildThreadSync" WHERE ${scope(o)} FOR UPDATE`;
   if(!r) return null;
-  const ctx=await context(tx,r,policy);
+  const ctx=await context(tx,r,policy,"id" in c?c.id:undefined);
   let pending=!!fresh(r.requested,90000);
   const expired=!!r.requested&&!pending;
   if(c.kind==="launch-analysis") {
@@ -112,7 +123,8 @@ export async function syncOwner(tx:Tx,o:Owner,policy:string,c:SyncCommand,roots=
     pending=c.enabled;
   }
   if("id" in c || (c.kind==="scan" && !pending)){
-    const op="id" in c ? authorize(r,ctx,{...c,operation:c.kind}):null;
+    if(c.kind==="settle-launch" && !roots) return null;
+    const op="id" in c ? authorize(r,ctx,{...c,operation:c.kind==="settle-launch"?"settle":c.kind}):null;
     if("id" in c && (pending || expired || c.revision!==r.revision || !fresh(r.checked,180000) || !op)) return null;
     r.revision=randomUUID();
     r.result=expired && r.instruction?"review":null;
@@ -129,7 +141,7 @@ export async function syncOwner(tx:Tx,o:Owner,policy:string,c:SyncCommand,roots=
 }
 
 export async function syncPoll(tx:Tx,project:string,owner:(tx:Tx,p:string,u:string)=>Promise<Owner|undefined>,
-    policy:string,input?:z.infer<typeof syncCheck>|z.infer<typeof syncResult>,canBackfill=false,roots=false){
+    policy:string,input?:z.infer<typeof syncCheck>|z.infer<typeof syncResult>,canBackfill=false,roots=false,independent=false){
   // Once an owner has opened Work, the idle Mac keeps this project current.
   // Never retry an expired organization instruction as a background scan.
   if(!input) await tx.$executeRaw`UPDATE "BuildThreadSync" SET requested=clock_timestamp(),revision=gen_random_uuid(),claim=NULL
@@ -150,7 +162,8 @@ export async function syncPoll(tx:Tx,project:string,owner:(tx:Tx,p:string,u:stri
   const includeHistory=!op && r.historyEnabled && canBackfill;
   const job=syncJob.parse({sync:r.claim??randomUUID(),apps:ctx.chats.map(target),
     tracked:ctx.tracked.map(t=>t.threadId).filter(id=>roots || !launchId.safeParse(id).success),instruction:op,...(includeHistory?{backfill:r.historyCursor}:{})});
-  const valid=!op || isDeepStrictEqual(op,authorize(r,ctx,{...op,...op.item}));
+  const valid=!op || ((!op.independent || independent) &&
+    isDeepStrictEqual(op,authorize(r,ctx,{...op,...op.item,threadRevision:op.revision})));
   if(!input && valid) {
     await tx.$executeRaw`UPDATE "BuildThreadSync" SET claim=${job.sync}::uuid,"historyClaim"=${includeHistory?job.sync:null}::uuid WHERE ${scope(r)}`;
     return job;
@@ -185,7 +198,8 @@ export async function syncPoll(tx:Tx,project:string,owner:(tx:Tx,p:string,u:stri
       WHERE ${scope(r)} AND "threadId"=${op.target.id}::uuid AND ordinal=1
       AND (${op.operation==="settle"} OR "t3Settlement"->>'state'='settled')`;
     if(!op.target) await tx.$executeRaw`UPDATE "BuildTrackedThread" SET outcome=${op.operation==="settle"?"done":"open"},
-      revision=gen_random_uuid() WHERE ${scope(r)} AND "threadId"=${op.item.id}::uuid AND revision=${op.revision}::uuid`;
+      snapshot=jsonb_set(snapshot,'{settled}',to_jsonb(${op.operation==="settle"}::boolean)),
+      revision=gen_random_uuid() WHERE ${scope(r)} AND ${unbound} AND ${remoteKey}=${op.item.id} AND revision=${op.revision}::uuid`;
   }
   // Only the project-bound relay can supply independent roots. Never infer an
   // edition, duplicate a chat, replace a note, or undo an explicit removal.

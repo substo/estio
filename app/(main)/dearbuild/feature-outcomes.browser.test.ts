@@ -118,6 +118,8 @@ for(const width of [390,1440]) test("Product links Work to the latest cross-thre
   const source=page.getByRole("combobox",{name:"Work source"});
   const tasks=page.getByRole("region",{name:"Active tasks"});
   const titles=()=>tasks.locator("li > button").allInnerTexts();
+  assert.doesNotMatch((await titles()).join(" "),/Short conversation|Sampled conversation/);
+  assert.match((await titles()).join(" "),/Still open/);
   await source.selectOption({label:"With outcomes (2)"});
   assert.equal((await titles()).length,2);
   assert.doesNotMatch((await titles()).join(" "),/Sampled conversation/);
@@ -129,6 +131,7 @@ for(const width of [390,1440]) test("Product links Work to the latest cross-thre
   await press(/Back to Work/);
   const edition=page.getByRole("combobox",{name:"Edition",exact:true});
   await edition.selectOption(projectEdition==="estio"?"substo":"estio");
+  await source.selectOption("outside");
   await press(/Project receipts/);
   await page.getByText("Outside the selected edition.").waitFor({timeout:3000});
   assert.equal(await page.getByRole("button",{name:"View outcomes in Product"}).count(),0);
@@ -182,6 +185,7 @@ for(const width of [390,1440]) test("Product links Work to the latest cross-thre
   await page.getByText(/Settled thread history · Paused/).waitFor();
   assert.equal(await page.getByText(/The first scan count stays fixed/).count(),0);
   assert.deepEqual(toggles,[true,false]);
+  await page.getByRole("checkbox",{name:"Show settled"}).check();
   for(const name of ["Older summary","Late correction","Refreshing conversation","Queued analysis",
     "Active conversation","Failed analysis","Reopened conversation","Sampled conversation"]){
     await press(new RegExp(name));

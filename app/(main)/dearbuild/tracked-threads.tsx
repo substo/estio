@@ -1,4 +1,5 @@
 "use client";
+import {destination} from "@/lib/build/conversation-links";
 import {ThreadEvidence} from "./thread-evidence";
 import {rootHeader,launchId,workLink} from "@/lib/build/thread-identity";
 import type {ReactNode} from "react";
@@ -33,7 +34,7 @@ export function TrackedThreads({savedOnly,findKnowledge,app,prepare,draftBusy,re
     setError("");
     try {
       const request=(command:TrackCommand)=>fetch("/api/build/owner-chat",{method:"POST",mode:"same-origin",cache:"no-store",
-        redirect:"error",headers:{[rootHeader]:"v1","Content-Type":"application/json",[taskRecallHeader]:"v2"},
+        redirect:"error",headers:{[rootHeader]:"v2","Content-Type":"application/json",[taskRecallHeader]:"v2"},
         signal:AbortSignal.any([controller.signal,AbortSignal.timeout(12000)]),
         body:JSON.stringify(trackingRequest.parse({action:"tracked",command}))});
       let response=await request(command);
@@ -71,6 +72,17 @@ export function TrackedThreads({savedOnly,findKnowledge,app,prepare,draftBusy,re
     void read({kind:"list"});
     return ()=>{active.current?.abort();active.current=null;};
   },[read]);
+  useEffect(()=>{
+    if(!savedOnly) return;
+    // The Mac may have filed results since the local heartbeat expired.
+    // A link opened in an existing tab needs the same saved rows as a new tab.
+    const follow=()=>{
+      const target=destination(location.hash);
+      if(target?.view==="work" && target.source==="t3") void read({kind:"list"});
+    };
+    window.addEventListener("hashchange",follow);
+    return ()=>window.removeEventListener("hashchange",follow);
+  },[savedOnly,read]);
   useEffect(()=>{
     if(savedOnly || busy || error || !rows.some(waiting)) return;
     const timer=setTimeout(()=>void read({kind:"list"}),4500);

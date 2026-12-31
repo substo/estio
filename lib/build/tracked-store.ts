@@ -114,10 +114,11 @@ export async function readRecall(tx:Tx,o:Owner,app?:"estio"|"substo",linkFeature
   return sources;
 }
 
-export async function trackedWork(tx:Tx,o:Owner,command:TrackCommand,linkFeatures=false,includeQuestions=false,roots=false) {
+export async function trackedWork(tx:Tx,o:Owner,command:TrackCommand,linkFeatures=false,includeQuestions=false,roots=false,showHistoryFlag=false) {
   if(command.kind==="detail" || command.kind==="archive" || command.kind==="link") return roots?privateThread(tx,o,command):null;
   if(command.kind==="recent") return tx.$queryRaw`SELECT ${remoteKey} AS id,snapshot->>'title' AS title,snapshot->>'updated' AS updated
     FROM "BuildTrackedThread" WHERE ${scope(o)} AND ${unbound} AND snapshot IS NOT NULL
+    AND snapshot->>'settled' IS DISTINCT FROM 'true'
     ${command.app?Prisma.sql`AND app IN ('project',${command.app})`:Prisma.empty}
     ORDER BY (snapshot->>'updated')::timestamptz DESC,id LIMIT 6`;
   if("threadId" in command && !roots && launchId.safeParse(command.threadId).success) return null;
@@ -173,9 +174,11 @@ export async function trackedWork(tx:Tx,o:Owner,command:TrackCommand,linkFeature
           AND (requested IS NULL OR requested<clock_timestamp()-CASE WHEN analysis='queued' THEN interval '3 minutes' ELSE interval '1 minute' END)`;
     if(count!==1) return null;
   }
-  const rows=await tx.$queryRaw<unknown[]>`SELECT ${remoteKey} AS "threadId",revision,app,outcome,note,snapshot,requested,checked,knowledge,analysis
+  const rows=await tx.$queryRaw<unknown[]>`SELECT ${remoteKey} AS "threadId",revision,app,outcome,note,snapshot,requested,checked,knowledge,analysis,historical,
+      (analysis='queued' AND claim IS NOT NULL) IS TRUE AS processing
     FROM "BuildTrackedThread" WHERE ${scope(o)} AND ${unbound} AND (${roots} OR "launchId" IS NULL) ORDER BY coalesce(requested,checked) DESC,"threadId"`;
   const list=trackingList.parse(JSON.parse(JSON.stringify(rows)));
+  if(!showHistoryFlag) for(const row of list) {delete row.historical;delete row.processing;}
   // Older Work clients reject unknown snapshot fields.
   if(!linkFeatures) for(const row of list) if(row.snapshot) delete row.snapshot.context;
   return list;

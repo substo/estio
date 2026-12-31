@@ -77,7 +77,7 @@ export function retainRunLookups(previous:unknown, next:Snapshot):Snapshot {
 }
 
 export const trackingList = z.array(z.object({
-  knowledge:threadKnowledge.nullish(),analysis:z.enum(["queued","failed"]).nullish(),
+  historical:z.boolean().optional(),processing:z.boolean().optional(),knowledge:threadKnowledge.nullish(),analysis:z.enum(["queued","failed"]).nullish(),
   ...selected,...taskFields,app:edition, snapshot:threadSnapshot.nullable(),
   requested:z.string().datetime().nullable(),checked:z.string().datetime().nullable()
 }).strict());
