@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useStudioCommand } from "@/app/(main)/studio/_components/use-studio-command";
-import { defaultDeviceConfig, isIanaTimeZone, type StudioDeviceConfig } from "@/lib/studio/devices-policy";
+import { defaultDeviceConfig, isIanaTimeZone, reportedSubscriptionModels, type StudioDeviceConfig } from "@/lib/studio/devices-policy";
 import type { StudioDeviceSummary } from "@/lib/studio/devices";
 import { buttonClass, endpoint, inputClass, providerReport } from "./shared";
 
@@ -25,13 +25,18 @@ export function DeviceSetupForm({ device, canManage }: { device: StudioDeviceSum
   const [formError, setFormError] = useState("");
   const set = (patch: Partial<StudioDeviceConfig>) => setConfig(value => ({ ...value, ...patch }));
   const setResources = (patch: Partial<StudioDeviceConfig["resources"]>) => setConfig(value => ({ ...value, resources: { ...value.resources, ...patch } }));
-  const models = config.textProvider ? providerReport(device, config.textProvider).models ?? [] : [];
+  const models = config.textProvider ? reportedSubscriptionModels(config.textProvider, providerReport(device, config.textProvider)) : [];
+  const unavailable = config.textModel && !models.includes(config.textModel);
   const hours = config.resources.workingHours;
   const report = device.config.report as { unsupported?: Record<string, string>; error?: string };
   const unsupported = Object.entries(report.unsupported ?? {});
   return <form className="space-y-4 rounded-md p-3" onSubmit={async event => {
     event.preventDefault(); setFormError("");
     if (hours && !isIanaTimeZone(hours.timeZone)) { setFormError("Enter a time zone like Europe/London."); return; }
+    if (unavailable && (config.textModel !== saved.textModel || config.textProvider !== saved.textProvider)) {
+      setFormError("Choose Provider default or another available model.");
+      return;
+    }
     const next = { ...config, languages: list(languages), translationTargets: list(targets) };
     if (!next.languages.length) { setFormError("Add at least one language."); return; }
     const result = await command.run({ action: "save_config", deviceId: device.id, expectedVersion: device.config.version, config: next });
@@ -58,8 +63,9 @@ export function DeviceSetupForm({ device, canManage }: { device: StudioDeviceSum
       <label className="block">Text provider<select className={inputClass} value={config.textProvider ?? ""} onChange={event => set({ textProvider: (event.target.value || null) as StudioDeviceConfig["textProvider"], textModel: null })}>
         <option value="">None</option><option value="codex">Codex</option><option value="claude">Claude</option></select></label>
       <label className="block">Text model<select className={inputClass} value={config.textModel ?? ""} disabled={!config.textProvider} onChange={event => set({ textModel: event.target.value || null })}>
-        <option value="">CLI default</option>{models.map(id => <option key={id} value={id}>{id}</option>)}
-        {config.textModel && !models.includes(config.textModel) ? <option value={config.textModel}>{config.textModel}</option> : null}</select></label>
+        <option value="">Provider default</option>{models.map(id => <option key={id} value={id}>{id}</option>)}
+        {unavailable && config.textModel && <option disabled value={config.textModel}>{config.textModel} (unavailable)</option>}</select></label>
+      {unavailable && <p role="status" className="text-form-muted">This Mac does not currently report that model. Choose Provider default or another available model to resume text work.</p>}
       <fieldset className="space-y-2">
         <legend className="font-medium">Resources</legend>
         {!subscription && <label className="block">Model storage budget (GB)<input className={inputClass} type="number" min={1} max={500} step={1} value={config.resources.modelBudgetGb} onChange={event => setResources({ modelBudgetGb: Number(event.target.value) })} required /></label>}

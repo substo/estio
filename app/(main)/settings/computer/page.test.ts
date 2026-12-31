@@ -244,3 +244,19 @@ test("the pairing guide is scoped to the current edition and administrator", asy
   const actor = await renderSettings({ app:"estio", role:"ADMIN", impersonating:true, devices:[] });
   for (const html of [member, actor]) assert.doesNotMatch(html, /pair --additional/);
 });
+
+test("Computer setup keeps a retired preference visible but prevents selecting it again", async () => {
+  const device: StudioDeviceSummary = {
+    ...offline, online: true, status: "online",
+    capabilities: { codex: { installed: true, authenticated: true, ready: true, loginMethod: "chatgpt",
+      modelsCheckedAt: new Date().toISOString(), models: ["current-choice"] } },
+    config: { ...offline.config, version: 1, value: { ...defaultDeviceConfig, textProvider: "codex", textModel: "old-choice" } },
+  };
+  const html = await renderSettings({ app: "estio", role: "ADMIN", devices: [device] });
+  assert.ok(html.includes('value="current-choice"'));
+  const retired = html.match(/<option[^>]*value="old-choice"[^>]*>[^<]+/g) ?? [];
+  assert.equal(retired.length, 1);
+  assert.match(retired[0], /disabled/);
+  assert.match(retired[0], /unavailable/i);
+  assert.ok(html.includes("Provider default"));
+});

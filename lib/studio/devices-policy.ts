@@ -41,6 +41,17 @@ export type DeviceOperation = typeof deviceOperations[number];
 export const devicePairingOperations = ["start", "poll"] as const;
 export type DevicePairingOperation = typeof devicePairingOperations[number];
 export type DeviceProvider = "codex" | "claude";
+
+/** A recent heartbeat can contain an old model list. Check the discovery timestamp itself. */
+export function reportedSubscriptionModels(provider: DeviceProvider, value: unknown, now = Date.now()): string[] {
+  if (!value || typeof value !== "object") return [];
+  const report = value as Record<string, unknown>;
+  if (report.installed !== true || report.authenticated !== true || report.ready === false ||
+      report.loginMethod !== (provider === "codex" ? "chatgpt" : "claudeai") ||
+      !isCurrentModelReport(report.modelsCheckedAt, now) || !Array.isArray(report.models)) return [];
+  return [...new Set(report.models.filter((id): id is string => typeof id === "string" && modelPattern.test(id)))].slice(0, 50);
+}
+
 /** A device counts as running while its last heartbeat is this recent (same window as hosted workers). */
 export const DEVICE_ONLINE_SECONDS = 90;
 /** Work a paired computer may run. Mac checks are always allowed; the others are granted while processing is On. */

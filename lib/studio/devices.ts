@@ -25,7 +25,7 @@ import { withStoryboardAvatar } from "./avatar";
 import { authorizeEstioSchedule, currentEstioScheduleAuthority } from "./schedule-authority";
 import { trendsProcessingLocations } from "./trends/processing-policy";
 import {
-  defaultDeviceConfig, deviceOnline, deviceResearchReadiness, type DeviceResearchReadiness, formatPairingCode, isAllowedProviderLoginUrl, PAIRING_CODE_ALPHABET, safeDeviceCapabilities,
+  defaultDeviceConfig, reportedSubscriptionModels, deviceOnline, deviceResearchReadiness, type DeviceResearchReadiness, formatPairingCode, isAllowedProviderLoginUrl, PAIRING_CODE_ALPHABET, safeDeviceCapabilities,
   type DeviceManagementCommand, type DeviceOperation, type DeviceProvider, type StudioDeviceConfig,
 } from "./devices-policy";
 
@@ -118,6 +118,19 @@ export async function executeStudioDeviceManagement(locationId: string, command:
     const result = await studioDb.call<Record<string, unknown>>("studio_device_pairing_action", {
       ...actor, p_action: PAIRING_ACTIONS[command.action], p_user_code: command.userCode, p_request_id: "requestId" in command ? command.requestId : null });
     return command.action === "deny_pairing" ? { status: "denied" } : result;
+  }
+  if (command.action === "save_config" && command.config.textModel) {
+    const { textProvider, textModel } = command.config;
+    const device = await studioDb.one<{ saved_provider: string | null; saved_model: string | null; provider_report: unknown }>(Prisma.sql`
+      select desired_config->>'textProvider' as saved_provider, desired_config->>'textModel' as saved_model,
+        report->${textProvider}::text as provider_report
+      from studio.studio_devices
+      where id=${command.deviceId}::uuid and location_id=${access.locationId} and app=${access.app} and revoked_at is null`);
+    // Preserve an existing preference during unrelated edits. Dispatch still checks the current report.
+    const unchanged = device && device.saved_provider === textProvider && device.saved_model === textModel;
+    if (!unchanged && (!device || !textProvider || !reportedSubscriptionModels(textProvider, device.provider_report).includes(textModel))) {
+      throw new StudioCommandError("This Mac no longer reports that model. Choose Provider default or another available model.", 409);
+    }
   }
   const c = command as Partial<Record<string, unknown>> & DeviceManagementCommand;
   const value = command.action === "set_processing" ? command.enabled : command.action === "set_paused" ? command.paused

@@ -10,7 +10,7 @@ import { readNativeUsage } from "@/lib/studio/companion/native-usage";
 import { runNativeProcess } from "@/lib/studio/companion/process";
 import { createLocalTextAdapter } from "@/lib/studio/companion/providers";
 import { createReplySetupHandler } from "@/lib/studio/companion/reply-setup";
-import { readDeviceCommand } from "@/lib/studio/devices-policy";
+import { defaultDeviceConfig, readDeviceCommand } from "@/lib/studio/devices-policy";
 import { replyCompletion, stockReplyCase } from "@/lib/studio/reply-device-policy";
 
 const native = process.argv[2] === "--use-subscription";
@@ -37,6 +37,7 @@ stub("@/lib/auth/active-location", { resolveActiveLocation: async () => ({
   location: { id: locationId, authRealm: app }, status: "authorized", role: "ADMIN",
   user: { id: app + ":" + owner, clerkId: owner },
 }) });
+stub("@/lib/studio/paid-workspace", { requireOwnStudioCommandLocation: async () => ({ app, locationId, userId: owner, role: "ADMIN" }) });
 stub("@/lib/studio/access", { getStudioAccess: async () => ({ app, locationId, userId: owner, role: "ADMIN" }) });
 stub("@/lib/business-profile/service", { getBusinessProfile: async () => ({
   version: 0, profile: applyDetailsPatch(null, {
@@ -98,6 +99,10 @@ async function journey(edition: "estio" | "substo") {
     assert.deepEqual(modelIds("another-member"), []);
     assert.ok(current && current.provider.includes(selectedModel), "review the chosen model");
     await report(["a-different-model"]);
+    await assert.rejects(devices.executeStudioDeviceManagement(locationId, {
+      action: "save_config", deviceId, expectedVersion: 1,
+      config: { ...defaultDeviceConfig, textProvider: "codex", textModel: selectedModel },
+    }), /model/i, "a stale Computer form cannot reselect a withdrawn model");
     assert.equal(await actions.getReplyDeviceOffer(locationId), null, "retired model");
     const rejected = await actions.startReplyDeviceRequest(locationId, { operation: "style", requestId: randomUUID(), token: current.token, consent: true });
     assert.equal(rejected.status, "failed");
@@ -202,6 +207,18 @@ async function journey(edition: "estio" | "substo") {
       await db.$disconnect(); // Reopen the saved proposal on a fresh connection for rehearsal.
     }
     console.log(JSON.stringify({ app, operation, native, model: receipt.model, sample: sample.sample, output: result.output }));
+  }
+  if (selectedModel) {
+    const save = (expectedVersion: number, textModel: string | null) =>
+      devices.executeStudioDeviceManagement(locationId, {
+        action: "save_config", deviceId, expectedVersion,
+        config: { ...defaultDeviceConfig, languages: expectedVersion === 1 ? ["en"] : ["en", "el"], textProvider: "codex", textModel },
+      });
+    assert.equal((await save(1, selectedModel)).version, 2);
+    await db.$executeRaw`UPDATE studio.studio_devices SET report=report-'codex' WHERE id=${deviceId}::uuid`;
+    assert.equal((await save(2, selectedModel)).version, 3, "an existing preference survives unrelated edits");
+    assert.equal((await save(3, null)).version, 4, "the owner can clear a retired preference");
+    await assert.rejects(save(4, selectedModel), /model/i);
   }
 }
 
