@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { Prisma } from "@prisma/client";
 import type { AssociationReview } from "./review-note-association-storage";
-import { edgeSpec, nodeSpec } from "./contract";
+import { edgeSpec, featureId, nodeSpec } from "./contract";
 import { activePage } from "./pages";
 import { resolveProductIdentity } from "./product-identity";
 import { pageFeatureLimit } from "./product-identity-api";
@@ -129,17 +129,29 @@ function libraryNoteFeatures(eventId: string, entry?: ReviewHistoryEntry) {
   }, entry);
 }
 
-// The original page draft writer in store.ts saved descriptions before Product
-// identities existed. They are never filing choices or evidence for a new link.
-// Require the exact generated identity, direction, source and confirmation.
-function pageDescription(row: Link, page: Page, app: string) {
+// A page can contain descriptions and ideas as well as confirmed Product
+// features. Keep the former in the review fingerprint, never in the choices.
+function pageDescription(row: Link, page: Page, pageSpec: ReturnType<typeof nodeSpec.parse>) {
   if (!Number.isSafeInteger(row.revision) || row.revision < 1) return false;
-  if (row.fromId !== page.id || row.toId !== row.id || !/^feature-[a-f0-9]{24}$/.test(row.id)) return false;
+  if (row.fromId !== page.id || row.toId !== row.id || !featureId.safeParse(row.id).success ||
+      row.id.startsWith("pilot-") || row.edgeId.startsWith("library-link-")) return false;
   const feature = nodeSpec.safeParse(row.spec).data;
   if (!feature || feature.productIdentity || feature.watch || feature.draft || feature.kind !== "feature" ||
-      feature.product !== "studio" || feature.app !== app || feature.route !== "/studio/library" ||
-      feature.sourceRefs.length !== 1 || feature.sourceRefs[0] !== file || feature.naming !== "owner" ||
-      feature.coverage !== "confirmed" || !/^Drafted by review .+; confirmed by owner$/.test(feature.observed) ||
+      feature.product !== "studio" || feature.app !== pageSpec.app || feature.naming !== "owner") return false;
+  // A confirmed relationship to an unconfirmed idea describes the idea's
+  // own revision. It cannot confirm a Product identity or a page placement.
+  if (feature.coverage !== "confirmed") {
+    const evidence = edgeSpec.shape.evidence.safeParse(row.evidence).data;
+    return feature.app === "both" && feature.route !== pageSpec.route &&
+      !/^feature-[a-f0-9]{24}$/.test(row.id) && !feature.observed.startsWith("Drafted by review ") &&
+      !!evidence && isDeepStrictEqual(row.evidence, evidence) && evidence.coverage === "confirmed" &&
+      evidence.source !== "Owner described feature" && evidence.source !== "Owner confirmed draft" &&
+      evidence.revision === feature.sourceRevision && evidence.revision !== pageSpec.sourceRevision;
+  }
+  // The original page draft writer in store.ts used a generated identity.
+  if (feature.route !== "/studio/library" ||
+      feature.sourceRefs.length !== 1 || feature.sourceRefs[0] !== file ||
+      !/^Drafted by review .+; confirmed by owner$/.test(feature.observed) ||
       !/^[a-f0-9]{40}:[a-f0-9]{64}$/.test(feature.sourceRevision)) return false;
   const key = createHash("sha256").update(page.id + ":" + feature.name.toLowerCase()).digest("hex").slice(0,24);
   return row.id === "feature-" + key && isDeepStrictEqual(row.evidence, {
@@ -186,7 +198,7 @@ export async function inspectLibraryLinks(tx: Pick<Prisma.TransactionClient, "$q
   const candidates: Candidate[] = [];
   let partial = false;
   for (const row of all) {
-    if (pageDescription(row, page, spec.app)) {
+    if (pageDescription(row, page, spec)) {
       descriptions.push(row);
       continue;
     }

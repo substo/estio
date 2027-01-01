@@ -131,3 +131,41 @@ The combined replacement passed 123 Node checks across 20 files, with no skips.
 All eight Python queue tests and the scoped TypeScript check passed.
 The installed relay bundle answered HTTP 200. GitHub returned both expected branch tips.
 These checks precede the replacement deployment.
+
+## Production acceptance of request 3
+
+The release operator accepted blue `46e25848cb5d93bfea90ddd8df6e71b8ece91a27`, build
+`55BYdrnb5RfYqr5wZwPPv`. The operator reported the Work migration applied, green retired
+and two healthy samples. The release tree matches the tested task tree at `66e6e1ac1`.
+
+In a signed-in 390 × 844 browser, Work showed zero waiting and requests 3, 2 and 1
+as accepted, failed and accepted. The active thread could not settle. A stopped native
+task showed its stage, result and next step. No deployment or settlement was initiated
+from the live panel. Private Review remained off. The existing comment opened in Saved comments.
+After selecting the comment and choosing Create a task, the editor had focus and stayed
+within the viewport. The draft was discarded without sending.
+
+Library link setup still refused the inventory. The review returned `incomplete-links`,
+zero candidates and no filing. A separately approved read-only check found two forward
+links to distinct shared Studio features. Both links had confirmed evidence at the target
+revision. Neither feature had confirmed coverage, a Product identity or a generated page
+draft key. The previous regression used the wrong record type for this incident.
+
+## Unconfirmed Library ideas
+
+The [earlier Product fixture](../../lib/build/features.test.ts) includes an inferred Library
+idea. The new [phone check](../../app/(main)/dearbuild/legacy-library-links.browser.test.ts)
+uses synthetic names and both unconfirmed coverage values. It reproduced the incomplete
+list before the fix. The reader now distinguishes a confirmed relationship from the
+confirmation of the feature itself. Ideas remain part of the review fingerprint and page
+limit. They supply no filing option or automatic selection. Invalid evidence still blocks
+the operation. The check links Import video, files the original as Undecided and reopens
+it from Filed comments in a new browser session.
+
+The existing production comment remains unfiled pending a separate release and live check.
+
+The focused run passed 91 checks in 14 files, with no skips. Scoped TypeScript passed.
+The phone test kept all older nodes and links unchanged, recorded one filing and created
+no job or chat. A changed idea invalidated the earlier review. A mismatched revision,
+stale evidence or an invalid owner description prevented filing. No new live comment
+is needed for the approved follow-up.
