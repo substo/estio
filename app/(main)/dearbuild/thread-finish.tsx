@@ -1,4 +1,5 @@
 "use client";
+import {WorkRelease,useWorkRelease} from "./work-release";
 import {useEffect,useRef,useState} from "react";
 import {Check,RefreshCw} from "lucide-react";
 import {FormDialog} from "@/components/form";
@@ -42,7 +43,9 @@ export function ThreadFinish({row,item,data,locked,offline,error,request,refresh
   const settleOnly=current || historyPaused;
   const working=!!s && ["running","preparing","queued","starting"].includes(s.status);
   const inFlight=(row.background??0)>0;
-  const allow=!offline && !locked && canFinish(item,row,data);
+  const release=useWorkRelease(data,threadId,row.revision);
+  const available=!offline && !locked && canFinish(item,row,data);
+  const allow=available && !release.busy;
   const needsScan=!offline && !settled && !item && !!data && !error && !locked && !ticket && !!s;
   useEffect(()=>{
     // Only the open record mounts this control. Once per visit, bring it
@@ -67,10 +70,14 @@ export function ThreadFinish({row,item,data,locked,offline,error,request,refresh
     error?error:submitted && data?.pending && data.revision!==submitted?"The Mac is checking T3 before settlement.":
     data?.result==="review" && submitted?"T3 did not confirm settlement. Check the Mac connection and unfinished child tasks.":
     data?.pending?"Checking T3…":settled?"":item?.state==="protected" || s?.pinned || s?.snoozed?"Unpin or unsnooze this thread in T3 first.":
+    release.busy?"Wait for the release result before settling.":
     inFlight?"Pause background analysis before settling.":row.processing?"Wait for the current section to finish.":
     !item && !working?"Refresh T3 to verify this conversation.":item?.state==="busy" && !working?"T3 still has active work.":
     s?.status==="completed" && !allow && !locked?"Refresh T3 to check the latest run.":"";
   return <div className="flex min-w-0 flex-col items-start gap-1 sm:max-w-72 sm:items-end sm:text-right">
+    {!settled && s?.branch && item && data?.releases && item.state==="finished" &&
+      <WorkRelease item={item} data={data} revision={row.revision} review={release.review} state={release.state}
+        request={request} hold={hold} disabled={!available || !!ticket || !!row.requested}/>}
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
       {!settled && <FormDialog open={!!ticket} onOpenChange={open=>{
         if(!open) return close();

@@ -6,7 +6,9 @@ import {launchId} from "./thread-identity";
 import {Prisma} from "@prisma/client";
 import {randomUUID} from "node:crypto";
 import {isDeepStrictEqual} from "node:util";
-import type {z} from "zod";
+import {z} from "zod";
+import {canQueue,releaseAction,releaseRecord,type ReleaseRecord} from "./work-release";
+import {taskBranch} from "./chat-task";
 import {readPublicationStatus} from "./chat-task-server";
 import {inventory,syncJob,syncView,type SyncView,type SyncCommand,type SyncJob,type syncCheck,type syncResult} from "./thread-sync";
 
@@ -15,7 +17,7 @@ type Owner={projectId:string;userId:string;ownerVersion:string;accountVersion:st
 // Consent stays on the server. It belongs to one verified organization
 // instruction and never gives the Mac a new command or an analysis ticket.
 type StoredInstruction=NonNullable<SyncJob["instruction"]> & {background?:boolean};
-type Row=Owner & {launchAnalysis:boolean|null;historyEnabled:boolean;historyClaim:string|null;historyCursor:number;historySeen:bigint;historyComplete:boolean;
+type Row=Owner & {workReleases?:unknown;launchAnalysis:boolean|null;historyEnabled:boolean;historyClaim:string|null;historyCursor:number;historySeen:bigint;historyComplete:boolean;
   revision:string;inventory:unknown;requested:Date|null;checked:Date|null;result:string|null;
   claim:string|null;released:boolean;instruction:StoredInstruction|null;focus:string|null;replacements:Record<string,string>};
 const scope=(o:Owner)=>Prisma.sql`"projectId"=${o.projectId} AND "userId"=${o.userId} AND "ownerVersion"=${o.ownerVersion}::uuid AND "accountVersion"=${o.accountVersion}`;
@@ -59,22 +61,49 @@ async function context(tx:Tx,r:Row,policy:string,preferred=r.instruction?.item.i
   return {chats,apps,tracked};
 }
 type Context=Awaited<ReturnType<typeof context>>;
-type Change=Pick<StoredInstruction,"operation"|"replacement"|"background"> & {id:string;version:string;threadRevision?:string};
+type Change=Pick<StoredInstruction,"operation"|"replacement"|"background"|"candidate"> & {
+  id:string;version:string;threadRevision?:string;approval?:string;head?:string
+};
+function records(r:Row):ReleaseRecord[]{
+  const saved=z.object({account:z.string(),items:z.array(releaseRecord).max(50)}).safeParse(r.workReleases);
+  return saved.success && saved.data.account===r.accountVersion ? saved.data.items : [];
+}
 const target=({id,thread,run,task}:Chat)=>({id,thread,run,task});
+function approvedCandidate(r:Row,c:Change & {source:"app"|"external"},revision:string,branch:string) {
+  const approval=records(r).find(t=>t.source===c.source && t.id===c.id && t.version===c.version && t.threadRevision===revision);
+  const candidate=approval?.report;
+  if(!approval || !candidate || candidate.branch!==branch || !canQueue(candidate) ||
+      Date.now()-approval.checked>180000 || approval.checked>Date.now() ||
+      candidate.head!==(c.head??c.candidate?.head) || candidate.binding!==(c.approval??c.candidate?.binding)) return;
+  return candidate;
+}
+function eligibleHandoff(chat:Chat,app:SyncView["apps"][number]){
+  return chat.task && !chat.busy && !chat.closed && !app.published && chat.stage==="ship" &&
+    chat.status==="answered" && chat.success && !!chat.head;
+}
 function authorize(r:Row,ctx:Context,c:Change) {
   const item=inventory.parse(r.inventory).find(t=>t.id===c.id && t.version===c.version);
   if(!item || item.state!=="finished" || item.settled!==(c.operation==="reopen")) return;
   if(item.source==="external") {
     const entry=ctx.tracked.find(t=>t.threadId===item.id);
     if(!entry?.snapshot || c.replacement || entry.occupied || (entry.queued && !c.background)) return;
-    if(launchId.safeParse(item.id).success || c.background!==undefined){
+    const release=releaseAction.safeParse(c.operation).success;
+    if(launchId.safeParse(item.id).success || c.background!==undefined || release){
       // A pasted ID or import grants nothing. Require an independent owner
       // confirmation bound to both the live scan and verified detail.
       const s=threadSnapshot.safeParse(entry.snapshot).data;
-      if(c.operation!=="settle" || c.threadRevision!==entry.revision || !s || !s.runs ||
+      if((!release && c.operation!=="settle") || c.threadRevision!==entry.revision || !s || !s.runs ||
         (c.background && entry.historical && !r.historyEnabled) ||
         s.status!=="completed" || s.settled || s.pending || s.waiting || s.background || s.snoozed || s.pinned ||
         s.updated!==item.updated || s.title!==item.title) return;
+      if(release){
+        if(r.workReleases===undefined || !s.branch || c.background!==undefined) return;
+        const op={item,operation:c.operation,revision:entry.revision,independent:s.environment};
+        if(c.operation==="review-release") return op;
+        const candidate=approvedCandidate(r,{...c,source:item.source},entry.revision,s.branch);
+        if(!candidate) return;
+        return {...op,candidate};
+      }
       return {item,operation:c.operation,revision:entry.revision,independent:s.environment,
         ...(c.background!==undefined?{background:c.background}:{})};
     }
@@ -83,6 +112,16 @@ function authorize(r:Row,ctx:Context,c:Change) {
   if(c.background!==undefined) return;
   const chat=ctx.chats.find(t=>t.id===item.id),app=ctx.apps.find(t=>t.id===item.id);
   if(!chat || chat.busy || !app) return;
+  if(releaseAction.safeParse(c.operation).success){
+    // Native deployment always starts in the reviewed chat workflow. Only an
+    // existing, terminal queue failure can be retried from its receipt.
+    if(r.workReleases===undefined || !eligibleHandoff(chat,app) || c.threadRevision!==chat.turn) return;
+    const op={item,operation:c.operation,revision:chat.turn,target:target(chat)};
+    if(c.operation==="review-release") return op;
+    const candidate=approvedCandidate(r,{...c,source:item.source},chat.turn,taskBranch(chat.id));
+    if(!candidate?.job || candidate.head!==chat.head) return;
+    return {...op,candidate};
+  }
   if(app.kind==="uncertain"){
     if(c.operation!=="settle" || !c.replacement || !ctx.apps.some(t=>t.id!==item.id &&
         t.app===chat.app && t.published===c.replacement)) return;
@@ -108,7 +147,9 @@ async function lockTracked(tx:Tx,o:Owner,id:string){
   await tx.$queryRaw`SELECT 1 FROM "BuildTrackedThread" WHERE ${scope(o)} AND ${remoteKey}=${id} AND ${unbound} FOR UPDATE`;
 }
 
-export async function syncOwner(tx:Tx,o:Owner,policy:string,c:SyncCommand,roots=false){
+export async function syncOwner(tx:Tx,o:Owner,policy:string,c:SyncCommand,roots=false,work=false){
+  const release=releaseAction.safeParse(c.kind).success;
+  if(release && (!roots || !work)) return null;
   const focus=c.kind==="scan"?c.focus:undefined;
   if((c.kind==="finish" || c.kind==="settle-launch" || focus) && !roots) return null;
   if(c.kind==="scan") await tx.$executeRaw`INSERT INTO "BuildThreadSync"
@@ -120,11 +161,20 @@ export async function syncOwner(tx:Tx,o:Owner,policy:string,c:SyncCommand,roots=
       WHERE "BuildThreadSync"."accountVersion"<>EXCLUDED."accountVersion"`;
   const [r]=await tx.$queryRaw<Row[]>`SELECT * FROM "BuildThreadSync" WHERE ${scope(o)} FOR UPDATE`;
   if(!r) return null;
-  if(c.kind==="finish" || c.kind==="settle-launch") await lockTracked(tx,o,c.id);
+  if("id" in c && (release || c.kind==="finish" || c.kind==="settle-launch")) await lockTracked(tx,o,c.id);
   const ctx=await context(tx,r,policy,"id" in c?c.id:focus);
   if(focus && !ctx.tracked.some(t=>t.threadId===focus)) return null;
   let pending=!!fresh(r.requested,90000);
   const expired=!!r.requested&&!pending;
+  if(expired && r.instruction?.operation==="queue-release" && r.workReleases!==undefined){
+    // A grant can reach the Mac even if its final receipt is lost. After a
+    // timeout, only a new review can establish whether the queue accepted it.
+    const {item}=r.instruction;
+    const items=records(r).map(t=>t.id===item.id && t.source===item.source ? {...t,report:null} : t);
+    r.workReleases={account:r.accountVersion,items};
+    if(c.kind==="scan") await tx.$executeRaw`UPDATE "BuildThreadSync"
+      SET "workReleases"=${JSON.stringify(r.workReleases)}::jsonb WHERE ${scope(r)}`;
+  }
   if(c.kind==="launch-analysis") {
     if(!roots || r.revision!==c.revision || r.instruction || r.launchAnalysis===c.enabled) return null;
     r.launchAnalysis=c.enabled;
@@ -154,12 +204,22 @@ export async function syncOwner(tx:Tx,o:Owner,policy:string,c:SyncCommand,roots=
   const external=visible.filter(i=>i.source==="external" && launchId.safeParse(i.id).success);
   const bound=external.length ? await tx.$queryRaw<{id:string}[]>`SELECT DISTINCT "t3Thread" AS id FROM "BuildChatTurn"
     WHERE "projectId"=${r.projectId} AND "t3Thread"=ANY(${external.map(i=>i.id)}::text[])` : [];
-  return syncView.parse({launchAnalysis:r.launchAnalysis,revision:r.revision,backfill:await progress(tx,r),pending,checked:r.checked?.toISOString()??null,
+  if(work && r.workReleases!==undefined) for(const app of ctx.apps){
+    const chat=ctx.chats.find(c=>c.id===app.id);
+    if(chat && eligibleHandoff(chat,app)) app.releaseTurn=chat.turn;
+  }
+  const releases=work && r.workReleases!==undefined ? records(r).filter(record=>
+    (record.source==="app" && ctx.apps.some(a=>a.id===record.id && a.releaseTurn===record.threadRevision) &&
+      visible.some(i=>i.source==="app" && i.id===record.id && i.version===record.version)) ||
+    record.source==="external" && visible.some(t=>t.source==="external" && t.id===record.id && t.version===record.version) &&
+    ctx.tracked.some(t=>t.threadId===record.id && t.revision===record.threadRevision) &&
+    !bound.some(row=>row.id===record.id)) : undefined;
+  return syncView.parse({...(releases?{releases}:{}),launchAnalysis:r.launchAnalysis,revision:r.revision,backfill:await progress(tx,r),pending,checked:r.checked?.toISOString()??null,
     result:expired?"unavailable":r.result,items:visible.filter(i=>!bound.some(row=>row.id===i.id)),apps:ctx.apps});
 }
 
 export async function syncPoll(tx:Tx,project:string,owner:(tx:Tx,p:string,u:string)=>Promise<Owner|undefined>,
-    policy:string,input?:z.infer<typeof syncCheck>|z.infer<typeof syncResult>,canBackfill=false,roots=false,independent:boolean|"v2"=false){
+    policy:string,input?:z.infer<typeof syncCheck>|z.infer<typeof syncResult>,canBackfill=false,roots=false,independent:boolean|"v2"=false,work=false){
   // Once an owner has opened Work, the idle Mac keeps this project current.
   // Never retry an expired organization instruction as a background scan.
   if(!input) await tx.$executeRaw`UPDATE "BuildThreadSync" SET requested=clock_timestamp(),revision=gen_random_uuid(),claim=NULL
@@ -177,7 +237,9 @@ export async function syncPoll(tx:Tx,project:string,owner:(tx:Tx,p:string,u:stri
     return null;
   }
   const op=r.instruction;
-  if(op?.background!==undefined) await lockTracked(tx,r,op.item.id);
+  const release=op && releaseAction.safeParse(op.operation).success;
+  if(release && !work) return null;
+  if(op && (release || op.background!==undefined)) await lockTracked(tx,r,op.item.id);
   const ctx=await context(tx,r,policy);
   const includeHistory=!op && r.historyEnabled && canBackfill;
   const {background,...wire}=op??{};
@@ -191,6 +253,13 @@ export async function syncPoll(tx:Tx,project:string,owner:(tx:Tx,p:string,u:stri
   }
   if(input?.action==="sync-check"){
     if(!valid || !op || r.released || !fresh(r.requested,60000)) return null;
+    if(op.operation==="queue-release" && op.candidate) {
+      const c=op.candidate;
+      await tx.$executeRaw`INSERT INTO "BuildWorkReleaseApproval"
+        (claim,"projectId","userId","ownerVersion","accountVersion","threadId",branch,head,base,binding)
+        VALUES (${job.sync}::uuid,${r.projectId},${r.userId},${r.ownerVersion}::uuid,${r.accountVersion},
+          ${op.target?.thread??op.item.id},${c.branch},${c.head},${c.base},${c.binding})`;
+    }
     await tx.$executeRaw`UPDATE "BuildThreadSync" SET released=true WHERE ${scope(r)}`;
     return job;
   }
@@ -207,7 +276,22 @@ export async function syncPoll(tx:Tx,project:string,owner:(tx:Tx,p:string,u:stri
   const confirmed=valid && op && r.released && input?.verified && items?.find(t=>
     t.id===op.item.id && t.source===op.item.source && t.settled===(op.operation==="settle") && t.state==="finished" &&
     (background===undefined || (t.title===op.item.title && Date.parse(t.updated)>=Date.parse(op.item.updated))));
-  if(confirmed && op) {
+  if(release && op) {
+    // A lost response must never grant a second submission. Only a new Mac
+    // review can restore a deploy button after a failed or uncertain send.
+    const candidate=input?.release;
+    const tracked=ctx.tracked.find(t=>t.threadId===op.item.id);
+    const snapshot=threadSnapshot.safeParse(tracked?.snapshot).data;
+    const exact=confirmed && isDeepStrictEqual(confirmed,op.item) && candidate &&
+      (op.target ? candidate.branch===taskBranch(op.item.id) && !!candidate.job &&
+          candidate.head===ctx.chats.find(c=>c.id===op.item.id)?.head : candidate.branch===snapshot?.branch) &&
+      (op.operation==="review-release" ||
+        (candidate.job && op.candidate && isDeepStrictEqual({...candidate,job:undefined},{...op.candidate,job:undefined})));
+    const record=releaseRecord.parse({source:op.item.source,id:op.item.id,version:op.item.version,threadRevision:op.revision,
+      checked:Date.now(),report:exact?candidate:null});
+    const saved={account:r.accountVersion,items:[record,...records(r).filter(t=>t.source!==op.item.source || t.id!==op.item.id)].slice(0,50)};
+    await tx.$executeRaw`UPDATE "BuildThreadSync" SET "workReleases"=${JSON.stringify(saved)}::jsonb WHERE ${scope(r)}`;
+  } else if(confirmed && op) {
     if(op.target && op.replacement){
       // Keep uncertain delivery intact. Close only the superseded planning request.
       const count=await tx.$executeRaw`UPDATE "BuildChatTurn" SET workflow=workflow||'{"declined":true}'::jsonb
@@ -316,7 +400,7 @@ export async function syncPoll(tx:Tx,project:string,owner:(tx:Tx,p:string,u:stri
             OR snapshot->>'waiting'='true' OR snapshot->>'pending'<>'0' OR coalesce(snapshot->>'background','0')<>'0'
             OR snapshot->>'title' IS DISTINCT FROM ${t.title} OR snapshot->>'snoozed'='true' OR snapshot->>'pinned'='true')))))`;
   }
-  const result=op?(confirmed?"verified":"review"):items?null:"unavailable";
+  const result=release?null:op?(confirmed?"verified":"review"):items?null:"unavailable";
   await tx.$executeRaw`UPDATE "BuildThreadSync" SET revision=gen_random_uuid(),requested=NULL,instruction=NULL,focus=NULL,
     checked=clock_timestamp(),claim=NULL,released=false,result=${result},inventory=${JSON.stringify(items??[])}::jsonb,
     "historyClaim"=NULL,replacements=${JSON.stringify(r.replacements)}::jsonb WHERE ${scope(r)}`;

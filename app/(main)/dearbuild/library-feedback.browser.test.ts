@@ -3,6 +3,7 @@ import test from "node:test";
 import { origin, prepareWorkspace } from "./offline-browser";
 import { release } from "./compare-owner-journey.test.fixture";
 import { scanSources } from "@/lib/build/scanner";
+import type { FeedbackRequest } from "@/lib/build/library-feedback-api";
 import { locationId, origin as host } from "@/lib/build/review-authority.test.fixture";
 import { randomBytes } from "node:crypto";
 import { taskWorkspace } from "./owner-task.test.fixture";
@@ -19,14 +20,16 @@ test("an owner saves and locates Library feedback on a 390px phone", { skip: !bi
     DEARBUILD_OWNER_PIN_CORRECTIONS_ENABLED:"1", DEARBUILD_OWNER_HISTORY_ENABLED:"1", DEARBUILD_OWNER_FEEDBACK_ENABLED:"1", DEARBUILD_OWNER_FILING_ENABLED:"1",
     DEARBUILD_ASSOCIATION_REVIEW_KEY:randomBytes(32).toString("hex"), DEARBUILD_OWNER_LIBRARY_LINKS_ENABLED:"1",
   });
-  await web.publish(release, {...release, revision:"c".repeat(40), slot:"green"});
+  const previous = {...release, revision:"c".repeat(40), slot:"green"} as const;
+  await web.publish(previous, release);
   sql("-f","prisma/migrations/20261223030000_dearbuild_library_link_removal/migration.sql");
   const {reconcile} = await import("@/lib/build/store");
-  await reconcile(admin.project, scanSources(release.revision, ["app/(main)/studio/(tenant)/library/page.tsx"],
+  await reconcile(admin.project, scanSources(previous.revision, ["app/(main)/studio/(tenant)/library/page.tsx"],
     () => "export default function Library(){return null}"));
   const {fingerprint} = await (await prepare({action:"review-library-links", manage:true})).json();
   assert.equal((await prepare({action:"confirm-library-link", fingerprint, manage:true,
     id:"pilot-20261220-studio-source-import"})).status,200);
+  await web.publish(release, previous);
   const {feedbackPage} = await import("@/lib/build/library-feedback");
   const {POST} = await import("../../api/build/library-feedback/route");
   const stamp = await feedbackPage(admin.clerkUserId,locationId);
@@ -67,15 +70,21 @@ test("an owner saves and locates Library feedback on a 390px phone", { skip: !bi
     "x-forwarded-port":"443","x-studio-tenant":null,cookie:"__session=fixture"};
   let imports = 0;
   await context.route(origin + "/api/studio/library/import",route=>{ imports++; return route.abort(); });
-  let lost = false;
+  const submissions: Exclude<FeedbackRequest, {action:"inspect"}>[] = [];
+  let interrupt: "before" | "after" | undefined = "after";
+  const send = (body: string) => POST(request({url:host+"/api/build/library-feedback", headers, body}));
   await context.route(origin + "/api/build/library-feedback", async route => {
-    const incoming = route.request();
-    if (incoming.postDataJSON().action==="inspect")
-      assert.deepEqual(Object.keys(incoming.postDataJSON()).sort(),["action","page"]);
-    const response = await POST(request({url:host+"/api/build/library-feedback", headers, body:incoming.postData()}));
-    assert.equal(response.status,200,incoming.postDataJSON().action);
-    if (!lost && incoming.postDataJSON().action==="save") {
-      lost=true;
+    const input: FeedbackRequest = route.request().postDataJSON();
+    if (input.action==="inspect") assert.deepEqual(Object.keys(input).sort(),["action","page"]);
+    else submissions.push(input);
+    if (interrupt === "before" && input.action === "save") {
+      interrupt = undefined;
+      return route.abort("connectionreset");
+    }
+    const response = await send(route.request().postData()!);
+    if (interrupt === "after" && input.action === "save") {
+      assert.equal(response.status, 200);
+      interrupt = undefined;
       return route.abort("connectionreset");
     }
     await route.fulfill({status:response.status,body:await response.text(),contentType:"application/json"});
@@ -113,7 +122,7 @@ test("an owner saves and locates Library feedback on a 390px phone", { skip: !bi
   assert.notEqual(await goalField.getAttribute("aria-required"), "true");
   assert.equal(await goalField.getAttribute("required"), null);
   const save = library.getByRole("button", { name: "Save feedback", exact: true });
-  const assign=library.getByRole("checkbox",{name:/File under Import video/});
+  const assign=library.getByRole("checkbox",{name:/Save under Import video .*page may have changed/});
   await assign.waitFor();
   assert.ok(!await assign.isChecked());
   await assign.check();
@@ -130,8 +139,24 @@ test("an owner saves and locates Library feedback on a 390px phone", { skip: !bi
   assert.equal(await commentField.inputValue(),comment);
   assert.equal(await goalField.inputValue(),goal);
   assert.equal(await db.buildReviewNote.count(),1);
-  await library.getByRole("button",{name:"Retry save"}).press("Enter");
+  await commentField.fill(comment + "!");
+  await pick("Check previous save").waitFor();
+  await commentField.fill(comment);
+  await pick("Retry save").waitFor();
+  await goalField.fill("");
+  await pick("Check previous save").waitFor();
+  await goalField.fill(goal);
+  await pick("Retry save").waitFor();
+  await assign.uncheck();
+  await pick("Check previous save").waitFor();
+  await assign.check();
+  await library.setViewportSize({width:844,height:390});
+  await pick("Retry save").press("Enter");
   await library.getByText("Feedback saved",{exact:true}).waitFor();
+  assert.deepEqual(submissions.map(input => input.action), ["prepare","save","prepare"]);
+  assert.deepEqual(submissions[2], submissions[0]);
+  assert.equal(await db.buildReviewNote.count(),1);
+  assert.equal(await db.buildReviewNoteAssociation.count(),1);
   await library.close();
   await page.reload();
   await savedComments.click();
@@ -182,6 +207,54 @@ test("an owner saves and locates Library feedback on a 390px phone", { skip: !bi
   await edition.selectOption("substo");
   assert.equal(await fresh.getByRole("button",{name:"Filed comments"}).count(),0);
   assert.equal(await db.buildReviewNote.count(), 1);
+
+  // The original can still commit after a receipt check. A changed draft must
+  // not slip through with a second ID or claim success for the wrong content.
+  const late = await context.newPage();
+  late.setDefaultTimeout(5000);
+  await late.goto(origin + feedbackPath + "#empty");
+  const button = (name:string) => late.getByRole("button", {name, exact:true});
+  await button("Whole page").press("Enter");
+  const text = late.getByRole("textbox", {name:"Comment", exact:true});
+  const original = "Make the empty Library easier to understand.";
+  const edited = "Explain which sources I can add to an empty Library.";
+  await text.fill(original);
+  submissions.length = 0;
+  interrupt = "before";
+  await button("Save feedback").click();
+  await late.getByRole("alert").waitFor();
+  await text.fill(edited);
+  await button("Check previous save").press("Enter");
+  await late.getByText(/No receipt found/).waitFor();
+  assert.deepEqual(submissions.map(input => input.action), ["prepare","save","prepare"]);
+  assert.deepEqual(submissions[2], submissions[0]);
+  assert.equal(await db.buildReviewNote.count(),1);
+  const delayed = submissions[1];
+  assert.equal((await send(JSON.stringify(delayed))).status,200);
+  await button("Save feedback").press("Enter");
+  await late.getByRole("alert").filter({hasText:/changed/}).waitFor();
+  assert.equal(submissions[3].eventId, delayed.eventId);
+  assert.equal(submissions[3].comment, edited);
+  await button("Check previous save").press("Enter");
+  await late.getByText(/Your previous feedback was saved/).waitFor();
+  assert.deepEqual(submissions[4], submissions[0]);
+  assert.equal(await text.inputValue(),edited);
+  assert.equal(await db.buildReviewNote.count(),2);
+  await text.fill(original);
+  await button("View saved feedback").waitFor();
+  await text.fill(edited);
+  await button("Save as new feedback").press("Enter");
+  await late.getByRole("heading",{name:"Feedback saved"}).waitFor();
+  assert.deepEqual(submissions.map(input => input.action), ["prepare","save","prepare","prepare","prepare","prepare","save"]);
+  const latest = submissions.at(-1)!;
+  assert.notEqual(latest.eventId, delayed.eventId);
+  assert.equal(latest.eventId, submissions.at(-2)!.eventId);
+  for (const input of [delayed,latest]) {
+    const note = await db.buildReviewNote.findFirstOrThrow({where:{eventId:input.eventId}});
+    assert.equal(note.comment,input.comment);
+  }
+  assert.equal(await db.buildReviewNote.count(),3);
+  await late.close();
   assert.deepEqual(await Promise.all([db.buildRoutingInbox.count(),db.buildRoutingAttempt.count(),db.buildRoutingReceipt.count(),
     db.buildTalk.count(),db.buildGuidancePermit.count(),db.buildMemoryEvent.count()]),[0,0,0,0,0,0]);
   assert.equal(await db.buildChatTurn.count(), 0);

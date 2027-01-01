@@ -1,13 +1,24 @@
 "use client";
 
-import {createContext, useContext, useEffect, useState} from "react";
-import type {ChatRequest, ChatSnapshot} from "@/lib/build/owner-chat-api";
+import {createContext, useContext, useEffect, useRef, useState, type ReactNode} from "react";
+import type {ChatSnapshot} from "@/lib/build/owner-chat-api";
 import {completedPush, labels, missingChildEvidence, routeLabel, type Workflow} from "@/lib/build/chat-task";
+import {followUpSource, workLink} from "@/lib/build/thread-identity";
+import type {ChatSummary, useOwnerChatSession} from "./owner-chat-session";
+import {DeploymentContext,labels as releaseLabels} from "./deployments";
 import {TaskReport} from "./owner-chat-tasks";
 
 type Thread = NonNullable<ChatSnapshot["thread"]>;
-type ReadTask = (input: Extract<ChatRequest,{action:"read"}>, signal: AbortSignal) => Promise<ChatSnapshot>;
-export const WorkTaskReader = createContext<ReadTask | null>(null);
+type Session = Pick<ReturnType<typeof useOwnerChatSession>,"read"|"threads"|"busy"|"interrupted"|"snapshot">;
+export const WorkTaskReader = createContext<{
+  session: Session;
+  selected?: string;
+  select: (id?:string)=>void;
+  controls: (task:ChatSummary)=>ReactNode;
+} | null>(null);
+export const WorkSources = createContext<ReadonlyMap<string, {app:Edition|"project";title:string}>>(new Map());
+type Edition = "estio"|"substo";
+type WorkTaskTarget = {id:string;app:Edition};
 
 function outcome(turn: Thread["turns"][number], w: Workflow) {
   if (w.cancelled) return "Cancelled";
@@ -39,30 +50,42 @@ export function taskOverview(turns: Thread["turns"], task?: TaskStatus) {
       (w.result.ok ? outcome(turn,w)+" · "+w.result.what : "This step failed. "+w.result.what+"\n"+w.result.why)
     : outcome(turn,w);
   const next = task?.state==="done" ? task.label
-    : turn.status==="uncertain" ? "Check delivery in the chat before taking further action."
-    : task?.state==="running" ? task.label
-    : task ? task.label+" · Open the chat to continue." : "Open the chat to check the latest status.";
+    : turn.status==="uncertain" ? "Check delivery before taking further action."
+    : task?.label ?? "Refresh task history to check the latest status.";
   return {conversation, result, next, stage:labels[w.stage]};
 }
 
 // Mount only for the open task. Never advance a workflow or replace an unsent chat draft.
-export function WorkTask({id, app}: {id:string; app:"estio"|"substo"}) {
-  const read = useContext(WorkTaskReader);
-  const [detail, setDetail] = useState<(Thread & {task?:TaskStatus}) | null>();
-  const [attempt, retry] = useState(0);
-  useEffect(() => {
-    if (!read) return;
+export function WorkTask({id, app}: WorkTaskTarget) {
+  const context = useContext(WorkTaskReader);
+  const sources = useContext(WorkSources);
+  const deployments = useContext(DeploymentContext);
+  const session = context?.session;
+  const select = context?.select;
+  const task = session?.threads[id];
+  const summary = task?.summary;
+  // WorkPipeline can remount on a new timestamp. Reuse the receipt that
+  // caused that update, but always read again after leaving and returning.
+  const [loaded,setLoaded] = useState<boolean | undefined>(()=>
+    context?.selected===id && session?.snapshot?.thread?.id===id ? true : undefined);
+  const request = useRef<AbortController | null>(null);
+  useEffect(()=>{
+    select?.(id);
+    return ()=>{ request.current?.abort(); request.current=null; select?.(undefined); };
+  },[select,id,app]);
+  useEffect(()=>{
+    if (!session || session.busy || loaded!==undefined || request.current) return;
     const controller = new AbortController();
-    const {signal} = controller;
-    void read({action:"read", threadId:id},signal).then(({thread,threads})=>{
-      if (signal.aborted) return;
-      const summary=threads.find(t=>t.id===id);
-      setDetail(thread?.id===id && summary?.app===app && thread.turns.some(t=>t.workflow)
-        ? {...thread,task:summary.task} : null);
-    },()=>{ if (!signal.aborted) setDetail(null); });
-    return ()=>controller.abort();
-  },[read,id,app,attempt]);
-  if (!read) return null;
+    request.current=controller;
+    void session.read(id,chat=>{
+      if (!controller.signal.aborted) setLoaded(!!chat);
+    },{app,signal:controller.signal}).finally(()=>{
+      if (request.current===controller) request.current=null;
+    });
+  },[session,loaded,id,app]);
+  if (!context || !session) return null;
+  const detail = loaded===undefined ? undefined :
+    loaded && summary?.app===app && summary.task && task?.turns.at(-1)?.workflow && session.interrupted!==id ? task : null;
   const steps = detail?.turns.flatMap(t=>t.workflow ? [{turn:t,w:t.workflow}] : []) ?? [];
   const last = steps[steps.length-1]?.w;
   const mode = last?.options.mode==="auto" ? "Autonomous"
@@ -71,25 +94,33 @@ export function WorkTask({id, app}: {id:string; app:"estio"|"substo"}) {
   const header = <div className="flex flex-wrap justify-between gap-2 text-form-muted">
     {detail ? <span>{app==="estio"?"Estio":"Substo"} · {mode}</span>
       : detail===undefined ? <p role="status">Loading task history…</p> : <p role="alert">Couldn’t load task history.</p>}
-    {(detail!==undefined || attempt>0) && <button className="text-form-accent underline" type="button"
-      aria-disabled={detail===undefined} onClick={()=>{
-        if(detail!==undefined){setDetail(undefined);retry(n=>n+1);}
-      }}>Refresh task history</button>}
+    <button className="text-form-accent underline" type="button"
+      aria-disabled={detail===undefined || !!session.busy} onClick={()=>{
+        if(detail!==undefined && !session.busy) setLoaded(undefined);
+      }}>Refresh task history</button>
   </div>;
-  if (!detail) return <section>{header}</section>;
+  if (!detail || !summary) return <section>{header}</section>;
 
   const {turns,publication} = detail;
-  const overview = taskOverview(turns,detail.task);
+  const overview = taskOverview(turns,summary.task);
   if (!overview) return <section>{header}</section>;
+  const sourceId = followUpSource(turns[0]);
+  const source = sourceId ? sources.get(sourceId) : undefined;
   const followUps = overview.conversation.length-1;
   const implementation = steps.findLast(s=>s.w.stage==="implement" && s.turn.status==="answered" && s.w.result?.ok);
   const pushed = completedPush(turns);
+  // An abbreviated match is a display hint only. The server verifies the complete revision.
+  const matches = last.stage==="ship" ? deployments?.rows.filter(row=>last.head?.startsWith(row.sha)) : undefined;
+  const release = matches?.length===1 ? matches[0] : undefined;
   const checks = steps.filter(s=>s.w.stage==="verify");
   // A later plan or edit invalidates the previous verification summary.
   const latest = steps.findLast(s=>s.w.stage!=="push" && s.w.stage!=="ship");
   const currentCheck = latest?.w.stage==="verify" && latest.w.head && latest.w.head===last.head;
   return <section aria-label="Task history" className="space-y-3">
     {header}
+    {sourceId && source && (source.app==="project" || source.app===app) && <p>
+      Source T3 thread · <a className="text-form-accent underline" href={workLink(sourceId)}>{source.title}</a>
+    </p>}
     <div className="space-y-2 rounded-xl bg-form-soft p-3">
       <h3 className="font-semibold">Goal</h3>
       <p className="whitespace-pre-wrap">{turns[0].question}</p>
@@ -101,11 +132,14 @@ export function WorkTask({id, app}: {id:string; app:"estio"|"substo"}) {
         <p className="whitespace-pre-wrap">{implementation.w.result?.what}</p>
       </details>}
       <p><strong>Next step</strong> · {overview.next}</p>
+      {release && deployments && <p>Matching revision · Release #{release.id} · {releaseLabels[release.state]}
+        {Math.abs(Date.now()-deployments.observed)>60000 && " · Last known status"}</p>}
       {publication ? <p>Published in <code>{publication.revision.slice(0,12)}</code> · {publication.included==="yes"
         ? "In the current release" : publication.included==="no" ? "Outside the current release" : "Current release unconfirmed"}</p>
         : pushed ? <p>Pushed <code>{pushed.head.slice(0,12)}</code> · Publication unconfirmed</p>
         : last.stage==="ship" && <p>Publication unconfirmed</p>}
     </div>
+    {context.controls(summary)}
     <details>
       <summary className="cursor-pointer font-semibold">Conversation</summary>
       <ol className="divide-y divide-form-line">

@@ -119,6 +119,7 @@ test("private association middleware and owner POST on disposable PostgreSQL", {
   assert.ok(note);
   const owner = `INSERT INTO "BuildProjectMember" VALUES ('estio-pilot','private-admin','OWNER')`;
   run(`${owner}; INSERT INTO "User" VALUES ('other','estio','PLATFORM_ADMIN','second');
+    INSERT INTO access_request(realm,email,subject,state) VALUES ('estio','other@example.invalid','second','active');
     INSERT INTO "BuildProjectMember" VALUES ('estio-pilot','other','OWNER')`);
   const original = await db.buildReviewNote.create({ data: note });
   const file = "app/(main)/studio/(tenant)/library/page.tsx", pageId = sourceFileId(file);

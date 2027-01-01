@@ -6,7 +6,7 @@ import {z} from "zod";
 import {externalId,rootHeader,workLink,parseThreadLink} from "@/lib/build/thread-identity";
 import {threadDetail} from "@/lib/build/thread-pages";
 import {ThreadReleases,releaseProof,type ReleaseProof} from "./thread-releases";
-import {trackingList,type TrackCommand,type TrackedThread} from "@/lib/build/tracked-threads";
+import {linkedPlans,trackingList,type TrackCommand,type TrackedThread} from "@/lib/build/tracked-threads";
 import {ConversationLinks} from "./conversation-links";
 import {conversationLink,pastedDestination} from "@/lib/build/conversation-links";
 import {useBuildRequests} from "./access-boundary";
@@ -18,6 +18,31 @@ async function request(command:TrackCommand,signal:AbortSignal,deny:()=>void){
   if(res.status===401 || res.status===403) deny();
   if(!res.ok) throw Error();
   return res.json();
+}
+export function ThreadFollowUps({item:{threadId,revision},app}:{item:TrackedThread;app?:"estio"|"substo"}) {
+  const {denyAccess,isDenied}=useBuildRequests();
+  const [open,setOpen]=useState(false);
+  const [result,setResult]=useState<z.infer<typeof linkedPlans>|null>();
+  useEffect(()=>{
+    if(!open || isDenied()) return;
+    const c=new AbortController();
+    setResult(undefined);
+    void request({kind:"follow-ups",threadId,revision,app},c.signal,denyAccess).then(data=>{
+      if(!c.signal.aborted && !isDenied()) setResult(linkedPlans.parse(data));
+    }).catch(()=>{if(!c.signal.aborted && !isDenied()) setResult(null);});
+    return ()=>c.abort();
+  },[open,threadId,revision,app,denyAccess,isDenied]);
+  return <details onToggle={e=>setOpen(e.currentTarget.open)}>
+    <summary className="cursor-pointer font-medium">Linked follow-up work</summary>
+    {open && (result ? <>
+      {result.items.length ? <ul>{result.items.map(row=><li key={row.id}>
+        <a className="block py-2 text-form-accent underline" href={conversationLink({source:"chat",id:row.id},"work")}>
+          {row.app==="estio"?"Estio":"Substo"} · {row.title}
+        </a>
+      </li>)}</ul> : <p>No linked plans in this view.</p>}
+      {result.more && <p>Showing the latest 50 matching requests.</p>}
+    </> : <p role="status">{result===null?"Couldn’t load linked plans. Reopen to retry.":"Checking linked plans…"}</p>)}
+  </details>;
 }
 const recent=z.array(z.object({id:externalId,title:z.string(),updated:z.string().datetime({offset:true})})).max(6);
 export function RecentThreads({app}:{app?:"estio"|"substo"}){

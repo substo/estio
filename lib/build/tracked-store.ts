@@ -1,6 +1,6 @@
 import "server-only";
 import {remoteKey,unbound,insertKeys} from "./thread-storage";
-import {launchId} from "./thread-identity";
+import {followUpReference,referencedThread,launchId} from "./thread-identity";
 import {privateThread,pagePoll} from "./thread-page-store";
 import { Prisma } from "@prisma/client";
 import { createHash, randomUUID } from "node:crypto";
@@ -178,6 +178,22 @@ export async function readRecall(tx:Tx,o:Owner,app?:"estio"|"substo",linkFeature
 }
 
 export async function trackedWork(tx:Tx,o:Owner,command:TrackCommand,linkFeatures=false,includeQuestions=false,roots=false,showHistoryFlag=false,coverage:boolean|"v2"=false,background=false) {
+  if(command.kind==="follow-ups") {
+    if(!roots) return null;
+    // One scoped lookup when expanded. Do not fetch each conversation or
+    // depend on which page of unrelated tasks happens to be visible.
+    const matches=await tx.$queryRaw<{id:string;question:string;app:"estio"|"substo"}[]>`
+      WITH source AS (SELECT app FROM "BuildTrackedThread" WHERE ${scope(o)} AND ${unbound}
+        AND ${remoteKey}=${command.threadId} AND revision=${command.revision}::uuid AND snapshot IS NOT NULL)
+      SELECT "threadId" AS id,question,app FROM "BuildChatTurn" WHERE ${scope(o)}
+        AND ordinal=1 AND workflow @> '{"stage":"plan","automatic":false}'::jsonb
+        AND EXISTS (SELECT FROM source WHERE source.app IN ('project',"BuildChatTurn".app))
+        ${command.app ? Prisma.sql`AND app=${command.app}` : Prisma.empty}
+        AND strpos(question,${followUpReference(command.threadId)})>0
+      ORDER BY updated DESC,"threadId" LIMIT 51`;
+    return {more:matches.length>50,items:matches.slice(0,50).flatMap(({id,app,question})=>
+      referencedThread(question)===command.threadId ? [{id,app,title:question.slice(0,90)}] : [])};
+  }
   if(command.kind==="detail" || command.kind==="archive" || command.kind==="link") return roots?privateThread(tx,o,command):null;
   if(command.kind==="recent") return tx.$queryRaw`SELECT ${remoteKey} AS id,snapshot->>'title' AS title,snapshot->>'updated' AS updated
     FROM "BuildTrackedThread" WHERE ${scope(o)} AND ${unbound} AND snapshot IS NOT NULL

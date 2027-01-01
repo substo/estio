@@ -5,6 +5,9 @@ import {
   GitBranch, ListChecks, LockKeyhole, RefreshCw, TriangleAlert,
 } from "lucide-react";
 import { useEffect, useId, useState, type ReactNode } from "react";
+import type {ReleaseRecord} from "@/lib/build/work-release";
+import { Deployments, DeploymentContext } from "./deployments";
+import { deploymentHeader } from "@/lib/build/deployment-queue";
 import {WorkPipeline,type WorkRow,type T3Controls} from "./work-pipeline";
 import { FormButton } from "@/components/form";
 import { libraryReadHeader } from "@/lib/build/library-owner-check-api";
@@ -25,7 +28,7 @@ type PilotTools = {
   feedback?: boolean; history: boolean; filing: boolean; delivery: boolean; review: boolean; guidance: boolean; comparison: boolean; productRules?: boolean; pageFeatures?: boolean;
 };
 type ReviewDifference = (hint: LibraryDifference) => void;
-type PanelProps = PanelRequest & { pipeline?:{t3?:T3Controls;rows:WorkRow[];toolbar:ReactNode;leave?:()=>void}; tools?: PilotTools; reviewDifference?: ReviewDifference };
+type PanelProps = PanelRequest & { pipeline?:{releases?:ReleaseRecord[];t3?:T3Controls;rows:WorkRow[];toolbar:ReactNode;leave?:()=>void}; tools?: PilotTools; reviewDifference?: ReviewDifference };
 
 export function OwnerPanels(props: PanelProps) {
   return <PanelReader key={`${props.view}/${props.app ?? "all"}`} {...props} />;
@@ -50,7 +53,7 @@ function PanelReader({ view, app, tools, reviewDifference, pipeline }: PanelProp
         const response = await fetch(`/api/build/owner-panels?${params}`, {
           ...(includeSources && { headers: { [playbookSourcesHeader]: "v1" } }),
           ...(includeLibrary && { headers: { [libraryReadHeader]: "v1" } }),
-          ...(view === "work" && { headers: { [researchPanelHeader]: "v1" } }),
+          ...(view === "work" && { headers: { [researchPanelHeader]: "v1", [deploymentHeader]: "1" } }),
           cache: "no-store", mode: "same-origin", redirect: "error", signal: AbortSignal.timeout(10_000),
         });
         // A denial from a panel the owner just left must still close the workspace.
@@ -68,7 +71,10 @@ function PanelReader({ view, app, tools, reviewDifference, pipeline }: PanelProp
     }
 
     void read();
-    return () => { active = false; };
+    const timer = view === "work" ? window.setInterval(() => {
+      if (!document.hidden && active && !isDenied()) void read();
+    }, 20_000) : undefined;
+    return () => { active = false; window.clearInterval(timer); };
   }, [app, attempt, denyAccess, includeLibrary, includeSources, isDenied, view]);
 
   function refresh() {
@@ -96,12 +102,14 @@ function PanelReader({ view, app, tools, reviewDifference, pipeline }: PanelProp
         }));
       }
     }
-    return <WorkPipeline t3={pipeline.t3} leave={pipeline.leave} rows={rows} toolbar={<>
+    const report=state && state!=="failed" && state.view==="work" ? state.deployments : undefined;
+    return <DeploymentContext.Provider value={report}><WorkPipeline deployments={state && state!=="failed" && state.view==="work" &&
+      <Deployments report={report} links={pipeline.releases}/>} t3={pipeline.t3} leave={pipeline.leave} rows={rows} toolbar={<>
       {pipeline.toolbar}
       {(!state||state==="failed")&&content}
       {limited&&<span>Showing the latest Build records per status.</span>}
       <button className="underline" disabled={!state} onClick={refresh}>{state==="failed"?"Retry":"Refresh Build"}</button>
-    </>}/>;
+    </>}/></DeploymentContext.Provider>;
   }
   return <section aria-labelledby={titleId} className="min-w-0 space-y-4 [overflow-wrap:anywhere]">
     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -405,12 +413,12 @@ function Settings({ data, tools }: { data: Extract<OwnerPanel, { view: "settings
       <dl className="divide-y divide-form-line text-sm">
         <Field name="Leave feedback">{tools?.feedback ? "Available" : "Off"}</Field>
         <Field name="Saved comments">{tools?.history ? "Available" : "Off"}</Field>
-        <Field name="Review and locate">{tools?.review ? "Available" : "Off"}</Field>
-        <Field name="File a comment">{tools?.filing ? "Available" : "Off"}</Field>
+        <Field name="Private Review">{tools?.review ? "Available" : "Off"}</Field>
+        <Field name="Save comments under a feature">{tools?.filing ? "Available" : "Off"}</Field>
         <Field name="Check delivery">{tools?.delivery ? "Read only" : "Off"}</Field>
         <Field name="Propose and review guidance">{tools?.guidance ? "Available" : "Off"}</Field>
       </dl>
-      <p className="mt-3 text-xs text-form-muted">{tools?.feedback ? "Use Leave feedback in Estio Library. You can save private comments while the Mac is offline." :
+      <p className="mt-3 text-xs text-form-muted">{tools?.feedback ? "Select Leave feedback in Estio Library. Find your private comments in Saved comments, even when the Mac is offline." :
           "Saved comments and Review use separate permissions. Saving a new comment requires a private Review session on your Mac."}</p>
     </Tile>
     <details className={disclosure+" md:col-span-2"}>

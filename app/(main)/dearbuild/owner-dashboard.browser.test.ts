@@ -312,7 +312,7 @@ test("Lookup routing checks historical delivery without starting work", async t=
   await tools.waitFor();
   assert.match(await tools.innerText(), /Saved comments\s+Available/);
   assert.match(await tools.innerText(), /Check delivery\s+Read only/);
-  assert.match(await tools.innerText(), /File a comment\s+Off/);
+  assert.match(await tools.innerText(), /Save comments under a feature\s+Off/);
   assert.match(await tools.innerText(), /Propose and review guidance\s+Off/);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
   assert.equal(calls.filter(c=>c.path.endsWith("product-memory")).length,4);

@@ -12,6 +12,7 @@ import { z } from "zod";
 import { completedText } from "./chat-result";
 import { askLaunchTitle, chatModel, chatRunWindow } from "../../lib/build/owner-chat-api";
 import {syncJob} from "../../lib/build/thread-sync";
+import {workRelease} from "./work-release";
 import {syncThreads} from "./thread-sync";
 import {analyzeThread} from "./thread-knowledge";
 import { trackTicket } from "../../lib/build/tracked-threads";
@@ -376,7 +377,7 @@ async function poll(config:Connection, call:Call, relay:Relay, receiptKey?:strin
     choices?.length ? (config.fullAccess ? "full-access" : modes.runtimeMode) : undefined);
   const sync=syncJob.safeParse(response);
   if(sync.success && choices?.length) {
-    await syncThreads(config,sync.data,call,relay);
+    await syncThreads({...config,workRelease:config.fullAccess?workRelease:undefined},sync.data,call,relay);
     return true;
   }
   const inspection=trackTicket.safeParse(response);

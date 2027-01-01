@@ -3,13 +3,14 @@
 import {conversationLink,type Destination} from "@/lib/build/conversation-links";
 import {ConversationLinks} from "./conversation-links";
 import {RecentThreads,T3Chats} from "./thread-evidence";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import Markdown from "react-markdown";
 import { ArrowLeft, ArrowUp, ChevronRight, Cpu, MessageSquare, Radio, RefreshCw, Sparkles, X } from "lucide-react";
 import { Chip, EmptyState, FormButton, ListRowButton } from "@/components/form";
 import type { PlanningOffer } from "@/lib/build/routing-clarification-api";
 import { LibraryPickerLink, LibraryTargetDraft, libraryDraftProducts, matchesLibraryChat } from "./library-target-draft";
+import type { SavedCommentDraft } from "./saved-comment-draft";
 import { LibrarySample } from "./library-sample";
 import { matchesLibraryRule } from "@/lib/build/library-check-api";
 import { askLaunchTitle, chatRequest, researchExcerpt, taskWording, type TaskDefaults } from "@/lib/build/owner-chat-api";
@@ -43,6 +44,9 @@ type OwnerChatProps = {
   findKnowledge?: FindKnowledge;
   attentionHost?: HTMLDivElement | null;
   ruleRecorded?: () => void;
+  commentDraft?: SavedCommentDraft;
+  updateCommentDraft?: (draft?: SavedCommentDraft) => void;
+  commentAvailable?: boolean;
   planning?: PlanningOffer;
   cancelPlanning?: ()=>void;
   recheckPlanning?: ()=>Promise<boolean>;
@@ -128,7 +132,8 @@ function LibraryReturn({target}:{target:LibraryTargetKey}) {
     rel="noopener noreferrer" href={"/studio/library?dearbuild=plan#locate-"+target}>Find in Library</a>;
 }
 
-export function OwnerChat({ direct, libraryWork, libraryProduct, selectDraftProduct, findKnowledge, attentionHost, ruleRecorded, planning, cancelPlanning, recheckPlanning, visible = true, onAttention, onAvailable, linked, returnProduct, openProduct, allChats, products, refreshProducts, refreshingProduct, contextRequest = 0, navigate, view, app, product, draft, setDraft }: OwnerChatProps) {
+export function OwnerChat({ direct, libraryWork, libraryProduct, selectDraftProduct, findKnowledge, attentionHost, ruleRecorded, commentDraft, updateCommentDraft, commentAvailable, planning, cancelPlanning, recheckPlanning, visible = true, onAttention, onAvailable, linked, returnProduct, openProduct, allChats, products, refreshProducts, refreshingProduct, contextRequest = 0, navigate, view, app, product, draft, setDraft }: OwnerChatProps) {
+  const separateDraft = !!planning || !!commentDraft;
   const [checkingPlan, setCheckingPlan] = useState<"checking"|"held">();
   const [planningDraft, setPlanningDraft] = useState("");
   const [homeThread, setHomeThread] = useState<string>();
@@ -183,7 +188,8 @@ export function OwnerChat({ direct, libraryWork, libraryProduct, selectDraftProd
   const selection = targetChat ? directChat : picked?.scope === linked ? picked?.chat : undefined;
   const setSelection = (chat?: ChatSummary) => setPicked(chat && { chat, scope: linked });
   const [showChanges, setShowChanges] = useState<OwnerChatProps["linked"]>();
-  const displayed = view === "home" ? homeThread : view === "chats" ? selection?.id : undefined;
+  const [workTask,setWorkTask] = useState<string>();
+  const displayed = view === "home" ? homeThread : view === "chats" ? selection?.id : view === "work" ? workTask : undefined;
   const session = useOwnerChatSession(displayed,
     !visible ? undefined : view === "work" || (view === "home" && !displayed) ? app ?? "all" : "task",
     visible && view === "work");
@@ -424,6 +430,40 @@ export function OwnerChat({ direct, libraryWork, libraryProduct, selectDraftProd
     </div>;
   }
 
+  function commentRequest(request: SavedCommentDraft) {
+    if (app === "substo" || !visible) return <p role="status">Select Estio to return to your saved comment draft.</p>;
+    const review = request.mode === "review";
+    const model = review ? plannerModel : chatModel;
+    const unavailable = !commentAvailable || !libraryDraftAvailable ? "Saved comments are unavailable. Check access before sending."
+      : !online ? "Check the Mac connection in Settings."
+      : occupied ? "The Mac is busy. Wait for the current step to finish."
+      : review ? (!plannerAvailable ? "Check the planning model in Settings." : reviewerIssue)
+      : !model ? "Choose an available Ask AI model in Settings." : null;
+    return <section data-comment-draft aria-label="Saved comment draft" className="space-y-2">
+      <h3 className="font-medium">{review ? "Review plan" : "Ask only"} · Estio</h3>
+      <p className="fm-meta">{review ? "Planner · " + routeLabel(savedModels.plan) : model}</p>
+      <p className="text-sm">Review the text below. Sending saves it in a new chat and shares it with T3.
+        {review && " You must approve the plan before edits start."}</p>
+      <CommentComposer request={request} update={updateCommentDraft} ready={canSend && !unavailable}
+        busy={!!session.busy || session.recovery} hint={unavailable ?? undefined}
+        model={model} send={() => {
+          const input = chatRequest.safeParse({
+            action: "send", threadId: crypto.randomUUID(), turnId: crypto.randomUUID(), previous: null,
+            app: "estio", model, product: null, question: request.text,
+            ...(review && { task: { stage: "plan", planner: true, options: {
+              execution: "adaptive", models: savedModels, mode: "review", push: false,
+              ...(maxSteps < 6 && { maxSteps }), ...(independent && { independent: true }),
+            } } }),
+          });
+          if (input.success && input.data.action === "send") void session.send(input.data, id => {
+            updateCommentDraft?.();
+            setHomeThread(id);
+          });
+        }} />
+      {review && existingNotice(request.text, "estio")}
+    </section>;
+  }
+
   function filingPlan(offer:PlanningOffer) {
     const recheck=session.failedFiling===offer.offer;
     async function checkAgain() {
@@ -648,12 +688,57 @@ export function OwnerChat({ direct, libraryWork, libraryProduct, selectDraftProd
   function proceed(command: Command, id = selection?.id, correction?: string, choice?: LookupProduct) {
     const conversation = id && session.threads[id];
     const latest = conversation ? conversation.turns.at(-1) : undefined;
-    const summary = session.snapshot?.threads.find(t => t.id === id);
+    const summary = session.snapshot?.threads.find(t => t.id === id) ?? (view==="work" && conversation ? conversation.summary : undefined);
     if (!canSend || !summary || !latest?.workflow || (latest.status !== "answered" && !latest.canReplan && !latest.canReapprove)) return;
     const w = advance(command, latest.workflow, false, latest.canReplan || latest.canReapprove);
     if (!choices.includes(w.route)) return;
     void session.send({ action: "send", threadId: summary.id, turnId: crypto.randomUUID(), previous: latest.id,
       app: summary.app, model: routes[w.route][0], task: command, ...(choice ? {chooseProduct:choice} : {}), question: correction ?? taskText(w,command), product: null }, () => {});
+  }
+
+  function taskAction(chat:ChatSummary | undefined, turn:ChatTurn, outdated:boolean) {
+    if (!chat) return null;
+    const current=session.threads[chat.id];
+    if (!current || !turn.workflow || current.turns.at(-1)!==turn || !showTaskAction(turn,outdated,!!current.publication)) return null;
+    return <TaskAction key={turn.id} thread={current} w={turn.workflow} stopped={turn.canReplan}
+      profile={profile} products={products} chooseIn={chat.productId===null ? chat.app : undefined}
+      choices={choices} directOnly={directOnly} releaseNotice={session.releaseNotice}
+      disabled={staleDetail || !canSend || current.reopen==="pending"}
+      decline={head=>void session.decline(chat.id,turn.id,head)}
+      submit={(command,note,choice)=>proceed(command,chat.id,note,choice)} />;
+  }
+
+  function workControls(chat:ChatSummary) {
+    const current=session.threads[chat.id];
+    const turn=current?.turns.at(-1);
+    if (!visible || !current || !turn?.workflow || staleDetail || (app && app!==chat.app)) return null;
+    const listed=session.snapshot?.threads.find(t=>t.id===chat.id);
+    if (session.availability!=="ready" || !session.snapshot?.routes ||
+        (!listed && session.snapshot.threads.length<50) ||
+        (listed && (listed.app!==chat.app || listed.updated>chat.updated || listed.productId!==chat.productId ||
+        listed.productRevision!==chat.productRevision || listed.task?.state!==chat.task?.state || listed.task?.label!==chat.task?.label)))
+      return <p role="status">Task status changed. Refresh task history before continuing.</p>;
+    const record=products?.find(item=>item.id===chat.productId && isInEdition(item,chat.app));
+    const earlier=record && !!chat.productRevision && record.revision>chat.productRevision;
+    const outdated=!!current.productOutdated || !!earlier;
+    const w=turn.workflow;
+    const inquiry=w.inquiry;
+    return <section aria-label="Task controls" className="space-y-3">
+      {current.taskAccess && <p className="text-form-muted">This task · {accessLabel[current.taskAccess]}</p>}
+      {outdated && changedProduct}
+      {turn.guidance && <GuidanceSources key={turn.id} source={turn.guidance} products={products} refresh={refreshProducts}/>}
+      {w.result && (w.stage==="plan" || w.declined || w.guidanceChanged || !w.result.ok) &&
+        <TaskReport w={w} change={turn.change} outdated={outdated} retryFullRequest={turn.retryFullRequest}
+          comparison={!outdated && comparePlan(chat)}/>}
+      {turn.status==="sending" && inquiry &&
+        <OwnerInquiry key={inquiry.ref} inquiry={inquiry} draft={inquiryDraft(chat.id,turn.id,inquiry)}
+          disabled={!!session.busy} submit={answers=>void session.answer(chat.id,turn.id,inquiry.ref,answers)}/>}
+      {settlementControl(chat.id,turn)}
+      <PauseTask key={"pause-"+turn.id} turn={turn} disabled={!!session.busy} pause={action=>void session.pause(chat.id,turn.id,action)}/>
+      {taskAction(chat,turn,outdated)}
+      {earlier && reviewUpdatedProduct(chat,record)}
+      {endTaskControl(chat.id,turn,outdated)}
+    </section>;
   }
 
   function reply() {
@@ -708,7 +793,7 @@ export function OwnerChat({ direct, libraryWork, libraryProduct, selectDraftProd
     </div>;
   const notices = <>
     {staleList}
-    {staleDetail && <div role="status" className="space-y-2 rounded-xl bg-form-soft p-3 text-sm">
+    {staleDetail && view!=="work" && <div role="status" className="space-y-2 rounded-xl bg-form-soft p-3 text-sm">
       <p>{session.watching === displayed ? "Connection interrupted. Checking again shortly." :
         "Couldn’t confirm the latest update. Check again before continuing."}</p>
       {!shouldCheckAnswer(view === "home" ? homeLatest : latest, session.watching === displayed) &&
@@ -875,6 +960,10 @@ export function OwnerChat({ direct, libraryWork, libraryProduct, selectDraftProd
   }
   if (view==="work") {
     const listed=[...tasks,...waitingChats];
+    // Closing a task removes it from the active page. Keep its confirmation
+    // and settlement receipt on screen until the owner returns to the list.
+    const opened=workTask && session.threads[workTask]?.summary;
+    if (opened && opened.task && (!app || opened.app===app) && !listed.some(t=>t.id===opened.id)) listed.push(opened);
     // The selected conversation can be older than the first page of active tasks.
     if(deliveryReview && summary?.id===deliveryReview && summary.task?.state==="attention" &&
         (!app || app===summary.app) && !listed.some(t=>t.id===summary.id)) listed.push(summary);
@@ -883,7 +972,7 @@ export function OwnerChat({ direct, libraryWork, libraryProduct, selectDraftProd
       taskApp:t.task?t.app:undefined,
       exitDeliveryReview:t.id===deliveryReview?()=>setDeliveryReview(undefined):undefined,
       open:session.busy?undefined:()=>openSummary(t),
-      lane:t.task?.state==="attention"||t.askWaiting?"attention":"progress",
+      lane:t.task?.state==="done"?"results":t.task?.state==="attention"||t.askWaiting?"attention":"progress",
       content:<FormButton size="sm" disabled={!!session.busy} onClick={()=>openSummary(t)}>Open chat</FormButton>
     }));
     if(directChat && !rows.some(r=>r.id===directChat.id)){
@@ -901,18 +990,18 @@ export function OwnerChat({ direct, libraryWork, libraryProduct, selectDraftProd
       <button className="underline" onClick={()=>changeHeading.current?.focus()}>Jump to recent changes</button>}
       {pages.controls}</>;
     return <div ref={workView} className="space-y-4 [&:has([data-thread-detail])_.work-history]:hidden">
-      {staleList}
+      {notices}
       {/* A configured workspace can read saved threads even without a live task route. */}
-      <WorkTaskReader.Provider value={session.request}>
+      <WorkTaskReader.Provider value={{session,selected:workTask ?? directChat?.id,select:setWorkTask,controls:workControls}}>
       <WorkVisibility.Provider value={visible}>
       {navigate && session.snapshot?.routes ? <TrackedThreads savedOnly={!choices.length} findKnowledge={findKnowledge} app={app} rows={rows} toolbar={toolbar}
         onSync={()=>{if(!session.busy) void session.refresh();}}
         resume={(id,summary)=>{
           const chat=session.snapshot?.threads.find(t=>t.id===id)??active.rows.find(t=>t.id===id);
           openSummary(chat??{id,...summary,model:"",productId:null});
-        }} draftBusy={!!draft || !!planning}
+        }} draftBusy={!!draft || separateDraft}
         prepare={(target,goal)=>{
-          if(draft || planning || (app && app!==target)) return;
+          if(draft || separateDraft || (app && app!==target)) return;
           setHomeThread(undefined);
           setRemovedProduct(productKey);
           setLocalEdition(target);
@@ -942,7 +1031,7 @@ export function OwnerChat({ direct, libraryWork, libraryProduct, selectDraftProd
         T3 Code
       </button>}
     </div>
-    {target && !planning && libraryDraftAvailable && <LibraryTargetDraft key={target} target={target}
+    {target && !separateDraft && libraryDraftAvailable && <LibraryTargetDraft key={target} target={target}
       chats={session.snapshot?.threads} openChat={navigate && !linked ? openSummary : undefined}
       selection={librarySelection} select={selectLibraryFeature} refresh={refreshProducts} relatedWork={libraryWork}
       products={selectDraftProduct && products ? products : []} occupied={!!draft} dismiss={dismissTarget}
@@ -959,7 +1048,7 @@ export function OwnerChat({ direct, libraryWork, libraryProduct, selectDraftProd
         setDraft(libraryHeading(target)+"\n\n", item ?? null);
         dismissTarget();
       }}/>}
-    {planning ? filingPlan(planning) : <Composer fieldRef={draftField} label="Question" actionName={mode === "auto" ? "Start autonomous task" : task ? "Create plan" : undefined} placeholder={task ? "What would you like to change?" : "What would you like to understand or plan?"} value={draft} setValue={setDraft}
+    {commentDraft ? commentRequest(commentDraft) : planning ? filingPlan(planning) : <Composer fieldRef={draftField} label="Question" actionName={mode === "auto" ? "Start autonomous task" : task ? "Create plan" : undefined} placeholder={task ? "What would you like to change?" : "What would you like to understand or plan?"} value={draft} setValue={setDraft}
       ready={!staleLibrary && !wrongLibraryEdition && !needsDescription && !needsChoice && canSend && !staleStart && (task ? plannerAvailable && !reviewerIssue : models.length > 0) && (!context || !edition || isInEdition(context, edition))}
       busy={session.busy?.action === "send" && !session.busy.threadId} submit={start} hint={guidance}>
       {app ? <span className="shrink-0 rounded-md bg-form-soft px-2.5 py-1.5 text-sm font-medium">{editionName[app]}</span>
@@ -1018,12 +1107,12 @@ export function OwnerChat({ direct, libraryWork, libraryProduct, selectDraftProd
         <span className="min-w-0 truncate">{context.name}</span><X className="size-3.5 shrink-0" aria-hidden="true" />
       </Chip>}
     </Composer>}
-    {!planning && reportedTarget && !wrongLibraryEdition && libraryDraftAvailable && <LibraryReturn target={reportedTarget}/>}
-    {visible && !planning && !staleLibrary && !wrongLibraryEdition && edition && draft.trim() && session.snapshot?.routes &&
+    {!separateDraft && reportedTarget && !wrongLibraryEdition && libraryDraftAvailable && <LibraryReturn target={reportedTarget}/>}
+    {visible && !separateDraft && !staleLibrary && !wrongLibraryEdition && edition && draft.trim() && session.snapshot?.routes &&
       <ThreadRecall key={"recall-"+edition} app={edition} query={draft} product={context?.name} productId={context?.id} productRevision={context?.revision} preview/>}
-    {!planning && !reportedTarget && !target && navigate && libraryDraftAvailable && edition!=="substo" &&
+    {!separateDraft && !reportedTarget && !target && navigate && libraryDraftAvailable && edition!=="substo" &&
       <LibraryPickerLink />}
-    {!planning && task && existingNotice(draft, edition, context)}
+    {!separateDraft && task && existingNotice(draft, edition, context)}
     {!session.watching && (session.availability === "error" ||
       session.availability === "ready" && (upgrade || !online || task && (!plannerAvailable || directOnly) || !task && !models.length)) &&
       <FormButton size="sm" icon={<RefreshCw aria-hidden="true" />} disabled={!!session.busy}
@@ -1063,9 +1152,7 @@ export function OwnerChat({ direct, libraryWork, libraryProduct, selectDraftProd
       {homeOutdated && reviewUpdatedProduct(homeSummary,replacement)}
       <PauseTask key={"pause-" + homeLatest.id} turn={homeLatest} disabled={staleDetail || !!session.busy} pause={action => void session.pause(homeThread, homeLatest.id, action)} />
       {settlementControl(homeThread,homeLatest)}
-      {homeLatest.workflow && showTaskAction(homeLatest,homeOutdated,!!session.threads[homeThread]?.publication) &&
-        <TaskAction profile={profile} products={products} chooseIn={homeSummary?.productId === null ? homeSummary.app : undefined} directOnly={directOnly} releaseNotice={session.releaseNotice} thread={session.threads[homeThread]!} stopped={homeLatest.canReplan} key={homeLatest.id} w={homeLatest.workflow} choices={choices} disabled={staleDetail || !canSend || session.threads[homeThread]?.reopen==="pending"}
-          decline={head => void session.decline(homeThread, homeLatest.id, head)} submit={(command, note, choice) => proceed(command, homeThread, note, choice)} />}
+      {taskAction(homeSummary ?? session.threads[homeThread]?.summary,homeLatest,homeOutdated)}
       {endTaskControl(homeThread,homeLatest,homeOutdated)}
       {!homeOutdated && planRuleEditor(homeSummary,homeLatest)}
       {homeLatest.workflow && ((homeLatest.status === "uncertain" && homeLatest.workflow.interrupt!=="stopped") ||
@@ -1175,7 +1262,7 @@ export function OwnerChat({ direct, libraryWork, libraryProduct, selectDraftProd
     const replyDraft = replies[summary.id] ?? "";
     const replyTarget=libraryQuestionTarget(replyDraft);
     const targetHint=libraryReplyHint(replyDraft,summary.app);
-    const canAttach=target && libraryDraftAvailable && !planning && !linked && !outdated && !readingSelection &&
+    const canAttach=target && libraryDraftAvailable && !separateDraft && !linked && !outdated && !readingSelection &&
       refreshingProduct!=="loading" && refreshingProduct!=="failed" &&
       !staleDetail && canReply && currentRecord && libraryDraftProducts([currentRecord]).length>0 &&
       librarySelection===currentRecord.id+":"+currentRecord.revision && matchesLibraryChat(summary,currentRecord);
@@ -1242,8 +1329,7 @@ export function OwnerChat({ direct, libraryWork, libraryProduct, selectDraftProd
         {!outdated && planFromAnswer(summary, latest)}
         {latest?.workflow ? <>
           <PauseTask key={"pause-" + latest.id} turn={latest} disabled={staleDetail || !!session.busy} pause={action => void session.pause(selection.id, latest.id, action)} />
-          {showTaskAction(latest,!!outdated,!!thread.publication) && <TaskAction profile={profile} products={products} chooseIn={summary.productId === null ? summary.app : undefined} directOnly={directOnly} releaseNotice={session.releaseNotice} thread={thread} stopped={latest.canReplan} key={latest.id} w={latest.workflow} choices={choices} disabled={staleDetail || !canSend || thread.reopen==="pending"}
-            decline={head => void session.decline(selection.id, latest.id, head)} submit={(command, note, choice) => proceed(command, selection.id, note, choice)} />}
+          {taskAction(summary,latest,!!outdated)}
           {earlier && reviewUpdatedProduct(summary,record)}
           {endTaskControl(selection.id,latest,outdated)}
           {!outdated && planRuleEditor(summary,latest)}
@@ -1398,8 +1484,45 @@ function TaskProductChooser({ products, disabled, choose }: {
   </div>;
 }
 
-function Composer({ fieldRef, actionName, label, placeholder, value, setValue, ready, busy, submit, hint, children }: {
-  fieldRef?: React.Ref<HTMLTextAreaElement>; actionName?: string; label: string; placeholder: string; value: string; setValue: (value: string) => void; ready: boolean;
+// A late history read cannot send a different draft, or send after the
+// owner leaves this composer. Keep denials on the shared access boundary.
+function CommentComposer({ request, update, ready, busy, hint, model, send }: {
+  request: SavedCommentDraft; update?: (draft?: SavedCommentDraft) => void;
+  ready: boolean; busy: boolean; hint?: string; model: string; send: () => void;
+}) {
+  const [checking, setChecking] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const pending = useRef(false);
+  useLayoutEffect(() => () => { pending.current = false; }, []);
+  const review = request.mode === "review";
+  const empty = request.text.trim() === request.heading;
+  const finish = useCommittedCallback((original: SavedCommentDraft, selected: string, ok: boolean) => {
+    if (!pending.current) return;
+    pending.current = false;
+    setChecking(false);
+    if (!ok || original !== request || selected !== model || !ready) return setFailed(true);
+    send();
+  });
+  async function submit() {
+    if (pending.current || !ready || empty || !canSubmit(request.text)) return;
+    pending.current = true;
+    setChecking(true);
+    setFailed(false);
+    const ok = await request.recheck().catch(() => false);
+    finish(request, model, ok);
+  }
+  return <Composer label={review ? "Planning request" : "Question"} actionName={review ? "Create plan" : "Send question"}
+    placeholder={review ? "Describe the change to plan" : "Ask a question"}
+    value={request.text} setValue={text => update?.({ ...request, text })}
+    ready={ready && !checking && !empty} busy={checking} privateDraft readOnly={busy || checking} submit={submit}
+    hint={hint ?? (checking ? "Checking the saved comment…" : failed ? "Couldn’t verify this draft. Nothing was sent. Check the comment and try again."
+      : empty ? "Add your own wording below the target." : undefined)}>
+    <FormButton type="button" size="sm" disabled={busy} onClick={() => update?.()}>Discard draft</FormButton>
+  </Composer>;
+}
+
+function Composer({ fieldRef, privateDraft, readOnly, actionName, label, placeholder, value, setValue, ready, busy, submit, hint, children }: {
+  fieldRef?: React.Ref<HTMLTextAreaElement>; privateDraft?: boolean; readOnly?: boolean; actionName?: string; label: string; placeholder: string; value: string; setValue: (value: string) => void; ready: boolean;
   busy: boolean; submit: () => void; hint?: string; children?: ReactNode;
 }) {
   const id = useId();
@@ -1408,7 +1531,7 @@ function Composer({ fieldRef, actionName, label, placeholder, value, setValue, r
   return <form className={isQuestion ? "fm-panel !gap-2 !p-2.5 sm:!gap-3 sm:!p-4" : "fm-panel !gap-3"}
     onSubmit={event => { event.preventDefault(); submit(); }}>
     <label htmlFor={id} className="sr-only">{label}</label>
-    <textarea ref={fieldRef} id={id} aria-describedby={`${id}-hint ${id}-length`} aria-invalid={invalid || undefined} rows={isQuestion ? 2 : 3}
+    <textarea ref={fieldRef} readOnly={readOnly} autoComplete={privateDraft ? "off" : undefined} id={id} aria-describedby={`${id}-hint ${id}-length`} aria-invalid={invalid || undefined} rows={privateDraft ? 7 : isQuestion ? 2 : 3}
       className={`fm-field !text-base ${isQuestion ? "!min-h-20 sm:!min-h-24" : "!min-h-24"}`} placeholder={placeholder} value={value}
       maxLength={questionLimit} onChange={event => setValue(event.target.value)} />
     <div className="flex flex-wrap items-center justify-between gap-2">

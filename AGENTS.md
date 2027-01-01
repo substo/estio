@@ -49,7 +49,7 @@ Follow [UI design principles](documentation/ui-design-principles.md). The first 
 
 ## Release integration
 
-To deploy from a work thread, the owner says `ship`. The thread commits, pushes and sends a one-line request to the standing Release & disk keeper thread (see `~/.agents/skills/ship`). Work threads never deploy themselves.
+To deploy from a work thread, the owner says `ship`. The thread tests, commits, pushes and queues the exact revision with `~/.agents/skills/ship`. Only wake the standing Release & disk keeper when the queue requests it. Follow the [queue procedure](documentation/release-queue.md). Work threads never deploy themselves.
 
 Before a full local build, typecheck or deploy on macOS, run `python3 scripts/local-heavy-work.py status`. Use `npm run build` and `npm run typecheck` so Estio checkouts share the local gate. Leave the gate file in place.
 

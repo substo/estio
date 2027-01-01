@@ -136,6 +136,22 @@ export async function isolatedImportCommit() {
   } catch { return; }
 }
 
+// Only carry a verified Library placement across a complete first-parent
+// comparison. Other parents, partial diffs and older release archives cannot
+// establish continuity. The caller checks the serving slot again before save.
+export async function sameLibraryPlacement(current: Publication, scanned: string) {
+  if (current.revision === scanned) return true;
+  const areas = new Map<string,string[]>();
+  const parents = await releaseParents(join(root,"estio-app-"+current.slot,".next","dearbuild-parents.json"),current,areas);
+  let head: string | undefined = current.revision;
+  while (head && head !== scanned) {
+    const changed = areas.get(head);
+    if (!changed || changed.some(code => ["library","studio","feedback"].includes(code))) return false;
+    head = parents.get(head)?.[0];
+  }
+  return head === scanned;
+}
+
 export type ReleaseTrail = {
   recall?:"corrected-choice-v1";
   releases: Publication[];

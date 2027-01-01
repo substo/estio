@@ -17,11 +17,16 @@ const taskFields = {
   note:z.string().max(1200).regex(/^[^\x00]*$/)
 };
 const selected = {threadId:externalId, revision:uuid};
+export const linkedPlans = z.object({
+  items:z.array(z.object({id:uuid,title:z.string().max(90),app:z.enum(["estio","substo"])}).strict()).max(50),
+  more:z.boolean(),
+}).strict();
 export const trackingRequest = z.object({
   action:z.literal("tracked"),
   command:z.discriminatedUnion("kind",[
     z.object({kind:z.literal("recall"),app:z.enum(["estio","substo"]).optional()}).strict(),
     z.object({kind:z.literal("recent"),app:z.enum(["estio","substo"]).optional()}).strict(),
+    z.object({kind:z.literal("follow-ups"),...selected,app:z.enum(["estio","substo"]).optional()}).strict(),
     z.object({kind:z.literal("detail"),summaryOnly:z.literal(true).optional(),threadId:externalId,cursor:z.number().int().min(-1)}).strict(),
     z.object({kind:z.literal("archive"),...selected}).strict(),
     z.object({kind:z.literal("file"),...selected,app:z.enum(["estio","substo"])}).strict(),

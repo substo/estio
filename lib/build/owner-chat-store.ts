@@ -449,7 +449,7 @@ async function currentContext(tx: Tx, o: Identity, threadId: string, app: Turn["
     else if (!isDeepStrictEqual(prior,work.commits)) report({kind:"commits",before:prior,now:work.commits});
     else if (!before && !prior) report({kind:"guidance"});
   }
-  return phase === "capture" ? work : version === work.version;
+  return phase === "capture" ? {...work,subject} : version === work.version;
 }
 
 // Read-only chat has no workflow column. Keep the freshness stamp outside
@@ -866,12 +866,12 @@ async function ownerDefaults(tx: Tx, o: Identity, config: Policy, input: ChatReq
   return {version:defaultsVersion(o,revision),settings};
 }
 
-export async function ownerTracking(command:TrackCommand|{sync:SyncCommand}, actor:BuildAdmin, check:()=>Promise<void>, config:Policy, includeTasks:boolean|"v2"=false, includeImport:boolean|"v2"=false, includeQuestions=false, roots=false, showHistoryFlag=false, coverage:boolean|"v2"=false, background=false) {
+export async function ownerTracking(command:TrackCommand|{sync:SyncCommand;work?:boolean}, actor:BuildAdmin, check:()=>Promise<void>, config:Policy, includeTasks:boolean|"v2"=false, includeImport:boolean|"v2"=false, includeQuestions=false, roots=false, showHistoryFlag=false, coverage:boolean|"v2"=false, background=false) {
   const project=projectIdOf(adminProject(actor,"read"));
   return db.$transaction(async tx=>{
     const o=await owner(tx,project,actor.internalUserId,actor.clerkUserId);
     if(!o || !config.tasks || project!=="estio-pilot") throw new BuildForbidden();
-    const list="sync" in command ? await syncOwner(tx,o,config.policy,command.sync,roots) : await trackedWork(tx,o,command,includeTasks==="v2",includeQuestions,roots,showHistoryFlag,coverage,background);
+    const list="sync" in command ? await syncOwner(tx,o,config.policy,command.sync,roots,command.work) : await trackedWork(tx,o,command,includeTasks==="v2",includeQuestions,roots,showHistoryFlag,coverage,background);
     requireCurrent(list);
     let result:unknown=list;
     if(includeTasks && "kind" in command && command.kind==="recall") {
@@ -1692,13 +1692,13 @@ async function boundRun(tx: Tx, turn: Turn, thread: string, access?: TaskAccess)
 
 // Poll discloses only a one-use reservation. The Mac must verify the empty or
 // previously bound T3 destination before release. A lost release never requeues.
-export async function relayChat(input: RelayRequest, config: Policy, access?: TaskAccess, tracking=false,sync=false,analysis=false,backfill=false,reader?:string,roots=false,independent:boolean|"v2"=false,coverage=false,background=false) {
+export async function relayChat(input: RelayRequest, config: Policy, access?: TaskAccess, tracking=false,sync=false,analysis=false,backfill=false,reader?:string,roots=false,independent:boolean|"v2"=false,coverage=false,background=false,work=false) {
   const project = "estio-pilot";
   return db.$transaction(async tx => {
     requireCurrent(chatPolicy()?.taskPolicy === config.taskPolicy);
     if(input.action==="sync-check" || input.action==="sync-result") {
       requireCurrent(config.tasks);
-      return syncPoll(tx,project,owner,config.policy,input,false,false,independent);
+      return syncPoll(tx,project,owner,config.policy,input,false,false,independent,work);
     }
     if(input.action==="tracked-result") {
       requireCurrent(config.tasks);
@@ -1740,7 +1740,7 @@ export async function relayChat(input: RelayRequest, config: Policy, access?: Ta
         ORDER BY created LIMIT 1 FOR UPDATE SKIP LOCKED`;
       if (!turn) {
         if(sync && choices.length) {
-          const job=await syncPoll(tx,project,owner,config.policy,undefined,backfill && analysis && choices.includes("sol-low"),roots,independent);
+          const job=await syncPoll(tx,project,owner,config.policy,undefined,backfill && analysis && choices.includes("sol-low"),roots,independent,work && access==="full-access");
           if(job) return job;
         }
         return tracking && choices.length ? trackedPoll(tx,project,owner,undefined,analysis && choices.includes("sol-low"),backfill,roots,coverage,background) : null;
@@ -1905,11 +1905,18 @@ export async function relayChat(input: RelayRequest, config: Policy, access?: Ta
         requireCurrent(await matchesHandoff(tx, turn, turn.threadId, turn.ordinal-1, turn.policy, turn.app, turn.workflow, {remote:input.thread}));
       const guidance = turn.workflow?.guidance;
       const expected = turn.workflow ? guidance?.version : chatStamp.exec(turn.evidence)?.[1];
+      let recallSubject: z.infer<typeof talkSubject> | undefined;
       if (expected) {
         const fresh = !turn.workflow || turn.workflow.stage === "plan";
         const context = await currentContext(tx, turn, turn.threadId, turn.app, turn.productId,
           turn.evidence, expected, fresh ? "capture" : "check");
         requireCurrent(context);
+        // The guidance card can be empty even after a unique match.
+        // Lock the advisory revision for this read without linking the chat.
+        if (context !== true && !turn.productId) {
+          recallSubject = context.subject;
+          requireCurrent(await productCurrent(tx,{...turn,productId:recallSubject.id,revision:recallSubject.revision}));
+        }
         if (context !== true && context.note) {
           const prefix = guidance ? researchStamp.exec(turn.evidence)?.[0] ?? "" : "dearbuild-read-v1 " + context.version + "\n";
           turn.evidence = prefix + context.note + turn.evidence.replace(researchStamp,"").replace(chatStamp,"");
@@ -1942,23 +1949,22 @@ export async function relayChat(input: RelayRequest, config: Policy, access?: Ta
       let history: ((budget:number)=>string) | undefined;
       const task=turn.workflow;
       if(config.tasks && turn.projectId==="estio-pilot" && (!task || ["plan","implement","verify"].includes(task.stage))) {
-        const subject=displayedGuidance(turn.evidence,turn.app,turn.projectId,false,false);
+        const guidanceCard=displayedGuidance(turn.evidence,turn.app,turn.projectId,false,false);
         const sources=await readRecall(tx,turn,turn.app);
         const reports=await publishedTasks(tx,turn,turn.app);
         const query=task?.stage==="implement" ? task.steps[task.index]?.title ?? turn.question : turn.question;
-        // A single advisory match can inform a question without assigning
-        // the conversation to that feature. Recheck before releasing it.
-        const importScope=turn.productId ? matchesImport(turn.productId,turn.revision) :
-          matchesImport(subject?.id,subject?.revision) &&
+        const historyId=turn.productId ?? recallSubject?.id ?? null;
+        // Older turns may have only the displayed rule and no capture stamp.
+        const importScope=historyId ? matchesImport(historyId,turn.revision ?? recallSubject?.revision) :
+          matchesImport(guidanceCard?.id,guidanceCard?.revision) &&
           await productCurrent(tx,{...turn,productId:importId,revision:1});
-        const needsImport=importScope && !subject?.check;
+        const needsImport=importScope && !guidanceCard?.check;
         const commit=needsImport && !await currentLibraryCheck(turn.app,importId)
           ? await isolatedImportCommit() : undefined;
-        if(query.trim() || turn.productId) history=budget=>{
+        if(query.trim() || historyId) history=budget=>{
           const isolated=needsImport ? importCheckText(commit,turn.app) : "";
           const prefix=isolated.length<=budget ? isolated : "";
-          return prefix+knowledgeBrief(sources,turn.app,query,
-            subject && subject.id===turn.productId ? subject.name : "",turn.productId,budget-prefix.length,
+          return prefix+knowledgeBrief(sources,turn.app,query,"",historyId,budget-prefix.length,
             (id,pages,screens)=>outcomePaths(turn.projectId,turn.app,id,pages,screens),reports);
         };
       }

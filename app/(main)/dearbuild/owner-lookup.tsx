@@ -17,6 +17,7 @@ import { LocateHost, usePilotPins } from "./locate-saved-comment";
 import { FiledComments } from "./filed-comments";
 import { planningOffer, type PlanningOffer } from "@/lib/build/routing-clarification-api";
 import { useRouteComment } from "./review-note-delivery";
+import type { SavedCommentDraft } from "./saved-comment-draft";
 import { SavedComments } from "./saved-comments";
 import { ProductTasks, type ProductTaskAccess } from "./owner-chat-pages";
 import type { ChatSummary } from "./owner-chat-session";
@@ -78,6 +79,7 @@ export function OwnerLookupView({ initial, libraryFeedback, pageFeatures, atlas,
   const [view, setView] = useState<OwnerView>("home");
   const [taskAttention, setTaskAttention] = useState(false);
   const [attentionHost, setAttentionHost] = useState<HTMLDivElement | null>(null);
+  const [commentDraft, setCommentDraft] = useState<SavedCommentDraft>();
   const [planning, setPlanning] = useState<{offer:PlanningOffer;eventId:string}>();
   const [chatAccess, setChatAccess] = useState<ProductTaskAccess>();
   const chatAvailable = !!chatAccess;
@@ -370,7 +372,9 @@ export function OwnerLookupView({ initial, libraryFeedback, pageFeatures, atlas,
           setInput(text);
           navigate("product");
           if(!topic) requestAnimationFrame(()=>searchField.current?.focus());
-        }} planning={planning?.offer} recheckPlanning={recheckPlanning} cancelPlanning={()=>setPlanning(undefined)} visible={chatVisible} onAttention={setTaskAttention} onAvailable={setChatAccess} refreshingProduct={reload}
+        }} commentDraft={commentDraft} updateCommentDraft={setCommentDraft}
+          commentAvailable={!!catalog.savedComments && mapReady && !isDenied()}
+          planning={planning?.offer} recheckPlanning={recheckPlanning} cancelPlanning={()=>setPlanning(undefined)} visible={chatVisible} onAttention={setTaskAttention} onAvailable={setChatAccess} refreshingProduct={reload}
           attentionHost={attentionHost} ruleRecorded={mapReady ? refreshRules : undefined}
           openProduct={mapReady ? (item, edition) => {
             filter(edition);
@@ -463,7 +467,12 @@ export function OwnerLookupView({ initial, libraryFeedback, pageFeatures, atlas,
                   navigate("chats");
                 },
               } : undefined}
-              draftPlan={chatAvailable && !planning ? (offer,eventId)=>{
+              prepareDraft={chatAccess?.snapshot.routes && !planning && !commentDraft ? next => {
+                setCommentDraft(next);
+                navigate("home");
+                requestAnimationFrame(() => composer.current?.querySelector<HTMLTextAreaElement>("[data-comment-draft] textarea")?.focus());
+              } : undefined}
+              draftPlan={chatAvailable && !planning && !commentDraft ? (offer,eventId)=>{
               setPlanning({offer,eventId});
               navigate("home");
               requestAnimationFrame(()=>composer.current?.querySelector("textarea")?.focus());

@@ -1,3 +1,6 @@
+import {workReleaseHeader} from "@/lib/build/work-release";
+import { deploymentHeader } from "@/lib/build/deployment-queue";
+import { recordDeploymentReport } from "@/lib/build/deployment-report";
 import {rootHeader} from "@/lib/build/thread-identity";
 import {digest,readerHeader} from "@/lib/build/context-api";
 import {rootSettlementHeader,syncHeader} from "@/lib/build/thread-sync";
@@ -29,7 +32,12 @@ export async function POST(request: Request) {
     }
     if (input.action === "settle-result" && input.settled && input.hold) return fail(400);
     const settlement=request.headers.get(rootSettlementHeader);
-    return Response.json(await relayChat(input, config, access.data, request.headers.get(trackingHeader)==="v1",request.headers.get(syncHeader)==="v1",request.headers.get("x-dearbuild-analysis")==="v1",request.headers.get("x-dearbuild-backfill")==="v1",reader??undefined,request.headers.get(rootHeader)==="v1",settlement==="v2"?"v2":settlement==="v1",request.headers.get("x-dearbuild-coverage")==="v1",request.headers.get(backgroundHeader)==="v1"), {
+    const result = await relayChat(input, config, access.data, request.headers.get(trackingHeader)==="v1",request.headers.get(syncHeader)==="v1",request.headers.get("x-dearbuild-analysis")==="v1",request.headers.get("x-dearbuild-backfill")==="v1",reader??undefined,request.headers.get(rootHeader)==="v1",settlement==="v2"?"v2":settlement==="v1",request.headers.get("x-dearbuild-coverage")==="v1",request.headers.get(backgroundHeader)==="v1",request.headers.get(workReleaseHeader)==="v1");
+    if (input.action === "poll" || input.action === "heartbeat") {
+      // Loss of queue visibility must never cause a chat reservation to be retried.
+      await recordDeploymentReport(request.headers.get(deploymentHeader)).catch(() => {});
+    }
+    return Response.json(result, {
       headers: input.action === "settle-next" ? {...headers,[settlementDetailHeader]:"v1"} :
         input.action==="poll" ? {...headers,[reopenHeader]:"v1"} : headers,
     });
