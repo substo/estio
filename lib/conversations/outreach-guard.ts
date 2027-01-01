@@ -1,3 +1,4 @@
+import { approvalPhoneWhere } from "@/lib/auth/iphone-approval-policy";
 import type { Prisma } from "@prisma/client";
 import type { ActiveContactsAccess } from "@/lib/contacts/active-location-access";
 import { buildConversationVisibilityWhere } from "./contact-assignment-access";
@@ -17,6 +18,7 @@ type OutreachContext = {
     actorUserId?: string | null;
     expectedPhone?: string | null;
     expectedRemoteId?: string;
+    substoApprovalDeviceId?: string;
 };
 
 const revokedTags = new Set(["stop", "unsubscribe", "unsubscribed", "do_not_contact", "dnc", "revoked_consent", "opt_out", "opted_out"]);
@@ -121,12 +123,20 @@ export async function outreachHoldReason(context: OutreachContext): Promise<stri
     const { locationId, conversationId, contactId, actorUserId, delivery } = context;
     const channel = outreachChannel(context.channel);
     if (!locationId || !conversationId || !contactId || (delivery && !channel)) return stale;
+    // Delivery stays Estio-only except for a manual SMS pinned to a live
+    // Substo pairing. Re-evaluate this on worker claim, poll and approval.
+    const approvalId = context.substoApprovalDeviceId;
+    const approval = delivery && channel === "sms" && !context.automated && actorUserId && context.expectedPhone &&
+        typeof approvalId === "string" && approvalId;
+    const deliveryLocation: Prisma.LocationWhereInput = approval
+        ? { authRealm: "substo", smsRelayEnabled: true, smsRelayDevices: { some: approvalPhoneWhere(locationId, approval) } }
+        : { authRealm: "estio" };
     try {
         const current = await db.conversation.findFirst({
             where: {
                 id: conversationId, locationId, contactId, deletedAt: null, archivedAt: null,
                 contact: { locationId },
-                ...(delivery ? { location: { authRealm: "estio" } } : {}),
+                ...(delivery ? { location: deliveryLocation } : {}),
             },
             select: { contact: { select: { tags: true, phone: true, ghlContactId: true, assignedUserId: true } } },
         });

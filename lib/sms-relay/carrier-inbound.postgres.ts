@@ -56,7 +56,7 @@ test("iPhone inbound pilot through the authenticated gateway", async t => {
     const now = Date.now();
     const sentAt = new Date(now - 60_000);
     const reply = { event_id: randomUUID(), from: peer, to: line, received_at_ms: now - 1000, body: "Ready for the test" };
-    const post = (overrides = {}, device = "carrier", route = inbound) => route(new NextRequest("https://test.invalid/", {
+    const post = (overrides = {}, device = "carrier", route = inbound) => route(new NextRequest("https://estio.co/", {
         method: "POST", headers: { authorization: "Bearer " + tokens[device] }, body: JSON.stringify({ ...reply, ...overrides }),
     }));
     const tokens: Record<string, string> = {};

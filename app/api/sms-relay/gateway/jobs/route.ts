@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
     try {
-        const device = await gatewayDevice(req.headers.get("authorization"));
+        const device = await gatewayDevice(req);
         if (!device) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
         if (isCarrierDevice(device) && (!carrierPilot(device) ||
             !device.location.smsRelayEnabled || device.location.authRealm !== "estio")) {

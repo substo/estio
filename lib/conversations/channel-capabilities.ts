@@ -18,6 +18,7 @@ export type ChannelUnavailableReason =
 
 export type ConversationChannelCapability = {
     carrierDeviceId?: string;
+    approvalDeviceId?: string;
     status: ChannelCapabilityStatus;
     available: boolean;
     reason: ChannelUnavailableReason | null;

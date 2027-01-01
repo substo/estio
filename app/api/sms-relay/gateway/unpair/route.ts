@@ -1,3 +1,4 @@
+import { acceptsRelayHost } from "@/lib/sms-relay/realm";
 import { NextRequest, NextResponse } from "next/server";
 import db from "@/lib/db";
 import { extractDeviceFromAuthHeader, hashDeviceToken } from "@/lib/sms-relay/auth";
@@ -17,12 +18,13 @@ export async function POST(req: NextRequest) {
     const tokenHash = hashDeviceToken(header.slice(7));
     try {
         const result = await db.$transaction(async tx => {
-            const [device] = await tx.$queryRaw<{ platform: string }[]>`
-                SELECT platform FROM "SmsRelayDevice"
+            const [device] = await tx.$queryRaw<{ platform: string; authRealm: string }[]>`
+                SELECT platform, (SELECT "authRealm" FROM "Location" WHERE id = "SmsRelayDevice"."locationId") AS "authRealm"
+                FROM "SmsRelayDevice"
                 WHERE id = ${deviceId} AND "locationId" = ${locationId} AND paired
                   AND "deviceApiTokenHash" = ${tokenHash} FOR UPDATE
             `;
-            if (!device) return null;
+            if (!device || !acceptsRelayHost(req, device.platform, device.authRealm)) return null;
             return { platform: device.platform, ...await unlinkSmsRelayDevice(tx, { deviceId, locationId }) };
         });
         if (!result?.found) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });

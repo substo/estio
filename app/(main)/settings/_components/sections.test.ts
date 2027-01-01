@@ -10,7 +10,7 @@ import { connectionItems, visibleSettingsSections } from "./sections";
 const locationRoutesInBothApps = ["general", "connections", "conversations", "automation", "voices", "ai", "computer", "team", "notifications", "knowledge", "website"];
 const estioSections = ["contacts", "live-assist", "property-media", "prospecting", "media", "location-data"];
 const connectionPages = [
-  "google", "microsoft", "sms-relay", "provider-sync", "ghl", "old-crm",
+  "google", "microsoft", "provider-sync", "ghl", "old-crm",
   "chatgpt-subscription", "whatsapp", "whatsapp/linked-phone", "whatsapp/meta", "whatsapp/twilio",
 ];
 
@@ -101,6 +101,7 @@ test("Connections lists each owner and editor once and does not expose restricte
         assert.equal(routes.includes("/settings/connections/social"), !impersonating);
         assert.equal(routes.includes("/settings/connections/google"), app === "estio" && !impersonating);
         assert.equal(routes.includes("/settings/connections/chatgpt-subscription"), app === "estio" && !impersonating);
+        assert.equal(routes.includes("/settings/connections/sms-relay"), role === "ADMIN" && !impersonating);
         assert.equal(routes.includes("/settings/connections/whatsapp"), app === "estio" && role === "ADMIN");
         assert.ok(!routes.includes("/settings/connections/ghl"));
         for (const id of providerIds) assert.ok(routes.includes(providerHref(id)));

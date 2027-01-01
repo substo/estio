@@ -12,10 +12,8 @@ export async function MobileDevices({ app, role, impersonating }: {
   app: "estio" | "substo"; role: "ADMIN" | "MEMBER"; impersonating: boolean;
 }) {
   let content;
-  if (app === "substo") {
-    content = <p className="text-form-muted">SIM Relay is available on Estio.</p>;
-  } else if (role !== "ADMIN" || impersonating) {
-    content = <p className="text-form-muted">A Location admin can manage mobile devices from their own account.</p>;
+  if (role !== "ADMIN" || impersonating) {
+    content = <p className="text-form-muted">A {app === "substo" ? "Brand" : "Location"} admin can manage mobile devices from their own account.</p>;
   } else {
     const devices = await getSmsRelayDevices().catch(() => null);
     content = <>
@@ -30,10 +28,10 @@ export async function MobileDevices({ app, role, impersonating }: {
             <DeviceStatus state={!device.paired ? "Awaiting pairing" : isIPhone && !carrier ? "Approval required" : online ? "Online" : "Offline"} />
           </div>
           <p className="text-form-muted">{carrier ? "iPhone carrier pilot" : isIPhone ? "iPhone" : "Android"}
-            {isIPhone && device.canBindWhatsApp && " · WhatsApp Web allowed while SIMRelay is open"}
+            {isIPhone && device.canBindWhatsApp && ` · WhatsApp Web allowed while ${app === "substo" ? "Substo" : "Estio"} is open`}
             {device.lastSeenAt && <> · Last seen <time dateTime={device.lastSeenAt}>{new Date(device.lastSeenAt).toLocaleString("en-GB", { timeZone: "Asia/Nicosia", dateStyle: "medium", timeStyle: "short" })}</time></>}</p>
         </li>;
-      })}</ul> : <p className="text-form-muted">No mobile devices connected yet.</p>}
+      })}</ul> : <p className="text-form-muted">{app === "substo" ? "No iPhones connected yet." : "No mobile devices connected yet."}</p>}
       <div><FormButtonLink href={RELAY_SETTINGS} variant="secondary">Manage mobile devices</FormButtonLink></div>
     </>;
   }

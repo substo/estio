@@ -1,3 +1,4 @@
+import { allowedRelayDevice } from "@/lib/sms-relay/realm";
 import { resolveDeviceTunnelCanary } from "@/lib/device-tunnel/canary-control";
 import { canBindWhatsApp, requiresIPhoneGatewayScope } from "@/lib/sms-relay/egress";
 import { NextResponse } from "next/server";
@@ -59,7 +60,7 @@ export async function GET() {
         && rawBinding.desiredState === "active"
         && rawBinding.locationId === location.id
         && rawBinding.device.locationId === location.id
-        && canBindWhatsApp(rawBinding.device)
+        && allowedRelayDevice(location.authRealm, rawBinding.device) && canBindWhatsApp(rawBinding.device)
         ? rawBinding
         : null;
     let gatewayUnavailable = false;

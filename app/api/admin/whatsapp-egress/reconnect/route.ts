@@ -1,3 +1,4 @@
+import { allowedRelayDevice } from "@/lib/sms-relay/realm";
 import { canBindWhatsApp } from "@/lib/sms-relay/egress";
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
@@ -44,7 +45,7 @@ export async function POST(req: NextRequest) {
     const binding = session?.tunnelBinding;
     if (session?.egressMode !== "device_tunnel" || !binding || binding.locationId !== location.id
         || binding.device.locationId !== location.id || binding.desiredState !== "active"
-        || binding.status === "revoked" || !canBindWhatsApp(binding.device)) {
+        || binding.status === "revoked" || !allowedRelayDevice(location.authRealm, binding.device) || !canBindWhatsApp(binding.device)) {
         return NextResponse.json({ error: "STO Secure Delivery is not configured." }, { status: 409 });
     }
 

@@ -1,3 +1,4 @@
+import { allowedRelayDevice } from "@/lib/sms-relay/realm";
 import { canBindWhatsApp, requiresIPhoneGatewayScope } from "@/lib/sms-relay/egress";
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@clerk/nextjs/server";
@@ -34,12 +35,12 @@ export async function POST(req: NextRequest) {
             capabilities: { has: "whatsapp_egress" },
         },
     });
-    if (!device || !canBindWhatsApp(device)) {
+    if (!device || !allowedRelayDevice(location.authRealm, device) || !canBindWhatsApp(device)) {
         return NextResponse.json({ error: "This device is not ready for STO Secure Delivery." }, { status: 409 });
     }
 
     const currentSession = await db.whatsAppWebBridgeSession.findUnique({
-        where: { locationId: location.id }, include: { tunnelBinding: true },
+        where: { locationId: location.id }, include: { tunnelBinding: { include: { device: { select: { platform: true, capabilities: true } } } } },
     });
     const previous = currentSession?.tunnelBinding;
     if (device.platform === "ios" && previous && previous.deviceId !== deviceId && previous.desiredState !== "disabled") {
@@ -161,11 +162,14 @@ export async function DELETE() {
     }
 
     const session = await db.whatsAppWebBridgeSession.findUnique({
-        where: { locationId: location.id }, include: { tunnelBinding: true },
+        where: { locationId: location.id }, include: { tunnelBinding: { include: { device: { select: { platform: true, capabilities: true } } } } },
     });
     const binding = session?.tunnelBinding;
     if (!session || session.egressMode !== "device_tunnel" || !binding || binding.desiredState === "disabled") {
         return NextResponse.json({ success: true });
+    }
+    if (!allowedRelayDevice(location.authRealm, binding.device)) {
+        return NextResponse.json({ error: "Unsupported phone" }, { status: 403 });
     }
     const changed = await db.$transaction(async tx => {
         const now = new Date();

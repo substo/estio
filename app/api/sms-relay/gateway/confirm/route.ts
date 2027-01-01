@@ -5,7 +5,7 @@ export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest) {
     try {
-        const device = await gatewayDevice(req.headers.get("authorization"));
+        const device = await gatewayDevice(req);
         if (!device) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
         const { job_id, attempt_id } = await req.json().catch(() => null) ?? {};
         if (device.capabilities.includes("interactive_sms") && typeof job_id === "string" && attempt_id === undefined) {

@@ -16,7 +16,7 @@ const interactive = { platform: "ios", capabilities: ["interactive_sms"] };
 const rows: any[] = [];
 let enabled = true, admin = true, canceled = "";
 const db = {
-    location: { findUnique: () => ({ smsRelayEnabled: enabled }) },
+    location: { findUnique: () => ({ smsRelayEnabled: enabled, authRealm: "estio" }) },
     smsRelayDevice: {
         deleteMany() {},
         create({ data }: any) {
@@ -45,12 +45,12 @@ const db = {
     $transaction: (fn: any) => fn(db),
     $queryRaw(parts: TemplateStringsArray, ...args: string[]) {
         assert.match(parts.join(""), /FOR UPDATE/);
-        if (parts[0].includes('"Location"')) {
+        if (parts[0].includes('SELECT "smsRelayEnabled"')) {
             assert.deepEqual(args, [locationId]);
-            return [{ smsRelayEnabled: enabled }];
+            return [{ smsRelayEnabled: enabled, authRealm: "estio" }];
         }
         return rows.filter(row => row.id === args[0] && row.locationId === args[1] &&
-            row.paired && row.deviceApiTokenHash === args[2]);
+            row.paired && row.deviceApiTokenHash === args[2]).map(row => ({ ...row, authRealm: "estio" }));
     },
 };
 stub("@/lib/db", db);
@@ -64,7 +64,7 @@ const pair = require("./route").POST;
 const unpair = require("../unpair/route").POST;
 
 function request(body: unknown, authorization = "") {
-    return new NextRequest("https://example.test", { method: "POST", headers: { authorization }, body: JSON.stringify(body) });
+    return new NextRequest("https://estio.co", { method: "POST", headers: { authorization }, body: JSON.stringify(body) });
 }
 
 test.beforeEach(() => {

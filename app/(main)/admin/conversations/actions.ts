@@ -8155,12 +8155,20 @@ async function resolveConversationChannelCapabilitiesForLocation(
     };
 }
 
+export async function sendIPhoneApprovalSms(input: Parameters<typeof import("./iphone-approval").queueApprovalSms>[0]) {
+    await assertCrmActionAllowed("conversations/actions.ts", "sendIPhoneApprovalSms");
+    const { queueApprovalSms } = await import("./iphone-approval");
+    const result = await queueApprovalSms(input);
+    if (result.success) invalidateConversationReadCaches(input.conversationId);
+    return result;
+}
+
 export async function getConversationChannelCapabilities(conversationId: string) {
     await assertCrmActionAllowed("conversations/actions.ts", "getConversationChannelCapabilities");
     if (await getRequestAuthRealm() === "substo") return {
       success: true as const, capabilities: {
         SMS: unavailableChannel("unknown", "Messaging is not configured for this app."),
-        SMS_RELAY: unavailableChannel("unknown", "Messaging is not configured for this app."),
+        SMS_RELAY: await (await import("./iphone-approval")).approvalCapability(conversationId),
         Email: unavailableChannel("unknown", "Messaging is not configured for this app."),
         WhatsApp: unavailableChannel("unknown", "Messaging is not configured for this app."),
       },

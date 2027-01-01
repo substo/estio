@@ -1,3 +1,4 @@
+import { acceptsRelayHost } from "@/lib/sms-relay/realm";
 import { isCarrierDevice } from "@/lib/sms-relay/carrier-pilot";
 /**
  * PATCH /api/sms-relay/gateway/heartbeat
@@ -49,6 +50,7 @@ export async function PATCH(req: NextRequest) {
             },
             select: {
                 id: true,
+                platform: true, location: { select: { authRealm: true } },
                 capabilities: true,
                 tunnelBinding: {
                     select: {
@@ -64,7 +66,7 @@ export async function PATCH(req: NextRequest) {
             },
         });
 
-        if (!device) {
+        if (!device || !acceptsRelayHost(req, device.platform, device.location.authRealm)) {
             return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
         }
 

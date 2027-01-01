@@ -74,7 +74,7 @@ final class RelayController: ObservableObject {
             try await api.unpair()
             disconnect()
         } catch APIError.unauthorized { disconnect() }
-        catch { notice = "Could not revoke access. Retry Unpair when connected or remove this device in Estio." }
+        catch { notice = "Could not revoke access. Retry Unpair when connected or remove this device in \(RelayEdition.name)." }
     }
 
     func decide(_ job: Job, send: Bool) async {
@@ -110,7 +110,7 @@ final class RelayController: ObservableObject {
                 defer { busy = false }
                 do { try await reportReceipt(&state, file: url) }
                 catch APIError.unauthorized { disconnect() }
-                catch { notice = "Result saved. Reopen SIMRelay to retry syncing." }
+                catch { notice = "Result saved. Reopen \(RelayEdition.appName) to retry syncing." }
             }
         } catch { notice = "Could not record the result. Check Messages before trying again." }
     }
@@ -139,7 +139,7 @@ final class RelayController: ObservableObject {
                 (receipt.result == "sent" ? "SMS submitted" : "Message " + receipt.result)
         } catch APIError.serverError(404) {
             journal.unmatched = (journal.unmatched ?? []) + [receipt]
-            outcome = "Estio no longer has this job. Check the original SMS on this phone."
+            outcome = "\(RelayEdition.name) no longer has this job. Check the original SMS on this phone."
         }
         journal.receipt = nil
         try journal.save(url)
@@ -177,7 +177,7 @@ final class RelayController: ObservableObject {
                         try await api.inbound(eventID: reply.id, from: peer, to: line, body: reply.body, receivedAt: reply.receivedAt)
                         outcome = "Reply synced"
                     } catch APIError.serverError(422) {
-                        outcome = "Reply kept on this iPhone. Estio could not match it safely."
+                        outcome = "Reply kept on this iPhone. \(RelayEdition.name) could not match it safely."
                     }
                     state.uploaded.insert(reply.id)
                     try state.save(url)
@@ -193,7 +193,7 @@ final class RelayController: ObservableObject {
                     state.approval = nil
                     try state.save(url)
                     approval = nil
-                    outcome = "Approval expired. Check the message in Estio."
+                    outcome = "Approval expired. Check the message in \(RelayEdition.name)."
                 }
                 return
             }
@@ -235,7 +235,7 @@ final class RelayController: ObservableObject {
             disconnect()
         } catch APIError.serverError(let code) where code == 403 || code == 409 {
             running = false
-            notice = "Estio stopped this request. Check the pairing and message status."
+            notice = "\(RelayEdition.name) stopped this request. Check the pairing and message status."
         } catch is CancellationError {
             return
         } catch {

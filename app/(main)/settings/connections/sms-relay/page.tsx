@@ -144,6 +144,7 @@ function StatusPill({ status, paired, isServiceActive }: { status: string; paire
 // ---------------------------------------------------------------------------
 
 function PairingModal({
+    substo,
     restoreFocus,
     pilot,
     enabled,
@@ -151,6 +152,7 @@ function PairingModal({
     onClose,
     onPaired,
 }: {
+    substo: boolean;
     restoreFocus: () => void;
     pilot: PilotConsent | null;
     enabled: boolean;
@@ -158,7 +160,7 @@ function PairingModal({
     onClose: () => void;
     onPaired: () => void;
 }) {
-    const [mode, setMode] = useState<PairingMode>("sms_relay");
+    const [mode, setMode] = useState<PairingMode>(substo ? "interactive_sms" : "sms_relay");
     const [iphoneEgress, setIphoneEgress] = useState(false);
     const isIPhone = mode !== "sms_relay";
     const isPilot = mode === "ios_carrier_sms";
@@ -166,7 +168,7 @@ function PairingModal({
     const blocked = conflict ? "Unlink the paired phone before switching to or from the carrier pilot."
         : isPilot && !pilot ? "The carrier pilot is unavailable."
         : isPilot && !enabled ? "Enable SMS Relay first." : null;
-    const [label, setLabel] = useState("Android Device");
+    const [label, setLabel] = useState(substo ? "iPhone" : "Android Device");
     const [step, setStep] = useState<"form" | "scanning" | "phone">("form");
     const [phoneNumber, setPhoneNumber] = useState("");
     const [pairData, setPairData] = useState<{
@@ -264,7 +266,7 @@ function PairingModal({
                 <DialogHeader className="border-b border-form-line px-5 pb-4 pr-14 pt-5 text-left sm:px-7 sm:pt-6">
                     <DialogTitle className="text-xl font-bold text-form-ink">Pair mobile device</DialogTitle>
                     <DialogDescription className="text-sm text-form-muted">
-                        {isPilot ? "Use a dedicated iPhone. Keep SIMRelay open to send SMS and receive replies."
+                        {isPilot ? "Use a dedicated iPhone. Keep the app open to send SMS and receive replies."
                             : isIPhone ? "Approve each message on your iPhone." : "Android can relay SMS and STO traffic automatically."}
                     </DialogDescription>
                 </DialogHeader>
@@ -292,9 +294,9 @@ function PairingModal({
                                     setLabel(next === "sms_relay" ? "Android Device" : "iPhone");
                                 }}
                             >
-                                <option value="sms_relay">Android (automatic relay)</option>
+                                {!substo && <option value="sms_relay">Android (automatic relay)</option>}
                                 <option value="interactive_sms">iPhone (user-approved SMS)</option>
-                                {(pilot || isPilot) && <option value="ios_carrier_sms">iPhone (carrier SMS pilot)</option>}
+                                {!substo && (pilot || isPilot) && <option value="ios_carrier_sms">iPhone (carrier SMS pilot)</option>}
                             </select>
                         </div>
                         {isPilot && pilot && !blocked && (
@@ -313,7 +315,7 @@ function PairingModal({
                                 <span>
                                     Allow WhatsApp Web traffic through this iPhone for this pairing.
                                     <span className="mt-1 block text-xs text-form-muted">
-                                        Keep SIMRelay open in the foreground. Mobile data charges may apply.
+                                        Keep the app open in the foreground. Mobile data charges may apply.
                                         Select the phone under STO Secure Delivery after pairing.
                                     </span>
                                 </span>
@@ -331,7 +333,7 @@ function PairingModal({
                                 autoFocus
                             />
                             <p style={styles.hint}>
-                                A friendly name to identify this phone in Estio.
+                                Choose a name to identify this phone.
                             </p>
                         </div>
                         {(blocked || error) && <p role="alert" style={styles.errorText}>{blocked || error}</p>}
@@ -387,11 +389,11 @@ function PairingModal({
                             <ol style={styles.olList}>
                                 {isIPhone ? (
                                     <>
-                                        <li>Open SIMRelay on the iPhone.</li>
-                                        <li>Choose {isPilot ? "carrier SMS" : "user-approved SMS"} and enter the code above.</li>
+                                        <li>Open {substo ? "Substo" : "Estio"} on the iPhone.</li>
+                                        <li>{isPilot ? "Choose Carrier pilot and enter the code above." : "Enter the code above. Review each SMS in Messages."}</li>
                                         <li>{iphoneEgress ? "Turn on WhatsApp Web for this pairing." : "Leave WhatsApp Web off for this SMS-only code."}</li>
                                         {isPilot && <li>Check the dedicated line.</li>}
-                                        <li>{isPilot || iphoneEgress ? "Keep SIMRelay open in the foreground." : "Open the app when messages need approval."}</li>
+                                        <li>{isPilot || iphoneEgress ? "Keep the app open in the foreground." : "Open the app when messages need approval."}</li>
                                         {iphoneEgress && <li>Select this iPhone under STO Secure Delivery after pairing.</li>}
                                     </>
                                 ) : (
@@ -442,7 +444,7 @@ function PairingModal({
                                 autoFocus
                             />
                             <p id="paired-device-phone-help" style={styles.hint}>
-                                Use international format. Estio needs this to identify the SIM line and route SMS
+                                Use international format. The app needs this to identify the SIM line and route SMS
                                 conversations to the correct phone. It does not change your WhatsApp account number.
                             </p>
                         </div>
@@ -744,6 +746,7 @@ export default function SmsRelaySettingsPage() {
         pairingTrigger.current = event.currentTarget;
         setShowPairing(true);
     };
+    const [substo, setSubsto] = useState(false);
     const [pilot, setPilot] = useState<PilotConsent | null>(null);
     const [enabled, setEnabled] = useState(false);
     const [togglingEnabled, setTogglingEnabled] = useState(false);
@@ -774,6 +777,7 @@ export default function SmsRelaySettingsPage() {
             setDevices(devs);
             setStats(st);
             setEnabled(settings.enabled);
+            setSubsto(settings.substo);
             setPilot(settings.pilot);
             setEgressStatus(egressResponse);
             setLoading(false);
@@ -871,7 +875,7 @@ export default function SmsRelaySettingsPage() {
             const result = await response.json().catch(() => ({}));
             if (!response.ok) throw new Error(result?.error || "Unable to request an STO reconnect.");
             setReconnectFeedback(
-                iphoneBound ? "Reconnect requested. Keep SIMRelay open on the iPhone."
+                iphoneBound ? "Reconnect requested. Keep the app open on the iPhone."
                 : egressStatus?.binding?.lastSeenAt
                     && Date.now() - new Date(egressStatus.binding.lastSeenAt).getTime() < 120_000
                     ? "Reconnect requested. The phone should receive it within a few seconds."
@@ -925,7 +929,7 @@ export default function SmsRelaySettingsPage() {
                             </span>
                         </h1>
                         <p style={styles.pageSubtitle}>
-                            Manage devices used for native SMS and STO Secure Delivery.
+                            Manage phones for SMS and optional WhatsApp Web routing.
                         </p>
                     </div>
                 </div>
@@ -939,7 +943,7 @@ export default function SmsRelaySettingsPage() {
                             role="switch"
                             aria-checked={enabled}
                             onClick={handleToggle}
-                            disabled={togglingEnabled}
+                            disabled={loading || togglingEnabled}
                             style={{
                                 ...styles.toggleTrack,
                                 background: enabled
@@ -957,7 +961,7 @@ export default function SmsRelaySettingsPage() {
                             />
                         </button>
                     </div>
-                    <button ref={headerPairButton} style={styles.btnPrimary.default} onClick={openPairing}>
+                    <button disabled={loading} ref={headerPairButton} style={styles.btnPrimary.default} onClick={openPairing}>
                         + Pair Device
                     </button>
                 </div>
@@ -968,17 +972,17 @@ export default function SmsRelaySettingsPage() {
                 <div style={styles.infoCardInner}>
                     <div style={styles.infoStep}>
                         <span style={styles.infoNum}>1</span>
-                        <p style={styles.infoText}>Pair an Android phone or iPhone</p>
+                        <p style={styles.infoText}>{loading ? "Pair a phone" : substo ? "Pair an iPhone" : "Pair an Android phone or iPhone"}</p>
                     </div>
                     <div style={styles.infoArrow}>→</div>
                     <div style={styles.infoStep}>
                         <span style={styles.infoNum}>2</span>
-                        <p style={styles.infoText}>Choose automatic relay or approve each SMS on iPhone</p>
+                        <p style={styles.infoText}>{substo || loading ? "Approve each SMS on iPhone" : "Choose automatic relay or approve each SMS on iPhone"}</p>
                     </div>
                     <div style={styles.infoArrow}>→</div>
                     <div style={styles.infoStep}>
                         <span style={styles.infoNum}>3</span>
-                        <p style={styles.infoText}>View relayed SMS in Estio conversations</p>
+                        <p style={styles.infoText}>{substo ? "Incoming texts stay on the iPhone" : "View relayed SMS in Conversations"}</p>
                     </div>
                 </div>
             </div>
@@ -996,7 +1000,7 @@ export default function SmsRelaySettingsPage() {
                                     : `Assigned to ${egressStatus.binding.device.label}.`}
                                 {egressStatus?.gatewayUnavailable
                                     ? " WhatsApp Web is unavailable. This iPhone needs an active gateway assignment."
-                                    : iphoneBound && " Keep SIMRelay open in the foreground on the iPhone."}
+                                    : iphoneBound && " Keep the app open in the foreground on the iPhone."}
                                 {switchRequiresDisable && " Disable the current route before selecting another iPhone."}
                                 {!loading && egressStatus && !egressStatus.binding && !eligiblePhones.length &&
                                     " Pair a phone with WhatsApp Web enabled first."}
@@ -1076,7 +1080,7 @@ export default function SmsRelaySettingsPage() {
                             <span style={{ color: "var(--form-muted)" }}>
                                 {egressStatus.gatewayUnavailable ? "The gateway has not authorized this route."
                                     : egressStatus.tunnelStatus !== "online"
-                                    ? `Estio cannot reach the relay. Last relay heartbeat: ${formatLastSeen(egressStatus.binding.lastSeenAt || null)}.`
+                                    ? `The app cannot reach the relay. Last relay heartbeat: ${formatLastSeen(egressStatus.binding.lastSeenAt || null)}.`
                                     : egressStatus.browserStatus === "ready" && egressStatus.protectedSession.ready
                                         ? "Messages use the phone’s network and protected WhatsApp session. There is no server fallback."
                                         : "The phone is online. The protected WhatsApp Web session is unavailable."}
@@ -1119,7 +1123,7 @@ export default function SmsRelaySettingsPage() {
                                 <div style={styles.proofItem}>
                                     <span style={styles.proofLabel}>iPhone access</span>
                                     <span style={styles.proofValue}>Foreground only</span>
-                                    <span style={styles.proofHint}>Open SIMRelay on the iPhone to connect. Keep the screen unlocked.</span>
+                                    <span style={styles.proofHint}>Open {substo ? "Substo" : "Estio"} on the iPhone to connect. Keep the screen unlocked.</span>
                                 </div>
                             ) : (
                                 <div style={styles.proofItem}>
@@ -1197,6 +1201,7 @@ export default function SmsRelaySettingsPage() {
             {/* Pairing modal */}
             {showPairing && (
                 <PairingModal
+                    substo={substo}
                     restoreFocus={() => {
                         const trigger = pairingTrigger.current;
                         (trigger?.isConnected ? trigger : headerPairButton.current)?.focus();

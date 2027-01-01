@@ -36,11 +36,14 @@ export async function issuePairingCode(locationId: string, input: {
     const iphoneEgress = platform === "ios" && Array.isArray(input.capabilities)
         && input.capabilities[1] === "whatsapp_egress";
     const pilot = mode === "ios_carrier_sms" ? pilotForLocation(locationId) : null;
+    const location = await db.location.findUnique({ where: { id: locationId }, select: { authRealm: true, smsRelayEnabled: true } });
+    if (!location || (location.authRealm === "substo" && mode !== "interactive_sms")) {
+        return { error: "This app supports approval mode only.", status: 403 } as const;
+    }
     if (mode === "ios_carrier_sms") {
         if (!pilot || pilot.line !== input.pilot?.line || pilot.peer !== input.pilot.peer) {
             return { error: "Check the pilot numbers in Settings and try again.", status: 403 } as const;
         }
-        const location = await db.location.findUnique({ where: { id: locationId }, select: { smsRelayEnabled: true } });
         if (!location?.smsRelayEnabled) return { error: "Enable SMS Relay first.", status: 403 } as const;
     }
     if (await pairingConflict(db, locationId, Boolean(pilot))) {

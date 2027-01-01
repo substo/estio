@@ -7,13 +7,13 @@ struct TunnelSection: View {
         switch tunnel.state {
         case .off: "Not enabled for this pairing"
         case .paused: "Paused"
-        case .inactive: "Waiting for SIMRelay to reopen"
+        case .inactive: "Waiting for \(RelayEdition.appName) to reopen"
         case .offline: "Waiting for a network"
-        case .connecting: "Connecting to Estio"
+        case .connecting: "Connecting to \(RelayEdition.name)"
         case .online: "Connected via " + (tunnel.network == "wifi" ? "Wi-Fi" : tunnel.network)
         case .retrying: "Connection lost. Retrying automatically."
-        case .needsBinding: "Check the assigned phone in Estio’s WhatsApp settings."
-        case .denied: "Estio could not verify the connection. Check the pairing."
+        case .needsBinding: "Check the assigned phone in \(RelayEdition.name)’s WhatsApp settings."
+        case .denied: "\(RelayEdition.name) could not verify the connection. Check the pairing."
         }
     }
 
@@ -39,9 +39,9 @@ struct TunnelSection: View {
             if tunnel.state == .off {
                 Text("To enable routing, pair again with a code that allows WhatsApp Web.")
             } else if tunnel.linking {
-                Text("Open WhatsApp → Linked Devices. Scan the Estio QR code and return here. Routing can continue for up to 45 seconds. iOS may stop it sooner.")
+                Text("Open WhatsApp → Linked Devices. Scan the \(RelayEdition.name) QR code and return here. Routing can continue for up to 45 seconds. iOS may stop it sooner.")
             } else {
-                Text("Keep SIMRelay open. Routing pauses when the screen locks or you leave the app. It reconnects when you return unless you paused it.")
+                Text("Keep \(RelayEdition.appName) open. Routing pauses when the screen locks or you leave the app. It reconnects when you return unless you paused it.")
             }
         }
     }

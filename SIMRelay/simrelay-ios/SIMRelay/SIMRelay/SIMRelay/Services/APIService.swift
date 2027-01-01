@@ -10,12 +10,12 @@ enum APIError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .invalidURL: return "Use https://estio.co to pair this iPhone."
-        case .missingCredentials: return "This iPhone is not paired."
-        case .unauthorized: return "Estio no longer accepts this pairing. Pair this iPhone again."
-        case .invalidResponse: return "Estio did not confirm the requested operation."
-        case .storage: return "Keychain could not save the pairing. Remove the device in Estio and use a new code."
-        case .serverError(let status): return "Estio rejected the request (HTTP \(status))."
+        case .invalidURL: return "Use \(Persistence.origin) to pair this iPhone."
+        case .missingCredentials: return "This iPhone is not paired with \(RelayEdition.name)."
+        case .unauthorized: return "\(RelayEdition.name) no longer accepts this pairing. Pair this iPhone again."
+        case .invalidResponse: return "\(RelayEdition.name) did not confirm the requested operation."
+        case .storage: return "Keychain could not save the pairing. Remove the device in \(RelayEdition.name) and use a new code."
+        case .serverError(let status): return "\(RelayEdition.name) rejected the request (HTTP \(status))."
         }
     }
 }

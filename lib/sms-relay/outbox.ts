@@ -1,3 +1,4 @@
+import { acceptsRelayHost, allowedRelayDevice } from "@/lib/sms-relay/realm";
 /**
  * Only processing jobs are safe to reclaim. After handoff, even an Android
  * "failed" can mean that sending succeeded and posting the ACK failed.
@@ -144,7 +145,10 @@ async function relayHold(row: RelayClaim) {
     const { message } = row;
     const scheduled = message.clientMessageId?.startsWith("scheduled_");
     const fallback = message.clientMessageId?.startsWith("smsfallback_") || message.source === "sms_relay_whatsapp_fallback";
+    const manualApproval = !scheduled && !fallback && message.source === "sms_relay" &&
+        /^cmid_[a-zA-Z0-9_-]{1,100}$/.test(message.clientMessageId ?? "") && row.idempotencyKey.startsWith("iphone:");
     const context = {
+        ...(manualApproval && message.userId ? { substoApprovalDeviceId: row.deviceId } : {}),
         locationId: row.locationId, conversationId: row.conversationId, contactId: row.conversation.contactId,
         expectedPhone: row.toNumber, body: row.body, delivery: true, automated: scheduled,
         actorUserId: scheduled || fallback || message.source === CARRIER_SOURCE ? message.userId : message.userId ?? undefined,
@@ -234,7 +238,8 @@ export async function processSmsRelayOutboxJob(args: {
     return { outcome: "success" };
 }
 
-export async function gatewayDevice(header: string | null) {
+export async function gatewayDevice(request: Request) {
+    const header = request.headers.get("authorization");
     const payload = extractDeviceFromAuthHeader(header);
     if (!payload || !header) return null;
     const where = {
@@ -246,7 +251,7 @@ export async function gatewayDevice(header: string | null) {
         select: { id: true, locationId: true, platform: true, capabilities: true, phoneNumber: true,
             location: { select: { authRealm: true, smsRelayEnabled: true } } },
     });
-    if (!device) return null;
+    if (!device || !allowedRelayDevice(device.location.authRealm, device) || !acceptsRelayHost(request, device.platform, device.location.authRealm)) return null;
     return {
         ...device, where: {
             ...where, platform: device.platform, capabilities: { equals: device.capabilities }, phoneNumber: device.phoneNumber,
@@ -330,7 +335,7 @@ export async function checkInteractiveApproval(device: GatewayDevice, jobId: str
     const job = await db.smsRelayOutbox.findFirst({
         where: {
             id: jobId, deviceId: device.id, device: device.where, locationId: device.locationId,
-            location: { smsRelayEnabled: true, authRealm: "estio" }, status: "dispatch_accepted",
+            location: { smsRelayEnabled: true, authRealm: device.location.authRealm }, status: "dispatch_accepted",
             message: { status: "pending", source: { not: CARRIER_SOURCE } },
         },
         include: smsOutreachRelations,

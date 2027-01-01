@@ -113,7 +113,7 @@ async function renderSettings({ app, role, devices, code, type, impersonating }:
   // Resolve the nested server component before rendering through React's synchronous SSR test runtime.
   const children = await Promise.all(route.props.children.map(child => React.isValidElement<Parameters<typeof MobileDevices>[0]>(child)
     && child.type === MobileDevices ? MobileDevices(child.props) : child));
-  assert.equal(mobileReads, type === "mobile" && !code && app === "estio" && role === "ADMIN" && !impersonating ? 1 : 0);
+  assert.equal(mobileReads, type === "mobile" && !code && role === "ADMIN" && !impersonating ? 1 : 0);
   const content = React.cloneElement(route, { children });
   const shell = await layout({ children: createElement(Fragment, null, content, createElement(TenantProbe)) });
   // tsx follows the repository's JSX preserve option for imported client components.
@@ -208,16 +208,19 @@ test("Devices shows bounded recent Mac work, throughput, memory pressure and a s
 });
 
 
-test("The mobile filter limits the relay inventory to Estio admins", async () => {
+test("The mobile filter limits the relay inventory to direct admins in both apps", async () => {
   const admin = await renderSettings({ app: "estio", role: "ADMIN", devices: [], type: "mobile" });
   assert.match(admin, /Fixture Android<\/span>Online/);
   assert.match(admin, /Old Android<\/span>Offline/);
   assert.match(admin, /Fixture iPhone<\/span>Approval required/);
   assert.match(admin, /Pilot<\/span>Online/);
-  assert.match(admin, /iPhone carrier pilot · WhatsApp Web allowed while SIMRelay is open/);
+  assert.match(admin, /iPhone carrier pilot · WhatsApp Web allowed while Estio is open/);
   assert.match(admin, /Manage mobile devices/);
   assert.match(admin, /aria-current="page" href="\/settings\/computer\?type=mobile"/);
-  for (const [app, role, impersonating] of [["estio", "MEMBER", false], ["estio", "ADMIN", true], ["substo", "ADMIN", false]] as const) {
+  const substo = await renderSettings({ app: "substo", role: "ADMIN", devices: [], type: "mobile" });
+  assert.match(substo, /Fixture iPhone<\/span>Approval required/);
+  assert.match(substo, /Manage mobile devices/);
+  for (const [app, role, impersonating] of [["estio", "MEMBER", false], ["estio", "ADMIN", true], ["substo", "ADMIN", true], ["substo", "MEMBER", false]] as const) {
     const html = await renderSettings({ app, role, impersonating, devices: [], type: "mobile" });
     assert.doesNotMatch(html, /Fixture Android|Manage mobile devices/);
   }

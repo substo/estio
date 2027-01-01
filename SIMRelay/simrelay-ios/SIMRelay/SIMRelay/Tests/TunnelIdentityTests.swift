@@ -37,7 +37,7 @@ private final class TunnelFixture: URLProtocol, @unchecked Sendable {
 
     override func startLoading() {
         let url = request.url!
-        precondition(url.scheme == "https" && url.host == "estio.co" && request.httpMethod == "POST")
+        precondition(url.scheme == "https" && url.host == RelayEdition.host && request.httpMethod == "POST")
         let stream = request.httpBody.map { InputStream(data: $0) } ?? request.httpBodyStream!
         stream.open()
         defer { stream.close() }
@@ -91,7 +91,11 @@ struct TunnelIdentityTests {
         let oldRecord = #"{"response":{"device_api_token":"test","device_id":"phone","location_id":"location","capabilities":["interactive_sms"]}}"#
         for old in [oldRecord, "old.device.token"] {
             account = Persistence.decodeCredentials(Data(old.utf8))
+            #if SIMRELAY_SUBSTO
+            precondition(account == nil)
+            #else
             precondition(account != nil && account?.tunnelIdentity == nil && account?.isCarrier == false)
+            #endif
             do {
                 _ = try await api.tunnelGrant()
                 fatalError("Started a tunnel for an old SMS pairing")
@@ -160,7 +164,8 @@ struct TunnelIdentityTests {
                         bindingId: "binding", nodeId: "node", assignmentEpoch: 0).endpoint
         }
         precondition(endpoint("wss://estio.co:443/device-tunnel/")?.path == "/device-tunnel/v1/device")
-        for bad in ["ws://estio.co/device-tunnel", "wss://fakeestio.co/device-tunnel",
+        for bad in ["wss://substo.com/device-tunnel", "wss://node-a.substo.com/device-tunnel",
+                    "ws://estio.co/device-tunnel", "wss://fakeestio.co/device-tunnel",
                     "wss://estio.co.invalid/device-tunnel", "wss://user@estio.co/device-tunnel",
                     "wss://estio.co:8443/device-tunnel", "wss://estio.co/device-tunnel?next=x",
                     "wss://estio.co/device-tunnel#test", "wss://estio.co/x/../device-tunnel",

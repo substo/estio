@@ -9,6 +9,7 @@
 /* Begin PBXFileReference section */
 		E23731EC2ED35F0E00816626 /* SIMRelay.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = SIMRelay.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		B23731EC2ED35F0E00816626 /* SIMRelayApproval.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = SIMRelayApproval.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		C23731EC2ED35F0E00816626 /* Substo.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Substo.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -34,6 +35,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		C23731E92ED35F0E00816626 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -50,6 +58,7 @@
 			children = (
 				E23731EC2ED35F0E00816626 /* SIMRelay.app */,
 				B23731EC2ED35F0E00816626 /* SIMRelayApproval.app */,
+				C23731EC2ED35F0E00816626 /* Substo.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -101,6 +110,28 @@
 			productReference = B23731EC2ED35F0E00816626 /* SIMRelayApproval.app */;
 			productType = "com.apple.product-type.application";
 		};
+		C23731EB2ED35F0E00816626 /* Substo */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C23731F72ED35F1100816626 /* Build configuration list for PBXNativeTarget "Substo" */;
+			buildPhases = (
+				C23731E82ED35F0E00816626 /* Sources */,
+				C23731E92ED35F0E00816626 /* Frameworks */,
+				C23731EA2ED35F0E00816626 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				E23731EE2ED35F0E00816626 /* SIMRelay */,
+			);
+			name = Substo;
+			packageProductDependencies = (
+			);
+			productName = Substo;
+			productReference = C23731EC2ED35F0E00816626 /* Substo.app */;
+			productType = "com.apple.product-type.application";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -132,6 +163,7 @@
 			targets = (
 				E23731EB2ED35F0E00816626 /* SIMRelay */,
 				B23731EB2ED35F0E00816626 /* SIMRelayApproval */,
+				C23731EB2ED35F0E00816626 /* Substo */,
 			);
 		};
 /* End PBXProject section */
@@ -151,6 +183,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		C23731EA2ED35F0E00816626 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -162,6 +201,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		B23731E82ED35F0E00816626 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C23731E82ED35F0E00816626 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -299,7 +345,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = SIMRelay.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 3;
 				DEVELOPMENT_TEAM = 5RYB6BGMY6;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -332,10 +378,10 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) SIMRELAY_APPROVAL_ONLY";
-				INFOPLIST_KEY_CFBundleDisplayName = SIMRelay;
+				INFOPLIST_KEY_CFBundleDisplayName = Estio;
 				EXCLUDED_SOURCE_FILE_NAMES = CarrierInboxView.swift;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 3;
 				DEVELOPMENT_TEAM = 5RYB6BGMY6;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -362,6 +408,42 @@
 			};
 			name = Debug;
 		};
+		C23731F82ED35F1100816626 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = SubstoIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) SIMRELAY_APPROVAL_ONLY SIMRELAY_SUBSTO";
+				INFOPLIST_KEY_CFBundleDisplayName = Substo;
+				EXCLUDED_SOURCE_FILE_NAMES = CarrierInboxView.swift;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 3;
+				DEVELOPMENT_TEAM = 5RYB6BGMY6;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.substo.simrelay.approval;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
 		E23731F92ED35F1100816626 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -369,7 +451,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = SIMRelay.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 3;
 				DEVELOPMENT_TEAM = 5RYB6BGMY6;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -402,10 +484,10 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) SIMRELAY_APPROVAL_ONLY";
-				INFOPLIST_KEY_CFBundleDisplayName = SIMRelay;
+				INFOPLIST_KEY_CFBundleDisplayName = Estio;
 				EXCLUDED_SOURCE_FILE_NAMES = CarrierInboxView.swift;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 3;
 				DEVELOPMENT_TEAM = 5RYB6BGMY6;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -421,6 +503,42 @@
 				);
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = co.estio.simrelay.approval;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		C23731F92ED35F1100816626 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = SubstoIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) SIMRELAY_APPROVAL_ONLY SIMRELAY_SUBSTO";
+				INFOPLIST_KEY_CFBundleDisplayName = Substo;
+				EXCLUDED_SOURCE_FILE_NAMES = CarrierInboxView.swift;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 3;
+				DEVELOPMENT_TEAM = 5RYB6BGMY6;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.substo.simrelay.approval;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
@@ -458,6 +576,15 @@
 			buildConfigurations = (
 				B23731F82ED35F1100816626 /* Debug */,
 				B23731F92ED35F1100816626 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		C23731F72ED35F1100816626 /* Build configuration list for PBXNativeTarget "Substo" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C23731F82ED35F1100816626 /* Debug */,
+				C23731F92ED35F1100816626 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

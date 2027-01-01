@@ -27,14 +27,14 @@ struct PairingView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Pair with Estio") {
+                Section("Pair with \(RelayEdition.name)") {
                     SecureField("Pairing code", text: $pairCode)
                         .textInputAutocapitalization(.characters)
                         .autocorrectionDisabled()
                         .textContentType(.oneTimeCode)
                         .submitLabel(.done)
                         .onSubmit { if mode == .interactive { pairDevice() } }
-                    Text("Use the code from Connected Devices on estio.co.")
+                    Text("Use the iPhone pairing code from SMS Relay on \(RelayEdition.host).")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -52,16 +52,16 @@ struct PairingView: View {
                         Text("Approve each text in Messages. Incoming texts stay on this iPhone.")
                     } else if hasLine, let lineLabel {
                         LabeledContent("Selected SIM", value: lineLabel)
-                        Text("Use a dedicated business iPhone. Check the line and test number in Estio before pairing.")
-                        Toggle("Allow Estio CRM to send SMS on this SIM without phone approval and share replies from the one configured test number with the CRM team.", isOn: $consent)
+                        Text("Use a dedicated business iPhone. Check the line and test number in \(RelayEdition.name) before pairing.")
+                        Toggle("Allow \(RelayEdition.name) CRM to send SMS on this SIM without phone approval and share replies from the one configured test number with the CRM team.", isOn: $consent)
                     } else {
                         Text("Carrier pilot requires iOS 26 and an active SIM. Select SIMRelay as the default carrier messaging app and select a business SIM.")
                     }
                     #endif
                 }
                 Section("WhatsApp Web") {
-                    Toggle("Allow Estio to route WhatsApp Web traffic through this iPhone", isOn: $tunnelConsent)
-                    Text("This uses Wi-Fi or mobile data while SIMRelay is open. Data charges may apply. Unpair to withdraw permission.")
+                    Toggle("Allow \(RelayEdition.name) to route WhatsApp Web traffic through this iPhone", isOn: $tunnelConsent)
+                    Text("This uses Wi-Fi or mobile data while \(RelayEdition.appName) is open. Data charges may apply. Unpair to withdraw permission.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -81,7 +81,7 @@ struct PairingView: View {
             }
             .disabled(isLoading)
             .scrollDismissesKeyboard(.interactively)
-            .navigationTitle("SIMRelay")
+            .navigationTitle(RelayEdition.appName)
             .onChange(of: mode) { resetConsent() }
             .onChange(of: lineID) { resetConsent() }
             .onChange(of: lineLabel) { resetConsent() }
@@ -119,11 +119,11 @@ struct PairingView: View {
                 try Persistence.shared.save(response, lineID: selectedLine, tunnelIdentity: identity)
                 onPaired()
             } catch APIError.unauthorized {
-                errorMessage = "The code is invalid or expired. Use a new code from Estio."
+                errorMessage = "The code is invalid or expired. Use a new code from \(RelayEdition.name)."
             } catch APIError.serverError(403) {
-                errorMessage = "Check that SMS Relay is enabled. Match the SMS mode and WhatsApp Web setting to the pairing code."
+                errorMessage = "Check that SMS Relay is enabled in \(RelayEdition.name). Match the SMS mode and WhatsApp Web setting to the pairing code."
             } catch APIError.invalidResponse {
-                errorMessage = "Estio did not confirm this pairing. Check Connected Devices and use a new code."
+                errorMessage = "\(RelayEdition.name) did not confirm this pairing. Check SMS Relay and use a new code."
             } catch {
                 errorMessage = error.localizedDescription
             }

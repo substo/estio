@@ -24,7 +24,7 @@ struct JobsView: View {
                         }
                         .disabled(!relay.running && (!carrier.ready || account.lineID != carrier.lineID))
                     } footer: {
-                        Text("Keep SIMRelay open. Check that the selected SIM matches the business line. The phone cannot verify its own number.")
+                        Text("Keep \(RelayEdition.appName) open. Check that the selected SIM matches the business line. The phone cannot verify its own number.")
                     }
                 } else {
                     Section("Waiting for approval") {
@@ -58,19 +58,19 @@ struct JobsView: View {
                     Button("Unpair iPhone", role: .destructive) { confirmUnpair = true }.disabled(relay.busy)
                 }
             }
-            .navigationTitle("SIMRelay")
+            .navigationTitle(RelayEdition.appName)
             .confirmationDialog("Unpair this iPhone?", isPresented: $confirmUnpair, titleVisibility: .visible) {
                 Button("Unpair", role: .destructive) { Task { await relay.unpair() } }
             } message: {
                 Text(account.isCarrier
-                     ? "This revokes Estio access. Local carrier messages stay in Inbox. Change the default carrier app in Settings to restore Messages."
-                     : "This revokes Estio access. Messages on this iPhone stay in Messages.")
+                     ? "This revokes \(RelayEdition.name) access. Local carrier messages stay in Inbox. Change the default carrier app in Settings to restore Messages."
+                     : "This revokes \(RelayEdition.name) access. Messages on this iPhone stay in Messages.")
             }
             .alert("Allow remote SMS?", isPresented: $confirmStart) {
                 Button("Cancel", role: .cancel) {}
                 Button("Start relay") { relay.toggle() }
             } message: {
-                Text("Estio can send to \(account.carrierPeer ?? "") using \(account.carrierLine ?? "") without further taps. Eligible replies from this number will be shared with the team. Carrier charges may apply.")
+                Text("\(RelayEdition.name) can send to \(account.carrierPeer ?? "") using \(account.carrierLine ?? "") without further taps. Eligible replies from this number will be shared with the team. Carrier charges may apply.")
             }
             .sheet(item: $relay.composer) { job in
                 MessageComposer(recipient: job.to, body: job.body) { result in

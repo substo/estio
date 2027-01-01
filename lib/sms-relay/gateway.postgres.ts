@@ -42,7 +42,7 @@ test("only one carrier submission and one committed message status per attempt",
             platform: id === "android" ? "android" : "ios", capabilities: [...capabilities],
         } });
     }
-    const request = (device = "phone", mode = true, body?: object) => new NextRequest("https://example.test/gateway", {
+    const request = (device = "phone", mode = true, body?: object) => new NextRequest("https://estio.co/gateway", {
         headers: { authorization: "Bearer " + tokens.get(device), ...(mode ? { "x-relay-mode": "carrier" } : {}) },
         ...(body ? { method: "POST", body: JSON.stringify(body) } : {}),
     });
@@ -100,7 +100,7 @@ test("only one carrier submission and one committed message status per attempt",
     process.env.SIMRELAY_IOS_LINE = "+15555550103";
     assert.equal((await confirm(job)).ok, false);
     process.env.SIMRELAY_IOS_LINE = line;
-    const initial = await relay.gatewayDevice(request().headers.get("authorization"));
+    const initial = await relay.gatewayDevice(request());
     assert.ok(initial);
     await db.smsRelayDevice.update({ where: { id: "phone" }, data: { paired: false } });
     assert.equal(await relay.confirmCarrierSubmission(initial, job.job_id, job.attempt_id), false);
@@ -111,7 +111,7 @@ test("only one carrier submission and one committed message status per attempt",
     assert.equal((await confirm(job)).ok, false);
     assert.equal((await ack({ job_id: job.job_id }, "sent")).ok, false);
     assert.equal((await ack({ ...job, attempt_id: "stale" }, "sent")).ok, false);
-    const device = await relay.gatewayDevice(request().headers.get("authorization"));
+    const device = await relay.gatewayDevice(request());
     assert.ok(device);
     await db.smsRelayDevice.update({ where: { id: "phone" }, data: { deviceApiTokenHash: "revoked" } });
     assert.equal(await relay.markSmsRelayOutboxResult({
@@ -257,7 +257,7 @@ test("an iPhone needs consent, an active binding and its signing key, including 
     const { POST: token } = require("@/app/api/device-relay/v1/tunnel-token/route");
     const { verifyDeviceTunnelToken } = require("@/lib/device-tunnel/auth");
     const { authorizeDeviceTunnelGatewayConnection, iphoneConnectionFilter } = require("@/lib/device-tunnel/gateway-authorization");
-    const request = (body: object, authorization = "") => new NextRequest("https://example.test", {
+    const request = (body: object, authorization = "") => new NextRequest("https://estio.co", {
         method: "POST", headers: { authorization }, body: JSON.stringify(body),
     });
     const keys = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
@@ -407,4 +407,65 @@ test("an iPhone needs consent, an active binding and its signing key, including 
     assert.equal((await challenge()).status, 403);
     assert.equal((await state()).tunnelStatus, "unbound");
     assert.equal(await db.whatsAppSessionAuthAuditEvent.count({ where: scope }), 1);
+});
+
+test("Substo approval codes, jobs and revocation stay on their own host", async t => {
+    t.after(() => db.$disconnect());
+    process.env.SUBSTO_APP_HOSTS = "substo.com";
+    process.env.SMS_RELAY_JWT_SECRET = "fixture";
+    const { issuePairingCode } = require("@/app/api/sms-relay/devices/initiate-pairing/issue");
+    const { POST: pair } = require("@/app/api/sms-relay/gateway/pair/route");
+    const { POST: unpair } = require("@/app/api/sms-relay/gateway/unpair/route");
+    const locationId = "substo-secondary";
+    await db.location.create({ data: { id: locationId, authRealm: "substo", smsRelayEnabled: true }, select: { id: true } });
+    for (const input of [{ platform: "android" }, { platform: "ios", capabilities: ["ios_carrier_sms"] }]) {
+        assert.equal((await issuePairingCode(locationId, input)).status, 403);
+    }
+    const input = { platform: "ios", capabilities: ["interactive_sms"] };
+    const { data } = await issuePairingCode(locationId, input);
+    const redeem = (host: string) => pair(new NextRequest("https://" + host + "/", {
+        method: "POST", body: JSON.stringify({ ...input, pair_code: data.pairCode }),
+    }));
+    assert.equal((await redeem("estio.co")).status, 403);
+    assert.equal((await redeem("substo.com.invalid")).status, 403);
+    const response = await redeem("substo.com");
+    assert.equal(response.status, 200);
+    const { device_api_token: token, device_id: approvalDeviceId } = await response.json();
+    const poll = (host: string) => new NextRequest("https://" + host + "/", { headers: { authorization: "Bearer " + token } });
+    assert.equal((await jobs.GET(poll("estio.co"))).status, 401);
+    assert.equal((await unpair(poll("estio.co"))).status, 401);
+    assert.equal((await jobs.GET(poll("substo.com"))).status, 200);
+    process.env.SMS_RELAY_ENABLED = "on";
+    const actorUserId = "substo-actor", contactId = "substo-contact", conversationId = "substo-thread";
+    await db.user.create({ data: {
+        id: actorUserId, email: "fixture@example.test", authRealm: "substo", locations: { connect: { id: locationId } },
+        locationRoles: { create: { locationId, role: "ADMIN" } },
+    }, select: { id: true } });
+    await db.contact.create({ data: { id: contactId, locationId, status: "active", phone: peer }, select: { id: true } });
+    await db.conversation.create({ data: { id: conversationId, locationId, contactId } });
+    const { sendSmsRelayMessage } = require("./send") as typeof import("./send");
+    const sendInput = { actorUserId, locationId, contactId, conversationId, approvalDeviceId,
+        clientMessageId: "cmid_secondary", messageBody: "Synthetic approval" };
+    assert.equal((await sendSmsRelayMessage({ ...sendInput, approvalDeviceId: "phone" })).success, false);
+    assert.equal((await sendSmsRelayMessage({ ...sendInput, clientMessageId: "scheduled_sms" })).success, false);
+    const queued = await sendSmsRelayMessage(sendInput);
+    assert.ok(queued.success && queued.queueAccepted, JSON.stringify(queued));
+    const [job] = await (await jobs.GET(poll("substo.com"))).json();
+    assert.equal(job?.job_id, queued.outboxId);
+    const post = (host: string, body: object) => new NextRequest("https://" + host + "/", {
+        method: "POST", headers: { authorization: "Bearer " + token }, body: JSON.stringify(body),
+    });
+    const receipt = { job_id: job.job_id, result: "sent" };
+    assert.equal((await confirmation.POST(post("estio.co", receipt))).status, 401);
+    assert.equal((await results.POST(post("estio.co", receipt))).status, 401);
+    assert.equal((await confirmation.POST(post("substo.com", receipt))).status, 200);
+    await db.location.update({ where: { id: locationId }, data: { smsRelayEnabled: false }, select: { id: true } });
+    assert.equal((await confirmation.POST(post("substo.com", receipt))).status, 409);
+    await db.location.update({ where: { id: locationId }, data: { smsRelayEnabled: true }, select: { id: true } });
+    assert.equal((await results.POST(post("substo.com", receipt))).status, 200);
+    const saved = await db.smsRelayOutbox.findUniqueOrThrow({ where: { id: job.job_id }, include: { message: true } });
+    assert.equal(saved.message.status, "sent");
+    assert.equal(saved.deviceId, approvalDeviceId);
+    assert.equal((await unpair(poll("substo.com"))).status, 200);
+    assert.equal((await jobs.GET(poll("substo.com"))).status, 401);
 });

@@ -13,6 +13,7 @@ import {
     getConversationWorkspaceSidebar,
     refreshConversationOnDemand,
     sendReply,
+    sendIPhoneApprovalSms,
     createWhatsAppMediaUploadUrl,
     sendWhatsAppMediaReply,
     generateComposerAIDraft,
@@ -1932,12 +1933,16 @@ export function ConversationInterface({ locationId, accountId, scope, canViewAll
             translationSourceText?: string | null;
             translationTargetLanguage?: string | null;
             carrierDeviceId?: string;
+            approvalDeviceId?: string;
             translationDetectedSourceLanguage?: string | null;
             agentFeedback?: ComposerAiDraftFeedback & { humanOutput: string };
         },
         targetConversation?: Conversation
     ) => {
-        if (realm !== "estio") throw new Error("Sending is unavailable for this brand.");
+        if (realm === "substo" && (type !== "SMS_RELAY" || !featureFlags.smsRelayEnabled ||
+            !options?.approvalDeviceId || options.carrierDeviceId)) {
+            throw new Error("Select an iPhone for SMS approval.");
+        }
         const conversationTarget = targetConversation || activeConversation;
         if (!conversationTarget) return;
 
@@ -1992,7 +1997,13 @@ export function ConversationInterface({ locationId, accountId, scope, canViewAll
 
         let sendFailureToastShown = false;
         try {
-            const res = type === "SMS_RELAY"
+            const res = realm === "substo"
+                ? await sendIPhoneApprovalSms({
+                    conversationId: capturedConversationId, contactId: capturedContactId,
+                    approvalDeviceId: options!.approvalDeviceId!, messageBody: text,
+                    clientMessageId: optimisticClientMessageId,
+                })
+                : type === "SMS_RELAY"
                 ? await fetch("/api/sms-relay/send", {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
@@ -2042,6 +2053,10 @@ export function ConversationInterface({ locationId, accountId, scope, canViewAll
                 });
                 sendFailureToastShown = true;
                 throw new Error(description);
+            }
+
+            if (realm === "substo") {
+                toast({ title: "SMS queued for approval", description: "Open Substo on the paired iPhone to review the message." });
             }
 
             // Deal mode: refresh deal workspace in background
@@ -3270,7 +3285,7 @@ export function ConversationInterface({ locationId, accountId, scope, canViewAll
             translationReadEnabled={featureFlags.conversationTranslationRead}
             translationWriteEnabled={featureFlags.conversationTranslationWrite}
             translationBannerEnabled={featureFlags.conversationTranslationBanner}
-            smsRelayEnabled={realm === "estio" && featureFlags.smsRelayEnabled}
+            smsRelayEnabled={featureFlags.smsRelayEnabled}
             onResendMessage={realm === "estio" ? handleResendMessage : undefined}
             onSendSmsFallback={realm === "estio" ? handleSendSmsFallback : undefined}
             onSendMedia={realm === "estio" ? handleSendMedia : undefined}
@@ -3329,7 +3344,7 @@ export function ConversationInterface({ locationId, accountId, scope, canViewAll
             onComposerDraftClear={() => clearComposerDraftForConversation(selectedDealConversation?.id)}
             onResendMessage={realm === "estio" ? handleResendMessage : undefined}
             onSendSmsFallback={realm === "estio" ? handleSendSmsFallback : undefined}
-            smsRelayEnabled={realm === "estio" && featureFlags.smsRelayEnabled}
+            smsRelayEnabled={featureFlags.smsRelayEnabled}
             onSendMedia={realm === "estio" ? (file, caption) => handleSendMedia(file, caption, selectedDealConversation || undefined) : undefined}
             onPreviewTranslatedReply={handleDealPreviewTranslatedReply}
             onGenerateDraft={handleDealGenerateDraft}

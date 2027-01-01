@@ -1,3 +1,4 @@
+import { acceptsRelayHost, allowedRelayDevice } from "@/lib/sms-relay/realm";
 import { NextRequest, NextResponse } from "next/server";
 import db from "@/lib/db";
 import { hashPairCode, generateDeviceToken, hashDeviceToken } from "@/lib/sms-relay/auth";
@@ -60,10 +61,14 @@ export async function POST(req: NextRequest) {
 
         return await db.$transaction(async tx => {
             // Serialize *all* redemptions here, including Android codes issued before the pilot.
-            const [location] = await tx.$queryRaw<{ smsRelayEnabled: boolean }[]>`
-                SELECT "smsRelayEnabled" FROM "Location" WHERE id = ${device.locationId} FOR UPDATE
+            const [location] = await tx.$queryRaw<{ smsRelayEnabled: boolean; authRealm: string }[]>`
+                SELECT "smsRelayEnabled", "authRealm" FROM "Location" WHERE id = ${device.locationId} FOR UPDATE
             `;
-            if (!location || (pilot && !location.smsRelayEnabled)) {
+            if (!location || !acceptsRelayHost(req, device.platform, location.authRealm) ||
+                !allowedRelayDevice(location.authRealm, device)) {
+                return NextResponse.json({ error: "Use the app for this pairing code." }, { status: 403 });
+            }
+            if (pilot && !location.smsRelayEnabled) {
                 return NextResponse.json({ error: "SMS Relay is disabled" }, { status: 403 });
             }
             if (await pairingConflict(tx, device.locationId, Boolean(pilot))) {

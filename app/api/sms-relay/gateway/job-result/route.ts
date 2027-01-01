@@ -10,7 +10,7 @@ const VALID_RESULTS: RelayResult[] = ["sent", "failed", "cancelled", "unknown"];
 
 export async function POST(req: NextRequest) {
     try {
-        const device = await gatewayDevice(req.headers.get("authorization"));
+        const device = await gatewayDevice(req);
         if (!device) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
         if (isCarrierDevice(device) && (!carrierPilot(device) ||
             !device.location.smsRelayEnabled || device.location.authRealm !== "estio")) {

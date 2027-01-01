@@ -65,6 +65,7 @@ interface ConversationComposerProps {
         type: ComposerChannel,
         options?: {
             carrierDeviceId?: string;
+            approvalDeviceId?: string;
             translationSourceText?: string | null;
             translationTargetLanguage?: string | null;
             translationDetectedSourceLanguage?: string | null;
@@ -358,10 +359,13 @@ export function ConversationComposer({
         noAvailableChannelReason,
     } = useConversationComposerChannel({
         conversation,
-        checkDelivery: canDeliver,
+        checkDelivery: canDeliver || smsRelayEnabled,
         isUnavailable,
         smsRelayEnabled,
     });
+    // Substo keeps the copy workflow. Only an explicit click may request iPhone approval.
+    const approvalDeviceId = realm === "substo" && smsRelayEnabled && capabilities.SMS_RELAY.available
+        ? capabilities.SMS_RELAY.approvalDeviceId : undefined;
     const aiDraftChannel = canDeliver ? selectedChannel : null;
     const replyContextKey = JSON.stringify([
         realm, conversation?.id, conversation?.contactId, conversation?.locationId, conversation?.replyLanguageOverride,
@@ -512,6 +516,19 @@ export function ConversationComposer({
         onDraftClear: clearReplyDraft,
         clearTranslationPreview,
     });
+    const requestSmsApproval = async () => {
+        if (!approvalDeviceId || isUnavailable || sending || generatingDraft || !draft.trim()) return;
+        setSending(true);
+        try {
+            await onSendMessage(draft.trim(), "SMS_RELAY", { approvalDeviceId });
+            clearReplyDraft();
+            clearTranslationPreview();
+        } catch {
+            // The parent displays the send error. Keep the draft for review.
+        } finally {
+            setSending(false);
+        }
+    };
     const copyReply = async (text: string) => {
         if (isUnavailable || !text.trim()) return;
         try {
@@ -859,7 +876,9 @@ export function ConversationComposer({
 
                 {!canDeliver && !isNoteMode && !isUnavailable && (
                     <p className="px-1 pb-1 text-xs text-form-muted">
-                        Copy the reply to share it in another app.
+                        {approvalDeviceId ? capabilities.SMS_RELAY.label
+                            : smsRelayEnabled && capabilities.SMS_RELAY.status === "unavailable"
+                                ? capabilities.SMS_RELAY.label : "Copy the reply to share it in another app."}
                     </p>
                 )}
                 {(isUnavailable || sendUnavailableReason || blockedSendReason) && (
@@ -1518,6 +1537,13 @@ export function ConversationComposer({
                             )}
                             {!canDeliver ? (
                                 <>
+                                    {approvalDeviceId && (
+                                        <Button type="button" size="sm" variant="outline"
+                                            disabled={isUnavailable || !composerHasDraft || generatingDraft || sending}
+                                            onClick={() => void requestSmsApproval()}>
+                                            Request SMS approval
+                                        </Button>
+                                    )}
                                     {canUseWriteTranslation && hasTranslationPreview && (
                                         <Button type="button" size="sm" variant="outline" disabled={isUnavailable}
                                             onClick={() => void copyReply(translationPreviewText)}>

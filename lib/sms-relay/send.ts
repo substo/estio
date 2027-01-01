@@ -1,3 +1,4 @@
+import { approvalPhoneWhere } from "@/lib/auth/iphone-approval-policy";
 import { outreachHoldReason } from "@/lib/conversations/outreach-guard";
 import { createHash } from "crypto";
 
@@ -7,7 +8,8 @@ import { buildConversationReferenceWhere } from "@/lib/conversations/identity";
 import { publishConversationRealtimeEvent } from "@/lib/realtime/conversation-events";
 import { enqueueSmsRelayOutbox } from "@/lib/sms-relay/outbox";
 import { enqueueSmsRelayOutboxQueueJob } from "@/lib/queue/sms-relay-outbox";
-import { resolveSmsRelayAvailabilityForLocation } from "@/lib/sms-relay/availability";
+import { getConversationFeatureFlags } from "@/lib/feature-flags";
+import { deriveSmsRelayAvailability, resolveSmsRelayAvailabilityForLocation } from "@/lib/sms-relay/availability";
 import { normalizeReplyLanguage } from "@/lib/ai/reply-language-options";
 
 type SmsRelaySendResult =
@@ -44,7 +46,20 @@ function normalizeTranslationTargetLanguage(input: string | null | undefined): s
     return normalizeReplyLanguage(input) || "en";
 }
 
+// Do not use the general relay selector for Substo. Pin the displayed
+// interactive iPhone, even if an Android or carrier phone polls more recently.
+export async function resolveApprovalPhone(locationId: string, contactPhone: string | null, deviceId?: string) {
+    const device = await db.smsRelayDevice.findFirst({
+        where: approvalPhoneWhere(locationId, deviceId),
+        orderBy: [{ lastSeenAt: "desc" }, { id: "asc" }],
+        select: { id: true, label: true, paired: true, status: true },
+    });
+    const result = deriveSmsRelayAvailability({ smsRelayEnabled: true, contactPhone, device });
+    return result.available && device ? { ...result, label: "Approve on iPhone · " + device.label } : result;
+}
+
 export async function sendSmsRelayMessage(args: {
+    approvalDeviceId?: string;
     actorUserId: string;
     carrierDeviceId?: string;
     locationId: string;
@@ -68,7 +83,7 @@ export async function sendSmsRelayMessage(args: {
 
     const location = await db.location.findUnique({
         where: { id: locationId },
-        select: { id: true, smsRelayEnabled: true },
+        select: { id: true, authRealm: true, smsRelayEnabled: true },
     });
     if (!location) {
         return {
@@ -78,8 +93,16 @@ export async function sendSmsRelayMessage(args: {
         };
     }
 
+    const approval = location.authRealm === "substo";
+    if (approval ? (!args.approvalDeviceId || !args.actorUserId || args.carrierDeviceId !== undefined ||
+        !/^cmid_[a-zA-Z0-9_-]{1,100}$/.test(args.clientMessageId ?? "") ||
+        !getConversationFeatureFlags(locationId, { locationSmsRelayEnabled: location.smsRelayEnabled }).smsRelayEnabled)
+        : args.approvalDeviceId !== undefined) {
+        return { success: false, error: "Review iPhone approval in Conversations.", errorCode: "approval_required" };
+    }
+
     const conversation = await db.conversation.findFirst({
-        where: buildConversationReferenceWhere(locationId, conversationId),
+        where: approval ? { id: conversationId, locationId, archivedAt: null, deletedAt: null } : buildConversationReferenceWhere(locationId, conversationId),
         select: { id: true, locationId: true, contactId: true },
     });
     if (!conversation || conversation.locationId !== locationId) {
@@ -88,10 +111,7 @@ export async function sendSmsRelayMessage(args: {
 
     const contact = await db.contact.findFirst({
         where: {
-            OR: [
-                { ghlContactId: contactId },
-                { id: contactId },
-            ],
+            ...(approval ? { id: contactId } : { OR: [{ ghlContactId: contactId }, { id: contactId }] }),
             locationId,
         },
         select: { id: true, phone: true, name: true },
@@ -104,11 +124,13 @@ export async function sendSmsRelayMessage(args: {
         return { success: false, error: "Contact does not have a phone number.", errorCode: "missing_phone" };
     }
 
-    const relayAvailability = await resolveSmsRelayAvailabilityForLocation({
-        locationId,
-        smsRelayEnabled: location.smsRelayEnabled,
-        contactPhone: contact.phone,
-    });
+    const relayAvailability = approval
+        ? await resolveApprovalPhone(locationId, contact.phone, args.approvalDeviceId)
+        : await resolveSmsRelayAvailabilityForLocation({
+            locationId,
+            smsRelayEnabled: location.smsRelayEnabled,
+            contactPhone: contact.phone,
+        });
     if (!relayAvailability.available) {
         return {
             success: false,
@@ -118,7 +140,7 @@ export async function sendSmsRelayMessage(args: {
     }
 
     const deviceId = relayAvailability.deviceId;
-    if (!deviceId) {
+    if (!deviceId || (approval && deviceId !== args.approvalDeviceId)) {
         return { success: false, error: "No paired SIM Relay device found.", errorCode: "sms_relay_not_paired" };
     }
 
@@ -133,6 +155,7 @@ export async function sendSmsRelayMessage(args: {
         locationId, conversationId: conversation.id, contactId: contact.id, channel: "sms", delivery: true,
         actorUserId: args.actorUserId ?? null, expectedPhone: contact.phone, body: normalizedBody,
         automated: args.clientMessageId?.startsWith("scheduled_"),
+        ...(approval ? { substoApprovalDeviceId: deviceId } : {}),
     });
     if (hold) return { success: false, error: hold, errorCode: "outreach_held" };
 
@@ -146,7 +169,7 @@ export async function sendSmsRelayMessage(args: {
             direction: "outbound",
             status: "pending",
             source: carrier ? "sms_relay_iphone" : "sms_relay",
-            ...(carrier ? { smsRelayOutboxJobs: { create: {
+            ...(carrier || approval ? { smsRelayOutboxJobs: { create: {
                 locationId, conversationId: conversation.id, deviceId, toNumber: phone, body: normalizedBody,
                 idempotencyKey: "iphone:" + createHash("sha256").update(JSON.stringify([locationId, deviceId, args.clientMessageId])).digest("hex"),
             } } } : {}),
@@ -186,7 +209,7 @@ export async function sendSmsRelayMessage(args: {
         direction: "outbound",
     });
 
-    const outboxRow = carrier ? localMessage.smsRelayOutboxJobs[0] : await enqueueSmsRelayOutbox({
+    const outboxRow = carrier || approval ? localMessage.smsRelayOutboxJobs[0] : await enqueueSmsRelayOutbox({
         locationId,
         conversationId: conversation.id,
         messageId: localMessage.id,

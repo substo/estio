@@ -1,3 +1,4 @@
+import { acceptsRelayHost } from "@/lib/sms-relay/realm";
 /**
  * POST /api/sms-relay/gateway/inbound
  *
@@ -57,6 +58,7 @@ export async function POST(req: NextRequest) {
         }
 
         if (device.platform === "ios") {
+            if (!acceptsRelayHost(req, device.platform, device.location.authRealm)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
             const result = await processCarrierInbound(device, tokenHash, parsed);
             if (result.status === "error") {
                 return NextResponse.json({ error: result.reason }, { status: result.httpStatus });

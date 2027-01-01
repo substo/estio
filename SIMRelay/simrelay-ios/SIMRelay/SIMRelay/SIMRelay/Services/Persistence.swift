@@ -1,9 +1,34 @@
 import Foundation
 import Security
 
+// Both approval apps share the relay protocol. Their account and HTTP origin are fixed at build time.
+nonisolated enum RelayEdition {
+    #if SIMRELAY_SUBSTO
+    #if !SIMRELAY_APPROVAL_ONLY
+    #error("Substo requires approval in Messages")
+    #endif
+    static let name = "Substo"
+    static let host = "substo.com"
+    static let keychainService = "com.substo.simrelay"
+    static let acceptsLegacyPairings = false
+    #else
+    static let name = "Estio"
+    static let host = "estio.co"
+    // Preserve the service used by previous Estio builds.
+    static let keychainService = "co.estio.simrelay"
+    static let acceptsLegacyPairings = true
+    #endif
+
+    #if SIMRELAY_APPROVAL_ONLY
+    static let appName = name
+    #else
+    static let appName = "SIMRelay"
+    #endif
+}
+
 final class Persistence {
     static let shared = Persistence()
-    static let origin = "https://estio.co"
+    nonisolated static let origin = "https://" + RelayEdition.host
 
     static func accepts(_ value: String) -> Bool {
         let address = value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -27,8 +52,11 @@ final class Persistence {
         let response: PairingResponse
         let lineID: String?
         let tunnelPrivateKey: Data?
+        var origin: String? = Persistence.origin
 
         var credentials: Credentials? {
+            // Only Estio shipped before pairings recorded their origin.
+            guard origin == Persistence.origin || (origin == nil && RelayEdition.acceptsLegacyPairings) else { return nil }
             #if SIMRELAY_APPROVAL_ONLY
             guard lineID == nil else { return nil }
             #endif
@@ -46,7 +74,7 @@ final class Persistence {
     private let baseURLKey = "simrelay_base_url"
     private let query: [String: Any] = [
         kSecClass as String: kSecClassGenericPassword,
-        kSecAttrService as String: "co.estio.simrelay",
+        kSecAttrService as String: RelayEdition.keychainService,
         kSecAttrAccount as String: "device-api-token",
     ]
 
@@ -75,7 +103,7 @@ final class Persistence {
             return pairing.credentials
         }
         // Earlier versions stored only the device JWT. Never infer carrier consent from it.
-        guard let token = String(data: data, encoding: .utf8),
+        guard RelayEdition.acceptsLegacyPairings, let token = String(data: data, encoding: .utf8),
               token.wholeMatch(of: #/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/#) != nil
         else { return nil }
         return Credentials(token: token, deviceID: nil, carrierLine: nil, carrierPeer: nil, lineID: nil, tunnelIdentity: nil)

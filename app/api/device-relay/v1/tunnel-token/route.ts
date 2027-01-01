@@ -1,3 +1,4 @@
+import { acceptsRelayHost, allowedRelayDevice } from "@/lib/sms-relay/realm";
 import { canBindWhatsApp, requiresIPhoneGatewayScope } from "@/lib/sms-relay/egress";
 import { NextRequest, NextResponse } from "next/server";
 import db from "@/lib/db";
@@ -38,9 +39,9 @@ export async function POST(req: NextRequest) {
             tunnelRevokedAt: null,
             capabilities: { has: "whatsapp_egress" },
         },
-        include: { tunnelBinding: { include: { session: { select: { locationId: true, egressMode: true } } } } },
+        include: { location: { select: { authRealm: true } }, tunnelBinding: { include: { session: { select: { locationId: true, egressMode: true } } } } },
     });
-    if (!device || !canBindWhatsApp(device) || !device.tunnelBinding
+    if (!device || !acceptsRelayHost(req, device.platform, device.location.authRealm) || !allowedRelayDevice(device.location.authRealm, device) || !canBindWhatsApp(device) || !device.tunnelBinding
         || device.tunnelBinding.desiredState !== "active" || device.tunnelBinding.status === "revoked"
         || device.tunnelBinding.locationId !== device.locationId
         || device.tunnelBinding.deviceId !== device.id

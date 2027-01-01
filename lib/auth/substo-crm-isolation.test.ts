@@ -34,9 +34,12 @@ const pages = [
   "/admin/companies", "/admin/companies/estio-company/view", "/admin/projects", "/admin/conversations",
   "/admin/content/pages/page-id/preview", "/admin/content/website/appearance", "/admin/content/website/navigation", "/admin/content/home",
   "/admin/content/pages", "/admin/content/pages/estio-page", "/admin/content/posts", "/admin/content/posts/estio-post",
-  "/settings", "/settings/website", "/settings/website/domains", "/settings/website/redirects", "/settings/notifications", "/settings/team", "/admin/user-profile", "/select-location",
+  "/settings/connections/sms-relay", "/settings", "/settings/website", "/settings/website/domains", "/settings/website/redirects", "/settings/notifications", "/settings/team", "/admin/user-profile", "/select-location",
 ];
 const apis = [
+  ...["pair", "confirm", "jobs", "job-result", "unpair"].map(name => "/api/sms-relay/gateway/" + name),
+  "/api/device-relay/v1/tunnel-token", "/api/sms-relay/devices/initiate-pairing", "/api/sms-relay/devices/c123456789012345678901234",
+  ...["status", "bind", "reconnect"].map(name => "/api/admin/whatsapp-egress/" + name),
   "/api/active-location", "/api/admin/location-session-activity", "/api/admin/conversations/estio-conversation/message-window",
   "/api/admin/conversations/translate-message", "/api/admin/conversations/translate-thread", "/api/conversations/events",
   "/api/conversations/draft-stream", "/api/conversations/summarize-stream", "/api/conversations/preview-reply-translation",
@@ -100,6 +103,9 @@ test("valid Substo selection works; stale realm and impersonation fail closed; E
 
 test("hidden pages and API suffix/lookalike/extra segment bypasses stay closed", () => {
   for (const route of [
+    "/api/sms-relay/send", "/api/sms-relay/gateway/inbound", "/api/sms-relay/gateway/manual-outbound",
+    "/api/sms-relay/gateway/heartbeat", "/api/sms-relay/devices/debug", "/api/device-relay/v1/admin",
+    "/api/admin/whatsapp-egress/debug", "/settings/connections/whatsapp", "/settings/connections/sms-relay/settings",
     "/admin/properties", "/admin/prospecting", "/admin/viewings/sessions", "/admin/live-assist", "/admin/platform", "/platform", "/platform/access/settings",
     "/settings/connections/ghl", "/settings/prospecting", "/settings/location-data", "/admin/content/website", "/admin/content/website/appearance/domains",
     "/admin/conversations/import", "/admin/content/home/extra", "/admin/contacts-x", "/admin/contacts/x/view/extra",
@@ -166,7 +172,11 @@ test("server actions use the correct boundary for their route and service", () =
       else if (file.startsWith("app/(main)/settings/connections/")) {
         const module = file.slice("app/(main)/".length);
         assert.equal(first, `await assertCrmActionAllowed("${module}", "${statement.name!.text}");`);
-        assert.equal(actionPolicy.isSubstoCrmAction(module, statement.name!.text), false);
+        const approved = module === "settings/connections/sms-relay/actions.ts" && [
+          "getSmsRelayDevices", "getSmsRelayStats", "getSmsRelayToggle", "getDeviceActivityStats",
+          "initiatePairing", "updateDevice", "toggleSmsRelay",
+        ].includes(statement.name!.text);
+        assert.equal(actionPolicy.isSubstoCrmAction(module, statement.name!.text), approved);
       } else if (file === "app/(main)/(auth)/sign-up/[[...sign-up]]/request.ts" && statement.name?.text === "requestAccess") {
         assert.match(statement.body.getText(source), /^\{\s*const h = await headers\(\);\s*const realm = resolveHostBrand\(h.get\("host"\), getHostBrandConfig\(\)\);\s*if \(realm === "tenant"\) return/);
       } else if (file === "app/(main)/platform/find-memberships.ts") {
@@ -275,4 +285,140 @@ test("shared header widgets work from Studio pages on Substo against the tenant 
     assert.match(source, /getSubstoLocationActor\(\)/);
     assert.doesNotMatch(source, /searchParams/);
   }
+});
+
+test("Substo pairing and device activity require a direct same-realm administrator", async () => {
+  const location = { id: "brand", authRealm: "substo", smsRelayEnabled: true };
+  const active = { status: "authorized", location, user: { clerkId: "caller" }, clerkUserId: "caller", role: "ADMIN" };
+  let actor = false;
+  const reads: any[] = [];
+  const record = async ({ where }: any) => { reads.push(where); return null; };
+  const settings = load("app/(main)/settings/connections/sms-relay/actions.ts", {
+    "@/lib/auth/crm-action-guard": { assertCrmActionAllowed: (module: string, name: string) => assert.ok(actionPolicy.isSubstoCrmAction(module, name)) },
+    "@clerk/nextjs/server": { auth: async () => ({ userId: "caller", actor }) },
+    "@/lib/auth/active-location": { resolveActiveLocation: async () => active },
+    "@/lib/auth/request-realm": { getRequestAuthRealm: async () => "substo" },
+    "@/lib/auth/permissions": { verifyUserIsLocationAdmin: async (...args: string[]) => args.join() === "caller,brand,substo" },
+    "@/lib/db": { smsRelayOutbox: { count: record, findFirst: record } },
+    "@/app/api/sms-relay/devices/initiate-pairing/issue": { issuePairingCode: (id: string, data: any) => [id, ...data.capabilities] },
+    "@/lib/sms-relay/carrier-pilot": { pilotForLocation: () => assert.fail("pilot lookup") },
+    "@/lib/sms-relay/egress": {}, "@/lib/sms-relay/phone-number": {}, "@/lib/sms-relay/unlink-device": {},
+    "@/lib/studio/trends/devices/android-disconnect": {},
+  });
+  assert.equal((await settings.getSmsRelayToggle()).pilot, null);
+  const pair = () => settings.initiatePairing("Phone", "interactive_sms", undefined, true);
+  assert.deepEqual(await pair(), ["brand", "interactive_sms", "whatsapp_egress"]);
+  for (const mode of ["sms_relay", "ios_carrier_sms"]) await assert.rejects(settings.initiatePairing("Phone", mode), /iPhone/);
+  await settings.getDeviceActivityStats("foreign");
+  assert.equal(reads.length, 4);
+  for (const where of reads) {
+    assert.equal(where.locationId, "brand");
+    assert.equal(where.deviceId, "foreign");
+    assert.equal(where.device.locationId, "brand");
+    assert.equal(where.device.platform, "ios");
+  }
+  actor = true;
+  await assert.rejects(pair(), /Unauthorized/);
+  actor = false;
+  active.user.clerkId = "other";
+  await assert.rejects(pair(), /Unauthorized/);
+  active.user.clerkId = "caller";
+  active.role = "MEMBER";
+  await assert.rejects(pair(), /Unauthorized/);
+  active.role = "ADMIN";
+  location.authRealm = "estio";
+  await assert.rejects(pair(), /Unauthorized/);
+});
+
+test("Substo queues only the displayed approval iPhone and repeats outreach checks after access changes", async () => {
+  assert.ok(actionPolicy.isSubstoCrmAction("conversations/actions.ts", "sendIPhoneApprovalSms"));
+  const location = { id: "brand", authRealm: "substo", smsRelayEnabled: true, contactAccessScope: "LOCATION_WIDE" };
+  const active = { status: "authorized", location, user: { clerkId: "clerk", id: "agent" }, clerkUserId: "clerk", role: "MEMBER" };
+  const contact = { locationId: "brand", id: "person", assignedUserId: "agent", phone: "+12025550123", tags: [] as string[] };
+  const phone = { id: "pinned", label: "Test", status: "online", paired: true };
+  const saved: any[] = [];
+  let member = true;
+  const db = {
+    location: { findUnique: async () => location },
+    contact: { findFirst: async () => contact },
+    userLocationRole: { findFirst: async () => member ? { role: "MEMBER" } : null },
+    conversation: { findFirst: async ({ where }: any) => {
+      if (where.locationId !== location.id || where.id !== "chat") return null;
+      if (where.contact?.is && where.contact.is.assignedUserId !== contact.assignedUserId) return null;
+      if (where.location) {
+        const rule = where.location.authRealm === "substo" ? where.location : null;
+        if (!rule?.smsRelayEnabled || !location.smsRelayEnabled || rule.smsRelayDevices.some.id !== phone.id || !phone.paired) return null;
+      }
+      return { id: "chat", locationId: "brand", contactId: contact.id, contact };
+    } },
+    smsRelayDevice: { findFirst: async ({ where }: any) => {
+      assert.equal(where.locationId, location.id);
+      assert.equal(where.platform, "ios");
+      assert.equal(where.paired, true);
+      assert.equal(where.tunnelRevokedAt, null);
+      assert.deepEqual(where.OR.map((row: any) => row.capabilities.equals), [["interactive_sms"], ["interactive_sms", "whatsapp_egress"]]);
+      return !where.id || where.id === phone.id ? phone : null;
+    } },
+    message: { findMany: async () => [], create: async ({ data }: any) => {
+      saved.push(data);
+      return { id: "message", smsRelayOutboxJobs: [{ id: "job" }] };
+    } },
+    $queryRaw: async () => [{ active: false }],
+  };
+  const shared = {
+    "@/lib/db": db, "@/lib/auth/iphone-approval-policy": require("./iphone-approval-policy"),
+    "@/lib/feature-flags": { getConversationFeatureFlags: () => ({ smsRelayEnabled: location.smsRelayEnabled }) },
+  };
+  const guard = load("lib/conversations/outreach-guard.ts", {
+    ...shared, "./outreach": require("../conversations/outreach"), "./contact-assignment-access": {},
+    "./internal-message-visibility": { draftMessageWhere: () => ({}) },
+  });
+  const send = load("lib/sms-relay/send.ts", {
+    ...shared, crypto: require("node:crypto"), "@/lib/conversations/outreach-guard": guard,
+    "@/lib/conversations/identity": {}, "@/lib/ai/reply-language-options": {},
+    "@/lib/conversations/update": { updateConversationLastMessage: async () => {} },
+    "@/lib/realtime/conversation-events": { publishConversationRealtimeEvent: () => {} },
+    "@/lib/sms-relay/outbox": {}, "@/lib/queue/sms-relay-outbox": { enqueueSmsRelayOutboxQueueJob: async () => ({ accepted: true }) },
+    "@/lib/sms-relay/availability": load("lib/sms-relay/availability.ts", { ...shared, "./carrier-pilot": {} }),
+  });
+  const approval = load("app/(main)/admin/conversations/iphone-approval.ts", {
+    ...shared, "server-only": {}, "@/lib/sms-relay/send": send,
+    "@clerk/nextjs/server": { auth: async () => ({ userId: "clerk" }) },
+    "@/lib/auth/active-location": { resolveActiveLocation: async () => active },
+    "@/lib/auth/request-realm": { getRequestAuthRealm: async () => "substo" },
+    "@/lib/conversations/channel-capabilities": require("../conversations/channel-capabilities"),
+    "@/lib/conversations/contact-assignment-access": require("../conversations/contact-assignment-access"),
+  });
+  const input = { conversationId: "chat", contactId: contact.id, messageBody: "Synthetic", clientMessageId: "cmid_test", approvalDeviceId: phone.id };
+  assert.equal((await approval.approvalCapability("chat")).approvalDeviceId, phone.id);
+  for (const change of [{ approvalDeviceId: "replaced" }, { contactId: "other" }, { clientMessageId: "scheduled_test" }, { clientMessageId: "smsfallback_test" }]) {
+    assert.equal((await approval.queueApprovalSms({ ...input, ...change })).success, false);
+  }
+  contact.assignedUserId = "another";
+  assert.equal((await approval.queueApprovalSms(input)).success, false);
+  contact.assignedUserId = "agent";
+  assert.equal(saved.length, 0);
+  assert.ok((await approval.queueApprovalSms(input)).queued);
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].userId, "agent");
+  assert.equal(saved[0].source, "sms_relay");
+  const job = saved[0].smsRelayOutboxJobs.create;
+  assert.equal(job.deviceId, phone.id);
+  assert.match(job.idempotencyKey, /^iphone:/);
+  const check = (extra = {}) => guard.outreachHoldReason({
+    ...job, contactId: contact.id, actorUserId: "agent", channel: "sms", delivery: true,
+    expectedPhone: contact.phone, substoApprovalDeviceId: job.deviceId, ...extra,
+  });
+  assert.equal(await check(), null);
+  for (const changes of [{ channel: "WhatsApp" }, { automated: true }, { actorUserId: null }, { substoApprovalDeviceId: undefined }]) {
+    assert.ok(await check(changes));
+  }
+  phone.paired = false;
+  assert.ok(await check());
+  phone.paired = true;
+  member = false;
+  assert.ok(await check());
+  member = true;
+  contact.tags.push("stop_sms");
+  assert.match(await check(), /declined/);
 });
