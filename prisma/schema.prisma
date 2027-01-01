@@ -4888,6 +4888,7 @@ model BuildTalk {
 }
 
 model BuildChatRelay {
+  deploymentQueue Json?
   contextDigest String?
   taskAccess     String?
   routes    String[] @default([])
