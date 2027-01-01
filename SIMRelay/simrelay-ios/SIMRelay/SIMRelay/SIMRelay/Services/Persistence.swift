@@ -19,11 +19,7 @@ nonisolated enum RelayEdition {
     static let acceptsLegacyPairings = true
     #endif
 
-    #if SIMRELAY_APPROVAL_ONLY
     static let appName = name
-    #else
-    static let appName = "SIMRelay"
-    #endif
 }
 
 final class Persistence {

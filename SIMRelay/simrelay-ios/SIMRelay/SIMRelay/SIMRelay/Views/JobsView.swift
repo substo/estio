@@ -63,7 +63,7 @@ struct JobsView: View {
                 Button("Unpair", role: .destructive) { Task { await relay.unpair() } }
             } message: {
                 Text(account.isCarrier
-                     ? "This revokes \(RelayEdition.name) access. Local carrier messages stay in Inbox. Change the default carrier app in Settings to restore Messages."
+                     ? "This revokes \(RelayEdition.name) access. Your local texts stay in this app. Select Apple Messages in Settings to restore carrier access there."
                      : "This revokes \(RelayEdition.name) access. Messages on this iPhone stay in Messages.")
             }
             .alert("Allow remote SMS?", isPresented: $confirmStart) {

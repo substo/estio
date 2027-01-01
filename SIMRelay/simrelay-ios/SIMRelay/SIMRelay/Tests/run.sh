@@ -7,6 +7,8 @@ node Tests/ApprovalTargets.cjs
 compile_test() {
     xcrun swiftc -parse-as-library -default-isolation MainActor -module-cache-path "$tmp/modules" "$@"
 }
+compile_test SIMRelay/Carrier/CarrierHistory.swift Tests/CarrierThreadTests.swift -o "$tmp/threads"
+"$tmp/threads"
 compile_test SIMRelay/Carrier/CarrierHistory.swift SIMRelay/Models/Models.swift \
     SIMRelay/Services/RelayJournal.swift Tests/RelayJournalTests.swift -o "$tmp/recovery"
 "$tmp/recovery"

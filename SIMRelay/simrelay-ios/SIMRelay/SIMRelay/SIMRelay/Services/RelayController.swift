@@ -224,7 +224,7 @@ final class RelayController: ObservableObject {
             }
             let submittedAt = Date()
             do {
-                try await store.send(to: job.to, body: job.body, id: UInt32.random(in: 1...UInt32.max))
+                try await store.send(to: job.to, body: job.body, id: UInt32.random(in: 1...UInt32.max), expectedLine: lineID)
                 try state.finish("sent", file: url, submittedAt: submittedAt)
             } catch {
                 // An interrupted send cannot safely be retried.

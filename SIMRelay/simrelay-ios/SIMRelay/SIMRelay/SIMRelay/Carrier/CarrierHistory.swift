@@ -111,3 +111,48 @@ struct CarrierHistory {
         directory.appending(path: record.id.uuidString + ".plist")
     }
 }
+
+/// Exact addresses only. Never collapse short codes, country prefixes or different SIMs.
+nonisolated struct CarrierThread: Identifiable {
+    struct Key: Hashable {
+        let line: String
+        let peer: String
+        // MMS/RCS previews lack reliable group membership. Keep them out of SMS replies.
+        let standalone: UUID?
+
+        init(_ record: CarrierRecord) {
+            line = record.lineID
+            peer = record.sender
+            standalone = record.isSMS && !peer.isEmpty ? nil : record.id
+        }
+
+        func canReply(on currentLine: String?) -> Bool {
+            guard standalone == nil, !line.isEmpty, line == currentLine else { return false }
+            let digits = peer.hasPrefix("+") ? peer.dropFirst() : peer[...]
+            return (1...15).contains(digits.count) && digits.utf8.allSatisfy { (48...57).contains($0) }
+        }
+    }
+
+    let id: Key
+    let latest: CarrierRecord
+
+    static func inbox(_ records: [CarrierRecord]) -> [Self] {
+        var seen = Set<Key>()
+        return ordered(records).compactMap { record in
+            let key = Key(record)
+            guard seen.insert(key).inserted else { return nil }
+            return Self(id: key, latest: record)
+        }
+    }
+
+    static func messages(_ records: [CarrierRecord], in key: Key) -> [CarrierRecord] {
+        ordered(records.filter { Key($0) == key }).reversed()
+    }
+
+    private static func ordered(_ records: [CarrierRecord]) -> [CarrierRecord] {
+        records.sorted {
+            if $0.receivedAt == $1.receivedAt { return $0.id.uuidString > $1.id.uuidString }
+            return $0.receivedAt > $1.receivedAt
+        }
+    }
+}

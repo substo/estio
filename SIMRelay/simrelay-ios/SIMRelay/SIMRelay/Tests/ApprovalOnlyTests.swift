@@ -102,7 +102,7 @@ struct ApprovalOnlyTests {
         store.refresh()
         precondition(!store.ready && store.lineID == nil && store.messages.isEmpty)
         do {
-            try await store.send(to: "+12025550101", body: "test", id: 1)
+            try await store.send(to: "+12025550101", body: "test", id: 1, expectedLine: "fixture")
             fatalError("Allowed direct submission")
         } catch APIError.unauthorized {}
         print("PASS: \(expectedName) origin, credential restore, approval polling, carrier access blocked")

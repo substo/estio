@@ -2,9 +2,15 @@
 
 ## WhatsApp Web on iPhone, 1 January 2027
 
-**Local installation** — SIMRelay 1.0 build 2 runs on the test iPhone. The installed Approval target requires a tap for each SMS. Its development profile expires on 8 January 2027. The matching Estio changes have not shipped. Live pairing, WhatsApp sign-in and delivery remain open.
+### Release and device status on 1 January 2027
 
-Both iPhone targets offer optional WhatsApp Web routing. The Estio browser uses the iPhone’s network for approved WhatsApp destinations on TCP port 443. WhatsApp keeps its own login and number. The phone does not expose a general proxy, Studio or Trends. Existing SMS pairings stay unchanged.
+Estio and Substo deployed the approval workflow in release `60d12f5e0`. Both installed apps use build 3 and separate credentials. The profiles expire on 8 January 2027. Both signed-in SMS Relay pages showed the phone as paired and accepted the line number. The live test did not establish delivery. Check the original conversation before any further test. The gateway had no active scope. No WhatsApp delivery was verified.
+
+The separate Estio carrier target opens **Messages** and groups SMS by the exact peer and SIM. Replies use the original line and call the carrier service directly. A changed SIM, a nonnumeric sender, or an MMS or RCS preview cannot start an inline SMS reply. Previously received messages stay on the phone after CRM disconnection. Messages written locally do not automatically enter the CRM. Only an authorized, matching CRM exchange can sync incoming SMS.
+
+The Personal Team approval profiles lack carrier access. A signed carrier build still needs the Apple entitlement and the user must select it as the default carrier app. Only one app controls carrier messaging on an iPhone. The Substo approval app and Estio approval app cannot use the SMS inbox. Keep the two workspaces separate. Do not copy incoming messages into both.
+
+The iPhone targets offer optional WhatsApp Web routing. The Estio browser uses the iPhone’s network for approved WhatsApp destinations on TCP port 443. WhatsApp keeps its own login and number. The phone does not expose a general proxy, Studio or Trends. Existing SMS pairings stay unchanged.
 
 Keep SIMRelay open. The app reconnects when it returns to the foreground or the network changes. **Pause routing** persists across restarts. A QR scan can use [limited background time](https://developer.apple.com/documentation/uikit/extending-your-app-s-background-execution-time). The app stops that exception after 45 seconds or sooner if iOS ends it. The exception never starts a new background tunnel or authorizes SMS.
 
@@ -34,7 +40,7 @@ Pilot two-way SMS on a dedicated business iPhone in Cyprus. Start with one activ
 ### Pilot setup
 
 1. Use a dedicated test Location in Estio. Keep the existing Android phone on its own Location. The pilot cannot share a Location with another paired SMS device.
-2. Install the matching server revision through the normal release workflow before testing. The app allows only `https://estio.co`. This branch has no production rollout or enabled grant.
+2. Install the matching server revision through the normal release workflow before testing. The app allows only `https://estio.co`. The approval release does not enable the carrier pilot grant.
 3. Configure these server-only values together in the approved environment. Omit them to keep carrier mode off. Keep the actual values out of Git.
 
 | Setting | Meaning |
@@ -44,7 +50,7 @@ Pilot two-way SMS on a dedicated business iPhone in Cyprus. Start with one activ
 | `SIMRELAY_IOS_PEER` | Different E.164 test number with an existing contact and conversation |
 
 4. Enable Device SMS in the Location. Open **Settings → Connections → SIM Relay** as its admin. Select **iPhone (carrier SMS pilot)**. Check both numbers, accept the sharing disclosure and create a code.
-5. Sign the [iPhone project](../SIMRelay/simrelay-ios/SIMRelay/SIMRelay/SIMRelay.xcodeproj/project.pbxproj) with the carrier entitlement. Install it on an eligible iPhone with exactly one active line. Select SIMRelay as the default carrier app. Send a local test SMS from **Inbox** and verify its number on the second phone. iOS service identifiers do not verify the phone number.
+5. Sign the [iPhone project](../SIMRelay/simrelay-ios/SIMRelay/SIMRelay/SIMRelay.xcodeproj/project.pbxproj) with the carrier entitlement. Install it on an eligible iPhone with exactly one active line. Select Estio as the default carrier app. Send a local test SMS from **Messages** and verify its number on the second phone. iOS service identifiers do not verify the phone number.
 6. Enter the code in **Relay**. Choose **Carrier pilot** and confirm the selected SIM. Tap **Start relay**. Check the displayed sender and recipient before accepting. A cold start requires another explicit start.
 7. Keep SIMRelay in the foreground. Open the approved conversation and select **iPhone SMS** with the correct number. A poll expires after 30 seconds. A queued send expires after five minutes. Scheduled sends and automatic fallback are disabled for this line.
 8. Reply from the test number. Verify the same thread, one unread increment and no extra lead. Send STOP and confirm that the next send is blocked. Repeat with an interrupted result upload. Verify one recipient copy and reconcile uncertain results manually.

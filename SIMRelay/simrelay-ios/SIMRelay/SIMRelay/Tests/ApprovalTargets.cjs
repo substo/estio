@@ -27,6 +27,7 @@ for (const [targetName, displayName, bundleID] of [
       assert.equal(settings.CODE_SIGN_ENTITLEMENTS, undefined)
       assert.equal(settings.EXCLUDED_SOURCE_FILE_NAMES, 'CarrierInboxView.swift')
     } else {
+      assert.equal(settings.INFOPLIST_KEY_CFBundleDisplayName, 'Estio')
       assert.equal(settings.CODE_SIGN_ENTITLEMENTS, 'SIMRelay.entitlements')
     }
   }

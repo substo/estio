@@ -23,26 +23,36 @@ struct CarrierInboxView: View {
                         ContentUnavailableView("No saved messages", systemImage: "tray",
                                                description: Text("New carrier messages appear here, even when Estio is disconnected."))
                     }
-                    ForEach(store.messages) { message in
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(message.inbound ? message.sender : "To \(message.sender)")
-                                .font(.headline)
-                            Text(message.body)
-                                .textSelection(.enabled)
-                            Text("\(message.kind.rawValue) · \(state(message)) · \(message.receivedAt.formatted(date: .abbreviated, time: .shortened))")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                            if store.lineID != nil && message.lineID != store.lineID {
-                                Label("Another line", systemImage: "simcard.2")
-                                    .font(.caption)
+                    ForEach(CarrierThread.inbox(store.messages)) { thread in
+                        NavigationLink(value: thread.id) {
+                            VStack(alignment: .leading, spacing: 5) {
+                                HStack {
+                                    Text(thread.id.peer.isEmpty ? "Unknown sender" : thread.id.peer)
+                                        .font(.headline)
+                                    Spacer()
+                                    Text(thread.latest.receivedAt, style: .relative)
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                                Text((thread.latest.inbound ? "" : "You: ") + thread.latest.body)
+                                    .lineLimit(2).foregroundStyle(.secondary)
+                                if thread.latest.state == .unknown {
+                                    Label("Outcome unknown", systemImage: "questionmark.circle")
+                                        .foregroundStyle(.orange).font(.caption)
+                                }
+                                if let line = store.lineID, thread.id.line != line {
+                                    Label("Another line", systemImage: "simcard.2").font(.caption)
+                                }
                             }
+                            .privacySensitive()
+                            .padding(.vertical, 4)
                         }
-                        .privacySensitive()
-                        .padding(.vertical, 4)
                     }
                 }
             }
-            .navigationTitle("Carrier inbox")
+            .navigationTitle("Messages")
+            .navigationDestination(for: CarrierThread.Key.self) { key in
+                CarrierConversation(store: store, key: key).id(key)
+            }
             .toolbar {
                 Button("Refresh", systemImage: "arrow.clockwise") { store.refresh() }
                 Button("New SMS", systemImage: "square.and.pencil") {
@@ -60,11 +70,101 @@ struct CarrierInboxView: View {
         }
     }
 
-    private func state(_ message: CarrierRecord) -> String {
-        switch message.state {
-        case .received: "Received"
-        case .unknown: "Outcome unknown"
-        case .submitted: "Submitted"
+}
+
+private struct CarrierConversation: View {
+    @ObservedObject var store: CarrierStore
+    let key: CarrierThread.Key
+    @State private var draft = ""
+    @State private var sending = false
+    @State private var error: String?
+    @State private var uncertain = false
+
+    private var canSend: Bool {
+        store.ready && key.canReply(on: store.lineID) && !sending && !uncertain &&
+            !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var body: some View {
+        let messages = CarrierThread.messages(store.messages, in: key)
+        ScrollViewReader { reader in
+            ScrollView {
+                LazyVStack(spacing: 14) {
+                    ForEach(messages) { message in
+                        bubble(message).id(message.id)
+                    }
+                }
+                .padding()
+            }
+            .defaultScrollAnchor(.bottom)
+            .scrollDismissesKeyboard(.interactively)
+            .onChange(of: messages.last?.id) { _, last in
+                if let last { reader.scrollTo(last, anchor: .bottom) }
+            }
+        }
+        .navigationTitle(key.peer.isEmpty ? "Unknown sender" : key.peer)
+        .navigationBarTitleDisplayMode(.inline)
+        .safeAreaInset(edge: .bottom) {
+            VStack(alignment: .leading, spacing: 8) {
+                if let error { Text(error).foregroundStyle(.red).font(.callout) }
+                if !key.canReply(on: key.line) {
+                    Text("This sender or message type does not support SMS replies.")
+                } else if !store.ready || !key.canReply(on: store.lineID) {
+                    Text("The original SIM is unavailable. Check your line before replying.")
+                } else {
+                    Text("SMS · \(store.lineLabel ?? "Mobile line") · Carrier charges may apply")
+                        .foregroundStyle(.secondary).font(.caption)
+                    HStack(alignment: .bottom) {
+                        TextField("Message", text: $draft, axis: .vertical)
+                            .textFieldStyle(.roundedBorder)
+                            .lineLimit(1...6)
+                            .disabled(sending || uncertain)
+                        Button(action: reply) {
+                            if sending { ProgressView() }
+                            else { Image(systemName: "arrow.up.circle.fill").font(.largeTitle) }
+                        }
+                        .frame(minWidth: 44, minHeight: 44)
+                        .accessibilityLabel("Send SMS")
+                        .disabled(!canSend)
+                    }
+                }
+            }
+            .padding()
+            .background(.bar)
+        }
+        .privacySensitive()
+    }
+
+    private func bubble(_ message: CarrierRecord) -> some View {
+        VStack(alignment: message.inbound ? .leading : .trailing, spacing: 4) {
+            Text(message.body)
+                .textSelection(.enabled)
+                .padding(12)
+                .background(message.inbound ? Color.secondary.opacity(0.13) : Color.accentColor.opacity(0.18),
+                            in: RoundedRectangle(cornerRadius: 16))
+            let status = message.inbound ? "Received" : message.state == .submitted ? "Submitted" : "Outcome unknown"
+            Text("\(message.kind.rawValue) · \(status) · \(message.receivedAt.formatted(date: .abbreviated, time: .shortened))")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        .padding(message.inbound ? .trailing : .leading, 32)
+        .frame(maxWidth: .infinity, alignment: message.inbound ? .leading : .trailing)
+    }
+
+    private func reply() {
+        guard canSend else { return }
+        let body = draft
+        sending = true
+        error = nil
+        Task {
+            defer { sending = false }
+            do {
+                try await store.send(to: key.peer, body: body, id: .random(in: 1...UInt32.max),
+                                     expectedLine: key.line)
+                draft = ""
+            } catch {
+                uncertain = (error as? CarrierStore.SendError) == .uncertain
+                self.error = error.localizedDescription
+            }
         }
     }
 }
@@ -131,7 +231,7 @@ private struct CarrierComposer: View {
             defer { sending = false }
             guard lineAvailable else { return }
             do {
-                try await store.send(to: recipient, body: text, id: .random(in: 1...UInt32.max))
+                try await store.send(to: recipient, body: text, id: .random(in: 1...UInt32.max), expectedLine: lineID)
                 dismiss()
             } catch {
                 uncertain = (error as? CarrierStore.SendError) == .uncertain

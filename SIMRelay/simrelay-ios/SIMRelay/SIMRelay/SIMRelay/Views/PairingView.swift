@@ -55,7 +55,7 @@ struct PairingView: View {
                         Text("Use a dedicated business iPhone. Check the line and test number in \(RelayEdition.name) before pairing.")
                         Toggle("Allow \(RelayEdition.name) CRM to send SMS on this SIM without phone approval and share replies from the one configured test number with the CRM team.", isOn: $consent)
                     } else {
-                        Text("Carrier pilot requires iOS 26 and an active SIM. Select SIMRelay as the default carrier messaging app and select a business SIM.")
+                        Text("Carrier pilot requires iOS 26 and an active SIM. Select Estio as the default carrier messaging app and select a business SIM.")
                     }
                     #endif
                 }

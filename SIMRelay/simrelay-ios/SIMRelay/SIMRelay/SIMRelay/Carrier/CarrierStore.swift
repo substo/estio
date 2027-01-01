@@ -12,7 +12,7 @@ final class CarrierStore: ObservableObject {
 
     func start() {}
     func refresh() {}
-    func send(to: String, body: String, id: UInt32) async throws {
+    func send(to: String, body: String, id: UInt32, expectedLine: String) async throws {
         throw APIError.unauthorized
     }
 }
@@ -71,7 +71,7 @@ final class CarrierStore: ObservableObject {
         }
         let session = TelephonyMessagingSession.shared
         guard session.isConfiguredForCarrierMessaging else {
-            statusText = "Select SIMRelay as the default carrier messaging app in Settings."
+            statusText = "Select Estio as the default carrier messaging app in Settings."
             return
         }
         do {
@@ -97,7 +97,7 @@ final class CarrierStore: ObservableObject {
 
         nonisolated var errorDescription: String? {
             switch self {
-            case .unavailable: "Check the active SIM and carrier access. Keep SIMRelay open."
+            case .unavailable: "Check the active SIM and carrier access. Keep Estio open."
             case .invalid: "Enter one phone number and a message."
             case .duplicate: "This SMS ID is already in the inbox. Check its status before sending again."
             case .storage: "Could not save this SMS. Check storage and refresh."
@@ -106,8 +106,8 @@ final class CarrierStore: ObservableObject {
         }
     }
 
-    func send(to: String, body: String, id: UInt32) async throws {
-        guard #available(iOS 26.0, *), ready, let expected = lineID else { throw SendError.unavailable }
+    func send(to: String, body: String, id: UInt32, expectedLine: String) async throws {
+        guard #available(iOS 26.0, *), ready, let expected = lineID, expected == expectedLine else { throw SendError.unavailable }
         let number = to.trimmingCharacters(in: .whitespacesAndNewlines)
         let digits = number.hasPrefix("+") ? number.dropFirst() : number[...]
         guard (1...15).contains(digits.count), digits.utf8.allSatisfy({ (48...57).contains($0) }),

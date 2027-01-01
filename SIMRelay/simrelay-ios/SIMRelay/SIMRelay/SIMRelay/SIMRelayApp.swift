@@ -28,10 +28,10 @@ struct SIMRelayApp: App {
                 relayView
                 #else
                 TabView {
+                    CarrierInboxView(store: carrier)
+                        .tabItem { Label("Messages", systemImage: "message") }
                     relayView
                         .tabItem { Label("Relay", systemImage: "antenna.radiowaves.left.and.right") }
-                    CarrierInboxView(store: carrier)
-                        .tabItem { Label("Inbox", systemImage: "tray") }
                 }
                 #endif
             }
