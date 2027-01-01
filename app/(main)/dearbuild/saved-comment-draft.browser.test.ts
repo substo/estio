@@ -33,6 +33,18 @@ test("Saved comments shares only edited opt-in wording with a new Estio chat or 
   const goal = dialog.getByRole("checkbox", { name: "Include original goal" });
   const draft = page.getByRole("region", { name: "Saved comment draft" });
   const preview = draft.getByRole("textbox");
+  // Radix can restore the old opener after the frame that displays the new editor.
+  await button("Saved comments").evaluate(opener => opener.addEventListener("focus", () => {
+    if (document.querySelector("[data-comment-draft] textarea")) opener.dataset.returned = "true";
+  }));
+  const checkDraftFocus = async () => {
+    await page.clock.runFor(450);
+    assert.equal(await button("Saved comments").getAttribute("data-returned"),null,"Closing must not refocus the old dialog trigger");
+    assert.ok(await preview.evaluate(input => {
+      const rect = input.getBoundingClientRect();
+      return document.activeElement===input && rect.top>=0 && rect.bottom<=innerHeight;
+    }), "The saved comment editor stays focused and visible after the dialog closes");
+  };
   const heading = "Studio Library · Add source in the Library header (reviewer-reported)";
   const homeText = "Unsent Home request";
   const open = async () => {
@@ -50,6 +62,7 @@ test("Saved comments shares only edited opt-in wording with a new Estio chat or 
   await open();
   await button("Discuss this").press("Enter");
   assert.equal((await preview.inputValue()).trim(), heading);
+  await checkDraftFocus();
   assert.ok(await button("Send question").isDisabled());
   await button("Discard draft").click();
   assert.equal(await home.inputValue(), homeText);
@@ -109,6 +122,7 @@ test("Saved comments shares only edited opt-in wording with a new Estio chat or 
   await goal.check();
   await button("Create a task").click();
   await draft.getByText("Review plan · Estio").waitFor();
+  await checkDraftFocus();
   assert.equal(await preview.inputValue(), heading + "\n\nGoal: " + note.goal);
   const request = heading + "\n\n" + note.goal.trim() + " Explain the import result.";
   await preview.fill(request);

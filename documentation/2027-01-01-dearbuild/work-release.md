@@ -83,3 +83,22 @@ FROM "BuildEdge" WHERE "projectId"='estio-pilot' AND kind='contains'
   AND 'file-1dc3c1c3a8fde3ad8e7516e7' IN ("fromId","toId");
 ROLLBACK;
 ```
+
+## Production observations after the first queue release
+
+The keeper accepted `bd2cfc017ab92a34d66e1abe4904b21b38f872e1`, green build `keuCsiNbDVw9oiOMggPbJ`.
+The idle relay preflight matched the build. The replacement bundle returned HTTP 200.
+The previous launcher remains available. A new signed-in 390 px Work view showed the first accepted
+release and the second in preparation. The page width matched the viewport.
+
+One approved private verification comment was saved from the Add source control on that release.
+It reappeared in Saved comments as reviewer-reported. Locate in Library outlined the control at desktop
+and phone widths. The 390 px outline and control had identical bounds. No task started.
+The feature list was incomplete. Keep the existing unfiled comment for the next check.
+Do not save a second test comment. No shared feature link was written.
+
+Choosing to include the comment opened an editable Review plan draft. It was discarded without sending.
+The live editor was above the viewport. The regression test reproduced the return of focus to the old
+dialog trigger. The fix suppresses that return only when opening a draft.
+The draft, Library feedback and Library link browser tests passed, as did the scoped TypeScript check.
+Verify the focus change after a subsequent release. These observations do not verify deployment from Work.

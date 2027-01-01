@@ -63,6 +63,7 @@ export function SavedComments(props: {
   const requestVersion = useRef(0);
   const refresh = useRef<HTMLButtonElement>(null);
   const back = useRef<HTMLButtonElement>(null);
+  const openingDraft = useRef(false);
   const previousRow = useRef<HTMLButtonElement | null>(null);
   const cancelLocate = useRef<(() => void) | null>(null);
   const selected = detail?.eventId;
@@ -204,6 +205,7 @@ export function SavedComments(props: {
         read={async id => reviewNoteDetail.parse(await session.request({ action: "read-review-note", eventId: id }))}
         prepare={props.prepareDraft && (draft => {
           if (!visible || !session.canRequest()) return;
+          openingDraft.current = true;
           close();
           props.prepareDraft?.(draft);
         })} />}
@@ -240,6 +242,11 @@ export function SavedComments(props: {
     {!open && leaveFeedback}
     <FormDialog open={open} onOpenChange={next => next ? loadList() : close()} title="Saved comments"
       description="Your saved observations from Studio Library." initialFocus={refresh}
+      onCloseAutoFocus={event => {
+        // The composer now owns focus. Returning to the opener can scroll the draft off screen.
+        if (openingDraft.current) event.preventDefault();
+        openingDraft.current = false;
+      }}
       trigger={<FormButton size="sm" aria-disabled={unavailable}>Saved comments</FormButton>}>
       {open && <>
         {!detail && leaveFeedback}
