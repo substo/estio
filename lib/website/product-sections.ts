@@ -27,7 +27,14 @@ export function newProductSection(type: ProductType) {
 }
 
 export function hasProductFrame(blocks: unknown) {
-    return Array.isArray(blocks) && blocks.some(block => block?.type === "product-hero" && block.enabled !== false && block.productFrame === true);
+    if (!Array.isArray(blocks)) return false;
+    // An explicit choice in the new editor takes precedence. The earlier editor
+    // only offered a standard call to action. WebsiteShell also requires a
+    // verified platform host before replacing the property header and footer.
+    const heroes = blocks.filter(block => block?.type === "product-hero");
+    if (heroes.length) return heroes.some(block => block.enabled !== false && block.productFrame === true);
+    return blocks.some(block => block?.type === "cta" && block.enabled !== false
+        && block.link === "/sign-up" && Boolean(block.buttonText));
 }
 
 export function fragment(value: unknown) {

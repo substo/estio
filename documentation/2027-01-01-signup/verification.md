@@ -1,6 +1,6 @@
 # Signup and first use · 1 January 2027
 
-**Task branch only.** Keep both editions in approval mode. No deployment, public page replacement, production repair, external mail or charge occurred.
+**Public content updated. Application changes remain on the task branch.** Keep both editions in approval mode. No code deployment, production repair, external mail or charge occurred. See the [public verification record](public-websites.md).
 
 The [reviewed proposal](../signup-and-first-use.md) used release `a37ba5c8a`. The owner subsequently included phase 6 in the implementation. Keep the commercial features isolated. No one authorized a live offer or automatic admission.
 
@@ -10,12 +10,14 @@ The [reviewed proposal](../signup-and-first-use.md) used release `a37ba5c8a`. Th
 | --- | --- | --- | --- |
 | 1. Access | Owner receives one agency Location and ADMIN membership. | Owner receives one Brand and ADMIN membership. | Disposable PostgreSQL. Repeated entry, role changes, revocation, same email in both apps, missing membership and team conflicts. No real Clerk acceptance. |
 | 2. Signup | Entered the wrong code, corrected it and checked pending status. | Submitted a verified application and checked pending status. | Browser fixture with captured mail. Confirmed both approvals and rechecked invited status. Reply, expiry, retry and suppression used integration tests. |
-| 3. Websites | Four saved private pages. Enquiry and follow-up example. | Four saved private pages. Reference and draft example. | Reopened each preview at 390 and 1440 CSS pixels. No horizontal overflow. Both homepage actions opened the early access form. See scope below. |
+| 3. Websites | Public home, new agency example and separate early access notices. | Public home, video example, access help and two short notices. | Checked ten public pages at 390 and 1440 CSS pixels. Both sites opened their own application and sign-in forms. |
 | 4. Onboarding | Confirmed name and time zone, saved a contact and reopened its dated next action. | Confirmed the Brand and saved and reopened a Studio idea. | Actual forms and save actions with local PostgreSQL and synthetic sessions. Both invited members skipped owner setup. Script drafts have component coverage. |
 | 5. Owner review | Confirmed the agency application and reopened the invited row. | Confirmed the Brand application and reopened the invited row. | Isolated dashboard and real review actions. Reporting tests separate the editions, owners and teammates. No live access decision. |
 | 6. Commercial | Disabled plan, trial, renewal, referral and journey tests. | Separate plan, trial, renewal, referral and journey tests. | PostgreSQL simulation only. Cross-app checks, duplicate commands, declined renewal, cancellation, consent, unsubscribe and automatic approval controls. |
 
-### Private drafts
+### Initial private drafts before publication
+
+This section records the earlier review. The [publication record](public-websites.md) supersedes its page status and live settings.
 
 Confirmed each platform business in the Platform directory and checked the permanent domain before editing. Used a new unpublished Webbuilder page for each item. The existing editor offered AI or raw structure. Used the raw editor for empty section structure, then filled text and links in Visual and used Save Page. Existing pages stayed intact.
 
@@ -71,7 +73,7 @@ Both production Clerk configurations permit identity creation. Approval for busi
 
 ### Test outcomes
 
-- 268 focused checks passed with no skips. These include the CRM notes test. Its isolated runtime needed the current model budget constant. No provider or prompt changed.
+- 269 focused checks passed. These include the CRM notes test and the public registration regression check. The isolated CRM runtime needed the current model budget constant. No provider or prompt changed.
 - All six database runs passed. The 42 checks cover six access tests, recovery, reporting and launch, the private brand draft, 12 billing checks, 19 current-schema checks and two first-use journeys. This count excludes the empty file wrapper from the private draft selector.
 - The current-schema checks built the Prisma tables and realm triggers, then applied the SQL access migrations. They reproduced a stale administrator restoring their own role after demotion. Serializing changes on the Brand and checking the current role in the transaction fixed it. The tests now cover concurrent demotions, membership removal, first entry and website reads. This is separate from the historical migration rehearsal.
 - Both browser fixture bundles compiled with the server actions isolated. No Playwright browser was used for this final bundle check.

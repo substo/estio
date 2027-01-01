@@ -5,11 +5,12 @@ import { readProductSection, type ProductSection, type WebsiteMode } from "@/lib
 
 export const WebsiteRegistration = createContext<WebsiteMode>(null);
 
-export function RegistrationAction() {
+export function RegistrationAction({ contrast = false }: { contrast?: boolean } = {}) {
     const mode = useContext(WebsiteRegistration);
     if (!mode) return null;
     if (mode === "approval" || mode === "open") {
-        return <a className="inline-flex min-h-11 items-center justify-center rounded-full bg-primary px-6 py-3 font-semibold text-primary-foreground hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-4" href="/sign-up">
+        const colors = contrast ? "bg-primary-foreground text-primary" : "bg-primary text-primary-foreground";
+        return <a className={`inline-flex min-h-11 items-center justify-center rounded-full px-6 py-3 font-semibold hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-4 ${colors}`} href="/sign-up">
             {mode === "approval" ? "Request early access" : "Create account"}
         </a>;
     }

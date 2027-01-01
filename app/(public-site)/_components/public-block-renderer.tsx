@@ -1,6 +1,7 @@
 "use client";
 
-import { ProductBlock } from "@/components/website/product-section";
+import { useContext } from "react";
+import { ProductBlock, RegistrationAction, WebsiteRegistration } from "@/components/website/product-section";
 import { isProductType } from "@/lib/website/product-sections";
 import { motion } from "framer-motion";
 import * as LucideIcons from "lucide-react";
@@ -95,6 +96,8 @@ const RenderContent = ({ text, siteConfig, className }: { text: string; siteConf
 // --- BLOCKS ---
 
 function HeroBlock({ block, index, siteConfig }: BlockProps) {
+    const registration = useContext(WebsiteRegistration);
+    const signup = registration && block.ctaLink === "/sign-up";
     const isDark = block.theme === "dark" || block.theme?.includes("gradient") || block.theme === "brand-solid";
 
     // Determine Semantic Heading Level - H1 only for the first block!
@@ -128,7 +131,7 @@ function HeroBlock({ block, index, siteConfig }: BlockProps) {
                                 <motion.div variants={childVariants} className={cn("mt-6 text-lg leading-8", isDark ? "text-gray-300" : "text-slate-600")}>
                                     <RenderContent text={block.subheadline} siteConfig={siteConfig} />
                                 </motion.div>
-                                {block.ctaText && (
+                                {signup && block.ctaText ? <div className="mt-8"><RegistrationAction /></div> : block.ctaText && (
                                     <motion.div variants={childVariants} className="mt-8 flex items-center gap-x-6">
                                         <Button
                                             asChild
@@ -219,7 +222,7 @@ function HeroBlock({ block, index, siteConfig }: BlockProps) {
                         <RenderContent text={block.subheadline} siteConfig={siteConfig} />
                     </motion.div>
 
-                    {block.ctaText && (
+                    {signup && block.ctaText ? <div className="mt-10"><RegistrationAction /></div> : block.ctaText && (
                         <motion.div variants={childVariants} className={cn("mt-10 flex items-center gap-x-6", block.alignment === "center" ? "justify-center" : "")}>
                             <Button
                                 asChild
@@ -316,7 +319,14 @@ function StatsBlock({ block, siteConfig }: BlockProps) {
 }
 
 function TextBlock({ block, siteConfig }: BlockProps) {
-    const content = replaceMergeTags(block.htmlContent || "", siteConfig);
+    const registration = useContext(WebsiteRegistration);
+    let content = replaceMergeTags(block.htmlContent || "", siteConfig);
+    // The original rich text editor stored a plain access link inside a paragraph.
+    // Preserve its styling and surrounding copy. Never rewrite customer content.
+    if (registration && registration !== "approval") {
+        content = content.replace(/<a href="\/sign-up"(?: style="[^"]*")?>Request early access<\/a>/g,
+            link => registration === "open" ? link.replace(">Request early access<", ">Create account<") : "");
+    }
     return (
         <div className="mx-auto max-w-7xl px-6 lg:px-8 py-12">
             <div className="prose prose-lg mx-auto dark:prose-invert" dangerouslySetInnerHTML={{ __html: content }} />
@@ -325,6 +335,8 @@ function TextBlock({ block, siteConfig }: BlockProps) {
 }
 
 function CTABlock({ block, siteConfig }: BlockProps) {
+    const registration = useContext(WebsiteRegistration);
+    const signup = registration && block.link === "/sign-up";
     const hasImage = block.backgroundImage || block.image;
 
     return (
@@ -346,15 +358,15 @@ function CTABlock({ block, siteConfig }: BlockProps) {
                     <RenderContent text={block.subtext} siteConfig={siteConfig} />
                 </div>
                 {block.buttonText && (
-                    <div className="mt-10 flex items-center justify-center gap-x-6 lg:justify-start">
-                        <Button
+                    <div className="mt-10 flex flex-wrap items-center justify-center gap-6 lg:justify-start">
+                        {signup ? <div className="text-primary-foreground"><RegistrationAction contrast /></div> : <Button
                             asChild
                             variant="secondary"
                             size="lg"
                             className="bg-background text-primary hover:bg-background/90 font-bold uppercase tracking-wide h-14 px-8 rounded-sm"
                         >
                             <Link href={block.link || "#"}>{replaceMergeTags(block.buttonText, siteConfig)} <ArrowRight className="ml-2 w-4 h-4" /></Link>
-                        </Button>
+                        </Button>}
 
                         {/* Secondary CTA (New) */}
                         {block.secondaryCtaText && (

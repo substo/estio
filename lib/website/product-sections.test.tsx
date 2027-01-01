@@ -202,6 +202,34 @@ for (const edition of ["estio", "substo"] as const) {
     });
 }
 
+test("legacy homepage signup actions follow the host policy without changing customer sites", () => {
+    const cta = { type: "cta", link: "/sign-up", buttonText: "Request early access", title: "Apply" };
+    const text = { type: "text", htmlContent: '<p><a href="/sign-up" style="color:white">Request early access</a></p><a href="/marketing">Features</a>' };
+    const hero = { type: "hero", ctaLink: "/sign-up", ctaText: "Request early access", headline: "Studio" };
+    assert.equal(hasProductFrame([{ ...cta, enabled: false }]), false);
+    assert.equal(hasProductFrame([{ ...cta, link: "https://example.test/sign-up" }]), false);
+    assert.equal(hasProductFrame([cta, { type: "product-hero", productFrame: false }]), false);
+    for (const first of [text, hero, { ...hero, layout: "split-left" }]) {
+        const blocks = [first, cta];
+        assert.ok(hasProductFrame(blocks));
+        const render = (mode: WebsiteMode) => renderToStaticMarkup(
+            <ProductSite mode={mode} frame={productFrameConfig(design)}>
+                <PublicBlockRenderer blocks={blocks} />
+            </ProductSite>);
+        assert.equal(render("approval").match(/Request early access/g)?.length, 3);
+        assert.equal(render("open").match(/Create account/g)?.length, 3);
+        assert.doesNotMatch(render("open"), /Request early access/);
+        for (const mode of ["closed", "invite", "unavailable"] as const) {
+            const html = render(mode);
+            assert.doesNotMatch(html, /sign-up|Request early access|Create account/);
+            assert.match(html, /href="\/sign-in"/);
+            if (first === text) assert.match(html, /href="\/marketing"/);
+        }
+        assert.doesNotMatch(render(null), /<header|<footer|Create account/);
+        assert.equal(render(null).match(/Request early access/g)?.length, 2);
+    }
+});
+
 test("untrusted block data cannot override the policy, supply a link or execute markup", () => {
     const blocks = [
         { type: "product-hero", heading: "<script>bad()</script>", target: "javascript:bad()", linkText: "Unsafe", mode: "open", href: "/sign-up?token=x" },
