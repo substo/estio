@@ -78,6 +78,7 @@ export async function taskHarness(t: TestContext, {request, sql}:Pick<Awaited<Re
       const response = await handler(request({ url: origin + url.pathname + url.search, method: incoming.method(),
         headers:{...headers,"x-dearbuild-background":incoming.headers()["x-dearbuild-background"]??null,"x-dearbuild-coverage":incoming.headers()["x-dearbuild-coverage"]??null,"x-dearbuild-roots":incoming.headers()["x-dearbuild-roots"]??null,[taskRecallHeader]:incoming.headers()[taskRecallHeader] ?? null, [importCheckHeader]:incoming.headers()[importCheckHeader] ?? null, [playbookSourcesHeader]:incoming.headers()[playbookSourcesHeader] ?? null,
           "x-dearbuild-routing":incoming.headers()["x-dearbuild-routing"] ?? null,
+          "x-dearbuild-work-release":incoming.headers()["x-dearbuild-work-release"] ?? null,
           "x-dearbuild-deployments-v1":incoming.headers()["x-dearbuild-deployments-v1"] ?? null,
           [freshnessHeader]:incoming.headers()[freshnessHeader] ?? null,
           [fullRequestHeader]:incoming.headers()[fullRequestHeader] ?? null,

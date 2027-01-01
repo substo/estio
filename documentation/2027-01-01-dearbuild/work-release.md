@@ -1,0 +1,85 @@
+# Release controls in Work · 1 January 2027
+
+[Queue procedure](../release-queue.md) · [Task settlement](../2026-12-23-dearbuild/thread-settlement.md) · [Earlier queue checks](deployment-queue.md)
+
+## Owner workflow
+
+Open the task in **Work**. For a DearBuild task, review the plan, approve work, inspect verification,
+push and request deployment in the same detail view. **Finish after push** keeps a branch without deploying.
+A task enrolled for automatic settlement retains that setting.
+
+For independent T3 work, use a completed, registered thread with a clean, tested and pushed branch.
+Select **Review deployment**. Read the branch and exact revision. Check the conversation for test evidence.
+Select **Deploy**, confirm and select **Approve and queue**. Check progress in **Work → Deployments**.
+After acceptance, open the independent thread and select **Finish & settle**. Choose **Settle only** to skip extra analysis.
+The dashboard does not commit or push arbitrary T3 checkouts.
+
+## Safeguards
+
+The existing owner endpoint and authenticated Mac relay carry a versioned operation.
+Only a supported relay can claim the request. The server verifies current access, the saved conversation
+and one-time confirmation. The Mac verifies the latest T3 run, family, checkout registration and Git state.
+A changed remote head or release base requires another review. The keeper verifies the database approval
+and release scope independently. One queue covers both editions.
+
+A lost receipt requires a read. A blocked or reconciled failed deployment requires fresh approval to retry.
+A failed deployment can follow a successful merge. In that case the keeper must check the existing merge
+and the actual release before any further operation. Only full revisions authorize a release.
+The Mac checks the full queue before settlement, including jobs outside the twelve visible results.
+
+## Verification scope
+
+- The 390 px independent Work test used disposable PostgreSQL, the owner and relay routes,
+  a simulated T3 project and a simulated queue response. It checked one approval, rejected a repeat,
+  blocked early settlement, then recorded settlement only after a separate confirmation.
+- The native Work tests covered a lost push reply, changed edition, drafts, competing approval, branch closure,
+  publication and rollback. The retry fixture checked withdrawal, expiry and failure after merge.
+- The private SQLite tests used concurrent senders and claimants, a changed release base,
+  protected checkout identity, repeated approval, interrupted delivery and explicit recovery.
+- Seven offline relay upgrade scenarios checked idle operation, pending work, lock contention,
+  changed service state, preflight failure and recovery after restart failure.
+
+Neither edition supplied a confirmed project rule about this change. Historical reports grant no access.
+These checks do not prove a production release, physical phone behavior or a live deployment initiated from Work.
+Verify the accepted build and queue order after the authorized idle relay upgrade. Keep the existing private Review gate closed.
+
+## Local results
+
+The final scoped TypeScript check passed. The first run identified a missing environment type
+in the isolated helper invocation. The corrected relay bundle passed syntax, model catalog and switch checks.
+The focused Node runs passed 55 Work, queue and settlement checks, 19 task and transport checks,
+one native retry test and nine comment and thread continuity checks. All eight Python queue tests passed.
+The phone test ran again in the combined set and counts once. Each database test uses its own process.
+
+## Library release follow-up
+
+During verification of the preceding rollout, signed-in Settings showed private Review off and
+feature filing available. The November 21 inventory at `f074b58773b0` failed the Library link review.
+Both editions of the project reader resolved “Import video” and “Improve how we add videos” to
+the same pilot feature with historical reports and no accepted rule.
+
+For the next guarded release, check the following metadata with read-only database access.
+Return counts and flags only. Keep the existing worker off. Do not repair or reassign records.
+The [link reader](../../lib/build/review-note-features.ts) needs one eligible Studio Library page.
+The [confirmation checks](../../lib/build/pilot/library-links.ts) also validate the original pilot features.
+
+```sql
+BEGIN READ ONLY;
+SELECT count(*) AS library_routes,
+  count(*) FILTER (WHERE id='file-1dc3c1c3a8fde3ad8e7516e7' AND spec->>'app'='both'
+    AND spec->>'product'='studio' AND spec->'sourceRefs'->>0='app/(main)/studio/(tenant)/library/page.tsx'
+    AND spec->>'observed' LIKE 'Tracked source; %'
+    AND spec->>'sourceRevision' ~ '^[0-9a-f]{40}:[0-9a-f]{64}$') AS matching_pages,
+  count(*) FILTER (WHERE spec->>'observed'='Removed from tracked inventory') AS retired
+FROM "BuildNode" WHERE "projectId"='estio-pilot' AND spec->>'kind'='page'
+  AND spec->>'route'='/studio/library' AND spec->>'app' IN ('estio','both');
+SELECT count(*) AS pilot_features, count(*) FILTER (WHERE revision=1 AND spec->>'app'='both'
+  AND spec->>'kind'='feature' AND spec->>'product'='studio') AS original_shape
+FROM "BuildNode" WHERE "projectId"='estio-pilot' AND id IN
+  ('pilot-20261220-studio-library','pilot-20261220-studio-source-import','pilot-20261220-studio-source-search');
+SELECT count(*) AS page_links,
+  count(*) FILTER (WHERE evidence->>'source'='Owner described feature') AS described
+FROM "BuildEdge" WHERE "projectId"='estio-pilot' AND kind='contains'
+  AND 'file-1dc3c1c3a8fde3ad8e7516e7' IN ("fromId","toId");
+ROLLBACK;
+```

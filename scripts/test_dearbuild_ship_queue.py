@@ -17,7 +17,7 @@ class QueueTest(unittest.TestCase):
         self.addCleanup(os.umask, old)
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        self.root = Path(directory.name)
+        self.root = Path(directory.name).resolve()
 
     def call(self, operation, **args):
         db = queue.connect(self.root)
@@ -134,6 +134,74 @@ class QueueTest(unittest.TestCase):
             tokens = [result.result().get("next"),new.result().get("wake")]
         self.assertEqual(sum(bool(t) for t in tokens),1)
         self.assertEqual(self.call("claim",wake=tokens[0] or tokens[1])["id"],2)
+
+    def test_panel_checks_the_linked_checkout_before_git_and_binds_the_release_base(self):
+        path = self.root / ".t3/worktrees/Estio/task"
+        common = self.root / "Projects/Estio/.git"
+        admin = common / "worktrees/task"
+        path.mkdir(parents=True)
+        admin.mkdir(parents=True)
+        db = queue.connect(self.root)
+        self.addCleanup(db.close)
+        with patch.object(Path,"home",return_value=self.root), patch.object(Path,"cwd",return_value=path):
+            with patch.object(queue,"git") as git, self.assertRaises(ValueError):
+                queue.panel_review(db,"thread","work/test")
+            git.assert_not_called()
+            (path/".git").write_text("gitdir: "+str(admin))
+            (admin/"gitdir").write_text(str(path/".git"))
+            receipt = common / "estio-worktree-closeout"
+            receipt.mkdir()
+            def identity(p):
+                return [p.stat().st_dev, p.stat().st_ino]
+            (receipt/(hashlib.sha256(os.fsencode(path)).hexdigest()+".json")).write_text(json.dumps(
+                dict(t3=True,session="thread",branch="refs/heads/work/test",path=str(path),
+                     git_id=identity(admin),checkout_id=identity(path))))
+            head = "a"*40
+            def review(base):
+                replies = [head,"git@github.com:substo/estio.git","work/test",str(path),"",head,
+                           str(common),str(admin),str(common),base,"1","","file.ts\0"]
+                with patch.object(queue,"git",side_effect=replies), patch.object(queue,"remote_tip",side_effect=[head,base]):
+                    return queue.panel_review(db,"thread","work/test")
+            first = review("b"*40)
+            self.assertEqual(first["files"],1)
+            self.assertNotEqual(first["binding"],review("c"*40)["binding"])
+
+    def test_panel_review_refuses_changed_and_unapproved_retries(self):
+        db = queue.connect(self.root)
+        self.addCleanup(db.close)
+        args = argparse.Namespace(requester="thread",branch="work/test",approval=None,binding=None)
+        review = dict(head="a"*40,base="b"*40,binding="c"*64,commits=1,files=2,branch=args.branch)
+        with patch.object(queue,"panel_review",side_effect=lambda *_: dict(review)):
+            self.assertEqual(queue.panel_submit(db,args),dict(report=review))
+            self.assertIsNone(queue.first(db))
+            args.approval = "12345678-1234-1234-1234-123456789012"
+            args.binding = "d"*64
+            with self.assertRaises(ValueError):
+                queue.panel_submit(db,args)
+            args.binding = review["binding"]
+            result = queue.panel_submit(db,args)
+            self.assertIn("wake",result)
+            self.assertEqual(result["report"]["job"],dict(id=1,state="queued"))
+            self.assertTrue(queue.recipients(db,1)[0]["panel"])
+            review["job"] = dict(id=1,state="verifying")
+            with self.assertRaises(ValueError):
+                queue.panel_submit(db,args)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM jobs").fetchone()[0],1)
+            key = self.call("claim",wake=result["wake"])
+            self.call("finish",id=1,claim=key["claim"],outcome="blocked")
+            review["job"] = dict(id=1,state="blocked")
+            with self.assertRaisesRegex(ValueError,"already used"):
+                queue.panel_submit(db,args)
+            args.approval = "12345678-1234-1234-1234-123456789013"
+            retry = queue.panel_submit(db,args)
+            self.assertEqual(retry["report"]["job"]["id"],2)
+            key = self.call("claim",wake=retry["wake"])
+            self.call("start",id=2,claim=key["claim"],revision="e"*40)
+            self.call("hold",id=2,claim=key["claim"])
+            self.call("finish",id=2,claim=key["claim"],outcome="failed",reconciled=True)
+            review.update(job=dict(id=2,state="failed"),commits=0,files=0)
+            args.approval = "12345678-1234-1234-1234-123456789014"
+            self.assertEqual(queue.panel_submit(db,args)["report"]["job"]["id"],3)
 
     def test_moved_branch(self):
         ref = "refs/heads/work/test"

@@ -88,3 +88,35 @@ test("invalid history cursors do not advance a checkpoint or discard the current
     assert.equal(report.backfill,undefined);
   });
 });
+
+test("Work release does not enqueue a moved commit, revoked request, protected task or changed run",async()=>{
+  for(const problem of ["commit","approval","run","busy","none"]){
+    const row={...original,worktreePath:"/example",branch:"work/task"};
+    const call=async(name:string)=>{
+      if(name==="t3_thread_read")return {thread:row};
+      assert.equal(name,"t3_thread_list");
+      return {projectId,nextCursor:null,total:1,threads:[row]};
+    };
+    const [item]=await scanThreads(config,job,call);
+    const candidate={branch:row.branch,head:"a".repeat(40),base:"b".repeat(40),commits:1,files:1,binding:"1".repeat(64)};
+    const request:SyncJob={...job,instruction:{item,revision:randomUUID(),operation:"queue-release",independent:environment,candidate}};
+    if(problem==="busy") row.pinned=true;
+    let sends=0,verified=false;
+    await syncThreads({...config,workRelease:async(target,_call,approval)=>{
+      assert.equal(target.id,id);
+      if(approval) {
+        sends++;
+        return {...candidate,job:{id:3,state:"queued"}};
+      }
+      return problem==="commit"?{...candidate,head:"c".repeat(40)}:candidate;
+    }},request,call,async m=>{
+      if(m.action==="sync-check"){
+        if(problem==="run")row.latestRunId="different";
+        return problem==="approval"?null:request;
+      }
+      if(m.action==="sync-result")verified=m.verified && m.release?.job?.id===3;
+    });
+    assert.equal(sends,problem==="none"?1:0,problem);
+    assert.equal(verified,problem==="none",problem);
+  }
+});

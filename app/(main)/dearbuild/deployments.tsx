@@ -1,19 +1,29 @@
 import type { DeploymentSnapshot } from "@/lib/build/deployment-queue";
 
-const labels = {
+import {createContext} from "react";
+import {conversationLink} from "@/lib/build/conversation-links";
+import type {ReleaseRecord} from "@/lib/build/work-release";
+
+export const DeploymentContext=createContext<DeploymentSnapshot|null|undefined>(undefined);
+export const labels = {
   queued: "Waiting", claimed: "Preparing", deploying: "Deploying", verifying: "Checking release",
   held: "Needs investigation", accepted: "Accepted", blocked: "Blocked", failed: "Failed",
 };
 
-export function Deployments({report}: {report?: DeploymentSnapshot | null}) {
+export function Deployments({report,links}: {report?: DeploymentSnapshot | null;links?:ReleaseRecord[]}) {
   if (!report) return <p className="text-sm text-form-muted">Deployment queue unavailable.</p>;
   const stale = Math.abs(Date.now()-report.observed) > 60_000;
   const active = report.rows.find(row=>["claimed","deploying","verifying","held"].includes(row.state));
   const recent = report.rows.filter(row=>["accepted","blocked","failed"].includes(row.state));
   const waiting = report.rows.filter(row=>row.state==="queued");
+  const origin=(id:number)=>{
+    const match=links?.find(t=>t.report?.job?.id===id);
+    return match && conversationLink({source:match.source==="app"?"chat":"t3",id:match.id},"work");
+  };
   const entry = (row:DeploymentSnapshot["rows"][number]) =>
     <li key={row.id} className="flex flex-wrap items-baseline gap-x-2 py-1">
       <span className="font-medium">#{row.id} {row.area}</span>
+      {origin(row.id) && <a className="underline" href={origin(row.id)}>Open thread</a>}
       <code className="text-xs text-form-muted">{row.sha}</code>
       <span className="ml-auto">{labels[row.state]}</span>
       {row.revision && <span className="basis-full text-xs text-form-muted">Release {row.revision}</span>}

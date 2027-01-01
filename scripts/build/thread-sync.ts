@@ -1,3 +1,6 @@
+import {type WorkRelease} from "./work-release";
+import {canQueue,type ReleaseCandidate} from "../../lib/build/work-release";
+import {queueClear} from "./deployment-queue";
 import {createHash} from "node:crypto";
 import {join} from "node:path";
 import {isDeepStrictEqual} from "node:util";
@@ -9,7 +12,7 @@ import {taskBranch} from "../../lib/build/chat-task";
 import {externalRoot,launchId} from "../../lib/build/thread-identity";
 
 type Call=(name:string,args:Record<string,unknown>)=>Promise<unknown>;
-type Config={directory:string;projectId:string;checkout:string;settle?:(id:string)=>Promise<void>;reopen?:(id:string)=>Promise<void>};
+type Config={workRelease?:WorkRelease;directory:string;projectId:string;checkout:string;settle?:(id:string)=>Promise<void>;reopen?:(id:string)=>Promise<void>};
 const row=z.object({projectId:z.string(),threadId:z.string(),parentThreadId:z.string().nullable()}).passthrough();
 type Row=z.infer<typeof row>;
 const page=z.object({projectId:z.string(),threads:z.array(row).max(100),nextCursor:z.number().int().positive().nullable(),total:z.number().optional()});
@@ -112,7 +115,7 @@ async function finishedFamily(rows:Row[],id:string,call:Call){
 async function idle(config:Config,cmd:NonNullable<SyncJob["instruction"]>,call:Call) {
   const a=cmd.target,id=a?.thread??cmd.item.id;
   const independent=!a && (!!cmd.independent || launchId.safeParse(id).success);
-  check(independent ? cmd.independent && cmd.operation==="settle" && !cmd.replacement : !cmd.independent);
+  check(independent ? cmd.independent && cmd.operation!=="reopen" && !cmd.replacement : !cmd.independent);
   const family:Row[]=[];
   check((cmd.item.source==="app")===!!a && (!a || a.id===cmd.item.id));
   const seen=new Set<string>();
@@ -153,26 +156,47 @@ async function idle(config:Config,cmd:NonNullable<SyncJob["instruction"]>,call:C
     // checkout if the last run no longer matches the delivery receipt.
     if(a.task) check(local.run===t.latestRunId && local.count===t.runCount);
   }
-  return {current,run:t.latestRunId,id};
+  return {current,run:t.latestRunId,id,checkout:t.worktreePath,branch:t.branch};
 }
 
 export async function syncThreads(config:Config,job:SyncJob,call:Call,relay:(input:RelayRequest)=>Promise<unknown>){
   let verified=false,items:InventoryItem[]|null=null;
-  let receipt:InventoryItem|undefined;
+  let receipt:InventoryItem|undefined, report:ReleaseCandidate|undefined;
   try {
     const cmd=job.instruction;
     if(cmd){
       const start=Date.now();
       const before=await idle(config,cmd,call);
+      check(isDeepStrictEqual(before.current,cmd.item));
+      const release=cmd.operation==="review-release" || cmd.operation==="queue-release";
       const settling=cmd.operation==="settle";
       const apply=settling?config.settle:config.reopen;
-      check(apply && before.current.settled!==settling && isDeepStrictEqual(before.current,cmd.item));
-      const release=syncJob.parse(await relay({action:"sync-check",sync:job.sync}));
-      check(isDeepStrictEqual(cmd,release.instruction) && release.sync===job.sync && Date.now()-start<40000);
-      await apply(before.id).catch(()=>undefined);
-      const after=await idle(config,cmd,call);
-      if(after.run===before.run && after.current.settled===settling && after.current.title===before.current.title &&
-        Date.parse(after.current.updated)>=Date.parse(before.current.updated)) receipt=after.current;
+      let target;
+      if(release) {
+        check(config.workRelease && ((cmd.independent && !cmd.target) || cmd.target?.task) && !before.current.settled &&
+          typeof before.checkout==="string" && typeof before.branch==="string");
+        target={id:before.id,checkout:before.checkout,branch:before.branch,native:!!cmd.target};
+        check(!!cmd.target===before.branch.startsWith("t3/dearbuild-"));
+        report=await config.workRelease(target,call);
+        if(cmd.operation==="queue-release") check((!cmd.target || report.job) && canQueue(report) && isDeepStrictEqual(report,cmd.candidate));
+      } else check(apply && before.current.settled!==settling && (!settling || queueClear(before.id)));
+      const grant=syncJob.parse(await relay({action:"sync-check",sync:job.sync}));
+      check(isDeepStrictEqual(cmd,grant.instruction) && grant.sync===job.sync && Date.now()-start<40000);
+      if(release) {
+        check(config.workRelease && target && report);
+        if(cmd.operation==="queue-release"){
+          const current=await idle(config,cmd,call);
+          check(isDeepStrictEqual(before,current) && Date.now()-start<40000);
+          report=await config.workRelease(target,call,{sync:job.sync,candidate:report});
+        }
+        receipt=before.current;
+      } else {
+        check(apply && (!settling || queueClear(before.id)));
+        await apply(before.id).catch(()=>undefined);
+        const after=await idle(config,cmd,call);
+        if(after.run===before.run && after.current.settled===settling && after.current.title===before.current.title &&
+          Date.parse(after.current.updated)>=Date.parse(before.current.updated)) receipt=after.current;
+      }
     }
     items=await scanThreads(config,job,call);
     // The final inventory may already describe a different run. Never
@@ -181,5 +205,5 @@ export async function syncThreads(config:Config,job:SyncJob,call:Call,relay:(inp
   } catch { /* No automatic retry of an uncertain organization action. */ }
   const backfill=items && !job.instruction && job.backfill!==undefined
     ? await scanHistory(config.projectId,job.backfill,call).catch(()=>undefined) : undefined;
-  await relay({action:"sync-result",sync:job.sync,items,verified,...(backfill?{backfill}:{})});
+  await relay({action:"sync-result",sync:job.sync,items,verified,...(verified && report?{release:report}:{}),...(backfill?{backfill}:{})});
 }

@@ -61,7 +61,7 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
   const [snapshot, setSnapshot] = useState<ChatSnapshot>();
   const [defaults, setDefaults]=useState<ChatSnapshot["preferences"]>();
   const [availability, setAvailability] = useState<"checking" | "ready" | "disabled" | "error">("checking");
-  const [threads, setThreads] = useState<Record<string, Thread | null>>({});
+  const [threads, setThreads] = useState<Record<string, (Thread & {summary?:ChatSummary}) | null>>({});
   const [watch, setWatch] = useState<ReturnType<typeof watchTurn>>();
   const [busy, setBusy] = useState<{ action: ChatRequest["action"]; threadId?: string }>();
   const [failedFiling, setFailedFiling] = useState<string>();
@@ -120,12 +120,16 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
     }
   }, [denyAccess, isDenied]);
 
-  const apply = useCallback((data: ChatSnapshot, id?: string) => {
+  const apply = useCallback((data: ChatSnapshot, id?: string, workRead=false) => {
+    const summary = id ? data.threads.find(t=>t.id===id) : undefined;
     if (data.preferences) setDefaults(data.preferences);
     // An authorized pending read intentionally omits the release graph.
     // Keep the last publication status for unchanged handoffs while the
     // Mac works on another task. Never carry a missing summary forward.
     setSnapshot(previous => {
+      // A Work history read can lag the list. Keep the newer row and
+      // withhold controls on the older detail until the owner refreshes.
+      if (workRead && summary && previous?.threads.some(t=>t.id===id && t.updated>summary.updated)) return previous;
       if (!data.routes || data.changes || !previous?.changes) return data;
       const detail = data.thread;
       const pending = detail
@@ -144,7 +148,7 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
     setAvailability("ready");
     if (id) {
       setInterrupted(current => current === id ? undefined : current);
-      setThreads(current => ({ ...current, [id]: data.thread }));
+      setThreads(current => ({ ...current, [id]: data.thread && {...data.thread,summary} }));
     }
   }, []);
 
@@ -293,14 +297,18 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
     else setWatch(current => current?.id === id ? undefined : current);
   }
 
-  function read(id: string, resolved?:(chat?:ChatSummary)=>void) {
-    return run("read", async signal => {
+  function read(id: string, resolved?:(chat?:ChatSummary)=>void, work?:{app:ChatSummary["app"];signal:AbortSignal}) {
+    return run("read", async active => {
+      const signal=work ? AbortSignal.any([active,work.signal]) : active;
       setNotice("");
       try {
         const data = await request({ action: "read", threadId: id }, signal);
-        apply(data, id);
+        const chat=data.thread?.id===id?data.threads.find(t=>t.id===id):undefined;
+        if (work && (chat?.app!==work.app || !chat.task || !data.thread?.turns.at(-1)?.workflow))
+          throw Error("Unexpected Work task");
+        apply(data, id, !!work);
         watchAnswer(id, data.thread);
-        resolved?.(data.thread?.id===id?data.threads.find(t=>t.id===id):undefined);
+        resolved?.(chat);
         if (!data.thread) setNotice("This conversation is unavailable.");
       } catch (error) {
         if (signal.aborted || isDenied() || disabled(error)) return;
@@ -310,7 +318,7 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
           setThreads(current => ({ ...current, [id]: null }));
         }
         resolved?.();
-        setNotice("Couldn’t open this conversation. Check it again.");
+        if (!work) setNotice("Couldn’t open this conversation. Check it again.");
       }
     }, id);
   }
@@ -414,7 +422,8 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
         apply(data,threadId);
       } catch(error) {
         if(signal.aborted || isDenied() || disabled(error)) return;
-        setNotice("Could not confirm the T3 request. Refresh this chat to check. Your task result stays saved.");
+        setInterrupted(threadId);
+        setNotice("Could not confirm the T3 request. Refresh the task to check. Your task result stays saved.");
       }
     },threadId);
   }
@@ -669,7 +678,7 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
   const detail = displayed ? threads[displayed] : undefined;
   const last = detail?.turns.at(-1);
   // Check only the receipt on screen. Never repeat the owner's request.
-  const checkingThread = !watch && !recovery && releaseView==="task" && availability==="ready" &&
+  const checkingThread = !watch && !recovery && (releaseView==="task" || workVisible) && availability==="ready" &&
     (detail?.reopen==="pending" || detail?.settlement==="pending") ? detail.id : undefined;
   const checkingTurn = checkingThread && last?.id;
   useEffect(()=>{
@@ -706,7 +715,7 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
     return ()=>{controller.abort();window.clearTimeout(timer);};
   },[checkingThread,checkingTurn,apply,disabled,isDenied,request,run]);
   const head = detail && !detail.publication ? publicationHead(detail) : undefined;
-  const target = releaseView === "task" && detail && last && head
+  const target = (releaseView === "task" || workVisible) && detail && last && head
     ? {thread:detail.id, turn:last.id, head, status:last.status} : undefined;
   const requested = releaseView && releaseView !== "task" && snapshot?.changes?.find(change =>
     change.state === "requested" && change.thread && (releaseView === "all" || change.app === releaseView));

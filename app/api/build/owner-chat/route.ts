@@ -1,3 +1,4 @@
+import {workReleaseHeader} from "@/lib/build/work-release";
 import {rootHeader} from "@/lib/build/thread-identity";
 import { z } from "zod";
 import {contextAction} from "@/lib/build/context-api";
@@ -27,7 +28,7 @@ export async function POST(request: Request) {
       if (input.action==="threads") {
         const version=request.headers.get(rootHeader);
         if((input.command.kind==="launch-analysis" || input.command.kind==="settle-launch" || input.command.kind==="finish") && version!=="v2") return fail(400);
-        const result=await ownerTracking({sync:input.command},actor,check,config,false,false,false,version==="v1"||version==="v2");
+        const result=await ownerTracking({sync:input.command,work:version==="v2" && request.headers.get(workReleaseHeader)==="v1"},actor,check,config,false,false,false,version==="v1"||version==="v2");
         // Older Work clients validate strict sync responses.
         if(version!=="v2" && result && typeof result==="object" && "launchAnalysis" in result) {
           const {launchAnalysis,...legacy}=result;

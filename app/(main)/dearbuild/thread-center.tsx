@@ -1,6 +1,8 @@
 "use client";
+import {workReleaseHeader} from "@/lib/build/work-release";
 import {rootHeader,launchId} from "@/lib/build/thread-identity";
 import {queueState} from "@/lib/build/thread-queue";
+import {NativeRelease} from "./work-release";
 import {ThreadFinish,canFinish} from "./thread-finish";
 import {destination} from "@/lib/build/conversation-links";
 import {ProjectContext} from "./project-context";
@@ -49,7 +51,7 @@ export function ThreadCenter({savedOnly,edition,tracked,busy,tasks,toolbar,detai
     setError("");
     try{
       const response=await fetch("/api/build/owner-chat",{method:"POST",mode:"same-origin",cache:"no-store",
-        redirect:"error",headers:{[rootHeader]:"v2","Content-Type":"application/json"},
+        redirect:"error",headers:{[rootHeader]:"v2",[workReleaseHeader]:"v1","Content-Type":"application/json"},
         // Keep a confirmed finish request alive if its owner leaves Work.
         // The controller still suppresses any response for a closed view.
         keepalive:command.kind==="finish",
@@ -174,7 +176,11 @@ export function ThreadCenter({savedOnly,edition,tracked,busy,tasks,toolbar,detai
         {task?.content??<button className={button} disabled={!!confirmation} onClick={()=>resume(a.id,{app:a.app,title:a.title,updated:at})}>
           {closed || a.kind==="uncertain" || item?.settled?"View chat":"Resume"}</button>}
         {/* A finished T3 run can belong to a previous step of an active task. */}
-        {task && a.kind==="task" && !item.settled && item.state==="finished" ? null : controls(item,a.kind,a.app)}
+        {a.releaseTurn && data && !item.settled && item.state==="finished" && !savedOnly &&
+          <NativeRelease item={item} data={data} revision={a.releaseTurn} request={request}
+            disabled={locked || !!confirmation} hold={setFinishing}/>}
+        {task && !item.settled && (a.kind==="closed" || (a.kind==="task" && item.state==="finished"))
+          ? null : controls(item,a.kind,a.app)}
       </div>});
   }
   let settledCount=0,withOutcomes=0;
@@ -219,7 +225,7 @@ export function ThreadCenter({savedOnly,edition,tracked,busy,tasks,toolbar,detai
           offline={savedOnly} request={request} error={error} refresh={refresh} hold={setFinishing}/>,
         !savedOnly && canFinish(item,row,data) && !data?.pending,!!row.historical && !data?.backfill?.enabled,waiting)});
   }
-  return <OwnerPanels view="work" app={edition} pipeline={{rows:[...rows.values()],t3:savedOnly?undefined:{
+  return <OwnerPanels view="work" app={edition} pipeline={{releases:data?.releases?.filter(r=>rows.has(r.source==="app"?r.id:"t3:"+r.id)),rows:[...rows.values()],t3:savedOnly?undefined:{
     importThread,busy,refresh:()=>{
       // Reload saved outcomes even if the Mac is already scanning.
       refresh();
