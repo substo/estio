@@ -1,19 +1,19 @@
 # DearBuild acceptance · 28 December 2026
 
-The task started at the fetched release `6cc6bed1e`. Production acceptance has not changed.
+The task started at the fetched release `6cc6bed1e`. The [1 January update](../2027-01-01-dearbuild/work-release.md) covers production through release request 3.
 [Handoff](simplification-handoff.md) · [Earlier checks](../2026-12-26-dearbuild/completion-review.md) · Original criteria at `bff199e22:documentation/dearbuild-implementation-plan.md`.
 
 Each number appears once. Verified means a local check within the agreed scope. It does not imply publication.
-Of 29 original items, 22 have local verification and seven retain open checks.
+Of 29 original items, 23 have verification in the agreed scope and six retain open checks.
 Partial rows identify the remaining check. The owner selected two isolated projects on one Mac.
 
 | Item | Status | Local evidence and next check |
 | --- | --- | --- |
 | 3.1 | Verified | The first-party picker supports touch, focus return, keyboard and stable placement. The existing picker comparison stands. |
-| 3.2 | Partial | Owner-only POST uses the signed-in session and a 90-second intent. Revocation, impersonation, origin and release changes deny Save. Check the real proxy and sign-in after approval. |
+| 3.2 | Verified | The simpler owner path uses the existing signed-in session and a 90-second intent. Revocation, impersonation, origin and release changes deny Save in tests. One approved save passed through the production proxy. Private Review remained closed. |
 | 3.3 | Partial | Browser checks cover control, page and region selection, Back and Escape. Check a physical phone with its software keyboard. |
 | 3.4 | Verified | A dropped response and retry left one immutable note. A fresh visit found it. Resize and rename preserved the match. Duplicate controls required reattachment. |
-| 3.5 | Partial | A manual choice filed the note under Import video. A correction preserved the original. Check the serving inventory and correction permissions after release. |
+| 3.5 | Partial | A fresh local phone visit reopened the note under Import video. Correction tests preserved the original. Request 3 still rejected unconfirmed inventory records. Verify filing and reopening on the next approved release. |
 | 1.3 | Verified | Product and Work scope tests separate private outcomes from shared features and tolerate renames. |
 | 1.6 | Partial | Repeated inventory kept existing data. The source graph traced import to Studio records. Compare a fresh reviewed inventory against the next accepted revision. No Atlas writes. |
 | 2.1 | Verified | The authority and project tests rejected foreign events, replaced accounts and revoked membership. The pilot stays isolated. |
