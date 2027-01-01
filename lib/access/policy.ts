@@ -32,6 +32,10 @@ export const notices = [
   "revoked",
   "restored",
   "mode",
+  "setup_failed",
+  "team_review",
+  "opened",
+  "first_result",
 ];
 export const choices: Record<string, string> = {
   invited: "Approve",
@@ -100,6 +104,11 @@ export const eventNames: Record<string, string> = {
   revoked: "Access revoked",
   restored: "Access restored",
   mode: "Registration settings changed",
+  opened: "First business visit",
+  team_review: "Review team invitation",
+  setup_failed: "Business setup failed",
+  first_result: "First result saved",
+  invitation_resend: "Invitation resend requested",
 };
 
 export const statusNames: Record<State, string> = {

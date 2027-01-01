@@ -135,3 +135,13 @@ test("every API service has one direct editor in Connections and no separate AI 
     assert.equal(providerForSlug(slug), undefined);
   }
 });
+
+test("billing is limited to direct first-party administrators of either app", () => {
+  for (const app of ["estio", "substo"] as const) {
+    for (const role of ["ADMIN", "MEMBER"] as const) {
+      for (const tenant of [true, false]) for (const actor of [true, false]) {
+        assert.equal(menu(app, role, tenant, actor).includes("/settings/billing"), role === "ADMIN" && !tenant && !actor);
+      }
+    }
+  }
+});

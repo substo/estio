@@ -106,7 +106,7 @@ export default async function StudioContentRecordPage({ params, searchParams }: 
   const detailsExtra = (
     <div className="space-y-6">
       {nextSteps}
-      {!record.archived && record.payload.stage === "idea" ? <RelatedYoutubeVideos key={`${locationId}:${recordId}`} anchorId={recordId} /> : null}
+      {!record.archived && record.payload.stage === "idea" ? <RelatedYoutubeVideos key={`${locationId}:${recordId}`} anchorId={recordId} autoStart={Boolean(record.payload.creation || links.length)} /> : null}
       <div className="fm-decision">
         {!record.archived ? <Link href={`/studio/records/${recordId}/extract`} className={formButtonClass({ variant: "ghost", size: "sm" })}>Extract knowledge from saved text</Link> : null}
         <Link href={`/studio/records/${recordId}/links`} className={formButtonClass({ variant: "ghost", size: "sm" })}>Manage linked records</Link>
@@ -125,7 +125,15 @@ export default async function StudioContentRecordPage({ params, searchParams }: 
       uploads={assets} pending={pending} loop={loop} assembly={assembly.view} narration={assembly.narration} voices={allVoices} availability={availability} soundSources={soundSources} motion={motion} modelPrefs={modelPrefs} beats={parseScript(script).map(b => b.narration)}
       uploadSlot={<StudioUploadForm key={recordId} compact locationId={locationId} recordId={recordId} pendingUploads={pendingUploads}
         attention={assets.filter(a => a.status !== "uploaded").map(a => ({ id: a.id, name: a.name, why: "Upload did not finish" }))} />}
-      scriptNavigation={<ScriptNavigation sources={sourcesForScript} canReuseAnswer={canReuseAnswer} />}
+      scriptNavigation={<>
+        {record.payload.stage === "idea" && !record.payload.creation && !script.trim() && typeof record.payload.summary === "string" && record.payload.summary.trim() &&
+          <section aria-label="Saved idea" className="fm-panel">
+            <h2 className="fm-h4">Saved idea</h2>
+            <p className="fm-body max-h-48 overflow-auto whitespace-pre-wrap break-words">{record.payload.summary}</p>
+            {!record.archived && <Link href={`/studio/content/${recordId}?mode=details`} className="fm-link">Edit idea details</Link>}
+          </section>}
+        <ScriptNavigation sources={sourcesForScript} canReuseAnswer={canReuseAnswer} />
+      </>}
       nextSteps={mode === "script" && clipTurn && !clipReference ? <><p role="status" className="fm-meta">This clip reference is unavailable. You can still add an uploaded excerpt in Script.</p>{nextSteps}</> : nextSteps} detailsExtra={detailsExtra} writingAgent={agent} storyboard={storyboard} clips={clips} />
   );
 }

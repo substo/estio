@@ -1,4 +1,5 @@
 import db from '@/lib/db';
+import { accountAccess } from '@/lib/access/provision';
 import { businessClerkIdWhere, realmClerkIdWhere, type AuthRealm } from '@/lib/auth/auth-realm';
 
 /**
@@ -31,17 +32,16 @@ export async function verifyUserHasAccessToLocation(userId: string, locationId: 
         const user = await db.user.findUnique({
             where: businessClerkIdWhere(userId),
             select: {
+                authRealm: true,
                 locations: {
                     where: { id: locationId },
-                    select: { id: true }
+                    select: { id: true, authRealm: true }
                 },
                 locationRoles: { where: { locationId }, select: { id: true } },
             }
         });
-
-
-
-        if (user?.locations.length === 1 && user.locationRoles.length === 1) return true;
+        if (!user || (await accountAccess(db, user.authRealm, userId))?.state !== "active") return false;
+        if (user.locations[0]?.authRealm === user.authRealm && user.locationRoles.length === 1) return true;
         return await isPlatformAdministratorForLocation(userId, locationId);
     } catch (error) {
         console.error('[verifyUserHasAccessToLocation] Error checking permissions:', error);
@@ -61,15 +61,18 @@ export async function verifyUserIsLocationAdmin(userId: string, locationId: stri
     try {
         const user = await db.user.findUnique({
             where: realm ? realmClerkIdWhere(realm, userId) : businessClerkIdWhere(userId),
-            select: { id: true }
+            select: { id: true, authRealm: true,
+                locations: { where: { id: locationId }, select: { id: true, authRealm: true } },
+            }
         });
 
-        if (!user?.id) {
+        if (!user?.id || (await accountAccess(db, user.authRealm, userId))?.state !== "active") {
             return false;
         }
 
         if (await isPlatformAdministratorForLocation(userId, locationId)) return true;
 
+        if (user.locations[0]?.authRealm !== user.authRealm) return false;
         const role = await db.userLocationRole.findUnique({
             where: {
                 userId_locationId: {

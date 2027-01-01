@@ -116,6 +116,9 @@ async function assets() {
       name: "fixture-boundaries",
       setup(plugin) {
         const modules: Record<string, string> = {
+          "@/app/(main)/admin/_actions/ai-usage": "export const getHeaderAiUsage = forbidden;",
+          "@clerk/nextjs": "export const useAuth = () => ({isLoaded: true, sessionId: null});",
+          "@/lib/access/opened": "export async function openedBusiness() {}",
           "next/navigation": `export const useRouter = () => ({ push: href => location.assign(href), back: () => history.back(), refresh() {} });
             export const usePathname = () => location.pathname, useSearchParams = () => new URLSearchParams(location.search);`,
           "next/link": `import { createElement } from "react";

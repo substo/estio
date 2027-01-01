@@ -1,6 +1,7 @@
 import test from "node:test";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { CRM_THINKING_BUDGET } from "@/lib/ai/model-policy";
 import { crmVocabulary } from "@/lib/branding/crm-vocabulary";
 import { visibleSettingsSections } from "../../settings/_components/sections";
 import assert from "node:assert/strict";
@@ -242,6 +243,7 @@ test("Substo note editing does not fall back to a foreign contact or a property 
     const api = actions(moduleFile, ["improveInternalNoteText", "buildImproveNotePrompt"], {
         ...ports,
         ImproveNoteInputSchema: { safeParse: (input: unknown) => ({ success: true, data: input }) },
+        CRM_THINKING_BUDGET,
         NOTE_IMPROVEMENT_MAX_OUTPUT_TOKENS: { activity: 200 },
         resolveConversationForCrmLog: async () => allowed ? { id: "thread", contact: {} } : null,
         deriveOptionalFirstName: () => "Jo",
@@ -249,6 +251,7 @@ test("Substo note editing does not fall back to a foreign contact or a property 
             calls++;
             assert.equal(model, null);
             assert.equal(options.operation, "crm_text");
+            assert.equal(options.thinkingBudget, CRM_THINKING_BUDGET.short);
             assert.match(prompt, /creator/);
             assert.doesNotMatch(prompt, /real.estate|property|viewing/i);
             return { text: "Confirm the brief.", usage: {}, model: "actual" };

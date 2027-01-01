@@ -1,6 +1,7 @@
 /** Reviewed Server Actions for the generic CRM. Unknown modules/exports fail closed.
  * Providers, property workflows, GHL, public sites and legacy team writes stay Estio-only. */
 const ALLOWED: Record<string, readonly string[]> = {
+  "access/opened.ts": ["openedBusiness"],
   "settings/conversations/mac-permission-actions.ts": ["readMacPermission", "changeMacPermission"],
   "conversations/mac-reply-actions.ts": ["getMacReplyOffer", "startMacReply", "readMacReply"],
   "settings/conversations/device-actions.ts": ["getReplyDeviceOffer", "startReplyDeviceRequest", "readReplyDeviceRequest"],
@@ -8,6 +9,7 @@ const ALLOWED: Record<string, readonly string[]> = {
   "conversations/customer-answer-actions.ts": ["lookupCustomerAnswers"],
   "settings/conversations/actions.ts": ["saveReplyRules", "listReplyRuleHistory", "previewReplyRuleVersion", "restoreReplyRuleVersion", "listReplyPreviewConversations", "getReplyPreviewMessage", "listReplyProposals", "reviewReplyProposal", "testReplySample", "suggestReplyStyle"],
   "settings/automation/actions.ts": ["saveAutomationAction"],
+  "settings/general/profile/brand-draft-actions.ts": ["saveBrandDraftAction"],
   "settings/website/actions.ts": ["saveWebsitePublicationAction"],
   "settings/website/redirects/actions.ts": ["manageWebsiteRedirectAction"],
   "companies/actions.ts": [

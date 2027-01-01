@@ -36,7 +36,7 @@ export function InviteUserDialog({
     initialEmail = '',
     triggerLabel = 'Invite User',
     title = 'Invite Team Member',
-    description = 'Invite a new user to access this location. Existing Estio accounts are restored without sending another invitation.',
+    description = 'Invite someone to this location. Active members can join immediately. Other invitations may need access review.',
 }: InviteUserDialogProps = {}) {
     const locationId = useTeamTenant();
     const [open, setOpen] = useState(false);

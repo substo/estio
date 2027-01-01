@@ -4,6 +4,7 @@ import { getPlatformProfile } from "@/lib/platform/profile";
 import { studioCommandResponse } from "@/lib/studio/command-http";
 import { StudioCommandError } from "@/lib/studio/command-error";
 import { answer, changeFieldState, confirm, confirmTopic, edit, getOnboardingView, OnboardingError, setStatus, skip, startResearch } from "@/lib/onboarding/service";
+import { saveBasics } from "@/lib/onboarding/owner";
 import { onboardingActor as actorFor } from "@/lib/onboarding/actor";
 
 /**
@@ -13,6 +14,11 @@ import { onboardingActor as actorFor } from "@/lib/onboarding/actor";
 const id = z.string().regex(/^[a-zA-Z]{1,40}$/);
 const value = z.union([z.string().max(4000), z.array(z.union([z.string().max(300), z.record(z.union([z.string().max(2048), z.boolean()]))])).max(20), z.null()]);
 const commandSchema = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("basics"), mode: z.enum(["manual", "ai", "later"]),
+    name: z.string().max(100), timeZone: z.string().max(60), firstAction: z.enum(["contact", "idea", "script"]),
+    version: z.number().int().nonnegative(), previousName: z.string().nullable(), previousTimeZone: z.string().nullable(),
+  }).strict(),
   z.object({ action: z.literal("start"), name: z.string().max(200).optional(), website: z.string().max(2048).optional(), stage: z.enum(["starting", "operating"]).optional(), kind: z.enum(["business", "personal_brand"]).optional(), presence: z.enum(["online", "physical", "both"]).optional(), summary: z.string().max(2000).optional() }).strict(),
   z.object({ action: z.literal("confirm"), topic: id, field: id }).strict(),
   z.object({ action: z.literal("confirm-topic"), topic: id }).strict(),
@@ -42,6 +48,9 @@ export const POST = withStudioRoute(async (request, { params }) => {
       if (!actor) throw new StudioCommandError("Location access is required.", 403);
       try {
         switch (command.action) {
+          case "basics":
+            await saveBasics(actor, command);
+            return command.mode === "ai" ? { view: await getOnboardingView(actor) } : { saved: true };
           case "start": return { view: await startResearch(actor, command) };
           case "confirm": return { view: await confirm(actor, command.topic, command.field) };
           case "confirm-topic": return { view: await confirmTopic(actor, command.topic) };

@@ -1,16 +1,18 @@
+import jwt from 'jsonwebtoken';
 import { generateClerkSignInHandoffToken, verifySSOToken } from '@/lib/jwt-utils';
 import { getGHLUser } from '@/lib/ghl/client';
 import { getAccessToken } from '@/lib/ghl/token';
-import { syncGHLUserToClerk } from '@/lib/clerk-sync';
+import { isGhlIntegrationEnabled } from '@/lib/ghl/integration-gate';
+import { allowed } from '@/lib/access/store';
 import db from '@/lib/db';
-import { realmEmailWhere } from '@/lib/auth/auth-realm';
 import { NextRequest, NextResponse } from 'next/server';
 
 /**
  * SSO Validation Endpoint
- * Verifies JWT token, fetches user from GHL API, syncs to Clerk, creates Clerk session
+ * Verifies JWT token, fetches user from GHL API, checks the existing Estio membership
  */
 export async function GET(request: NextRequest) {
+    if (!isGhlIntegrationEnabled()) return new NextResponse(null, {status:404});
     const searchParams = request.nextUrl.searchParams;
     const token = searchParams.get('token');
 
@@ -27,7 +29,7 @@ export async function GET(request: NextRequest) {
 
         // Step 2: Find location by ghlLocationId
         let location = await db.location.findFirst({
-            where: { ghlLocationId: locationId },
+            where: { ghlLocationId: locationId, authRealm: 'estio' },
         });
 
         if (!location) {
@@ -297,63 +299,20 @@ export async function GET(request: NextRequest) {
             console.warn(`[SSO] locationIds is undefined or not an array for user ${ghlUser.email}, skipping location verification`);
         }
 
-        console.log(`[SSO] User ${ghlUser.email} validated successfully, syncing to Clerk...`);
-
-        // Step 6: Sync GHL user to Clerk (create or update)
-        const clerkUserId = await syncGHLUserToClerk(ghlUser, location.id, locationId);
-        console.log(`[SSO] Clerk user synced: ${clerkUserId}`);
-
-        // Step 7: Update location's last SSO validation and link User
-        await db.location.update({
-            where: { id: location.id },
-            data: {
-                lastSsoValidation: new Date(),
-                lastSsoUserId: userId,
+        // Legacy sign-in can only reuse a pre-linked, still authorized member.
+        // External roles must never grant a membership or undo offboarding.
+        if (!ghlUser.id || !ghlUser.email) return new NextResponse(null, {status:403});
+        const member = await db.user.findFirst({
+            where: {
+                authRealm: "estio", ghlUserId: ghlUser.id, email: ghlUser.email.trim().toLowerCase(),
+                locations: { some: { id: location.id, authRealm: "estio" } },
+                locationRoles: { some: { locationId: location.id } },
             },
+            select: { clerkId: true },
         });
-
-        // Ensure User record exists and is linked
-        if (ghlUser.email) {
-            // GHL SSO is Estio-realm only; never match another realm's email.
-            const user = await db.user.upsert({
-                where: realmEmailWhere("estio", ghlUser.email),
-                update: {
-                    name: ghlUser.name,
-                    ghlUserId: ghlUser.id,
-                    locations: {
-                        connect: { id: location.id }
-                    }
-                },
-                create: {
-                    authRealm: "estio",
-                    email: ghlUser.email,
-                    name: ghlUser.name,
-                    ghlUserId: ghlUser.id,
-                    locations: {
-                        connect: { id: location.id }
-                    }
-                }
-            });
-
-            // Auto-assign ADMIN role for users who OAuth (location authorization = admin access)
-            await db.userLocationRole.upsert({
-                where: {
-                    userId_locationId: {
-                        userId: user.id,
-                        locationId: location.id
-                    }
-                },
-                update: { role: 'ADMIN' },  // Re-auth always confirms ADMIN
-                create: {
-                    userId: user.id,
-                    locationId: location.id,
-                    role: 'ADMIN'
-                }
-            });
-
-            console.log(`[SSO] User ${ghlUser.email} linked to location ${location.id} with ADMIN role`);
-        }
-
+        const clerkUserId = member?.clerkId;
+        if (!clerkUserId || !await allowed("estio", clerkUserId, undefined, false))
+            return new NextResponse(null, {status:403});
 
         // Step 8: Create Clerk session token and redirect
         // Clerk will handle the session creation via their signIn endpoint
@@ -391,11 +350,11 @@ export async function GET(request: NextRequest) {
             }, { status: 500 });
         }
 
-        if (error instanceof jwt.JsonWebTokenError) {
-            return NextResponse.json({ error: 'Invalid token' }, { status: 401 });
-        }
         if (error instanceof jwt.TokenExpiredError) {
             return NextResponse.json({ error: 'Token expired, please try again' }, { status: 401 });
+        }
+        if (error instanceof jwt.JsonWebTokenError) {
+            return NextResponse.json({ error: 'Invalid token' }, { status: 401 });
         }
 
         return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

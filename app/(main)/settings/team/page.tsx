@@ -2,12 +2,11 @@ import { TeamTenantProvider } from "./_components/team-tenant";
 import { getRequestAuthRealm } from "@/lib/auth/request-realm";
 import { SubstoTeam } from "./_components/substo-team";
 import db from "@/lib/db";
-import { auth, clerkClient } from "@clerk/nextjs/server";
+import { auth } from "@clerk/nextjs/server";
 import { TeamMemberCard } from "./_components/team-member-card";
 import { InviteUserDialog } from "./_components/invite-user-dialog";
 import { PendingInvitationsList } from "./_components/pending-invitations-list";
 import { getGHLCalendars } from "./actions";
-import { checkGHLSMTPStatus } from "@/lib/ghl/email";
 import { isGhlIntegrationEnabled } from "@/lib/ghl/integration-gate";
 import { AccessSessionsSection } from "./_components/access-sessions-section";
 import { resolveActiveLocation } from "@/lib/auth/active-location";
@@ -84,36 +83,19 @@ export default async function TeamPage({ searchParams }: { searchParams?: Promis
             name: [user.firstName, user.lastName].filter(Boolean).join(' ') || 'Unnamed User',
         }));
 
-    // Fetch GHL calendars for calendar assignment
-    const calendars = await getGHLCalendars();
+    const showCalendar = isGhlIntegrationEnabled() && Boolean(location.ghlLocationId);
+    const calendars = showCalendar ? await getGHLCalendars() : [];
 
-    // Check SMTP Status
-    const smtpStatus = isGhlIntegrationEnabled() && location.ghlLocationId
-        ? await checkGHLSMTPStatus(location.ghlLocationId)
-        : { isConfigured: false };
-
-    // Fetch pending invitations
-    let locationInvitations: Array<{
-        id: string; emailAddress: string; status: string; createdAt: number; publicMetadata: { role?: string };
-    }> = [];
-    try {
-        const client = await clerkClient();
-        const invitations = await client.invitations.getInvitationList({ status: 'pending' });
-        locationInvitations = invitations.data
-            .filter((inv: any) => inv.publicMetadata?.locationId === locationId)
-            .map((inv: any) => ({
-                id: inv.id,
-                emailAddress: inv.emailAddress,
-                status: inv.status,
-                createdAt: inv.createdAt,
-                publicMetadata: inv.publicMetadata,
-            }));
-    } catch (error) {
-        console.warn('[TeamPage] Clerk invitations are temporarily unavailable.', error);
-    }
+    const invitations = await db.locationInvitation.findMany({
+        where: { locationId, authRealm: "estio", status: "PENDING" },
+        orderBy: { createdAt: "desc" },
+    });
+    const locationInvitations = invitations.map(inv => ({
+        id: inv.id, emailAddress: inv.email, status: inv.status,
+        createdAt: inv.createdAt.getTime(), publicMetadata: { role: inv.role },
+    }));
 
     const isAdmin = true;
-    const ghlEmailChecked = isGhlIntegrationEnabled() && Boolean(location.ghlLocationId);
 
     return (
         <TeamTenantProvider locationId={locationId}>
@@ -137,12 +119,6 @@ export default async function TeamPage({ searchParams }: { searchParams?: Promis
                         {cleanupWarning && <p>Some external cleanup requires attention. The successful local removal was not rolled back.</p>}
                     </div>
                 )}
-                {ghlEmailChecked && !smtpStatus.isConfigured && (
-                    <p role="status" className="fm-panel fm-body">
-                        <strong>Email sending is not set up.</strong> This location cannot send invitations or notifications by email until an email provider (SMTP or Mailgun) is added in GoHighLevel.
-                    </p>
-                )}
-
                 <PendingInvitationsList invitations={locationInvitations} isAdmin={isAdmin} />
 
                 <AccessSessionsSection members={accessMembers} />
@@ -156,7 +132,7 @@ export default async function TeamPage({ searchParams }: { searchParams?: Promis
                         user={user}
                         calendars={calendars}
                         isAdmin={isAdmin}
-                        showCalendar={ghlEmailChecked}
+                        showCalendar={showCalendar}
                         isCurrentUser={user.clerkId === clerkUserId}
                         activeLocation={{ id: location.id, name: location.name }}
                         removalMembers={removalMembers}

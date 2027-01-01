@@ -1,3 +1,4 @@
+import { FirstContact } from "@/components/onboarding/first-contact";
 import db from "@/lib/db";
 import Link from "next/link";
 import { EmptyState, FormPage } from "@/components/form/content";
@@ -22,6 +23,7 @@ import {
 
 // --- Types for Search Params ---
 interface ContactSearchParams {
+    first?: string;
     locationId?: string;
     q?: string;
     view?: string;
@@ -162,6 +164,10 @@ export default async function LeadsPage(props: { searchParams: Promise<ContactSe
     const locationId = access.locationId;
     const location = await db.location.findUnique({ where: { id: locationId } });
     if (!location) return <div>No location context found.</div>;
+
+    if (searchParams.first === "1") {
+        return <FirstContact key={locationId} locationId={locationId} assignedTo={access.internalUserId} app={await getRequestAuthRealm()} />;
+    }
 
     // Fetch full user for integration status
     const dbUser = await db.user.findUnique({

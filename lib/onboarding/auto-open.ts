@@ -1,18 +1,20 @@
 import { cookies } from "next/headers";
 import { onboardingActor } from "./actor";
-import { onboardingOpenModeFor } from "./service";
-import { deferredFor, ONBOARDING_LATER_COOKIE, onboardingPath } from "./entry";
+import { ownerAction } from "./owner";
+import { loadOnboardingState } from "./research";
+import { deferredFor, firstActions, ONBOARDING_LATER_COOKIE, onboardingPath } from "./entry";
 
-/**
- * Where a landing screen should send this person instead: the onboarding screen for an admin whose business profile
- * isn't finished, unless they chose "Later" for this Location in this browser session. Never throws: a failure here
- * must not block the home screen.
- */
-export async function onboardingRedirectFor(locationId: string, product: "crm" | "studio"): Promise<string | null> {
+/** Preserve the dashboard on lookup failure. Team admins can still edit the profile in Settings. */
+export async function onboardingLandingFor(locationId: string, product: "crm" | "studio") {
   try {
-    if (deferredFor((await cookies()).get(ONBOARDING_LATER_COOKIE)?.value, locationId)) return null;
     const actor = await onboardingActor(locationId);
     if (!actor) return null;
-    return await onboardingOpenModeFor(actor) === "none" ? null : onboardingPath(product);
+    const suggested = await ownerAction(actor);
+    if (!suggested) return null;
+    const { state } = await loadOnboardingState(locationId);
+    if (state.status === "done") return { redirect: null, ...firstActions[state.firstAction ?? suggested] };
+    const href = onboardingPath(product);
+    const later = deferredFor((await cookies()).get(ONBOARDING_LATER_COOKIE)?.value, locationId);
+    return { redirect: later ? null : href, href, label: "Resume business setup", collection: null, list: null };
   } catch { return null; }
 }

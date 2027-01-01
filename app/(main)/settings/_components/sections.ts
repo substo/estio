@@ -13,6 +13,7 @@ const social = { href: "/settings/connections/social", label: "Social accounts",
 const sections: SettingsSection[] = [
   { group: "Essentials", href: "/settings/general", label: "General", description: "Business profile and name." },
   { group: "Essentials", href: "/settings/connections", label: "Connections", description: "Personal accounts, shared services and API keys." },
+  { group: "Essentials", href: "/settings/billing", label: "Billing sandbox", description: "Test plans and trials without payments.", adminOnly: true, firstPartyOnly: true },
   { group: "Essentials", href: "/settings/team", label: "Team", description: "Members, roles and invitations.", adminOnlyIn: "estio" },
   { group: "Essentials", href: "/settings/notifications", label: "Notifications", description: "Your reminders, quiet hours and browser alerts." },
   { group: "Essentials", href: "/settings/computer", label: "Devices", description: "Paired computers and mobile devices.", firstPartyOnly: true },
@@ -35,7 +36,7 @@ export function visibleSettingsSections(app: App, role: Role, tenantHost: boolea
   if (!role) return tenantHost || impersonating ? [] : [social];
   return sections.filter(section =>
     (!tenantHost || !section.firstPartyOnly)
-    && (!impersonating || section.href !== "/settings/conversations")
+    && (!impersonating || !["/settings/conversations", "/settings/billing"].includes(section.href))
     && (app !== "substo" || isSubstoSettingsPage(section.href))
     && (!(section.adminOnly || section.adminOnlyIn === app) || role === "ADMIN")
     && (section.href !== "/settings/connections" || connectionItems(app, role, tenantHost, impersonating).length > 0));

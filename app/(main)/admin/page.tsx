@@ -9,7 +9,7 @@ import { getLocationContext } from "@/lib/auth/location-context";
 import { verifyUserIsLocationAdmin } from "@/lib/auth/permissions";
 import { getPlatformAdminContext } from "@/lib/auth/platform-access";
 import { redirect } from "next/navigation";
-import { onboardingRedirectFor } from "@/lib/onboarding/auto-open";
+import { onboardingLandingFor } from "@/lib/onboarding/auto-open";
 
 function DashboardTile({ href, icon, title, text }: { href: string; icon: React.ReactNode; title: string; text: string }) {
   return (
@@ -36,9 +36,8 @@ export default async function Dashboard() {
     location?.id &&
     await verifyUserIsLocationAdmin(userId, location.id, realm)
   );
-  // Until the business profile is finished, an admin lands on onboarding ("Later" defers it for the session).
-  const onboarding = location?.id && isLocationAdmin ? await onboardingRedirectFor(location.id, "crm") : null;
-  if (onboarding) redirect(onboarding);
+  const onboarding = location?.id && isLocationAdmin ? await onboardingLandingFor(location.id, "crm") : null;
+  if (onboarding?.redirect) redirect(onboarding.redirect);
 
   return (
     <FormPage width="page">
@@ -48,6 +47,10 @@ export default async function Dashboard() {
           <p className="fm-meta">Welcome to {appIdentity(realm).name}.</p>
         </div>
       </header>
+      {onboarding && <nav aria-label="Business setup" className="fm-decision">
+        <Link className="fm-btn fm-btn--sm" href={onboarding.href}>{onboarding.label}</Link>
+        {onboarding.list && <Link className="fm-link" href={onboarding.list}>{onboarding.collection}</Link>}
+      </nav>}
 
       {(isLocationAdmin || platformAdmin) && (
         <div style={{ display: "grid", gap: "0.75rem", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 20rem), 1fr))" }}>

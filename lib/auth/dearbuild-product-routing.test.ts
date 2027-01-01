@@ -100,9 +100,9 @@ test("DearBuild Product API middleware and handler boundaries", async t => {
   });
   let accountState = "active";
   async function $queryRaw(parts: TemplateStringsArray, ...values: unknown[]) {
-    assert.match(parts.join("?"), /select state from access_request where realm=\? and subject=\?/i);
+    assert.match(parts.join("?"), /from access_request a [\s\S]*where a.realm=\? and a.subject=\?/i);
     assert.deepEqual(values, ["estio", "fixture-account"]);
-    return [{ state: accountState }];
+    return [{ state: accountState, usable: true, id: "fixture-request" }];
   }
   mockModule("../db", { __esModule: true, default: { user: { findUnique }, $queryRaw } });
   const fetch = t.mock.method(globalThis, "fetch", async () => assert.fail("Unexpected site lookup"));

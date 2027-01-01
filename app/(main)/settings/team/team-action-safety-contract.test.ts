@@ -28,16 +28,21 @@ test('calendar, profile, and role actions authorize the server location and reje
 });
 
 test('invitation revoke, resend, and replacement are location-bound', () => {
-  assert.match(action('inviteUserToLocation', 'revokeInvitation'), /existingInvite[\s\S]*publicMetadata\?\.locationId === locationId/);
-  assert.match(action('revokeInvitation', 'resendInvitation'), /entry\.publicMetadata\?\.locationId === locationId/);
-  assert.match(action('resendInvitation', 'updateUserRole'), /invitation\.publicMetadata\?\.locationId !== locationId/);
+  const source = fs.readFileSync('lib/access/team-invitations.ts', 'utf8');
+  assert.match(action('inviteUserToLocation', 'revokeInvitation'), /inviteMember\(db, "estio", \{locationId, userId,/);
+  assert.match(action('revokeInvitation', 'resendInvitation'), /revokeMemberInvite\(db, "estio", \{locationId, userId,/);
+  assert.match(action('resendInvitation', 'updateUserRole'), /id:invitationId,locationId,authRealm:"estio",status:"PENDING"/);
+  assert.match(source, /previous\?\.id !== input\.previousId/);
+  assert.match(source, /where: \{ \.\.\.where, updatedAt: invitation.updatedAt \}/);
 });
 
-test('restoring an existing Clerk identity updates the local reference and new invitations request email delivery', () => {
-  assert.match(actions, /user = await db\.user\.update\([\s\S]*data: \{ clerkId: clerkUsers\.data\[0\]\.id \}/);
-  assert.match(actions, /Existing Estio account restored\. No invitation email was needed/);
-  assert.match(actions, /createInvitation\([\s\S]*notify: true/);
-  assert.match(actions, /Clerk was asked to send the access email/);
+test('team invitations never relink identities by email and the worker requests Clerk delivery', () => {
+  const source = fs.readFileSync('lib/access/team-invitations.ts', 'utf8');
+  assert.doesNotMatch(source, /data:\s*\{\s*clerkId:/);
+  assert.match(source, /r.subject !== account.id/);
+  assert.match(source, /businessEmail\(account\) !== email/);
+  assert.match(source, /await record\([\s\S]*"invited"/);
+  assert.match(fs.readFileSync('lib/access/mail.ts', 'utf8'), /createInvitation\([\s\S]*notify: true/);
 });
 
 test('contact access redirects render accessible feedback', () => {

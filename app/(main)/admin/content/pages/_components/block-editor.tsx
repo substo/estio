@@ -1,5 +1,8 @@
 "use client";
 
+import { ProductFields } from "./product-fields";
+import { SectionPicker } from "./section-picker";
+import { isProductType, productSections, type ProductType } from "@/lib/website/product-sections";
 import { ASK_AI } from "@/lib/branding/ask-ai";
 import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
@@ -31,11 +34,12 @@ import {
     DialogTrigger,
 } from "@/components/ui/dialog";
 interface Block {
-    type: "hero" | "text" | "form" | "features" | "feature-section" | "testimonials" | "pricing" | "accordion" | "stats" | "gallery" | "cta" | "featured-properties" | "trusted-partners" | "categories";
+    type: ProductType | "hero" | "text" | "form" | "features" | "feature-section" | "testimonials" | "pricing" | "accordion" | "stats" | "gallery" | "cta" | "featured-properties" | "trusted-partners" | "categories";
     [key: string]: any;
 }
 
 interface BlockEditorProps {
+    home?: boolean;
     blocks: Block[];
     onChange: (blocks: Block[]) => void;
     onPreview: () => void;
@@ -213,7 +217,7 @@ const ImageField = ({
                             onSelect={onChange}
                             siteConfig={siteConfig}
                             trigger={
-                                <Button variant="outline" size="icon" title="Select from Gallery">
+                                <Button type="button" variant="outline" size="icon" title="Select from Gallery">
                                     <ImageIcon className="w-4 h-4" />
                                 </Button>
                             }
@@ -244,7 +248,7 @@ const ImageField = ({
     );
 };
 
-export function BlockEditor({ blocks, onChange, onPreview, siteConfig }: BlockEditorProps) {
+export function BlockEditor({ home = false, blocks, onChange, onPreview, siteConfig }: BlockEditorProps) {
     const [refiningState, setRefiningState] = useState<{ [key: number]: boolean }>({});
     const [instructions, setInstructions] = useState<{ [key: number]: string }>({});
     const [isRegeneratingDesign, setIsRegeneratingDesign] = useState(false);
@@ -524,11 +528,11 @@ export function BlockEditor({ blocks, onChange, onPreview, siteConfig }: BlockEd
 
     return (
         <div className="space-y-4">
-            <div className="flex justify-between items-center bg-form-soft p-2 rounded-lg">
+            <div className="flex flex-wrap gap-2 justify-between items-center bg-form-soft p-2 rounded-lg">
                 <div className="flex items-center gap-2">
                     <Dialog open={isRedesignConfirmOpen} onOpenChange={setIsRedesignConfirmOpen}>
                         <DialogTrigger asChild>
-                            <Button
+                            <Button type="button"
                                 variant="secondary"
                                 size="sm"
                                 className="gap-2"
@@ -575,8 +579,8 @@ export function BlockEditor({ blocks, onChange, onPreview, siteConfig }: BlockEd
                                 </div>
                             </DialogHeader>
                             <DialogFooter>
-                                <Button variant="outline" onClick={() => setIsRedesignConfirmOpen(false)}>Cancel</Button>
-                                <Button onClick={performRedesign}>
+                                <Button type="button" variant="outline" onClick={() => setIsRedesignConfirmOpen(false)}>Cancel</Button>
+                                <Button type="button" onClick={performRedesign}>
                                     <Sparkles className="w-4 h-4 mr-2" />
                                     Confirm Redesign
                                 </Button>
@@ -584,7 +588,7 @@ export function BlockEditor({ blocks, onChange, onPreview, siteConfig }: BlockEd
                         </DialogContent>
                     </Dialog>
                 </div>
-                <div className="flex gap-1">
+                <div className="flex flex-wrap gap-1">
                     <Button
                         variant="secondary"
                         size="sm"
@@ -632,7 +636,7 @@ export function BlockEditor({ blocks, onChange, onPreview, siteConfig }: BlockEd
                             <AlertTriangle className="w-4 h-4" />
                             <span><strong>Warning:</strong> Editing raw JSON content is for advanced users. Syntax errors may break the page.</span>
                         </div>
-                        <Button
+                        <Button type="button"
                             size="sm"
                             onClick={handleApplyRawJson}
                         >
@@ -665,12 +669,12 @@ export function BlockEditor({ blocks, onChange, onPreview, siteConfig }: BlockEd
             ) : (
                 <div className="space-y-8">
                     {blocks.map((block, index) => (
-                        <div key={index} className="grid grid-cols-1 gap-4 items-start">
+                        <div key={block.id || index} className="grid grid-cols-1 gap-4 items-start">
                             <Card className="relative group border-l-4 border-l-form-line overflow-hidden">
-                                <CardHeader className="flex flex-row items-center justify-between py-2 bg-form-soft border-b">
+                                <CardHeader className="flex flex-row flex-wrap items-center justify-between py-2 bg-form-soft border-b">
                                     <div className="flex items-center gap-2">
                                         <span className="font-mono text-xs uppercase bg-form-soft-hover px-2 py-1 rounded font-bold text-form-ink">
-                                            {block.type}
+                                            {isProductType(block.type) ? productSections[block.type] : block.type}
                                         </span>
                                         <span className="text-sm font-medium text-form-muted">
                                             Section {index + 1}
@@ -718,20 +722,23 @@ export function BlockEditor({ blocks, onChange, onPreview, siteConfig }: BlockEd
                                                 </Button>
                                             </DialogContent>
                                         </Dialog>
-                                        <Button variant="ghost" size="icon" onClick={() => moveBlock(index, -1)} disabled={index === 0}>
+                                        <Button type="button" variant="ghost" size="icon" aria-label={`Move section up ${index + 1}`} onClick={() => moveBlock(index, -1)} disabled={index === 0}>
                                             <ChevronUp className="w-4 h-4" />
                                         </Button>
-                                        <Button variant="ghost" size="icon" onClick={() => moveBlock(index, 1)} disabled={index === blocks.length - 1}>
+                                        <Button type="button" variant="ghost" size="icon" aria-label={`Move section down ${index + 1}`} onClick={() => moveBlock(index, 1)} disabled={index === blocks.length - 1}>
                                             <ChevronDown className="w-4 h-4" />
                                         </Button>
-                                        <Button variant="ghost" size="icon" onClick={() => removeBlock(index)} className="text-form-danger hover:text-form-danger">
+                                        <Button type="button" variant="ghost" size="icon" aria-label={`Remove section ${index + 1}`} onClick={() => removeBlock(index)} className="text-form-danger hover:text-form-danger">
                                             <Trash2 className="w-4 h-4" />
                                         </Button>
                                     </div>
                                 </CardHeader>
 
                                 <CardContent className="p-4 space-y-4">
-                                    {/* BLOCK CONTENT EDITORS (Keep existing logic exactly as is) */}
+                                    {isProductType(block.type) && siteConfig?.registrationMode && (
+                                        <ProductFields block={{ ...block, type: block.type }} home={home}
+                                            locationId={siteConfig.locationId} change={patch => updateBlock(index, patch)} />
+                                    )}
                                     {/* 1. Hero */}
                                     {block.type === "hero" && (
                                         <>
@@ -1070,7 +1077,7 @@ export function BlockEditor({ blocks, onChange, onPreview, siteConfig }: BlockEd
                                             <div className="space-y-2">
                                                 <div className="flex justify-between items-center">
                                                     <Label>Feature items</Label>
-                                                    <Button size="sm" variant="outline" onClick={() => addArrayItem(index, 'items', { title: "New Feature", description: "Desc", icon: "Star" })}>
+                                                    <Button type="button" size="sm" variant="outline" onClick={() => addArrayItem(index, 'items', { title: "New Feature", description: "Desc", icon: "Star" })}>
                                                         <Plus className="w-3 h-3 mr-1" /> Add
                                                     </Button>
                                                 </div>
@@ -1103,7 +1110,7 @@ export function BlockEditor({ blocks, onChange, onPreview, siteConfig }: BlockEd
                                                                 siteConfig={siteConfig}
                                                             />
                                                         </div>
-                                                        <Button size="icon" variant="ghost" className="h-6 w-6 text-form-danger" onClick={() => removeArrayItem(index, 'items', i)}>
+                                                        <Button type="button" size="icon" variant="ghost" className="h-6 w-6 text-form-danger" onClick={() => removeArrayItem(index, 'items', i)}>
                                                             <X className="w-3 h-3" />
                                                         </Button>
                                                     </div>
@@ -1238,10 +1245,10 @@ export function BlockEditor({ blocks, onChange, onPreview, siteConfig }: BlockEd
                                                             </div>
                                                         </div>
                                                     </div>
-                                                    <Button variant="ghost" size="sm" onClick={() => removeArrayItem(index, 'items', i)}><X className="w-4 h-4" /></Button>
+                                                    <Button type="button" variant="ghost" size="sm" onClick={() => removeArrayItem(index, 'items', i)}><X className="w-4 h-4" /></Button>
                                                 </div>
                                             ))}
-                                            <Button variant="outline" size="sm" onClick={() => addArrayItem(index, 'items')}><Plus className="w-4 h-4 mr-2" /> Add testimonial</Button>
+                                            <Button type="button" variant="outline" size="sm" onClick={() => addArrayItem(index, 'items')}><Plus className="w-4 h-4 mr-2" /> Add testimonial</Button>
                                         </div>
                                     )}
 
@@ -1259,10 +1266,10 @@ export function BlockEditor({ blocks, onChange, onPreview, siteConfig }: BlockEd
                                                         </div>
                                                         <Input placeholder="Features (comma separated)" value={Array.isArray(plan.features) ? plan.features.join(", ") : (plan.features || "")} onChange={(e) => updateArrayItem(index, 'plans', i, 'features', e.target.value.split(",").map((s: string) => s.trim()))} />
                                                     </div>
-                                                    <Button variant="ghost" size="sm" onClick={() => removeArrayItem(index, 'plans', i)}><X className="w-4 h-4" /></Button>
+                                                    <Button type="button" variant="ghost" size="sm" onClick={() => removeArrayItem(index, 'plans', i)}><X className="w-4 h-4" /></Button>
                                                 </div>
                                             ))}
-                                            <Button variant="outline" size="sm" onClick={() => addArrayItem(index, 'plans')}><Plus className="w-4 h-4 mr-2" /> Add plan</Button>
+                                            <Button type="button" variant="outline" size="sm" onClick={() => addArrayItem(index, 'plans')}><Plus className="w-4 h-4 mr-2" /> Add plan</Button>
                                         </div>
                                     )}
 
@@ -1276,10 +1283,10 @@ export function BlockEditor({ blocks, onChange, onPreview, siteConfig }: BlockEd
                                                         <Input placeholder="Question" value={item.trigger || ""} onChange={(e) => updateArrayItem(index, 'items', i, 'trigger', e.target.value)} />
                                                         <Textarea placeholder="Answer" value={item.content || ""} onChange={(e) => updateArrayItem(index, 'items', i, 'content', e.target.value)} />
                                                     </div>
-                                                    <Button variant="ghost" size="sm" onClick={() => removeArrayItem(index, 'items', i)}><X className="w-4 h-4" /></Button>
+                                                    <Button type="button" variant="ghost" size="sm" onClick={() => removeArrayItem(index, 'items', i)}><X className="w-4 h-4" /></Button>
                                                 </div>
                                             ))}
-                                            <Button variant="outline" size="sm" onClick={() => addArrayItem(index, 'items')}><Plus className="w-4 h-4 mr-2" /> Add question</Button>
+                                            <Button type="button" variant="outline" size="sm" onClick={() => addArrayItem(index, 'items')}><Plus className="w-4 h-4 mr-2" /> Add question</Button>
                                         </div>
                                     )}
 
@@ -1291,10 +1298,10 @@ export function BlockEditor({ blocks, onChange, onPreview, siteConfig }: BlockEd
                                                 <div key={i} className="flex gap-2 items-center border p-2 rounded bg-form-surface">
                                                     <Input placeholder="Value (e.g. 500+)" value={item.value || ""} onChange={(e) => updateArrayItem(index, 'items', i, 'value', e.target.value)} />
                                                     <Input placeholder="Label (e.g. Clients)" value={item.label || ""} onChange={(e) => updateArrayItem(index, 'items', i, 'label', e.target.value)} />
-                                                    <Button variant="ghost" size="sm" onClick={() => removeArrayItem(index, 'items', i)}><X className="w-4 h-4" /></Button>
+                                                    <Button type="button" variant="ghost" size="sm" onClick={() => removeArrayItem(index, 'items', i)}><X className="w-4 h-4" /></Button>
                                                 </div>
                                             ))}
-                                            <Button variant="outline" size="sm" onClick={() => addArrayItem(index, 'items')}><Plus className="w-4 h-4 mr-2" /> Add stat</Button>
+                                            <Button type="button" variant="outline" size="sm" onClick={() => addArrayItem(index, 'items')}><Plus className="w-4 h-4 mr-2" /> Add stat</Button>
                                         </div>
                                     )}
 
@@ -1311,7 +1318,7 @@ export function BlockEditor({ blocks, onChange, onPreview, siteConfig }: BlockEd
                                                 <div key={i} className="mb-4 pt-4 border-t first:border-0 first:pt-0">
                                                     <div className="flex justify-between items-center mb-2">
                                                         <Label className="text-xs text-form-muted">Image {i + 1}</Label>
-                                                        <Button variant="ghost" size="sm" className="h-6 w-6 p-0 text-form-danger" onClick={() => {
+                                                        <Button type="button" variant="ghost" size="sm" className="h-6 w-6 p-0 text-form-danger" onClick={() => {
                                                             const newImages = [...(block.images || [])];
                                                             newImages.splice(i, 1);
                                                             updateBlock(index, { images: newImages });
@@ -1328,7 +1335,7 @@ export function BlockEditor({ blocks, onChange, onPreview, siteConfig }: BlockEd
                                                     />
                                                 </div>
                                             ))}
-                                            <Button variant="outline" size="sm" onClick={() => updateBlock(index, { images: [...(block.images || []), ""] })}><Plus className="w-4 h-4 mr-2" /> Add image URL</Button>
+                                            <Button type="button" variant="outline" size="sm" onClick={() => updateBlock(index, { images: [...(block.images || []), ""] })}><Plus className="w-4 h-4 mr-2" /> Add image URL</Button>
                                         </div>
                                     )}
 
@@ -1427,7 +1434,7 @@ export function BlockEditor({ blocks, onChange, onPreview, siteConfig }: BlockEd
                                             <div className="space-y-2 pt-2 border-t">
                                                 <div className="flex justify-between items-center">
                                                     <Label>Info badges (e.g. licences)</Label>
-                                                    <Button size="sm" variant="ghost" onClick={() => addArrayItem(index, 'badges', { title: "New Badge", subtitle: "Subtitle" })}>
+                                                    <Button type="button" size="sm" variant="ghost" onClick={() => addArrayItem(index, 'badges', { title: "New Badge", subtitle: "Subtitle" })}>
                                                         <Plus className="w-3 h-3 mr-1" /> Add
                                                     </Button>
                                                 </div>
@@ -1445,7 +1452,7 @@ export function BlockEditor({ blocks, onChange, onPreview, siteConfig }: BlockEd
                                                             onChange={(e) => updateArrayItem(index, 'badges', i, 'subtitle', e.target.value)}
                                                             className="flex-1 bg-form-surface text-xs"
                                                         />
-                                                        <Button size="icon" variant="ghost" className="h-8 w-8 text-form-danger" onClick={() => removeArrayItem(index, 'badges', i)}>
+                                                        <Button type="button" size="icon" variant="ghost" className="h-8 w-8 text-form-danger" onClick={() => removeArrayItem(index, 'badges', i)}>
                                                             <X className="w-3 h-3" />
                                                         </Button>
                                                     </div>
@@ -1456,7 +1463,7 @@ export function BlockEditor({ blocks, onChange, onPreview, siteConfig }: BlockEd
                                             <div className="space-y-2 pt-2 border-t">
                                                 <div className="flex justify-between items-center">
                                                     <Label>Checklist items</Label>
-                                                    <Button size="sm" variant="ghost" onClick={() => {
+                                                    <Button type="button" size="sm" variant="ghost" onClick={() => {
                                                         const newFeatures = [...(block.features || []), "New Feature"];
                                                         updateBlock(index, { features: newFeatures });
                                                     }}>
@@ -1474,7 +1481,7 @@ export function BlockEditor({ blocks, onChange, onPreview, siteConfig }: BlockEd
                                                                 updateBlock(index, { features: newFeatures });
                                                             }}
                                                         />
-                                                        <Button size="icon" variant="ghost" className="h-8 w-8 text-form-danger" onClick={() => {
+                                                        <Button type="button" size="icon" variant="ghost" className="h-8 w-8 text-form-danger" onClick={() => {
                                                             const newFeatures = [...(block.features || [])];
                                                             newFeatures.splice(i, 1);
                                                             updateBlock(index, { features: newFeatures });
@@ -1550,12 +1557,12 @@ export function BlockEditor({ blocks, onChange, onPreview, siteConfig }: BlockEd
                                     )}
 
                                     {/* --- MANUAL STYLE CONTROLS --- */}
-                                    <BlockStyleControls
+                                    {!isProductType(block.type) && <BlockStyleControls
                                         blockType={block.type}
                                         styles={block.styles || {}}
                                         onChange={(newStyles) => updateBlock(index, { styles: newStyles })}
                                         siteConfig={siteConfig}
-                                    />
+                                    />}
 
                                 </CardContent>
                             </Card>
@@ -1568,15 +1575,16 @@ export function BlockEditor({ blocks, onChange, onPreview, siteConfig }: BlockEd
                     {
                         blocks.length === 0 && (
                             <div className="text-center p-8 border-2 border-dashed rounded-lg text-muted-foreground">
-                                No blocks added yet. Import from URL or add manually.
+                                No sections yet. Choose Add section to start.
                             </div>
                         )
                     }
-                    <div className="flex justify-center pt-4 pb-8">
-                        <Button
+                    <div className="flex flex-wrap items-center justify-center gap-3 pt-4 pb-8">
+                        {!home && <SectionPicker platform={Boolean(siteConfig?.registrationMode)} onAdd={block => onChange([...blocks, block])} />}
+                        <Button type="button"
                             variant="outline"
                             size="lg"
-                            className="gap-2 border-dashed border-2 border-form-line hover:border-form-line hover:bg-form-soft text-form-accent w-full max-w-md"
+                            className="gap-2 border-dashed border-2 border-form-line hover:border-form-line hover:bg-form-soft text-form-accent"
                             onClick={() => setIsAiSectionDialogOpen(true)}
                         >
                             <Sparkles className="w-5 h-5" />
@@ -1646,8 +1654,8 @@ export function BlockEditor({ blocks, onChange, onPreview, siteConfig }: BlockEd
                         </div>
                     </div>
                     <DialogFooter>
-                        <Button variant="outline" onClick={() => setIsAiSectionDialogOpen(false)}>Cancel</Button>
-                        <Button
+                        <Button type="button" variant="outline" onClick={() => setIsAiSectionDialogOpen(false)}>Cancel</Button>
+                        <Button type="button"
                             onClick={handleGenerateSection}
                             disabled={isGeneratingSection || !aiSectionPrompt}
                         >

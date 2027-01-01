@@ -1,3 +1,4 @@
+import { FirstContent } from "@/components/onboarding/first-content";
 import { scriptEditorHref } from "@/lib/studio/script-navigation";
 import { randomUUID } from "node:crypto";
 import { notFound, redirect } from "next/navigation";
@@ -14,10 +15,10 @@ import { FormPage } from "@/components/form/content";
 export const dynamic = "force-dynamic";
 export default async function CreateWithStudio({ params, searchParams }: {
   params: Promise<Record<string, never>>;
-  searchParams: Promise<{ draft?: string; source?: string; new?: string; proposalTurn?: string; proposalIndex?: string }>;
+  searchParams: Promise<{ first?: string; draft?: string; source?: string; new?: string; proposalTurn?: string; proposalIndex?: string }>;
 }) {
   const { locationId } = await studioRouteParams(params);
-  const { draft, source, new: fresh, proposalTurn, proposalIndex } = await searchParams;
+  const { first, draft, source, new: fresh, proposalTurn, proposalIndex } = await searchParams;
   const focus = readProposalFocus(proposalTurn, proposalIndex);
   if ((draft !== undefined && (typeof draft !== "string" || !recordLinkId(draft)))
     || (source !== undefined && (typeof source !== "string" || !recordLinkId(source)))
@@ -25,6 +26,9 @@ export default async function CreateWithStudio({ params, searchParams }: {
   if (source) redirect(`/studio/library/${source}?mode=create&new=1`);
   const data = await getCreationPage(locationId, draft);
   if (!data) notFound();
+  if (!draft && (first === "idea" || first === "script")) {
+    return <FirstContent key={`${locationId}:${first}`} locationId={locationId} recordId={randomUUID()} stage={first} />;
+  }
   if (draft && !focus) redirect(scriptEditorHref(draft));
   if (draft && focus && data.source) redirect(`/studio/library/${data.source.id}?mode=create&draft=${draft}&${proposalFocusQuery(focus)}`);
   const conversation = data.record ? await getAgentConversation(locationId, data.record.id, focus?.turnId) : { turns: [], plan: [], target: null };

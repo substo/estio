@@ -40,6 +40,17 @@ export function AppShell({ product, children, settingsSections, ...shell }: AppS
     if (inSettings) return
     try { sessionStorage.setItem(lastProductKey, product) } catch { /* Storage is optional. */ }
   }, [inSettings, product])
+  useEffect(() => {
+    if (!activeLocationId || shell.impersonating || shell.platformAccess || shell.tenantHost) return
+    const visit = () => {
+      if (document.visibilityState !== "visible") return
+      void import("@/lib/access/opened").then(({ openedBusiness }) => openedBusiness(activeLocationId))
+        .catch(() => console.warn("[Access] Could not record visit"))
+    }
+    visit()
+    document.addEventListener("visibilitychange", visit)
+    return () => document.removeEventListener("visibilitychange", visit)
+  }, [activeLocationId, shell.impersonating, shell.platformAccess, shell.tenantHost])
   const role = activeLocationId ? (shell.locationAdmin ? "ADMIN" : "MEMBER") : null
   const sections = settingsSections ?? visibleSettingsSections(app, role, shell.tenantHost, shell.impersonating)
   const settings = settingsNavGroup(sections)

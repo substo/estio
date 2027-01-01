@@ -1,24 +1,20 @@
 import assert from "node:assert/strict";
 import test, { after } from "node:test";
 import { PrismaClient } from "@prisma/client";
-import type { StudioMemberRole } from "./location-policy";
+import { allowed } from "@/lib/access/store";
 import {
   changeMemberRole,
-  ensureLocationWorkspace,
+  getLocationRole,
   inviteToLocation,
   listUserLocations,
-  prepareSubstoSignIn,
   removeMember,
-  resolveLocationWorkspaceAccess,
   type LocationDeps,
   type ClerkIdentity,
-  type StudioLocationPort,
-  type SubstoClerkPort,
 } from "./location-service";
 
 // Runs only from scripts/test-user-auth-realm-db.sh against its disposable cluster.
 const databaseUrl = process.env.LOCATIONS_TEST_DATABASE_URL;
-if (!databaseUrl) throw new Error("LOCATIONS_TEST_DATABASE_URL is required; use bash scripts/test-user-auth-realm-db.sh");
+if (!databaseUrl || databaseUrl !== process.env.DATABASE_URL || process.env.NODE_ENV !== "test") throw new Error("LOCATIONS_TEST_DATABASE_URL is required; use bash scripts/test-user-auth-realm-db.sh");
 const parsed = new URL(databaseUrl);
 if (!["127.0.0.1", "localhost"].includes(parsed.hostname) || parsed.pathname !== "/estio_user_auth_realm_test") {
   throw new Error("Brand database tests only run against the disposable estio_user_auth_realm_test database");
@@ -44,34 +40,21 @@ function identity(email: string, options: { verified?: boolean; firstName?: stri
   };
 }
 
-function fakeStudio() {
-  const workspaces = new Map<string, { name: string; members: Map<string, StudioMemberRole> }>();
-  const port: StudioLocationPort = {
-    listMemberWorkspaces: async (clerkUserId) => [...workspaces].flatMap(([id, ws]) => ws.members.has(clerkUserId) ? [{ id, name: ws.name, role: ws.members.get(clerkUserId)! }] : []),
-    listWorkspaceMembers: async (id) => [...(workspaces.get(id)?.members ?? [])].map(([clerkUserId, role]) => ({ clerkUserId, role })),
-    workspaceExists: async (id) => workspaces.has(id),
-    createWorkspace: async (id, name, creator) => { if (!workspaces.has(id)) workspaces.set(id, { name, members: new Map([[creator, "owner"]]) }); },
-    renameWorkspace: async (id, name) => { const ws = workspaces.get(id); if (ws) ws.name = name; },
-    getMembership: async (id, clerkUserId) => workspaces.get(id)?.members.get(clerkUserId) ?? null,
-    upsertMembership: async (id, clerkUserId, role) => { workspaces.get(id)!.members.set(clerkUserId, role); },
-    deleteMembership: async (id, clerkUserId) => { workspaces.get(id)?.members.delete(clerkUserId); },
-  };
-  return { workspaces, port };
+function deps(accounts: ClerkIdentity[] = []): LocationDeps {
+  return { db, clerk: {
+    findUserByEmail: async email => accounts.find(account => account.emailAddresses.some(entry => entry.emailAddress === email)) ?? null,
+  } };
 }
 
-function fakeClerk(accounts: ClerkIdentity[] = []) {
-  const invitations: Array<{ id: string; email: string; locationInvitationId: string; revoked: boolean }> = [];
-  const port: SubstoClerkPort = {
-    getUser: async (id) => accounts.find((account) => account.id === id) ?? null,
-    findUserByEmail: async (email) => accounts.find((account) => account.emailAddresses.some((entry) => entry.emailAddress === email)) ?? null,
-    createInvitation: async ({ email, locationInvitationId }) => { const id = unique("inv"); invitations.push({ id, email, locationInvitationId, revoked: false }); return { id }; },
-    revokeInvitation: async (id) => { const found = invitations.find((invitation) => invitation.id === id); if (found) found.revoked = true; },
-  };
-  return { accounts, invitations, port };
-}
-
-function deps(studio = fakeStudio(), clerk = fakeClerk()): LocationDeps & { fakes: { studio: ReturnType<typeof fakeStudio>; clerk: ReturnType<typeof fakeClerk> } } {
-  return { db, studio: studio.port, clerk: clerk.port, fakes: { studio, clerk } };
+// Use the same first-party admission entry as middleware. Only the identity
+// lookup is synthetic. The test runner creates a private disposable database.
+test.before(async () => {
+  await db.$executeRaw`update access_policy set mode='open' where realm='substo'`;
+});
+async function enter(context: LocationDeps, person: ClerkIdentity) {
+  if (!await allowed("substo", person.id, async () => person)) return null;
+  const user = await context.db.user.findUniqueOrThrow({ where: { authRealm_clerkId: { authRealm: "substo", clerkId: person.id } } });
+  return { user, locations: await listUserLocations(context.db, user.id) };
 }
 
 const actorFor = async (userId: string, locationId: string) => {
@@ -82,8 +65,8 @@ const actorFor = async (userId: string, locationId: string) => {
 test("first Substo sign-in creates exactly one brand, even when requests race", async () => {
   const context = deps();
   const person = identity(`${unique("first")}@example.com`, { firstName: "Ada" });
-  const [one, two] = await Promise.all([prepareSubstoSignIn(context, person), prepareSubstoSignIn(context, person)]);
-  const again = await prepareSubstoSignIn(context, person);
+  const [one, two] = await Promise.all([enter(context, person), enter(context, person)]);
+  const again = await enter(context, person);
   for (const result of [one, two, again]) {
     assert.equal(result?.locations.length, 1);
     assert.equal(result?.locations[0].role, "ADMIN");
@@ -100,7 +83,7 @@ test("an Estio user with the same email keeps their own user and brands", async 
   const estioLocation = await db.location.create({ data: { name: "Estio agency", users: { connect: { id: estioUser.id } } } });
   await db.userLocationRole.create({ data: { userId: estioUser.id, locationId: estioLocation.id, role: "ADMIN" } });
 
-  const result = await prepareSubstoSignIn(deps(), identity(email));
+  const result = await enter(deps(), identity(email));
   assert.ok(result);
   assert.notEqual(result.user.id, estioUser.id);
   assert.equal(result.user.authRealm, "substo");
@@ -115,76 +98,68 @@ test("an Estio user with the same email keeps their own user and brands", async 
 
 test("an invitation is claimed by the invited verified email, once, without an extra brand", async () => {
   const context = deps();
-  const admin = await prepareSubstoSignIn(context, identity(`${unique("admin")}@example.com`));
+  const admin = await enter(context, identity(`${unique("admin")}@example.com`));
   const locationId = admin!.locations[0].id;
   const email = `${unique("invitee")}@example.com`;
-  const sent = await inviteToLocation(context, await actorFor(admin!.user.id, locationId), { email: email.toUpperCase(), role: "MEMBER", signUpUrl: "https://substo.example/sign-up" });
+  const sent = await inviteToLocation(context, await actorFor(admin!.user.id, locationId), { email: email.toUpperCase(), role: "MEMBER" });
   assert.equal(sent.ok, true);
-  assert.equal(context.fakes.clerk.invitations.length, 1);
+  const queued = await db.$queryRaw<{ role: string }[]>`
+    select r.team_role as role from access_request r join access_event e on r.id=e.request
+    join access_delivery d on e.id=d.event where r.email=${email} and r.realm='substo' and e.kind='invited' and d.audience='applicant'`;
+  assert.deepEqual(queued, [{ role: "MEMBER" }]);
   assert.equal((await db.locationInvitation.findFirstOrThrow({ where: { locationId: locationId } })).status, "PENDING");
 
-  const unverified = await prepareSubstoSignIn(context, identity(email, { verified: false }));
+  const unverified = await enter(context, identity(email, { verified: false }));
   assert.equal(unverified, null);
 
   const invitee = identity(email);
-  const joined = await prepareSubstoSignIn(context, invitee);
+  const joined = await enter(context, invitee);
   assert.deepEqual(joined!.locations.map((location) => [location.id, location.role]), [[locationId, "MEMBER"]]);
-  const again = await prepareSubstoSignIn(context, invitee);
+  const again = await enter(context, invitee);
   assert.equal(again!.locations.length, 1);
   assert.equal((await db.locationInvitation.findFirstOrThrow({ where: { locationId: locationId } })).status, "ACCEPTED");
 });
 
 test("inviting an existing Substo account adds it immediately", async () => {
   const existing = identity(`${unique("existing")}@example.com`);
-  const context = deps(fakeStudio(), fakeClerk([existing]));
-  const admin = await prepareSubstoSignIn(context, identity(`${unique("admin")}@example.com`));
+  const context = deps([existing]);
+  const original = await enter(context, existing);
+  const admin = await enter(context, identity(`${unique("admin")}@example.com`));
   const locationId = admin!.locations[0].id;
-  const result = await inviteToLocation(context, await actorFor(admin!.user.id, locationId), { email: existing.emailAddresses[0].emailAddress, role: "ADMIN", signUpUrl: "https://substo.example/sign-up" });
+  const result = await inviteToLocation(context, await actorFor(admin!.user.id, locationId), { email: existing.emailAddresses[0].emailAddress, role: "ADMIN" });
   assert.equal(result.ok, true);
-  assert.equal(context.fakes.clerk.invitations.length, 0);
+
   const user = await db.user.findUniqueOrThrow({ where: { authRealm_clerkId: { authRealm: "substo", clerkId: existing.id } } });
-  assert.deepEqual((await listUserLocations(db, user.id)).map((location) => [location.id, location.role]), [[locationId, "ADMIN"]]);
+  const joined = await listUserLocations(db, user.id);
+  assert.equal(joined.length, 2);
+  assert.ok(joined.some(row => row.id === original!.locations[0].id && row.role === "ADMIN"));
+  assert.ok(joined.some(row => row.id === locationId && row.role === "ADMIN"));
 });
 
-test("Studio access follows the brand team, and removal revokes Studio first", async () => {
+test("Studio and CRM share the same Brand role and removal prevents re-entry", async () => {
   const context = deps();
   const admin = identity(`${unique("admin")}@example.com`);
-  const prepared = await prepareSubstoSignIn(context, admin);
+  const prepared = await enter(context, admin);
   const location = prepared!.locations[0];
-  const workspaceId = await ensureLocationWorkspace(context, location, admin.id);
-  assert.equal(await ensureLocationWorkspace(context, location, admin.id), workspaceId);
-  assert.equal(context.fakes.studio.workspaces.get(workspaceId)?.members.get(admin.id), "owner");
-
   const member = identity(`${unique("member")}@example.com`);
-  await inviteToLocation(context, await actorFor(prepared!.user.id, location.id), { email: member.emailAddresses[0].emailAddress, role: "MEMBER", signUpUrl: "https://substo.example/sign-up" });
-  const memberUser = (await prepareSubstoSignIn(context, member))!.user;
+  await inviteToLocation(context, await actorFor(prepared!.user.id, location.id), { email: member.emailAddresses[0].emailAddress, role: "MEMBER" });
+  const memberUser = (await enter(context, member))!.user;
 
-  const access = await resolveLocationWorkspaceAccess(context, workspaceId, member.id);
-  assert.equal(access?.studioRole, "member");
-  assert.equal(context.fakes.studio.workspaces.get(workspaceId)?.members.get(member.id), "member");
-
+  assert.equal(await getLocationRole(db, member.id, location.id), "MEMBER");
   const promoted = await changeMemberRole(context, await actorFor(prepared!.user.id, location.id), memberUser.id, "ADMIN");
   assert.equal(promoted.ok, true);
-  assert.equal(context.fakes.studio.workspaces.get(workspaceId)?.members.get(member.id), "admin");
+  assert.equal(await getLocationRole(db, member.id, location.id), "ADMIN");
 
   const removed = await removeMember(context, await actorFor(prepared!.user.id, location.id), memberUser.id);
   assert.equal(removed.ok, true);
-  assert.equal(context.fakes.studio.workspaces.get(workspaceId)?.members.has(member.id), false);
-  assert.equal(await resolveLocationWorkspaceAccess(context, workspaceId, member.id), null);
-
-  // A stale Studio row (e.g. a failed earlier sync) is removed on the next access check.
-  context.fakes.studio.workspaces.get(workspaceId)!.members.set(member.id, "admin");
-  assert.equal(await resolveLocationWorkspaceAccess(context, workspaceId, member.id), null);
-  assert.equal(context.fakes.studio.workspaces.get(workspaceId)?.members.has(member.id), false);
-
-  // Signing in again neither re-adds them nor creates a new location for them.
-  const back = await prepareSubstoSignIn(context, member);
-  assert.equal(back!.locations.length, 0);
+  assert.equal(await getLocationRole(db, member.id, location.id), null);
+  assert.equal(await enter(context, member), null);
+  assert.deepEqual(await listUserLocations(db, memberUser.id), []);
 });
 
 test("a brand always keeps an admin", async () => {
   const context = deps();
-  const prepared = await prepareSubstoSignIn(context, identity(`${unique("solo")}@example.com`));
+  const prepared = await enter(context, identity(`${unique("solo")}@example.com`));
   const actor = await actorFor(prepared!.user.id, prepared!.locations[0].id);
   assert.deepEqual(await changeMemberRole(context, actor, prepared!.user.id, "MEMBER"), { ok: false, error: "A brand needs at least one admin." });
   assert.deepEqual(await removeMember(context, actor, prepared!.user.id), { ok: false, error: "A brand needs at least one admin." });
@@ -192,48 +167,30 @@ test("a brand always keeps an admin", async () => {
 
 test("members cannot manage the team", async () => {
   const context = deps();
-  const admin = await prepareSubstoSignIn(context, identity(`${unique("admin")}@example.com`));
+  const admin = await enter(context, identity(`${unique("admin")}@example.com`));
   const locationId = admin!.locations[0].id;
   const member = identity(`${unique("member")}@example.com`);
-  await inviteToLocation(context, await actorFor(admin!.user.id, locationId), { email: member.emailAddresses[0].emailAddress, role: "MEMBER", signUpUrl: "https://substo.example/sign-up" });
-  const memberUser = (await prepareSubstoSignIn(context, member))!.user;
+  await inviteToLocation(context, await actorFor(admin!.user.id, locationId), { email: member.emailAddresses[0].emailAddress, role: "MEMBER" });
+  const memberUser = (await enter(context, member))!.user;
   const memberActor = await actorFor(memberUser.id, locationId);
-  assert.equal((await inviteToLocation(context, memberActor, { email: "x@example.com", role: "ADMIN", signUpUrl: "https://substo.example/sign-up" })).ok, false);
+  assert.equal((await inviteToLocation(context, memberActor, { email: "x@example.com", role: "ADMIN" })).ok, false);
   assert.equal((await changeMemberRole(context, memberActor, admin!.user.id, "MEMBER")).ok, false);
   assert.equal((await removeMember(context, memberActor, admin!.user.id)).ok, false);
 });
 
-test("pre-brand Studio workspaces are adopted once with their members", async () => {
-  const owner = identity(`${unique("owner")}@example.com`);
-  const member = identity(`${unique("member")}@example.com`);
-  const studio = fakeStudio();
-  const workspaceId = crypto.randomUUID();
-  studio.workspaces.set(workspaceId, { name: "Legacy channel", members: new Map<string, StudioMemberRole>([[owner.id, "owner"], [member.id, "member"]]) });
-  const context = deps(studio, fakeClerk([owner, member]));
-
-  const prepared = await prepareSubstoSignIn(context, owner);
-  assert.deepEqual(prepared!.locations.map((location) => [location.name, location.role, location.studioWorkspaceId]), [["Legacy channel", "ADMIN", workspaceId]]);
-  const memberLocations = await prepareSubstoSignIn(context, member);
-  assert.deepEqual(memberLocations!.locations.map((location) => [location.studioWorkspaceId, location.role]), [[workspaceId, "MEMBER"]]);
-  assert.equal(await db.location.count({ where: { studioWorkspaceId: workspaceId } }), 1);
-
-  // After adoption the location team decides: a removed member is not re-imported.
-  const memberUser = memberLocations!.user;
-  await removeMember(context, await actorFor(prepared!.user.id, prepared!.locations[0].id), memberUser.id);
-  studio.workspaces.get(workspaceId)!.members.set(member.id, "member");
-  const after = await prepareSubstoSignIn(context, member);
-  assert.ok(after!.locations.every((location) => location.studioWorkspaceId !== workspaceId));
+test("a legacy identity without an access decision never acquires an automatic Brand", async () => {
+  const identityOnly = identity(`${unique("legacy")}@example.com`);
+  const legacy = await db.user.create({ data: { email: identityOnly.emailAddresses[0].emailAddress, clerkId: identityOnly.id, authRealm: "substo" } });
+  assert.equal(await enter(deps(), identityOnly), null);
+  assert.equal(await db.location.count({ where: { autoCreatedForUserId: legacy.id } }), 0);
 });
 
-test("Estio brands are never resolved as Substo Studio workspaces", async () => {
-  const context = deps();
-  const estioUser = await db.user.create({ data: { email: `${unique("estio")}@example.com`, clerkId: unique("user_estio"), authRealm: "estio" } });
-  const workspaceId = crypto.randomUUID();
-  const estioLocation = await db.location.create({ data: { name: "Estio", studioWorkspaceId: workspaceId, users: { connect: { id: estioUser.id } } } });
-  await db.userLocationRole.create({ data: { userId: estioUser.id, locationId: estioLocation.id, role: "ADMIN" } });
-  context.fakes.studio.workspaces.set(workspaceId, { name: "Estio", members: new Map() });
-  assert.equal(await resolveLocationWorkspaceAccess(context, workspaceId, estioUser.clerkId!), null);
-  assert.equal(context.fakes.studio.workspaces.get(workspaceId)?.members.size, 0);
+test("Estio membership never resolves as a Substo team role", async () => {
+  const person = identity(`${unique("estio")}@example.com`);
+  const user = await db.user.create({ data: { email: person.emailAddresses[0].emailAddress, clerkId: person.id, authRealm: "estio" } });
+  const location = await db.location.create({ data: { name: "Estio", users: { connect: { id: user.id } } } });
+  await db.userLocationRole.create({ data: { userId: user.id, locationId: location.id, role: "ADMIN" } });
+  assert.equal(await getLocationRole(db, person.id, location.id), null);
 });
 
 test("a foreign push endpoint cannot be reassigned by the scoped upsert, including concurrent attempts", async () => {
@@ -249,4 +206,20 @@ test("a foreign push endpoint cannot be reassigned by the scoped upsert, includi
   })));
   assert.ok(attempts.every((result) => result.status === "rejected" && ["P2002", "P2025"].includes(result.reason.code)), JSON.stringify(attempts.map((result) => result.status === "fulfilled" ? { status: result.status, userId: result.value.userId } : { status: result.status, code: result.reason.code, message: result.reason.message })));
   assert.deepEqual(await db.webPushSubscription.findUniqueOrThrow({ where: { endpoint } }), original);
+});
+
+test("concurrent demotions keep one administrator and a stale administrator cannot undo the decision", async () => {
+  const context = deps();
+  const first = await enter(context, identity(`${unique("first-admin")}@example.com`));
+  const locationId = first!.locations[0].id;
+  const owner = await actorFor(first!.user.id, locationId);
+  const partner = identity(`${unique("other-admin")}@example.com`);
+  assert.ok((await inviteToLocation(context, owner, { email: partner.emailAddresses[0].emailAddress, role: "ADMIN" })).ok);
+  const second = await enter(context, partner);
+  const coOwner = await actorFor(second!.user.id, locationId);
+  const results = await Promise.all([owner, coOwner].map(actor => changeMemberRole(context, actor, actor.userId, "MEMBER")));
+  assert.equal(results.filter(result => result.ok).length, 1);
+  const stale = results[0].ok ? owner : coOwner;
+  assert.equal((await changeMemberRole(context, stale, stale.userId, "ADMIN")).ok, false);
+  assert.equal(await db.userLocationRole.count({ where: { locationId, role: "ADMIN" } }), 1);
 });

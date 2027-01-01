@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { authRealmForHostBrand, businessClerkIdWhere, isBusinessRealm, type AuthRealm } from "./auth-realm";
-import { claimInvitedRealmUser } from "./clerk-business-webhook";
 import { ensureRealmUser, type RealmUserStore } from "./realm-user-link";
 
 type Row = { id: string; authRealm: AuthRealm; email: string; clerkId: string | null; firstName: string | null; lastName: string | null; locationIds: string[] };
@@ -132,17 +131,4 @@ test("missing Clerk ID or email resolves nothing", async () => {
   assert.equal(await ensureRealmUser(store, "estio", { clerkId: "user_x", email: null }), null);
   assert.equal(await ensureRealmUser(store, "estio", { clerkId: "", email: "x@example.com" }), null);
   assert.equal(rows.length, 0);
-});
-
-test("webhook invite claim is scoped to the signing realm", async () => {
-  const { rows, store } = fakeUsers("contract", [legacyEstio, { id: "estio-invite", authRealm: "estio", email: "invitee@example.com", clerkId: null, firstName: null, lastName: null }]);
-  const claimed = await claimInvitedRealmUser(store, "estio", { clerkId: "user_invitee", email: "invitee@example.com", firstName: "In", locationId: "loc-estio" });
-  assert.equal(claimed.id, "estio-invite");
-  assert.deepEqual(rows.find((row) => row.id === "estio-invite")?.locationIds, ["loc-estio"]);
-
-  const substo = await claimInvitedRealmUser(store, "substo", { clerkId: "user_substo_shared", email: "shared@example.com", locationId: "loc-substo" });
-  assert.notEqual(substo.id, "estio-1");
-  const estio = rows.find((row) => row.id === "estio-1")!;
-  assert.equal(estio.clerkId, "user_estio");
-  assert.deepEqual(estio.locationIds, []);
 });

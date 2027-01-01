@@ -2,6 +2,10 @@
 
 Updated 2026-11-08. This is the task/status source of truth; [architecture and decisions](how-the-app-works.md) owns product rules. Historical checkpoints do not override this page.
 
+## Signup and first use · 1 January 2027 · task branch
+
+[Both editions](2027-01-01-signup/verification.md) passed the shared production build and isolated first-use checks through a saved result and team entry. The [marketing pages and notices](2027-01-01-signup/public-websites.md) are public. The application changes remain on the task branch. Both apps still require approval. Review the Clerk environment differences, invitation delivery, full typecheck and policy decisions before promotion.
+
 ## DearBuild owner checks · 28 December 2026
 
 The [five-phase acceptance record](2026-12-26-dearbuild/completion-review.md#owner-acceptance-on-28-december-2026) covers the live Estio feature confirmation and verified Autonomous push.

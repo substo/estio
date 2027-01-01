@@ -27,6 +27,13 @@ export function Confirm({
     const form = submit.current?.form;
     if (!form) return;
     const data = new FormData(form);
+    if (kind === "invite") {
+      const app = data.get("realm") === "substo" ? "Substo" : "Estio";
+      set(form.checkValidity()
+        ? `Invite ${data.get("email")} to create a new business on ${app}?`
+        : "Enter a valid email address first.");
+      return;
+    }
     const count = data.getAll("entry").length;
     const missing =
       (kind === "question" || kind === "note") &&
@@ -47,7 +54,8 @@ export function Confirm({
   }
   return (
     <>
-      <button hidden ref={submit} type="submit" name="decision" value={kind} />
+      {/* A disabled default submitter prevents Enter in a field from bypassing the dialog. */}
+      <button disabled hidden ref={submit} type="submit" name="decision" value={kind} />
       <AlertDialog>
         <AlertDialogTrigger asChild>
           <button type="button" className="fm-btn" onClick={preview}>
@@ -78,7 +86,14 @@ export function Confirm({
                     'input[name="notify"]',
                   );
                   if (flag) flag.disabled = !(optionalEmail && notify);
-                  submit.current?.click();
+                  const button = submit.current;
+                  if (!button) return;
+                  button.disabled = false;
+                  try {
+                    form.requestSubmit(button);
+                  } finally {
+                    button.disabled = true;
+                  }
                 }}
               >
                 Confirm

@@ -1,3 +1,4 @@
+import type { FirstAction } from "./entry";
 import type { BusinessProfile } from "@/lib/business-profile/schema";
 import type { AiConnections } from "@/lib/ai/connections-model";
 import { topicsFor, topicStatus, type FieldKind, type FieldStatus, type FieldValue, type TopicId, type TopicStatus } from "./topics";
@@ -12,6 +13,7 @@ export type FieldView = { key: string; label: string; kind: FieldKind; hint?: st
 export type TopicView = { id: TopicId; title: string; question: string; status: TopicStatus; fields: FieldView[]; researching: boolean; researchError?: string };
 export type OnboardingView = {
   app: "estio" | "substo"; status: OnboardingState["status"]; openMode: "none" | "open" | "locked"; canEdit: boolean;
+  firstAction: FirstAction | null; version: number; researchStarted: boolean;
   ai: AiConnections; researching: boolean; input: OnboardingState["input"]; topics: TopicView[]; messages: OnboardingState["messages"];
   nextPrompt: string; completeness: { confirmed: number; total: number };
   /** While research waits on a paired Mac: whether it is running there, or what it is waiting for. */
@@ -19,7 +21,7 @@ export type OnboardingView = {
 };
 
 export function buildOnboardingView(input: { app: "estio" | "substo"; profile: BusinessProfile | null; location: { name: string | null; timeZone: string | null };
-  state: OnboardingState; ai: AiConnections; role: string | null; impersonating: boolean; researchNote?: string | null }): OnboardingView {
+  firstAction?: FirstAction | null; version?: number; state: OnboardingState; ai: AiConnections; role: string | null; impersonating: boolean; researchNote?: string | null }): OnboardingView {
   const { state } = input;
   const topics: TopicView[] = topicsFor(input.app).map(topic => {
     const fields: FieldView[] = topic.fields.map(field => {
@@ -39,6 +41,7 @@ export function buildOnboardingView(input: { app: "estio" | "substo"; profile: B
   });
   const canEdit = input.role === "ADMIN" && !input.impersonating;
   return {
+    firstAction: input.firstAction ? state.firstAction ?? input.firstAction : null, version: input.version ?? 0, researchStarted: Boolean(state.batch),
     app: input.app, status: state.status, canEdit, ai: input.ai, researching: researching(state), input: state.input, topics, messages: state.messages,
     openMode: onboardingOpenMode({ role: input.role, impersonating: input.impersonating, status: state.status, aiAvailable: input.ai.available }),
     nextPrompt: nextPrompt(topics, input.ai.available),

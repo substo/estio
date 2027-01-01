@@ -17,7 +17,6 @@ import { CreateCalendarDialog } from './create-calendar-dialog';
 import { toast } from 'sonner';
 import { useRouter } from 'next/navigation';
 import { RemoveUserDialog } from './offboarding-preview';
-import { InviteUserDialog } from './invite-user-dialog';
 
 interface Calendar {
     id: string;
@@ -147,15 +146,10 @@ export function TeamMemberCard({ user, calendars, isAdmin, isCurrentUser, active
                 {isAdmin && !isCurrentUser && !roleData && (
                     <div className="flex flex-col gap-3 rounded-md border border-form-line bg-form-notice-bg p-3 sm:flex-row sm:items-center sm:justify-between" role="status">
                         <div>
-                            <p className="text-sm font-medium text-form-notice">Restore this member&apos;s access</p>
-                            <p className="text-xs text-form-notice">Reconnect an existing Estio account or send a new Clerk invitation if no account exists.</p>
+                            <p className="text-sm font-medium text-form-notice">This member has no team role</p>
+                            <p className="text-xs text-form-notice">Ask support to review the existing membership before you change access.</p>
                         </div>
-                        <InviteUserDialog
-                            initialEmail={user.email}
-                            triggerLabel="Restore access"
-                            title="Restore team access"
-                            description="Estio will reconnect an existing verified account. If none exists, Clerk will send an invitation email."
-                        />
+                        <a className="fm-link" href="/support">Get help</a>
                     </div>
                 )}
                 {isAdmin && !isCurrentUser && (

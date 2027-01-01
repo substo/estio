@@ -18,3 +18,20 @@ export function connectLinks(app: "estio" | "substo"): ConnectLink[] {
 
 /** The landing screens open onboarding unless the owner chose "Later" for this Location in this browser session. */
 export const deferredFor = (cookieValue: string | undefined, locationId: string) => cookieValue === locationId;
+
+export const firstActions = {
+  contact: { label: "Add a contact and follow-up", href: "/admin/contacts?first=1", collection: "Open contacts", list: "/admin/contacts" },
+  idea: { label: "Save an idea in Studio", href: "/studio/content/create?first=idea", collection: "Open content pipeline", list: "/studio/content" },
+  script: { label: "Write a script draft", href: "/studio/content/create?first=script", collection: "Open content pipeline", list: "/studio/content" },
+};
+export type FirstAction = keyof typeof firstActions;
+
+/** Use a fixed destination even for an old or unrecognized answer. */
+export function suggestedAction(app: "estio" | "substo", goal: string | null): FirstAction {
+  switch (goal) {
+    case "contact": case "follow-up": case "listing": return "contact";
+    case "idea": case "research": return "idea";
+    case "script": return "script";
+    default: return app === "estio" ? "contact" : "idea";
+  }
+}

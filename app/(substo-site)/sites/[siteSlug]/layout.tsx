@@ -1,3 +1,6 @@
+import { SUBSTO_PLATFORM_SITE_SLUG } from "@/lib/substo-sites/policy";
+import { websiteRegistrationMode } from "@/lib/website/registration";
+import { hasProductFrame } from "@/lib/website/product-sections";
 import { WebsiteShell } from "@/components/website/shell";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
@@ -12,5 +15,7 @@ export async function generateMetadata({ params }: { params: Promise<{ siteSlug:
 export default async function WebsiteLayout({ children, params }: { children: ReactNode; params: Promise<{ siteSlug: string }> }) {
   const site = await loadPublicWebsite((await params).siteSlug);
   if (!site) notFound();
-  return <WebsiteShell config={site.config} basePath="" realEstateEnabled={false}>{children}</WebsiteShell>;
+  return <WebsiteShell config={site.config}
+    registrationMode={await websiteRegistrationMode("substo", site.slug === SUBSTO_PLATFORM_SITE_SLUG)}
+    productFrame={hasProductFrame(site.homeBlocks)} basePath="" realEstateEnabled={false}>{children}</WebsiteShell>;
 }

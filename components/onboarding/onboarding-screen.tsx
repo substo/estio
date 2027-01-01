@@ -9,7 +9,8 @@ import { FormButton, FormButtonLink } from "@/components/form/button";
 import { Field } from "@/components/form/content";
 import type { FieldView, OnboardingView, TopicView } from "@/lib/onboarding/view";
 import { displayValue, fieldFormat, fromText, multiline, toText } from "@/lib/onboarding/field-text";
-import { ONBOARDING_LATER_COOKIE, type ConnectLink } from "@/lib/onboarding/entry";
+import { BusinessBasics } from "./business-basics";
+import { firstActions, ONBOARDING_LATER_COOKIE, type ConnectLink } from "@/lib/onboarding/entry";
 import { activeTopic, currentTopic } from "@/lib/onboarding/screen-state";
 
 type Props = { initialView: OnboardingView; locationId: string; connect: ConnectLink[]; homeHref: string; updateMode?: boolean };
@@ -31,7 +32,7 @@ export function OnboardingScreen({ initialView, locationId, connect, homeHref, u
   const locked = view.openMode === "locked" || (!view.ai.available && view.canEdit);
   const current = useMemo(() => currentTopic(view.topics), [view.topics]);
   const active = activeTopic(view.topics, selected) ?? undefined;
-  const started = view.status !== "not_started" || Boolean(view.input.name || view.input.website);
+  const started = view.researchStarted ?? Boolean(view.input.name || view.input.website);
 
   const load = useCallback(async () => {
     try {
@@ -51,12 +52,21 @@ export function OnboardingScreen({ initialView, locationId, connect, homeHref, u
     try {
       const res = await fetch("/api/onboarding", { method: "POST", headers: { "content-type": "application/json", "X-Studio-Tenant": locationId }, body: JSON.stringify(body) });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Try again.");
-      setView(data.view); after?.(); return true;
+      if (!res.ok || (!data.view && data.saved !== true)) throw new Error(data.error || "Try again.");
+      if (data.view) setView(data.view);
+      if (body.action === "basics" && body.mode === "later") later();
+      else after?.();
+      return true;
     } catch (e) { setError(e instanceof TypeError ? "Couldn't reach the server. Check your connection and try again." : e instanceof Error ? e.message : String(e)); return false; }
     finally { setBusy(false); }
   }
   const later = () => { document.cookie = `${ONBOARDING_LATER_COOKIE}=${encodeURIComponent(locationId)}; path=/; SameSite=Lax`; window.location.assign(homeHref); };
+  if (view.firstAction && !updateMode && view.status === "not_started") {
+    return <BusinessBasics view={view} studio={homeHref === "/studio"} busy={busy} error={error} save={command} />;
+  }
+  const finish = () => command({ action: "finish" }, () => {
+    if (view.firstAction && !updateMode) window.location.replace(firstActions[view.firstAction].href);
+  });
   const edit = (topic: string, field: string) => { setSelected(topic); setEditing({ topic, field }); };
 
   const brandWebsite = view.topics.find(topic => topic.id === "online")?.fields.find(field => field.key === "website")?.value;
@@ -75,14 +85,17 @@ export function OnboardingScreen({ initialView, locationId, connect, homeHref, u
 
   const chat = <div className="flex min-h-0 flex-1 flex-col">
     <div className="min-h-24 flex-1 space-y-3 overflow-y-auto p-3" role="log" aria-label="Conversation" aria-live="polite">
+      {view.canEdit && view.status !== "done" && !updateMode && <div>
+        <FormButton size="sm" disabled={busy} onClick={finish}>{started ? "Finish setup" : "Continue without AI"}</FormButton>
+      </div>}
       {view.messages.map(m => <Message key={m.id} role={m.role} text={m.text} />)}
       {locked ? <ConnectCard links={connect} canEdit={view.canEdit} />
         : !view.canEdit ? <p className="fm-panel fm-body" style={{ background: "var(--form-surface)" }}>Only an admin of this {view.app === "substo" ? "brand" : "location"}, signed in as themselves, can fill in the business profile.</p>
-        : !started ? <StartCard busy={busy} defaultName={String(view.topics.find(t => t.id === "business")?.fields.find(f => f.key === "name")?.value ?? "")} onStart={(values) => command({ action: "start", ...values }, () => chatInput.current?.focus())} />
+        : !started ? <StartCard busy={busy} defaultName={view.firstAction && !updateMode ? undefined : String(view.topics.find(t => t.id === "business")?.fields.find(f => f.key === "name")?.value ?? "")} onStart={(values) => command({ action: "start", ...values }, () => chatInput.current?.focus())} />
         : current ? <TopicPrompt topic={current} busy={busy}
             onConfirmAll={() => command({ action: "confirm-topic", topic: current.id }, () => chatInput.current?.focus())}
             onEdit={field => assistant.current?.reveal(() => edit(current.id, field))} onSkip={() => command({ action: "skip", topic: current.id }, () => chatInput.current?.focus())} />
-        : <Summary view={view} busy={busy} onFinish={() => command({ action: "finish" })} onResearch={() => command({ action: "start" })} />}
+        : <Summary view={view} busy={busy} onFinish={finish} onResearch={() => command({ action: "start" })} />}
       {started && !locked && <ResearchProgress topics={view.topics} researching={view.researching} note={view.researchNote} />}
       <div ref={chatEnd} />
     </div>
@@ -114,7 +127,11 @@ export function OnboardingScreen({ initialView, locationId, connect, homeHref, u
           <span className="fm-tag">{view.status === "done" ? "Complete" : !started ? "Not started" : `${view.completeness.confirmed} of ${view.completeness.total} topics done`}</span>
           {view.researching && <span className="fm-meta inline-flex items-center gap-1" role="status"><Loader2 className="h-3 w-3 animate-spin" aria-hidden />Researching</span>}
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          {view.canEdit && view.status !== "done" && (!view.firstAction || view.status !== "not_started") && <FormButton size="sm" disabled={busy} onClick={finish}>
+            {started || updateMode ? "Finish setup" : "Continue without AI"}
+          </FormButton>}
+          {view.firstAction && updateMode && view.status === "not_started" && <FormButtonLink size="sm" href={view.app === "estio" ? "/admin/onboarding" : "/studio/onboarding"}>Resume business setup</FormButtonLink>}
           {view.status !== "done" && !updateMode && <FormButton variant="ghost" size="sm" onClick={later}>Later</FormButton>}
           {homeHref !== "/studio" && (view.status === "done" || updateMode) && <FormButtonLink variant="ghost" size="sm" href={homeHref}>Back</FormButtonLink>}
         </div>
@@ -132,14 +149,14 @@ function Message({ role, text }: { role: string; text: string }) {
 
 function ConnectCard({ links, canEdit }: { links: ConnectLink[]; canEdit: boolean }) {
   return <div className="fm-panel" style={{ background: "var(--form-surface)" }}>
-    <p className="fm-h4 flex items-center gap-2"><Lock className="h-4 w-4" aria-hidden />Connect an AI to start</p>
+    <p className="fm-h4 flex items-center gap-2"><Lock className="h-4 w-4" aria-hidden />Connect an AI to start research</p>
     <p className="fm-meta">I research your business with your own AI account, so it runs on your plan or key. Connect any one of these{canEdit ? "" : " (an admin needs to do this)"}, then come back:</p>
     <ul className="space-y-2">{links.map(l => <li key={l.href}><Link href={l.href} className="fm-item flex items-start gap-2" style={{ background: "var(--form-soft)" }}>
       <ExternalLink className="mt-0.5 h-4 w-4 shrink-0" aria-hidden /><span><span className="fm-body block"><b>{l.label}</b></span><span className="fm-meta block">{l.description}</span></span></Link></li>)}</ul>
   </div>;
 }
 
-function StartCard({ busy, defaultName, onStart }: { busy: boolean; defaultName: string; onStart: (values: Record<string, string>) => void }) {
+function StartCard({ busy, defaultName, onStart }: { busy: boolean; defaultName?: string; onStart: (values: Record<string, string>) => void }) {
   return <form className="fm-panel" style={{ gap: "0.9rem", background: "var(--form-surface)" }} onSubmit={e => { e.preventDefault(); const f = new FormData(e.currentTarget); onStart(Object.fromEntries(Array.from(f.entries()).map(([k, v]) => [k, String(v).trim()]))); }}>
     <p className="fm-body">Tell me what you are building. Research follows your stage and setup. You confirm every suggestion.</p>
     <div className="grid min-w-0 gap-3">
@@ -149,7 +166,7 @@ function StartCard({ busy, defaultName, onStart }: { busy: boolean; defaultName:
     </div>
     <Field label="Describe your business or personal brand"><textarea name="summary" required maxLength={2000} rows={3} className="fm-field" /></Field>
     <div className="grid min-w-0 gap-3">
-      <Field label="Business name"><input name="name" defaultValue={defaultName} maxLength={200} autoComplete="organization" className="fm-field" /></Field>
+      {defaultName !== undefined && <Field label="Business name"><input name="name" defaultValue={defaultName} maxLength={200} autoComplete="organization" className="fm-field" /></Field>}
       <Field label="Website"><input name="website" maxLength={2048} inputMode="url" placeholder="example.com" autoComplete="url" className="fm-field" /></Field>
     </div>
     <div><FormButton type="submit" variant="primary" loading={busy} icon={<Sparkles aria-hidden="true" />}>Start research</FormButton></div>
@@ -199,7 +216,7 @@ function Summary({ view, busy, onFinish, onResearch }: { view: OnboardingView; b
       <dd className="fm-meta">{t.fields.filter(f => f.value !== null && toText(f.kind, f.value)).map(f => `${f.label}: ${displayValue(f.kind, f.value, 80)}`).join(" · ") || "Nothing to add"}</dd></div>)}</dl>
     {missing.length > 0 && <p className="fm-body"><b>Still missing:</b> {missing.map(t => t.title).join(", ")}. You can add these any time.</p>}
     <div className="flex flex-wrap gap-2">
-      {view.status === "done" && view.canEdit && <FormButtonLink variant="primary" href="/studio/knowledge?setup=business">Set up your first knowledge subject</FormButtonLink>}
+      {view.status === "done" && view.firstAction && <FormButtonLink variant="primary" href={firstActions[view.firstAction].href}>{firstActions[view.firstAction].label}</FormButtonLink>}
       {view.status !== "done" && <FormButton variant="primary" disabled={busy} onClick={onFinish} icon={<Check aria-hidden="true" />}>Finish</FormButton>}
       <FormButton disabled={busy} onClick={onResearch} icon={<Sparkles aria-hidden="true" />}>Research again</FormButton>
     </div>

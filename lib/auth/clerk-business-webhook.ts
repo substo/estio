@@ -1,6 +1,6 @@
 import { Webhook } from "svix";
 import type { WebhookEvent } from "@clerk/nextjs/server";
-import { authRealmForHostBrand, realmEmailWhere, type AuthRealm } from "./auth-realm";
+import { authRealmForHostBrand, type AuthRealm } from "./auth-realm";
 import { getHostBrandConfig, resolveHostBrand } from "./host-brand";
 
 /**
@@ -72,54 +72,4 @@ export async function verifyClerkBusinessWebhook(
  */
 export function realmHandlesTenantContacts(realm: AuthRealm): boolean {
   return realm === "estio";
-}
-
-/**
- * The webhook's team-invite branch is Estio's (GHL sync, location from
- * invitation metadata). Substo claims brand invitations at sign-in instead.
- */
-export function realmAcceptsTeamInvites(realm: AuthRealm): boolean {
-  return realm === "estio";
-}
-
-export type InvitedUserClaim = {
-  clerkId: string;
-  email: string;
-  firstName?: string | null;
-  lastName?: string | null;
-  locationId: string;
-};
-
-export interface InvitedUserStore {
-  user: {
-    upsert(args: {
-      where: ReturnType<typeof realmEmailWhere>;
-      update: Record<string, unknown>;
-      create: Record<string, unknown>;
-    }): Promise<{ id: string }>;
-  };
-}
-
-/**
- * Accepting a team invitation claims the invited user by email, as before
- * realms, but only within the realm whose Clerk instance signed the event.
- */
-export function claimInvitedRealmUser(store: InvitedUserStore, realm: AuthRealm, claim: InvitedUserClaim) {
-  return store.user.upsert({
-    where: realmEmailWhere(realm, claim.email),
-    update: {
-      clerkId: claim.clerkId,
-      firstName: claim.firstName || undefined,
-      lastName: claim.lastName || undefined,
-      locations: { connect: { id: claim.locationId } },
-    },
-    create: {
-      authRealm: realm,
-      email: claim.email,
-      clerkId: claim.clerkId,
-      firstName: claim.firstName || null,
-      lastName: claim.lastName || null,
-      locations: { connect: { id: claim.locationId } },
-    },
-  });
 }

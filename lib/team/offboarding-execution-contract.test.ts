@@ -10,7 +10,7 @@ const execution = source.slice(
 );
 const responsibilities = fs.readFileSync(path.join(process.cwd(), "lib/team/offboarding-responsibilities.ts"), "utf8");
 const actions = fs.readFileSync(path.join(process.cwd(), "app/(main)/settings/team/actions.ts"), "utf8");
-const teamComponents = ["team-member-card.tsx", "team-member-card 2.tsx", "team-members-list.tsx"]
+const teamComponents = ["team-member-card.tsx", "team-members-list.tsx"]
   .map((name) => fs.readFileSync(path.join(process.cwd(), "app/(main)/settings/team/_components", name), "utf8"))
   .join("\n");
 

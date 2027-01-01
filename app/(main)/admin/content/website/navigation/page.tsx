@@ -1,3 +1,4 @@
+import { BrandDraftLink } from "@/app/(main)/settings/general/profile/brand-draft";
 import { notFound } from "next/navigation";
 import { getSubstoLocationActor } from "@/lib/locations/substo-locations";
 import { getLocationConfig } from "@/lib/location-config/service";
@@ -48,7 +49,7 @@ export default async function NavigationSettingsPage() {
 
     return (
         <FormPage width="form" frame={false}>
-            <ContentHead crumbs={[{ label: "Website", href: "/settings/website" }, { label: "Menus" }]} title="Website menus" lead="Manage the links in the header and footer of your public site." />
+            <ContentHead actions={<BrandDraftLink locationId={orgId} />} crumbs={[{ label: "Website", href: "/settings/website" }, { label: "Menus" }]} title="Website menus" lead="Manage the links in the header and footer of your public site." />
 
             <div className="grid gap-6">
                 <MenuStyleSelector locationId={orgId} initialStyle={menuStyle} />

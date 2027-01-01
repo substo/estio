@@ -1,4 +1,4 @@
-import { isEstioAppPath } from "./estio-public-site-policy";
+import { isEstioAppPath, signupScreen } from "./estio-public-site-policy";
 import { SUBSTO_PLATFORM_SITE_INTERNAL_PATH, isSubstoSitePath } from "@/lib/substo-sites/policy";
 import { isSubstoCrmPage, isSubstoCrmApi } from "./substo-crm-policy";
 import { isSubstoSettingsPage } from "./settings-route-policy";
@@ -60,6 +60,7 @@ export function classifySubstoRoute(pathname: string): SubstoRouteKind {
   if (isLegacyWebsitePath(pathname)) return "blocked";
   if (pathname === CLERK_PROFILE_WEBHOOK_PATH || pathname === YOUTUBE_TRENDS_WEBHOOK_PATH) return "webhook";
   if (pathname === "/") return "root";
+  if (signupScreen(pathname)) return "auth";
   if (isPathOrNested(pathname, "/sign-in") || isPathOrNested(pathname, "/sign-up")) return "auth";
   if (pathname.startsWith("/account/connections/")) return "profile";
   if (isPathOrNested(pathname, "/studio")) return "studio";

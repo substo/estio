@@ -30,6 +30,9 @@ function fixture() {
   let signedIn = { userId: "clerk-substo-admin", actor: null as object | null };
   let activeLocation = { id: "brand", authRealm: "substo", name: "Brand" };
   let role = "ADMIN";
+  let admitted = true;
+  let member = true;
+  let membershipRealm = "substo";
   const calls: unknown[] = [];
   const snapshot = { slug, title: "Orchard hours", paragraphs: [paragraph], updatedAt: "2026-12-14T00:00:00Z" };
   const doc = {
@@ -97,9 +100,11 @@ function fixture() {
         assert.deepEqual(select, { platformRole: true });
         return null;
       }
-      assert.deepEqual(select, { id: true });
+      assert.deepEqual(select, {
+        id: true, authRealm: true, locations: { where: { id: "brand" }, select: { id: true, authRealm: true } },
+      });
       assert.deepEqual(where, { authRealm_clerkId: { authRealm: "substo", clerkId: "clerk-substo-admin" } });
-      return { id: "local-substo-admin" };
+      return { id: "local-substo-admin", authRealm: "substo", locations: member ? [{ id: "brand", authRealm: membershipRealm }] : [] };
     } },
     userLocationRole: { async findUnique({ where }: any) {
       assert.deepEqual(where, { userId_locationId: { userId: "local-substo-admin", locationId: "brand" } });
@@ -123,6 +128,12 @@ function fixture() {
   const manifest: Record<string, unknown> = {};
   const overridden: Record<string, unknown> = {
     "server-only": {},
+    "@/lib/access/provision": { accountAccess: async (_db: unknown, realm: string, subject: string) => {
+      assert.equal(realm, "substo");
+      assert.equal(subject, "clerk-substo-admin");
+      return { state: admitted ? "active" : "suspended", usable: member };
+    } },
+    "@/lib/access/store": { policy: () => { throw Error("Customer websites have no registration policy"); } },
     "react": { ...require("react"), cache: (fn: unknown) => fn },
     "next/headers": { headers: async () => new Headers({ host }) },
     "next/navigation": { notFound() { throw new Error("404"); }, usePathname: () => "/orchard" },
@@ -163,6 +174,8 @@ function fixture() {
     "@/lib/public-site-domains/service": "lib/public-site-domains/service.ts",
     "@/lib/business-profile/service": "lib/business-profile/service.ts",
     "@/lib/website/settings-service": "lib/website/settings-service.ts",
+    "@/lib/website/registration": "lib/website/registration.ts",
+    "@/components/website/product-site": "components/website/product-site.tsx",
     "@/lib/substo-sites/request": "lib/substo-sites/request.ts",
     "@/lib/substo-sites/service": "lib/substo-sites/service.ts",
     "@/lib/website/knowledge-page": "lib/website/knowledge-page.ts",
@@ -194,7 +207,7 @@ function fixture() {
     const { registerClientReference } = require("next/dist/compiled/react-server-dom-webpack/server.edge");
     for (const [module, names] of [
       [header, ["PublicHeader"]], [footer, ["PublicFooter"]], [headerContext, ["HeaderProvider", "SetHeaderStyle"]],
-      [blocks, ["PublicBlockRenderer"]], ["components/theme-provider", ["ThemeProvider"]],
+      [blocks, ["PublicBlockRenderer"]], ["components/website/product-site", ["ProductSite"]], ["components/theme-provider", ["ThemeProvider"]],
     ] as const) {
       manifest[module] = { id: module, chunks: [], name: "*" };
       overridden[`@/${module}`] = Object.fromEntries(names.map(name => [name, registerClientReference(() => {}, module, name)]));
@@ -226,6 +239,7 @@ function fixture() {
     },
     approval: () => load("lib/studio/knowledge-website.ts"),
     setActiveLocation: (id: string) => { activeLocation = { ...activeLocation, id }; },
+    setAccess: (active: boolean, joined: boolean, realm = "substo") => { admitted = active; member = joined; membershipRealm = realm; },
     setRole: (value: string) => { role = value; },
     impersonate: () => { signedIn = { ...signedIn, actor: {} }; },
   };
@@ -384,6 +398,14 @@ if (flight) {
     app.setRole("MEMBER");
     assert.equal(await knowledgeWebsiteContext("brand", subject), null);
     app.setRole("ADMIN");
+    app.setAccess(false, true);
+    assert.equal(await knowledgeWebsiteContext("brand", subject), null);
+    app.setAccess(true, false);
+    assert.equal(await knowledgeWebsiteContext("brand", subject), null);
+    app.setAccess(true, true, "estio");
+    assert.equal(await knowledgeWebsiteContext("brand", subject), null);
+    app.setAccess(true, true);
+    assert.deepEqual(await knowledgeWebsiteContext("brand", subject), context);
     app.impersonate();
     assert.equal(await knowledgeWebsiteContext("brand", subject), null);
   });
