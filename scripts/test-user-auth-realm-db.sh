@@ -105,6 +105,12 @@ if [[ "${1:-}" == "--current" ]]; then
         sed 's/BrandInvitation/LocationInvitation/g; s/estio_brand_invitation/estio_location_invitation/g' | sql
     access_schema
     NODE_ENV=test LOCATIONS_TEST_DATABASE_URL="$task_database_url" node_modules/.bin/tsx --test --test-concurrency=1 lib/locations/location-service.db.test.ts lib/substo-sites/service.db.test.ts
+    # Studio grants access to these roles. Only the disposable cluster needs them.
+    sql -c 'CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;'
+    sql -f prisma/migrations/20261028100000_studio_schema/migration.sql
+    sql -f prisma/migrations/20261118170000_studio_script_templates/migration.sql
+    sql -f prisma/migrations/20261207183742_studio_bin/migration.sql
+    NODE_ENV=test LOCATIONS_TEST_DATABASE_URL="$task_database_url" node_modules/.bin/tsx --test lib/onboarding/first-use.integration.ts
     exit 0
 fi
 

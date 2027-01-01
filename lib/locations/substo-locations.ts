@@ -9,11 +9,13 @@ import { type LocationActor, type LocationDeps, type SubstoClerkPort } from "./l
 
 /** Always Substo's own Clerk application, never the request default. */
 function substoClerk(): SubstoClerkPort {
-  const keys = getClerkBrandKeys("substo");
-  if (!keys) throw new Error("Substo Clerk keys are not configured.");
-  const client = createClerkClient({ secretKey: keys.secretKey, publishableKey: keys.publishableKey });
   return {
     findUserByEmail: async (email) => {
+      // Only an immediate join needs an identity lookup. Local changes, especially
+      // revocation, must work while Clerk is unavailable. Delivery has its own check.
+      const keys = getClerkBrandKeys("substo");
+      if (!keys) throw new Error("Substo Clerk keys are not configured.");
+      const client = createClerkClient({ secretKey: keys.secretKey, publishableKey: keys.publishableKey });
       const result = await client.users.getUserList({ emailAddress: [email], limit: 2 });
       return result.data.length === 1 ? result.data[0] : null;
     },

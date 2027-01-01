@@ -32,4 +32,6 @@ The [verification record](2027-01-01-signup/verification.md) describes the new m
 
 ## Local verification
 
-Run `bash scripts/test-access-beta.sh` with PostgreSQL tools and Chrome available. The script starts a disposable Unix-socket cluster. The tests simulate Clerk profiles, mail transport and server action context. They exercise the real migration and database queries. Offline Chrome checks the rendered dashboard at 320, 390 and 1440 pixels. Live Clerk tickets, production mail, real session termination and production deployment require separate verification.
+Run `bash scripts/test-access-beta.sh` with PostgreSQL tools available. The script starts a disposable Unix-socket cluster. The tests simulate Clerk profiles, mail transport and server action context. They exercise the real migration and database queries. Set `ACCESS_TEST_BROWSER=1` for the optional offline Chrome checks at 320, 390 and 1440 pixels.
+
+Run `bash scripts/test-user-auth-realm-db.sh --current` with PostgreSQL 17 tools on the path. This creates a separate disposable cluster. It checks active membership, first-use persistence in CRM and Studio, private page redirects and invitations. No Clerk keys are needed. Real Clerk tickets, mail delivery, session termination and production deployment require separate verification. See the [provider checks](2027-01-01-signup/verification.md#browser-and-provider-follow-up) before choosing a test environment.

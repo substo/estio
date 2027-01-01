@@ -803,10 +803,6 @@ export async function createContact(
 ): Promise<CreateContactState> {
     await assertCrmActionAllowed("contacts/actions.ts", "createContact");
     await assertGenericContactInput(Object.fromEntries(formData.entries()));
-  const rawData: Record<string, any> = {};
-  formData.forEach((value, key) => { rawData[key] = value; });
-  console.log('[createContact] RAW FormData:', rawData);
-
   const validatedFields = createContactSchema.safeParse({
     name: formData.get('name') || undefined,
     firstName: formData.get('firstName') || undefined,
@@ -940,7 +936,6 @@ export async function createContact(
           status: 'new', // Default status
         }
       });
-      console.log('[createContact] Contact created', contact.id);
       await upsertManualContactLanguage(tx, contact.id, data.locationId, contact.preferredLang);
 
       await handleContactRoles(tx, contact.id, data);

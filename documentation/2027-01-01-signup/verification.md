@@ -11,7 +11,7 @@ The [reviewed proposal](../signup-and-first-use.md) used release `a37ba5c8a`. Th
 | 1. Access | Owner receives one agency Location and ADMIN membership. | Owner receives one Brand and ADMIN membership. | Disposable PostgreSQL. Repeated entry, role changes, revocation, same email in both apps, missing membership and team conflicts. No real Clerk acceptance. |
 | 2. Signup | Entered the wrong code, corrected it and checked pending status. | Submitted a verified application and checked pending status. | Browser fixture with captured mail. Confirmed both approvals and rechecked invited status. Reply, expiry, retry and suppression used integration tests. |
 | 3. Websites | Four saved private pages. Enquiry and follow-up example. | Four saved private pages. Reference and draft example. | Reopened each preview at 390 and 1440 CSS pixels. No horizontal overflow. Both homepage actions opened the early access form. See scope below. |
-| 4. Onboarding | Name and time zone lead to a contact and dated next action. | Name and time zone lead to a manual idea or script. | Service and component tests with simulated storage and actions. Progress survives reconstruction. Teammates skip owner setup. Real first save and return still need controlled accounts. |
+| 4. Onboarding | Confirmed name and time zone, saved a contact and reopened its dated next action. | Confirmed the Brand and saved and reopened a Studio idea. | Actual forms and save actions with local PostgreSQL and synthetic sessions. Both invited members skipped owner setup. Script drafts have component coverage. |
 | 5. Owner review | Confirmed the agency application and reopened the invited row. | Confirmed the Brand application and reopened the invited row. | Isolated dashboard and real review actions. Reporting tests separate the editions, owners and teammates. No live access decision. |
 | 6. Commercial | Disabled plan, trial, renewal, referral and journey tests. | Separate plan, trial, renewal, referral and journey tests. | PostgreSQL simulation only. Cross-app checks, duplicate commands, declined renewal, cancellation, consent, unsubscribe and automatic approval controls. |
 
@@ -26,7 +26,7 @@ Confirmed each platform business in the Platform directory and checked the perma
 
 The live Webbuilder had the old controls. The drafts use illustrative walkthroughs and direct signup links. The six new product sections, registration controls and private brand editor exist only in this branch. Before publication, use the product header and footer, replace fixed actions with the mode-aware action and capture genuine product images with fictional records. The [copy and image brief](website-copy.md) includes alternatives. Legal drafts require review.
 
-One Substo save returned to Studio. Reopening Pages and the individual previews confirmed persistence. A subsequent direct mobile preview stayed open. The redirect after save remains unverified on this branch.
+One Substo save returned to Studio. Reopening Pages and the individual previews confirmed persistence. A subsequent direct mobile preview stayed open. The two database journeys confirmed that creating and updating an unpublished page returned the Pages redirect. Substo classified that destination as CRM. The full deployed browser redirect still needs a recheck.
 
 Visited Business profile, Website menus and Website appearance on both platforms. Left live settings unchanged. In a disposable database, used the actual private draft editor to enter the following values. Saved, reloaded and previewed both profiles with their own logos. The fixture has been removed. Reapply these values through Business profile → Private draft in a controlled environment after integration.
 
@@ -49,16 +49,37 @@ Navigation used How it works and Sign in. The footer linked to Get help, Check a
 - A status check consumes a purpose-specific code. Only an explicit reply or resend consumes the corresponding decision-bound proof. Clerk handles invitations and authentication. SES handles application messages and owner alerts. Provider acceptance does not prove inbox delivery.
 - The 30-day verification report counts accepted and consumed application codes by UTC issue day. Resends can increase the denominator. The seven-day activation measure excludes immature approvals. A result means a dated contact follow-up or a newly saved Studio piece. Week-two return requires 14 days of observation from first business access. Reporting excludes unstamped legacy approvals. Client visibility and best-effort writes can undercount visits.
 
+### Browser and provider follow-up
+
+The T3 browser repeated both application and review flows in the same disposable database as onboarding. Test email stayed in memory. The fixture supplied synthetic Clerk sessions for the approved owner and the invited member. It used the real access check, onboarding screen and command handler, first-use forms, team forms, server actions and storage. A small fixture page displayed the saved fields and role returned by the readers. The complete production shell, cookies and real Clerk tickets were outside this check.
+
+- Estio rejected an invalid time zone. The corrected business name and time zone survived Save for later and reload. Continue without AI opened the contact form. The contact, next action and date persisted. A member joined exactly that agency and had no owner setup after refresh.
+- Substo opened the manual idea form. The title, summary and first revision persisted. The first team attempt failed because the team service constructed a Clerk client before it knew whether it needed a lookup. It now resolves Clerk only for identity checks. The retry queued the invitation. The member joined the same Brand and skipped owner setup on return.
+- The database tests disconnect before reloading. They check the assigned contact, manual matching preference, Studio record, current role, one business, one owner result, and a Substo revoke and reissue. The tests also check that the new-contact action no longer prints the submitted name and next action.
+
+The Clerk dashboard showed the following settings for the apps attached to the two primary domains. No production configuration changed.
+
+| Check | Estio | Substo |
+| --- | --- | --- |
+| Production identity sign-up | Open | Open |
+| Production Organizations | Disabled | Disabled |
+| Production primary domain and Clerk email records | Verified, 3 of 3 email records | Verified, 3 of 3 email records |
+| Production invitation preview | Clerk delivery enabled, app name, expiration and Accept invitation | Clerk delivery enabled, app name, expiration and Accept invitation |
+| Development | Test mode on. An email event webhook targets the live Estio domain. No test user created. | Test mode on, no webhook endpoints. Hosted email verification passed. Clerk required an Organization after sign-in. Signed out and removed the temporary test identity. |
+
+Both production Clerk configurations permit identity creation. Approval for business access remains an independent app decision. The production Estio legacy Clerk mail webhook showed Disabled. Both invitation previews lacked a visible support link. After verifying each public help destination, include that app's support URL in the Clerk template. Do not send a second invitation through SES. Clerk's [reserved test addresses](https://clerk.com/docs/guides/development/testing/test-emails-and-phones) suppress email, so they cannot prove invitation delivery or ticket acceptance. Use isolated Clerk instances with production-equivalent membership settings and captured mail for that check. Keep production webhooks out of the test path.
+
 ### Test outcomes
 
 - 268 focused checks passed with no skips. These include the CRM notes test. Its isolated runtime needed the current model budget constant. No provider or prompt changed.
-- All six database runs passed. They covered six access tests, recovery, reporting and launch, the private brand draft, 12 billing checks and 19 current-schema checks. The draft selector also reports an empty file wrapper. Exclude that wrapper from test counts.
+- All six database runs passed. The 42 checks cover six access tests, recovery, reporting and launch, the private brand draft, 12 billing checks, 19 current-schema checks and two first-use journeys. This count excludes the empty file wrapper from the private draft selector.
 - The current-schema checks built the Prisma tables and realm triggers, then applied the SQL access migrations. They reproduced a stale administrator restoring their own role after demotion. Serializing changes on the Brand and checking the current role in the transaction fixed it. The tests now cover concurrent demotions, membership removal, first entry and website reads. This is separate from the historical migration rehearsal.
 - Both browser fixture bundles compiled with the server actions isolated. No Playwright browser was used for this final bundle check.
 - A database test kept the resolved administrator session and membership, then suspended the account before saving a private brand draft. The save initially succeeded. Both editions now check the active account and lock it with the membership during the save. The test confirmed that suspension blocks reads and writes and preserves the previous revision.
-- The full `npm run typecheck` exhausted the default heap and a 4608 MiB heap. I stopped the 6912 MiB retry after nearly 13 minutes of sustained memory pressure. No complete typecheck or production build is available for this branch.
-- A separate scoped check used native TypeScript `7.0.0-dev.20260707.2`, the project configuration, all 129 changed TypeScript files and local declaration files. It disabled incremental output and used the repository compiler’s default side-effect import behavior. The first run caught a stale email flag in Team settings. The calendar now follows the GHL integration and Location connection. All 268 focused checks passed again after this fix.
-- The final scoped check reported no errors in changed files. It exited with 21 errors across 12 unchanged files in AI, CRM imports, conversations, viewings, GHL and WhatsApp. This was a dependency check with a different compiler. It does not establish a clean baseline or replace the full project check.
+- After integration with release `99d684191`, the shared Next.js production build passed with `ESTIO_SKIP_WEBPACK_CACHE=1 npm run build`. It generated 113 static pages and included the dynamic signup, help, reporting, launch and billing routes. It used synthetic public test configuration and no live secrets. Build warnings included Browserslist data, the protobuf dependency and missing viewing-session secrets in the test environment. Never deploy this local artifact. Use the canonical build with the approved environment.
+- Next.js skips TypeScript validation in this project. The full `npm run typecheck` exhausted the default heap and a 4608 MiB heap. I stopped the 6912 MiB retry after nearly 13 minutes of sustained memory pressure. A full project typecheck remains outstanding.
+- A separate scoped check used native TypeScript `7.0.0-dev.20260707.2`, the project configuration, all 130 changed TypeScript files, 27 generated Next.js route files and two local declaration files. It disabled incremental output and used the repository compiler’s default side-effect import behavior. An earlier run caught a stale email flag in Team settings. The calendar now follows the GHL integration and Location connection.
+- The final scoped check reported no errors in the changed files or generated route files. It exited with 21 errors across 12 unchanged files in AI, CRM imports, conversations, viewings, GHL and WhatsApp. These diagnostics matched the previous run. This was a dependency check with a different compiler. It does not establish a clean baseline or replace the full project check.
 
 ### Reproduce isolated checks
 

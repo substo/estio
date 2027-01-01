@@ -4,7 +4,7 @@ Updated 2026-11-08. This is the task/status source of truth; [architecture and d
 
 ## Signup and first use · 1 January 2027 · task branch
 
-[Both editions](2027-01-01-signup/verification.md) have draft pages and isolated tests for admission, first use and commercial controls. Approval stays on. No deployment or public page change. Review the controlled-account and policy checks before promotion.
+[Both editions](2027-01-01-signup/verification.md) passed the shared production build and isolated first-use checks through a saved result and team entry. The application still requires approval. Review the Clerk environment differences, invitation delivery, full typecheck and policy decisions before promotion. No deployment or public page change.
 
 ## DearBuild owner checks · 28 December 2026
 
