@@ -56,8 +56,9 @@ Navigation used How it works and Sign in. The footer linked to Get help, Check a
 - The current-schema checks built the Prisma tables and realm triggers, then applied the SQL access migrations. They reproduced a stale administrator restoring their own role after demotion. Serializing changes on the Brand and checking the current role in the transaction fixed it. The tests now cover concurrent demotions, membership removal, first entry and website reads. This is separate from the historical migration rehearsal.
 - Both browser fixture bundles compiled with the server actions isolated. No Playwright browser was used for this final bundle check.
 - A database test kept the resolved administrator session and membership, then suspended the account before saving a private brand draft. The save initially succeeded. Both editions now check the active account and lock it with the membership during the save. The test confirmed that suspension blocks reads and writes and preserves the previous revision.
-
 - The full `npm run typecheck` exhausted the default heap and a 4608 MiB heap. I stopped the 6912 MiB retry after nearly 13 minutes of sustained memory pressure. No complete typecheck or production build is available for this branch.
+- A separate scoped check used native TypeScript `7.0.0-dev.20260707.2`, the project configuration, all 129 changed TypeScript files and local declaration files. It disabled incremental output and used the repository compiler’s default side-effect import behavior. The first run caught a stale email flag in Team settings. The calendar now follows the GHL integration and Location connection. All 268 focused checks passed again after this fix.
+- The final scoped check reported no errors in changed files. It exited with 21 errors across 12 unchanged files in AI, CRM imports, conversations, viewings, GHL and WhatsApp. This was a dependency check with a different compiler. It does not establish a clean baseline or replace the full project check.
 
 ### Reproduce isolated checks
 

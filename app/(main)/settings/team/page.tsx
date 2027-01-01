@@ -7,6 +7,7 @@ import { TeamMemberCard } from "./_components/team-member-card";
 import { InviteUserDialog } from "./_components/invite-user-dialog";
 import { PendingInvitationsList } from "./_components/pending-invitations-list";
 import { getGHLCalendars } from "./actions";
+import { isGhlIntegrationEnabled } from "@/lib/ghl/integration-gate";
 import { AccessSessionsSection } from "./_components/access-sessions-section";
 import { resolveActiveLocation } from "@/lib/auth/active-location";
 import { EmptyState } from "@/components/form/content";
@@ -82,8 +83,8 @@ export default async function TeamPage({ searchParams }: { searchParams?: Promis
             name: [user.firstName, user.lastName].filter(Boolean).join(' ') || 'Unnamed User',
         }));
 
-    // Fetch GHL calendars for calendar assignment
-    const calendars = await getGHLCalendars();
+    const showCalendar = isGhlIntegrationEnabled() && Boolean(location.ghlLocationId);
+    const calendars = showCalendar ? await getGHLCalendars() : [];
 
     const invitations = await db.locationInvitation.findMany({
         where: { locationId, authRealm: "estio", status: "PENDING" },
@@ -131,7 +132,7 @@ export default async function TeamPage({ searchParams }: { searchParams?: Promis
                         user={user}
                         calendars={calendars}
                         isAdmin={isAdmin}
-                        showCalendar={ghlEmailChecked}
+                        showCalendar={showCalendar}
                         isCurrentUser={user.clerkId === clerkUserId}
                         activeLocation={{ id: location.id, name: location.name }}
                         removalMembers={removalMembers}

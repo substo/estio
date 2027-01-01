@@ -10,7 +10,9 @@ test("Team access and sessions remain location-filtered and Clerk failures are i
   assert.match(page, /where: \{ locationId \}/);
   assert.match(page, /AccessSessionsSection/);
   assert.match(page, /db.locationInvitation.findMany[\s\S]*where: \{ locationId, authRealm: "estio", status: "PENDING" \}/);
-  assert.doesNotMatch(page, /getInvitationList|checkGHLSMTPStatus/);
+  assert.doesNotMatch(page, /getInvitationList|checkGHLSMTPStatus|ghlEmailChecked/);
+  assert.match(page, /const showCalendar = isGhlIntegrationEnabled\(\) && Boolean\(location\.ghlLocationId\)/);
+  assert.match(page, /showCalendar=\{showCalendar\}/);
   assert.match(service, /access\.role !== "ADMIN"/);
   assert.match(service, /where: \{ userId: targetUserId, locationId \}/);
   assert.doesNotMatch(service, /ipAddress:\s*session/);
