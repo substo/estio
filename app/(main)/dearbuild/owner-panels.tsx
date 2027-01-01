@@ -5,6 +5,8 @@ import {
   GitBranch, ListChecks, LockKeyhole, RefreshCw, TriangleAlert,
 } from "lucide-react";
 import { useEffect, useId, useState, type ReactNode } from "react";
+import { Deployments } from "./deployments";
+import { deploymentHeader } from "@/lib/build/deployment-queue";
 import {WorkPipeline,type WorkRow,type T3Controls} from "./work-pipeline";
 import { FormButton } from "@/components/form";
 import { libraryReadHeader } from "@/lib/build/library-owner-check-api";
@@ -50,7 +52,7 @@ function PanelReader({ view, app, tools, reviewDifference, pipeline }: PanelProp
         const response = await fetch(`/api/build/owner-panels?${params}`, {
           ...(includeSources && { headers: { [playbookSourcesHeader]: "v1" } }),
           ...(includeLibrary && { headers: { [libraryReadHeader]: "v1" } }),
-          ...(view === "work" && { headers: { [researchPanelHeader]: "v1" } }),
+          ...(view === "work" && { headers: { [researchPanelHeader]: "v1", [deploymentHeader]: "1" } }),
           cache: "no-store", mode: "same-origin", redirect: "error", signal: AbortSignal.timeout(10_000),
         });
         // A denial from a panel the owner just left must still close the workspace.
@@ -68,7 +70,10 @@ function PanelReader({ view, app, tools, reviewDifference, pipeline }: PanelProp
     }
 
     void read();
-    return () => { active = false; };
+    const timer = view === "work" ? window.setInterval(() => {
+      if (!document.hidden && active && !isDenied()) void read();
+    }, 20_000) : undefined;
+    return () => { active = false; window.clearInterval(timer); };
   }, [app, attempt, denyAccess, includeLibrary, includeSources, isDenied, view]);
 
   function refresh() {
@@ -96,7 +101,8 @@ function PanelReader({ view, app, tools, reviewDifference, pipeline }: PanelProp
         }));
       }
     }
-    return <WorkPipeline t3={pipeline.t3} leave={pipeline.leave} rows={rows} toolbar={<>
+    return <WorkPipeline deployments={state && state!=="failed" && state.view==="work" &&
+      <Deployments report={state.deployments}/>} t3={pipeline.t3} leave={pipeline.leave} rows={rows} toolbar={<>
       {pipeline.toolbar}
       {(!state||state==="failed")&&content}
       {limited&&<span>Showing the latest Build records per status.</span>}

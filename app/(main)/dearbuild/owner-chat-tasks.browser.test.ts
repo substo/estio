@@ -1,7 +1,7 @@
 import test from "node:test";
 import { readFile, writeFile } from "node:fs/promises";
 import { taskWorkspace } from "./owner-task.test.fixture";
-import { chatSnapshot } from "@/lib/build/owner-chat-api";
+import { activityHeader, chatSnapshot } from "@/lib/build/owner-chat-api";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { defaults, needsChild, reportText, routeIds, routes, type Report } from "@/lib/build/chat-task";
@@ -122,6 +122,10 @@ test("Plan approval, same-thread execution, verification, release gate and autom
     }
     const { prompt } = await relay({ ...delivery, action: "release" });
     assert.match(prompt, /Only this phase grants authority/);
+    if (stage === "ship") {
+      assert.match(prompt, /Enqueue only this exact pushed revision/);
+      assert.match(prompt, /Never claim the queue or start a deployment/);
+    }
     if (thread === "fixture-thread") {
       if (stage === "implement" || stage === "verify") {
         assert.ok(!prompt.includes(originalChecks));
@@ -583,9 +587,16 @@ test("Plan approval, same-thread execution, verification, release gate and autom
   await publication.getByText("Release requested", {exact:true}).waitFor();
   await publication.getByText(/Checking for publication every minute/).waitFor();
   const afterHandoff:string[]=[];
+  let connectionChecks = 0;
   page.on("request",r=>{
     if (new URL(r.url()).pathname!=="/api/build/owner-chat") return;
     const input=r.postDataJSON();
+    // Work refreshes the relay heartbeat independently of the publication watch.
+    if (input.action==="list" && r.headers()[activityHeader]==="check-v1") {
+      assert.deepEqual(input,{action:"list"});
+      connectionChecks++;
+      return;
+    }
     // Work also checks inventory. Only exclude its known status reads.
     if (input.action==="tracked" && input.command?.kind==="list") return;
     if (input.action==="threads" && ["scan","read"].includes(input.command?.kind)) return;
@@ -624,6 +635,7 @@ test("Plan approval, same-thread execution, verification, release gate and autom
   assert.deepEqual(afterHandoff,["read","list"]);
   assert.equal(await db.buildChatTurn.count(),beforeRelease);
   await page.clock.runFor(125_000);
+  assert.ok(connectionChecks>0);
   assert.deepEqual(afterHandoff,["read","list"]);
   await button("Open task").click();
   await publication.getByText("Published in 777777777777").waitFor();

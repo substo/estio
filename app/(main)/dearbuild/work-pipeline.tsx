@@ -25,7 +25,7 @@ export type T3Controls={
   importThread:(value:string)=>Promise<boolean|undefined>;busy:boolean;refresh:()=>void;locked:boolean;
 };
 const keyFor=(row:WorkRow)=>row.source+":"+row.id;
-export function WorkPipeline({rows,toolbar,leave,t3}:{t3?:T3Controls;rows:WorkRow[];toolbar:ReactNode;leave?:()=>void}){
+export function WorkPipeline({rows,toolbar,leave,t3,deployments}:{deployments?:ReactNode;t3?:T3Controls;rows:WorkRow[];toolbar:ReactNode;leave?:()=>void}){
   const [missing,setMissing]=useState("");
   const [importValue,setImportValue]=useState<string>();
   const trigger=useRef<HTMLButtonElement>(null);
@@ -125,6 +125,7 @@ export function WorkPipeline({rows,toolbar,leave,t3}:{t3?:T3Controls;rows:WorkRo
           onClick={()=>setBoard(!!i)}><Icon aria-hidden size={15}/>{i?"Board":"List"}</button>)}
       </div>
     </div>
+    {deployments}
     <div className="flex flex-wrap gap-2">
       <label className="flex min-w-0 flex-auto items-center gap-2 rounded-lg bg-form-soft px-3">
         <Search aria-hidden size={16}/><input ref={search} aria-label="Find a thread" type="search" placeholder="Search titles, decisions or T3 links"

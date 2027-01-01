@@ -1,6 +1,7 @@
 /** Dedicated outbound Mac bridge. No Build worker credentials, operator commands or job polling. */
 import {rootHeader} from "../../lib/build/thread-identity";
 import path from "node:path";
+import { deploymentHeaders } from "./deployment-queue";
 import { setTimeout as sleep } from "node:timers/promises";
 import { z } from "zod";
 import {digest,readerHeader} from "../../lib/build/context-api";
@@ -105,7 +106,8 @@ async function main() {
       const stage = "web " + input.action;
       const response = await fetch("https://estio.co/api/build/chat-relay", {
         method: "POST", redirect: "error", cache: "no-store", signal,
-        headers: { ...((input.action==="poll" && settle || input.action==="sync-check" || input.action==="sync-result") ? {[rootSettlementHeader]:"v2"} : {}), ...(input.action==="poll" ? {...(reader ? {[readerHeader]:reader} : {}),[rootHeader]:"v1",[trackingHeader]:"v1",[backgroundHeader]:"v1","x-dearbuild-coverage":"v1","x-dearbuild-analysis":"v1","x-dearbuild-backfill":"v1",[syncHeader]:"v1"} : {}), ...(access ? {[taskAccessHeader]:access} : {}), Authorization: "Bearer " + key, "Content-Type": "application/json" }, body: JSON.stringify(input),
+        headers: { ...(input.action==="poll" || input.action==="heartbeat" ? deploymentHeaders() : {}),
+          ...((input.action==="poll" && settle || input.action==="sync-check" || input.action==="sync-result") ? {[rootSettlementHeader]:"v2"} : {}), ...(input.action==="poll" ? {...(reader ? {[readerHeader]:reader} : {}),[rootHeader]:"v1",[trackingHeader]:"v1",[backgroundHeader]:"v1","x-dearbuild-coverage":"v1","x-dearbuild-analysis":"v1","x-dearbuild-backfill":"v1",[syncHeader]:"v1"} : {}), ...(access ? {[taskAccessHeader]:access} : {}), Authorization: "Bearer " + key, "Content-Type": "application/json" }, body: JSON.stringify(input),
       }).catch(error => failure(error, stage + (signal.aborted ? " (timeout)" : " (connection failed)")));
       if (response.status !== 200) failure(new Error("Relay rejected the request"), stage + " (HTTP " + response.status + ")");
       try {

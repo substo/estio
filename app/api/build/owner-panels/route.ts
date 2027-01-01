@@ -1,3 +1,4 @@
+import { deploymentHeader } from "@/lib/build/deployment-queue";
 import { libraryReadHeader } from "@/lib/build/library-owner-check-api";
 import { requestParams } from "@/lib/build/http";
 import { panelRequest, playbookSourcesHeader, researchPanelHeader } from "@/lib/build/owner-panels-api";
@@ -27,7 +28,8 @@ export async function GET(request: Request) {
       const library = input.view === "home" && request.headers.get(libraryReadHeader) === "v1";
       const sources = input.view === "playbook" && request.headers.get(playbookSourcesHeader) === "v1";
       const findings = input.view === "work" && request.headers.get(researchPanelHeader) === "v1";
-      return reply(await readOwnerPanel(actor, input, library, sources, findings), 200);
+      const deployments = input.view === "work" && request.headers.get(deploymentHeader) === "1";
+      return reply(await readOwnerPanel(actor, input, library, sources, findings, deployments), 200);
     });
   } catch (error) {
     return error instanceof BuildForbidden

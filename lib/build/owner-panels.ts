@@ -3,6 +3,7 @@ import "server-only";
 import { Prisma, type BuildMemoryEvent } from "@prisma/client";
 import { z } from "zod";
 import db from "../db";
+import { deploymentSnapshot } from "./deployment-queue";
 import { readProductOverview } from "./briefing-work";
 import { currentLibraryCheck, ownerLibraryReading } from "./library-check";
 import { differences } from "./library-check-api";
@@ -261,7 +262,7 @@ async function libraryDifferences(actor: BuildAdmin, app: Scope) {
 }
 
 /** The route supplies an actor pinned to an active lookup session and project owner. */
-export async function readOwnerPanel(actor: BuildAdmin, request: PanelRequest, includeLibrary = false, sources = false, findings = false) {
+export async function readOwnerPanel(actor: BuildAdmin, request: PanelRequest, includeLibrary = false, sources = false, findings = false, deployments = false) {
   if (ownerMode() !== "lookup") throw new BuildForbidden();
   const projectId = projectIdOf(adminProject(actor, "read"));
   const app = request.app ?? null;
@@ -271,7 +272,14 @@ export async function readOwnerPanel(actor: BuildAdmin, request: PanelRequest, i
     switch (request.view) {
       case "home":
       case "work":
-        return { ...base, ...await readWork(tx, projectId, app, request.view, findings) };
+        {
+          const work = await readWork(tx, projectId, app, request.view, findings);
+          if (!deployments || request.view !== "work" || projectId !== "estio-pilot") return {...base,...work};
+          const [row] = await tx.$queryRaw<{report:unknown}[]>`
+            SELECT to_jsonb(r)->'deploymentQueue' AS report FROM "BuildChatRelay" r WHERE "projectId"=${projectId}`;
+          const report = deploymentSnapshot.safeParse(row?.report);
+          return {...base,...work, deployments:report.success ? report.data : null};
+        }
       case "playbook":
         return { ...base, ...await readPlaybook(tx, projectId, app, sources) };
       case "settings":

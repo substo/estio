@@ -36,6 +36,9 @@ else console.log(JSON.stringify({thread:{threadId:'mcp:original',model:'test',pr
   const task = { command: cli, checkout: cwd, canonical: cwd, target: 'release/studio-go-live', worktree: cwd,
     threadId: 'mcp:original', branch: 'build/original', title: 'Fixture', base, files: ['a.txt'], profile, approvalRoot: storage.approvalRoot };
   const action = { id: 'owner-approval', kind: 'merge', state: 'queued', at: '' } as const;
+  await assert.rejects(runThreadAction({...task,action:{...action,kind:"deploy",revision:base},
+    dispatched:async()=>{dispatched++;}}), /Direct deployment is disabled/);
+  assert.equal(dispatched,0);
   const result = await runThreadAction({ ...task, action, dispatched: async () => { dispatched++; } });
   assert.equal(result.sha,git(cwd,'rev-parse','HEAD'));assert.equal(dispatched,1);
   const sent=JSON.parse(await readFile(path.join(dir,'sent.json'),'utf8'));

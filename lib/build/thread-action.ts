@@ -13,7 +13,7 @@ export function actionPrompt(action: ThreadAction, input: { title: string; files
   const command = (phase: string) => `BUILD_CHECKPOINT_DIR=${quote(input.checkpointBase)} node --import tsx scripts/build-thread-merge.ts ${phase} ${quote(input.receipt!)}`;
   return `[Build action ${action.id}]\nThe owner approved ${action.kind} for ${JSON.stringify(input.title)}. Continue in THIS conversation using its research and decisions. This explicit approval supersedes earlier planning-only / never-commit instructions solely for this action.\n` + (action.kind === "merge"
     ? `Accept and merge the reviewed changes from branch ${JSON.stringify(input.branch)} into ${input.target}. Reviewed source files: ${JSON.stringify(input.files)}; reviewed base ${input.base}. Use the guarded helper in canonical checkout ${JSON.stringify(input.canonical)}: ${command("prepare")}. It commits only reviewed content and prepares the canonical merge without pushing. Inspect the merge, resolve conflicts yourself using this conversation, preserving both changes. If resolution needs unrelated files, stop and ask. Run proportionate checks and commit the canonical merge. Then run ${command("finish")} from that checkout; it verifies the exact parents and file scope before pushing. Never push manually, force-push, reset, deploy, or bypass the helper. Finish with the actual remote revision and result.\n`
-    : `Deploy EXACT approved canonical revision ${action.revision}. Use only the clean canonical checkout ${JSON.stringify(input.canonical)}, branch ${input.target}, equal to its freshly fetched remote tip. Stop if it differs from ${action.revision}; this approval does not cover another revision. Read AGENTS.md, documentation/release-workflow.md and .agents/skills/deploy-estio/SKILL.md. Run PRISMA_SCHEMA_SYNC_MODE=migrate-only ./deploy-local-build.sh in that checkout, in the foreground. Never deploy from this task worktree. Preserve all lease, ancestry, fingerprint, backup and manifest guards. No manual cutover, lock deletion or retry after failure. Verify public health/version and the serving manifest. Report actual revision/build/slot and any failure.\n`) + `Owner follow-up: ${JSON.stringify(action.comment ?? "none")}. ${action.resume ? "This is an explicitly approved retry. Preserve existing commits/conflict resolution. For a merge, inspect the existing receipt and canonical merge state before preparing anything again; resolve/commit an already prepared merge and run finish with that same receipt." : ""} Do not start another thread. If anything is ambiguous or blocked, explain it here rather than claiming completion.`;
+    : `Do not deploy. The release keeper must verify the exact canonical approval for ${action.revision}. Report this action as blocked.\n`) + `Owner follow-up: ${JSON.stringify(action.comment ?? "none")}. ${action.resume ? "This is an explicitly approved retry. Preserve existing commits/conflict resolution. For a merge, inspect the existing receipt and canonical merge state before preparing anything again; resolve/commit an already prepared merge and run finish with that same receipt." : ""} Do not start another thread. If anything is ambiguous or blocked, explain it here rather than claiming completion.`;
 }
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", timeout: 30000, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } }).trim();
 /** Read-only verification; all Git mutations and deployment commands belong to the thread. */
@@ -38,6 +38,10 @@ export async function verifyThreadAction(action: ThreadAction, input: { checkout
   return remote;
 }
 export async function runThreadAction(input: { action: ThreadAction; command: string; checkout: string; canonical: string; target: string; worktree: string; threadId: string; branch: string; title: string; base: string; files: string[]; profile: Profile; approvalRoot: string; dispatched: () => Promise<void> }) {
+  // Historical receipts can still be reconciled. A Build approval for a particular
+  // canonical SHA cannot authorize merging or shipping a different queued task.
+  if (input.action.kind === "deploy" && !input.action.reconcile)
+    throw new Error("Direct deployment is disabled. Refer the exact approved revision to the release keeper.");
   const storage = workerStorage(process.env);
   if (input.approvalRoot !== storage.approvalRoot) throw new Error("Unverified approval directory");
   const receipt = input.action.kind === "merge" ? approvalPath(storage, input.action.id) : undefined;
@@ -62,10 +66,6 @@ export async function runThreadAction(input: { action: ThreadAction; command: st
       }
     }
     return { sha: await verifyThreadAction(input.action, input), text: "Existing conversation outcome checked; no new command sent" };
-  }
-  if (input.action.kind === "deploy") {
-    const remote = git(input.checkout, "ls-remote", "origin", `refs/heads/${input.target}`).split(/\s/)[0];
-    if (remote !== input.action.revision) throw new Error("Release changed since approval; approve the new release explicitly");
   }
   let expected: MergeApproval["blobs"] = [];
   if (receipt) {

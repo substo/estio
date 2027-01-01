@@ -1,3 +1,4 @@
+import { deploymentSnapshot } from "./deployment-queue";
 import { z } from "zod";
 import { ownerMemoryTarget } from "./product-memory-api";
 import { playbookNames } from "./playbook";
@@ -74,6 +75,7 @@ const homePanel = base.extend({
 });
 const workPanel = base.extend({
   view: z.literal("work"),
+  deployments: deploymentSnapshot.nullable().optional(),
   attention: workGroup(groups.attention, boardWorkLimit),
   progress: workGroup(groups.progress, boardWorkLimit),
   blockers: workGroup(groups.blockers, boardWorkLimit),
