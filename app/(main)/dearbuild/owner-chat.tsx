@@ -1,5 +1,8 @@
 "use client";
 
+import {conversationLink,type Destination} from "@/lib/build/conversation-links";
+import {ConversationLinks} from "./conversation-links";
+import {RecentThreads,T3Chats} from "./thread-evidence";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import Markdown from "react-markdown";
@@ -19,6 +22,7 @@ import { libraryDraftLabel, libraryHeading, libraryQuestionTarget, type LibraryT
 import { OwnerPanels } from "./owner-panels";
 import type {WorkRow} from "./work-pipeline";
 import {WorkTaskReader} from "./work-task";
+import {WorkVisibility,type FindKnowledge} from "./thread-product";
 import { ThreadRecall } from "./thread-recall";
 import { TrackedThreads } from "./tracked-threads";
 import { LatestRelease, RecentChanges } from "./owner-change-history";
@@ -33,9 +37,10 @@ import { useCommittedCallback } from "./use-committed-callback";
 type Edition = ChatSummary["app"];
 const accessLabel = { "full-access":"Full access", "approval-required":"Supervised" } as const;
 type OwnerChatProps = {
+  direct?:Destination|"chats"|"t3";
   libraryWork?: (item: LookupProduct) => ReactNode;
   selectDraftProduct?: (item: LookupProduct, app: Edition) => void;
-  findKnowledge?: (text:string,threadId:string,edition?:Edition)=>void;
+  findKnowledge?: FindKnowledge;
   attentionHost?: HTMLDivElement | null;
   ruleRecorded?: () => void;
   planning?: PlanningOffer;
@@ -64,6 +69,7 @@ type OwnerChatProps = {
 
 const editionName = { estio: "Estio", substo: "Substo" };
 function chatStatus(chat: ChatSummary) {
+  if(chat.settled) return chat.task ? chat.task.label+" · Settled" : "Settled";
   if (chat.task && chat.t3Status) return chat.task.label + " · " + ({
     pinned:"Pinned in T3", snoozed:"Snoozed in T3", waiting:"T3 needs input", busy:"Other work in progress",
     pending:"Waiting for the Mac", available:"No settlement recorded", review:"Settlement unconfirmed",
@@ -122,7 +128,7 @@ function LibraryReturn({target}:{target:LibraryTargetKey}) {
     rel="noopener noreferrer" href={"/studio/library?dearbuild=plan#locate-"+target}>Find in Library</a>;
 }
 
-export function OwnerChat({ libraryWork, libraryProduct, selectDraftProduct, findKnowledge, attentionHost, ruleRecorded, planning, cancelPlanning, recheckPlanning, visible = true, onAttention, onAvailable, linked, returnProduct, openProduct, allChats, products, refreshProducts, refreshingProduct, contextRequest = 0, navigate, view, app, product, draft, setDraft }: OwnerChatProps) {
+export function OwnerChat({ direct, libraryWork, libraryProduct, selectDraftProduct, findKnowledge, attentionHost, ruleRecorded, planning, cancelPlanning, recheckPlanning, visible = true, onAttention, onAvailable, linked, returnProduct, openProduct, allChats, products, refreshProducts, refreshingProduct, contextRequest = 0, navigate, view, app, product, draft, setDraft }: OwnerChatProps) {
   const [checkingPlan, setCheckingPlan] = useState<"checking"|"held">();
   const [planningDraft, setPlanningDraft] = useState("");
   const [homeThread, setHomeThread] = useState<string>();
@@ -171,12 +177,33 @@ export function OwnerChat({ libraryWork, libraryProduct, selectDraftProduct, fin
     return stop;
   }, [app, view, visible]);
   const [picked, setPicked] = useState<{ chat: ChatSummary; scope?: OwnerChatProps["linked"] }>();
-  const selection = picked?.scope === linked ? picked?.chat : undefined;
+  const targetChat=typeof direct==="object" && direct.source==="chat" && direct.view===view ? direct : undefined;
+  const [resolved,setResolved]=useState<{target:Destination;chat?:ChatSummary}>();
+  const directChat=targetChat && resolved?.target===targetChat ? resolved.chat:undefined;
+  const selection = targetChat ? directChat : picked?.scope === linked ? picked?.chat : undefined;
   const setSelection = (chat?: ChatSummary) => setPicked(chat && { chat, scope: linked });
   const [showChanges, setShowChanges] = useState<OwnerChatProps["linked"]>();
   const displayed = view === "home" ? homeThread : view === "chats" ? selection?.id : undefined;
-  const session = useOwnerChatSession(displayed, !visible ? undefined : view === "work" || (view === "home" && !displayed) ? app ?? "all" : "task");
+  const session = useOwnerChatSession(displayed,
+    !visible ? undefined : view === "work" || (view === "home" && !displayed) ? app ?? "all" : "task",
+    visible && view === "work");
   const inquiryDraft=useInquiryDraft(session.threads);
+  const started=useRef<Destination|undefined>(undefined);
+  useEffect(()=>{if(direct) setPicked(undefined);},[direct]);
+  useEffect(()=>{
+    if(!direct) {started.current=undefined;return;}
+    if(!targetChat || started.current===targetChat || session.availability!=="ready" || session.busy) return;
+    started.current=targetChat;
+    focusDetail.current=true;
+    void session.read(targetChat.id,chat=>setResolved({target:targetChat,chat}));
+  },[direct,targetChat,session.availability,session.busy,session.read]);
+  useEffect(()=>{
+    if(!visible || view!=="chats" || direct || !navigate) return;
+    const hash=selection?conversationLink({source:"chat",id:selection.id},"chats"):"#!chats";
+    if(location.hash===hash) return;
+    if(selection && location.hash==="#!chats") window.history.pushState(window.history.state,"",hash);
+    else window.history.replaceState(window.history.state,"",hash);
+  },[visible,view,direct,selection?.id,navigate]);
   // Another device may have advanced the task while this tab was in Chats.
   // Refresh once on entering Work, independently of the slower T3 inventory.
   const checkWorkTasks = useCommittedCallback(() => {
@@ -702,6 +729,8 @@ export function OwnerChat({ libraryWork, libraryProduct, selectDraftProduct, fin
   // Returning from changes must revalidate the product before showing chats.
   const browsingChanges = linked && showChanges === linked && !!(session.snapshot?.changes || session.snapshot?.routes);
   const [followUp,setFollowUp] = useState(false);
+  const [includeSettled,showSettled]=useState(false);
+  useEffect(()=>{showSettled(false);},[view,app,linked]);
   const canFollowUp = !linked && !!session.snapshot?.routes;
   const settlement = canFollowUp && followUp;
   useEffect(() => { if (view !== "chats" || !canFollowUp) setFollowUp(false); }, [view,canFollowUp]);
@@ -833,19 +862,41 @@ export function OwnerChat({ libraryWork, libraryProduct, selectDraftProduct, fin
         void session.read(id);
       }
     }} />;
+  if(targetChat && (!directChat || (app && app!==directChat.app))){
+    const unavailable=resolved?.target===targetChat || session.availability==="disabled" || session.availability==="error";
+    return <section className="space-y-3 rounded-xl bg-form-surface p-4 text-sm">
+      <a className="underline" href={"#!"+view}>Back to {view==="work"?"Work":"Chats"}</a>
+      <p role="status">{unavailable?"Conversation unavailable in this view. Check the link, edition and account.":"Opening conversation…"}</p>
+    </section>;
+  }
+  if(view==="chats" && (direct==="t3" || (typeof direct==="object" && direct.source==="t3"))){
+    const id=direct==="t3"?undefined:direct.id;
+    return <T3Chats key={(app??"all")+":"+(id??"list")} id={id} app={app}/>;
+  }
   if (view==="work") {
     const listed=[...tasks,...waitingChats];
     // The selected conversation can be older than the first page of active tasks.
     if(deliveryReview && summary?.id===deliveryReview && summary.task?.state==="attention" &&
         (!app || app===summary.app) && !listed.some(t=>t.id===summary.id)) listed.push(summary);
     const rows:WorkRow[]=listed.map(t=>({
-      id:t.id,title:t.title,source:"DearBuild",at:t.updated,status:chatStatus(t),pending:!t.task,
+      id:t.id,title:t.title,settled:t.settled,source:"DearBuild",at:t.updated,status:chatStatus(t),pending:!t.task,
       taskApp:t.task?t.app:undefined,
       exitDeliveryReview:t.id===deliveryReview?()=>setDeliveryReview(undefined):undefined,
       open:session.busy?undefined:()=>openSummary(t),
       lane:t.task?.state==="attention"||t.askWaiting?"attention":"progress",
       content:<FormButton size="sm" disabled={!!session.busy} onClick={()=>openSummary(t)}>Open chat</FormButton>
     }));
+    if(directChat && !rows.some(r=>r.id===directChat.id)){
+      const chat=directChat;
+      const last=session.threads[chat.id]?.turns.at(-1);
+      rows.push({id:chat.id,title:chat.title,at:chat.updated,settled:chat.settled,source:"DearBuild",status:chatStatus(chat),detail:true,
+        taskApp:chat.task?chat.app:undefined,lane:chat.task?.state==="done"||last?.status==="answered"?"results":"progress",
+        content:chat.task?null:<div className="space-y-2"><h3 className="font-medium">Latest answer</h3>
+          <p className="whitespace-pre-wrap">{last?.answer||"No answer yet. Open the chat to check progress."}</p></div>});
+    } else if(directChat) {
+      const row=rows.find(r=>r.id===directChat.id)!;
+      row.detail=true;
+    }
     const toolbar=<>{tasks.length>3 && session.snapshot?.changes &&
       <button className="underline" onClick={()=>changeHeading.current?.focus()}>Jump to recent changes</button>}
       {pages.controls}</>;
@@ -853,6 +904,7 @@ export function OwnerChat({ libraryWork, libraryProduct, selectDraftProduct, fin
       {staleList}
       {/* A configured workspace can read saved threads even without a live task route. */}
       <WorkTaskReader.Provider value={session.request}>
+      <WorkVisibility.Provider value={visible}>
       {navigate && session.snapshot?.routes ? <TrackedThreads savedOnly={!choices.length} findKnowledge={findKnowledge} app={app} rows={rows} toolbar={toolbar}
         onSync={()=>{if(!session.busy) void session.refresh();}}
         resume={(id,summary)=>{
@@ -869,6 +921,7 @@ export function OwnerChat({ libraryWork, libraryProduct, selectDraftProduct, fin
           setDraft(goal);
           navigate("home");
         }}/> : <OwnerPanels view="work" app={app} pipeline={{rows,toolbar}}/>}
+      </WorkVisibility.Provider>
       </WorkTaskReader.Provider>
       {session.snapshot?.changes && <div className="work-history">{changes}</div>}
     </div>;
@@ -979,16 +1032,17 @@ export function OwnerChat({ libraryWork, libraryProduct, selectDraftProduct, fin
     {attention}
     {pendingChats}
     {taskList}
+    {visible && navigate && session.snapshot?.routes && <RecentThreads app={app} key={app??"all"}/>}
     {visible && navigate && session.availability === "ready" && session.snapshot?.changes &&
       <LatestRelease key={"release-"+(app ?? "all")} app={app ?? null} summary={session.snapshot.changes}
         read={session.request} open={() => {
           jumpToChanges.current = true;
           navigate("work");
         }} />}
-    {navigate && !inbox && !waitingChats.length && !tasks.length && !homeLatest && !!session.snapshot?.threads.length &&
+    {navigate && !inbox && !waitingChats.length && !tasks.length && !homeLatest && session.snapshot?.threads.some(t=>!t.settled && (!app||t.app===app)) &&
       <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
         <span className="text-form-muted">Recent chats</span>
-        {session.snapshot.threads.filter(t => !app || t.app === app).slice(0, 3).map(t =>
+        {session.snapshot.threads.filter(t => !t.settled && (!app || t.app === app)).slice(0, 3).map(t =>
           <button key={t.id} type="button" disabled={!!session.busy}
             className="max-w-56 truncate rounded-full bg-form-soft px-3 py-1.5 text-left hover:underline"
             onClick={() => openSummary(t)}>
@@ -1134,7 +1188,9 @@ export function OwnerChat({ libraryWork, libraryProduct, selectDraftProduct, fin
       <FormButton variant="ghost" size="sm" icon={<ArrowLeft aria-hidden="true" />} onClick={() => {
         returnRow.current = selection.id;
         setSelection(undefined);
+        if(targetChat) location.hash="#!chats";
       }}>{linked && showChanges === linked ? "Back to changes" : "Back to chats"}</FormButton>
+      {navigate && <ConversationLinks key={summary.id} source="chat" view="chats" id={summary.id}/>}
       <div>
         <h2 ref={headingRef} tabIndex={-1} className={`${heading} [overflow-wrap:anywhere]`}>{summary.title}</h2>
         <p className="mt-1 text-sm text-form-muted [overflow-wrap:anywhere]">
@@ -1200,7 +1256,9 @@ export function OwnerChat({ libraryWork, libraryProduct, selectDraftProduct, fin
           {canAttach && <div className="space-y-2 rounded-lg bg-form-soft p-3 text-sm [overflow-wrap:anywhere]">
             <p>Reviewer-reported · {target}</p>
             <FormButton type="button" size="sm" disabled={!!replyDraft || !!session.busy} onClick={()=>{
-              if (!target || replyDraft || libraryDraftLabel(location.hash)!==target) return;
+              // Opening a related chat replaces the Library hash. Only the
+              // selected chat may receive the target retained in this tab.
+              if (!target || replyDraft || location.hash!==conversationLink({source:"chat",id:summary.id},"chats")) return;
               setReplies(current=>current[summary.id] ? current : {...current,[summary.id]:libraryHeading(target)+"\n\n"});
               dismissTarget();
               replyField.current?.focus();
@@ -1217,12 +1275,15 @@ export function OwnerChat({ libraryWork, libraryProduct, selectDraftProduct, fin
     if (!linkedChanges) return conversation;
   }
 
-  const conversations = [...pages.rows]
+  const conversations = pages.rows.filter(t=>includeSettled || !t.settled)
     .sort((a,b) => b.updated.localeCompare(a.updated) || a.id.localeCompare(b.id));
   // Keep the selected changes page and expanded row mounted during a detail read.
   return <>{conversation}<section hidden={!!conversation} aria-label="Chats" className={`${panel} space-y-3`}>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 ref={conversation ? undefined : headingRef} tabIndex={-1} className={heading}>{linked ? linked.product.name + " · " + editionName[linked.app] : "Chats"}</h2>
+      {!settlement && (includeSettled || pages.rows.some(t=>t.settled)) && <label className="flex items-center gap-2 py-2 text-sm">
+        <input type="checkbox" checked={includeSettled} onChange={e=>showSettled(e.target.checked)}/>Show settled</label>}
+      {canFollowUp && navigate && <a className="py-2 text-sm text-form-accent underline" href="#!chats/t3">T3 threads</a>}
       {canFollowUp && <FormButton size="sm" onClick={()=>setFollowUp(!settlement)}>
         {settlement ? "All chats" : "T3 follow-up"}
       </FormButton>}
@@ -1250,11 +1311,13 @@ export function OwnerChat({ libraryWork, libraryProduct, selectDraftProduct, fin
           disabled={!!session.busy}
           onClick={() => {
             focusDetail.current = true;
+            if(direct==="chats") {location.hash=conversationLink({source:"chat",id:chat.id},"chats");return;}
             setSelection(chat);
             void session.read(chat.id);
           }} data-chat-id={chat.id} />
       </li>)}
-    </ul> : pages.error || pages.checking ? null : settlement ?
+    </ul> : pages.error || pages.checking ? null : !includeSettled && pages.rows.some(t=>t.settled) ?
+      <p>Only settled chats on this page.</p> : settlement ?
       <p role="status">{pages.older ? "No older closed tasks need T3 follow-up." : "No closed tasks need T3 follow-up."}</p> :
       pages.older ? <p>No older chats.</p>
       : session.availability === "ready" && linked ? <p role="status">No chats or tasks linked to this product in this edition.</p>

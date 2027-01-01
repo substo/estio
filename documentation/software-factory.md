@@ -1,5 +1,7 @@
 # DearBuild software factory
 
+Open [independent T3 conversations](2026-12-31-dearbuild/thread-import.md) from Home or Work. Check private message history, reported outcomes, approved guidance and publication separately.
+
 Finish coding tasks in DearBuild. Choose [Finish after push](2026-12-21-dearbuild/release-follow-up.md#finish-after-push) to keep the branch and close a task without requesting deployment. The [Mac relay](2026-12-23-dearbuild/thread-settlement.md) settles the verified T3 threads after closure or confirmed publication. The local [T3 follow-up filter](2026-12-23-dearbuild/thread-settlement.md#find-closed-tasks-in-chats) lists closed tasks without a confirmed settlement receipt. For an earlier task, open it in **Chats** and select **Settle in T3**. Settling directly in T3 leaves the DearBuild job open and can block its next step. The [local recovery control](2026-12-23-dearbuild/thread-settlement.md#reopen-a-thread-from-dearbuild) lets the owner reopen the same thread. The owner selects the next step separately.
 
 The owner dashboard puts Ask AI questions and decisions first in **Home → Needs you**. Select **Review plan and models** beside the matching request to open the original chat. Check the edition, steps and models there. Approve the proposal or [change individual models for this plan](2026-12-23-dearbuild/one-plan-models.md) before approving it. Edits require explicit approval in Review plan mode. **Work** lists more tasks. External reports and Product rules stay separate from task approval.
@@ -28,7 +30,7 @@ Implemented in the conversation workflow change: Start continues the planning th
 
 A way for the owner to move Estio/Substo forward with as little effort and attention as possible. The system notices what could be better, proposes it, does the approved work, and shows the result. The owner gives feedback and keeps a few gates. The long-term goal is an autonomous loop.
 
-Use **Open DearBuild** on the Estio Platform overview or open `/dearbuild` directly. **Workspace** and **Design** (`/dearbuild/design`) use their own Form navigation. **Platform** returns to `/admin/platform` for Locations, health, backups and other operations. DearBuild needs no active Location.
+Choose **Development → DearBuild** in the Estio Platform menu or open `/dearbuild` directly. **Workspace** and **Design** (`/dearbuild/design`) use their own Form navigation. **Platform** returns to `/platform` for Locations, health, backups and other operations. DearBuild needs no active Location.
 
 The pilot requires an Estio application host and a signed-in Estio `PLATFORM_ADMIN`. Impersonation, Location roles, tenant websites and Substo cannot grant access. Both pages, both old links and the operator API check access independently. The operator API keeps its same-origin write check. The worker and external endpoints keep their separate bearer authentication.
 
@@ -167,7 +169,7 @@ Open **Product → App architecture** for the [interactive source map](2026-12-2
 
 The product as users see it, not as files: **section › area › screen › feature**.
 
-- **Sections:** CRM (`/admin`), Studio (`/studio`), Public website (`/[domain]`, `/sites`, `/widget`), Platform admin (`/admin/platform`), DearBuild (`/dearbuild`), Account & onboarding (everything else). Platform admin and DearBuild are private to Estio.
+- **Sections:** CRM (`/admin`), Studio (`/studio`), Public website (`/[domain]`, `/sites`, `/widget`), Platform admin (`/platform`), DearBuild (`/dearbuild`), Account & onboarding (everything else). Platform admin and DearBuild are private to Estio.
 - **Screens** are derived from every Next.js `page.tsx` route by `lib/build/experience.ts`, with no model call. For example `/admin/conversations/[id]` becomes "CRM › Conversations › Detail". On 2026-11-03 this produced 142 screens in 61 areas.
 - **Features and journeys** sit under screens. The daily review drafts them as it reviews each screen, in the same run with no extra model turn, and screens with no description go first. A draft is kept separately (`draft`) and is never approved intent. **Confirm** makes it the screen's description and approved intent and adds its features as feature records (`contains` links). **Discard** removes it. The owner can still add or edit features by hand.
 - **Code files** stay attached as evidence and are not shown. Import links let a change to shared code mark every screen that uses it stale.

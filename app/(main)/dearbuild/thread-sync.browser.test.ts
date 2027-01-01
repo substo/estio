@@ -14,6 +14,10 @@ test("Work reconciles a superseded plan only against confirmed publication", {sk
   sql("-f","prisma/migrations/20261224170000_dearbuild_project_threads/migration.sql");
   sql("-f","prisma/migrations/20261224180000_dearbuild_thread_knowledge/migration.sql");
   sql("-f","prisma/migrations/20261226090000_dearbuild_history/migration.sql");
+  sql("-f","prisma/migrations/20261231160000_dearbuild_launch_import/migration.sql");
+  sql("-f","prisma/migrations/20261231170000_dearbuild_launch_outcomes/migration.sql");
+  sql("-f","prisma/migrations/20261231190000_dearbuild_thread_review/migration.sql");
+  sql("-f","prisma/migrations/20261231200000_dearbuild_background/migration.sql");
   const {POST}=await import("../../api/build/chat-relay/route");
   const worker=async()=>await (await POST(new Request("https://estio.co/api/build/chat-relay",{
     method:"POST",headers:{host:"estio.co",authorization:"Bearer "+secret,"content-type":"application/json",[syncHeader]:"v1"},

@@ -1,5 +1,6 @@
 "use client";
 
+import {destination,type Destination} from "@/lib/build/conversation-links";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useCommittedCallback } from "./use-committed-callback";
 import { ClipboardCheck, Search, Sparkles } from "lucide-react";
@@ -73,6 +74,7 @@ export function OwnerLookupView({ initial, libraryFeedback, pageFeatures, atlas,
   const [differenceVisit, setDifferenceVisit] = useState<{ edition: LookupEdition; version: number }>();
   const [ruleVersion, setRuleVersion] = useState(0);
   const [app, setApp] = useState<LookupEdition>();
+  const [direct,setDirect]=useState<Destination|"t3"|"chats">();
   const [view, setView] = useState<OwnerView>("home");
   const [taskAttention, setTaskAttention] = useState(false);
   const [attentionHost, setAttentionHost] = useState<HTMLDivElement | null>(null);
@@ -82,7 +84,7 @@ export function OwnerLookupView({ initial, libraryFeedback, pageFeatures, atlas,
   const [linked, setLinked] = useState<{ product: LookupProduct; app: LookupEdition; initial?: ChatSummary }>();
   const [chatView, setChatView] = useState<"home" | "chats" | "settings" | "work">("home");
   const [input, setInput] = useState("");
-  const [sourceThread, setSourceThread] = useState<string>();
+  const [sourceThread, setSourceThread] = useState<{id:string;topic?:string}>();
   const [invalidLink, setInvalidLink] = useState(false);
   const [product, setProduct] = useState<LookupProduct>();
   const [history, setHistory] = useState<{
@@ -188,6 +190,10 @@ export function OwnerLookupView({ initial, libraryFeedback, pageFeatures, atlas,
   }
 
   function navigate(next: OwnerView) {
+    setDirect(undefined);
+    if(next==="work" || next==="chats" || /^#!(?:work|chats)(?:\/|$)/.test(window.location.hash)) {
+      window.history.replaceState(window.history.state,"",next==="work"||next==="chats"?"#!"+next:location.pathname+location.search);
+    }
     setView(next);
     if (next !== "chats") setLinked(undefined);
     if (next === "work" || next === "home" || next === "chats" || next === "settings") setChatView(next);
@@ -265,6 +271,16 @@ export function OwnerLookupView({ initial, libraryFeedback, pageFeatures, atlas,
 
   const followHash = useCommittedCallback(() => {
     const hash = window.location.hash;
+    const target=destination(hash);
+    if(target || hash==="#!work" || hash==="#!chats" || hash==="#!chats/t3") {
+      const section=target?.view??(hash==="#!work"?"work":"chats");
+      setLinked(undefined);
+      setView(section);
+      setChatView(section);
+      setDirect(target??(hash==="#!chats/t3"?"t3":section==="chats"?"chats":undefined));
+      return;
+    }
+    if(!hash && (direct || view==="work" || view==="chats")){navigate("home");return;}
     if (mapReady && products.length && parseProductHash(hash)?.kind === "subject") {
       navigate("product");
       setSourceThread(undefined);
@@ -334,7 +350,7 @@ export function OwnerLookupView({ initial, libraryFeedback, pageFeatures, atlas,
   return <OwnerDashboardShell taskAttention={taskAttention} view={view} setView={navigate} app={app} setApp={filter}>
     <div className={view === "home" ? "grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(21rem,1fr)] lg:gap-6" : "contents"}>
       <div ref={composer} hidden={!chatVisible} className="min-w-0 empty:hidden">
-        <OwnerChat libraryWork={mapReady && chatAccess?.snapshot.routes ? item=><>
+        <OwnerChat direct={direct} libraryWork={mapReady && chatAccess?.snapshot.routes ? item=><>
           <ProductTasks access={chatAccess} product={item} app="estio" open={initial=>{
             setLinked({product:item,app:"estio",initial});
             navigate("chats");
@@ -344,16 +360,16 @@ export function OwnerLookupView({ initial, libraryFeedback, pageFeatures, atlas,
           filter(edition);
           setProduct(item);
           attach(item);
-        } : undefined} findKnowledge={(text,threadId,edition)=>{
+        } : undefined} findKnowledge={(text,threadId,edition,topic)=>{
           if(edition && edition!==app) filter(edition);
-          setSourceThread(threadId);
+          setSourceThread({id:threadId,topic});
           setHistory(undefined);
           clear();
           setInvalidLink(false);
           setProduct(undefined);
           setInput(text);
           navigate("product");
-          requestAnimationFrame(()=>searchField.current?.focus());
+          if(!topic) requestAnimationFrame(()=>searchField.current?.focus());
         }} planning={planning?.offer} recheckPlanning={recheckPlanning} cancelPlanning={()=>setPlanning(undefined)} visible={chatVisible} onAttention={setTaskAttention} onAvailable={setChatAccess} refreshingProduct={reload}
           attentionHost={attentionHost} ruleRecorded={mapReady ? refreshRules : undefined}
           openProduct={mapReady ? (item, edition) => {
@@ -484,7 +500,7 @@ export function OwnerLookupView({ initial, libraryFeedback, pageFeatures, atlas,
         {reload === "done" && <p role="status">Product refreshed.{!product && " Select the current record to check its guidance."}</p>}
         {mapReady && mapVisible && chatAccess?.snapshot.routes && (historyQuery || view==="product" && !product) &&
           <ThreadRecall key={app} app={app} showEmpty={searchHistory && linkState==="unknown" && !matches.length}
-            confirmPage={view==="product" && pageFeatures ? id=>void refresh(id) : undefined} sourceThread={sourceThread} query={historyQuery} products={products}
+            confirmPage={view==="product" && pageFeatures ? id=>void refresh(id) : undefined} sourceThread={sourceThread?.id} sourceTopic={sourceThread?.topic} query={historyQuery} products={products}
             openProduct={target=>{
               clear();
               setInvalidLink(false);

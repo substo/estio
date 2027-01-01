@@ -1,5 +1,7 @@
 import "server-only";
 
+import { headers } from "next/headers";
+import { getHostBrandConfig, resolveHostBrand } from "./host-brand";
 import { auth, clerkClient } from "@clerk/nextjs/server";
 import db from "@/lib/db";
 import { APP_URL } from "@/lib/app-config";
@@ -41,7 +43,7 @@ function displayName(user: { firstName: string | null; lastName: string | null; 
 
 export async function startImpersonation(input: { targetUserId: string; locationId: string; product?: "crm" | "studio" }) {
   const authState = await auth();
-  if (!authState.userId || authState.actor) throw new Error("Not authorized to use master login.");
+  if (!authState.userId || authState.actor || resolveHostBrand((await headers()).get("host"), getHostBrandConfig()) !== "estio") throw new Error("Not authorized to use master login.");
 
   // Actor and target must both belong to the host's Business realm.
   const realm = await getRequestAuthRealm();

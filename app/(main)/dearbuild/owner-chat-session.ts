@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { failedReleaseHead, unconfirmedReleaseHead } from "@/lib/build/chat-task";
+import {rootHeader} from "@/lib/build/thread-identity";
 import { reopenHeader, settlementDetailHeader, settlementHeader, fullRequestHeader, taskAccessHeader, needsProduct, selectionMessage, scopeReviewHeader, linkedCommitsHeader, releaseGapsHeader, pushPublicationHeader, handoffReviewHeader, inclusionHeader, reviewedEditHeader, analysisStatusHeader, freshnessHeader, activityHeader, relatedWorkHeader, releaseReadHeader, chatRunWindow, chatSnapshot, chooseProductHeader, chooseProductConflict, scopeBeforePlanning, existingTask, taskWording, type ExistingTask, type ChatRequest, type ChatSnapshot } from "@/lib/build/owner-chat-api";
 import { useCommittedCallback } from "./use-committed-callback";
 import { useBuildRequests } from "./access-boundary";
@@ -53,7 +54,7 @@ type ReleaseView = "task" | "all" | ChatSummary["app"];
 const publicationInterval = 60_000;
 const publicationWindow = 45 * publicationInterval;
 
-export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseView) {
+export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseView, workVisible = false) {
   const [followMessage, setFollowMessage] = useState("");
   const [interrupted, setInterrupted] = useState<string>();
   const { denyAccess, isDenied } = useBuildRequests();
@@ -79,7 +80,7 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
     try {
       const response = await fetch("/api/build/owner-chat", {
         method: "POST", cache: "no-store", mode: "same-origin", redirect: "error",
-        headers: { "content-type": "application/json", [releaseReadHeader]:"v3", [chooseProductHeader]:"v1", [taskAccessHeader]:"v1", [settlementHeader]:"v1", [settlementDetailHeader]:"v1", [reopenHeader]:"v1", [fullRequestHeader]:"v1", [scopeReviewHeader]:"v1", [inclusionHeader]:"v1", [pushPublicationHeader]:"v1", [handoffReviewHeader]:"v1", [reviewedEditHeader]:"v1", [releaseGapsHeader]:"v1", [linkedCommitsHeader]:"v1", [relatedWorkHeader]:"v2", [analysisStatusHeader]:"v1", [freshnessHeader]:"v1", [activityHeader]:activityCheck ? "check-v1" : "v1" },
+        headers: { "content-type": "application/json", [rootHeader]:"v2", [releaseReadHeader]:"v3", [chooseProductHeader]:"v1", [taskAccessHeader]:"v1", [settlementHeader]:"v1", [settlementDetailHeader]:"v1", [reopenHeader]:"v1", [fullRequestHeader]:"v1", [scopeReviewHeader]:"v1", [inclusionHeader]:"v1", [pushPublicationHeader]:"v1", [handoffReviewHeader]:"v1", [reviewedEditHeader]:"v1", [releaseGapsHeader]:"v1", [linkedCommitsHeader]:"v1", [relatedWorkHeader]:"v2", [analysisStatusHeader]:"v1", [freshnessHeader]:"v1", [activityHeader]:activityCheck ? "check-v1" : "v1" },
         body: JSON.stringify(input),
         signal: AbortSignal.any([signal, deadline.signal]),
       });
@@ -224,7 +225,7 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
   }, [resume]);
 
   // The Mac can disappear while an idle tab stays visible. Expire the
-  // reported capabilities in place without polling or discarding history.
+  // reported capabilities in place even when a refresh is still pending.
   useEffect(()=>{
     if(!snapshot?.online) return;
     const expire=()=>setSnapshot(current=>current!==snapshot ? current : {
@@ -236,18 +237,30 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
     return ()=>{window.clearTimeout(timer);window.removeEventListener("offline",expire);};
   },[snapshot]);
 
+  // Work scans every minute, but the Mac heartbeat lasts at most 45 seconds.
+  // Remember a previous connection across navigation. A saved-only session
+  // that never received a heartbeat still waits for an explicit check.
+  const sawHeartbeat = useRef(false);
+
   // Reopening Home does not start a detail watch. Follow the saved turn
   // through a missed heartbeat until the server resolves or expires it.
   // A list check must not block a tap, replace settings or repeat a send.
   useEffect(() => {
+    if (!snapshot?.routes) sawHeartbeat.current = false;
+    else if (snapshot.relayRemainingMs !== undefined) sawHeartbeat.current = true;
     if (!snapshot || watch || recovery || availability !== "ready") return;
+    const followMac = workVisible && sawHeartbeat.current;
     const active = snapshot.relayIssue === "analysis" || snapshot.busy || snapshot.threads.some(t => t.pending === "active");
     const delayed = snapshot.threads.some(t => t.pending === "delayed" ||
       (t.task?.state === "running" && !t.task.awaitingPublication));
     // A locally expired display must not start a second publication poll.
     const checkRelay = !snapshot.online && snapshot.relayRemainingMs!==0 && snapshot.thread?.turns.at(-1)?.status === "answered";
-    if (!active && !delayed && !checkRelay) return;
+    if (!active && !delayed && !checkRelay && !followMac) return;
     const interval = active || checkRelay ? 12_000 : 30_000;
+    // Leave time for the request, without spinning on a nearly stale heartbeat.
+    const delay = followMac && snapshot.relayRemainingMs
+      ? Math.min(interval, Math.max(5_000, snapshot.relayRemainingMs - requestTimeout))
+      : interval;
     const controller = new AbortController();
     let failures = 0;
     let timer: number;
@@ -270,9 +283,9 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
       });
       if (!settled && !controller.signal.aborted) timer = window.setTimeout(tick, interval * 2 ** failures);
     };
-    timer = window.setTimeout(tick, interval);
+    timer = window.setTimeout(tick, delay);
     return () => { controller.abort(); window.clearTimeout(timer); };
-  }, [snapshot, watch, recovery, availability, run, request, apply, disabled, isDenied]);
+  }, [snapshot, workVisible, watch, recovery, availability, run, request, apply, disabled, isDenied]);
 
   function watchAnswer(id: string, thread: ChatSnapshot["thread"]) {
     const latest=thread?.turns.at(-1);
@@ -280,13 +293,14 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
     else setWatch(current => current?.id === id ? undefined : current);
   }
 
-  function read(id: string) {
+  function read(id: string, resolved?:(chat?:ChatSummary)=>void) {
     return run("read", async signal => {
       setNotice("");
       try {
         const data = await request({ action: "read", threadId: id }, signal);
         apply(data, id);
         watchAnswer(id, data.thread);
+        resolved?.(data.thread?.id===id?data.threads.find(t=>t.id===id):undefined);
         if (!data.thread) setNotice("This conversation is unavailable.");
       } catch (error) {
         if (signal.aborted || isDenied() || disabled(error)) return;
@@ -295,6 +309,7 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
           setWatch(current => current?.id === id ? undefined : current);
           setThreads(current => ({ ...current, [id]: null }));
         }
+        resolved?.();
         setNotice("Couldn’t open this conversation. Check it again.");
       }
     }, id);

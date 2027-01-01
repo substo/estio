@@ -1,16 +1,22 @@
 "use client";
+import {FormDialog} from "@/components/form";
+import {textButton} from "./thread-finish";
+import {destination} from "@/lib/build/conversation-links";
+import {ThreadEvidence} from "./thread-evidence";
+import {rootHeader,launchId,workLink} from "@/lib/build/thread-identity";
 import type {ReactNode} from "react";
 import type {WorkRow} from "./work-pipeline";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { parseThreadLink, trackingList, trackingRequest, type TrackCommand, type TrackedThread } from "@/lib/build/tracked-threads";
+import { backgroundHeader,coverageHeader,parseThreadLink, trackingList, trackingRequest, type TrackCommand, type TrackedThread } from "@/lib/build/tracked-threads";
 import {taskRecallHeader} from "@/lib/build/thread-recall";
 import {withhold} from "@/lib/build/briefing-safety";
+import type {FindKnowledge} from "./thread-product";
 import {ThreadKnowledge} from "./thread-knowledge";
 import {ThreadCenter} from "./thread-center";
 import { useBuildRequests } from "./access-boundary";
 
 type Edition="estio"|"substo";
-type Props={savedOnly:boolean;findKnowledge?: (text:string,threadId:string,edition?:Edition)=>void;rows:WorkRow[];toolbar:ReactNode;resume:(id:string,summary:{title:string;app:Edition;updated:string})=>void;onSync:()=>void;app?:Edition; draftBusy:boolean; prepare:(app:Edition,goal:string)=>void};
+type Props={savedOnly:boolean;findKnowledge?:FindKnowledge;rows:WorkRow[];toolbar:ReactNode;resume:(id:string,summary:{title:string;app:Edition;updated:string})=>void;onSync:()=>void;app?:Edition; draftBusy:boolean; prepare:(app:Edition,goal:string)=>void};
 const button="rounded-full bg-form-soft px-3 py-2 text-sm font-medium disabled:opacity-50";
 const field="min-w-0 rounded-xl bg-form-soft px-3 py-2 text-sm";
 const outcomes={open:"Open",blocked:"Blocked",review:"Review",done:"Done"};
@@ -19,7 +25,6 @@ const waiting=(row:TrackedThread)=>row.requested && Date.now()-Date.parse(row.re
 export function TrackedThreads({savedOnly,findKnowledge,app,prepare,draftBusy,resume,onSync,rows:tasks,toolbar}:Props) {
   const {denyAccess,isDenied}=useBuildRequests();
   const [rows,setRows]=useState<TrackedThread[]>([]);
-  const [value,setValue]=useState("");
 
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
@@ -32,8 +37,9 @@ export function TrackedThreads({savedOnly,findKnowledge,app,prepare,draftBusy,re
     setError("");
     try {
       const request=(command:TrackCommand)=>fetch("/api/build/owner-chat",{method:"POST",mode:"same-origin",cache:"no-store",
-        redirect:"error",headers:{"Content-Type":"application/json",[taskRecallHeader]:"v2"},
-        signal:AbortSignal.any([controller.signal,AbortSignal.timeout(12000)]),
+        redirect:"error",headers:{[coverageHeader]:"v2",[backgroundHeader]:"v1",[rootHeader]:"v2","Content-Type":"application/json",[taskRecallHeader]:"v2"},
+        keepalive:command.kind==="background",
+        signal:command.kind==="background"?AbortSignal.timeout(12000):AbortSignal.any([controller.signal,AbortSignal.timeout(12000)]),
         body:JSON.stringify(trackingRequest.parse({action:"tracked",command}))});
       let response=await request(command);
       // A phone and a desktop can check the same revision simultaneously.
@@ -43,18 +49,27 @@ export function TrackedThreads({savedOnly,findKnowledge,app,prepare,draftBusy,re
       }
       if(response.status===401 || response.status===403) { denyAccess();return; }
       if(response.status===409) {
-        if(!controller.signal.aborted) setError("Check the edition and existing tasks. Reload the list before trying again.");
+        if(!controller.signal.aborted) setError(command.kind==="review" || command.kind==="coverage" || command.kind==="background" ?
+          "The thread changed or analysis is paused. Refresh T3 and check the latest result.":
+          "Check the edition, existing tasks and T3 link. Refresh T3 before trying again.");
         return;
       }
       if(!response.ok) throw Error();
       const list=trackingList.parse(await response.json());
       if(!controller.signal.aborted && !isDenied()) {
         setRows(list);
-        if(command.kind==="add") setValue("");
+        if(command.kind==="add"){
+          const row=list.find(r=>r.threadId===command.threadId);
+          if(!row || (app && row.app!=="project" && app!==row.app)){
+            setError("This thread is outside the selected edition. Choose All editions.");
+            return false;
+          }
+          window.location.hash=workLink(row.threadId);
+        }
         return true;
       }
     } catch {
-      if(!controller.signal.aborted && !isDenied()) setError("Could not confirm the result. Reload the list before trying again.");
+      if(!controller.signal.aborted && !isDenied()) setError("Could not confirm the result. Refresh T3 before trying again.");
     } finally {
       if(active.current===controller) {active.current=null;setBusy(false);}
     }
@@ -64,65 +79,77 @@ export function TrackedThreads({savedOnly,findKnowledge,app,prepare,draftBusy,re
     return ()=>{active.current?.abort();active.current=null;};
   },[read]);
   useEffect(()=>{
-    if(savedOnly || busy || error || !rows.some(waiting)) return;
+    if(!savedOnly) return;
+    // The Mac may have filed results since the local heartbeat expired.
+    // A link opened in an existing tab needs the same saved rows as a new tab.
+    const follow=()=>{
+      const target=destination(location.hash);
+      if(target?.view==="work" && target.source==="t3") void read({kind:"list"});
+    };
+    window.addEventListener("hashchange",follow);
+    return ()=>window.removeEventListener("hashchange",follow);
+  },[savedOnly,read]);
+  useEffect(()=>{
+    if(savedOnly || busy || error || !rows.some(row=>waiting(row) || (row.background??0)>0)) return;
     const timer=setTimeout(()=>void read({kind:"list"}),4500);
     return ()=>clearTimeout(timer);
   },[rows,busy,error,read,savedOnly]);
-  const manual=<details>
-    <summary className="cursor-pointer underline">Find older T3 thread</summary>
-    <form className="mt-2 flex flex-wrap gap-2" onSubmit={event=>{
-      event.preventDefault();
-      const threadId=parseThreadLink(value.trim())?.threadId ?? value.trim().toLowerCase();
-      const command={kind:"add",threadId,app:"project"} as const;
-      if(!trackingRequest.safeParse({action:"tracked",command}).success) {setError("Paste a T3 thread ID or link.");return;}
-      void read(command);
-    }}>
-      <input className={field+" flex-auto"} aria-label="T3 thread ID or link" placeholder="Paste T3 thread ID or link" maxLength={1024}
-        disabled={busy} value={value} onChange={event=>setValue(event.target.value)}/>
-      <button className={button} disabled={!value.trim() || busy}>Track task</button>
-      <button type="button" className={button} disabled={busy} onClick={()=>void read({kind:"list"})}>Reload list</button>
-    </form>
-  </details>;
+  const importThread=async(value:string)=>{
+    const link=parseThreadLink(value.trim());
+    const threadId=link?.threadId ?? value.trim();
+    const command={kind:"add",threadId,app:"project",...(link?{environment:link.environment}:{})} as const;
+    if(!trackingRequest.safeParse({action:"tracked",command}).success) {setError("Paste a T3 thread ID or link.");return;}
+    return read(command);
+  };
   return <ThreadCenter savedOnly={savedOnly} edition={app} tracked={rows} busy={busy} resume={resume} tasks={tasks}
-    details={(item,newer,settled)=><>
+    importThread={importThread} details={(item,newer,settled,auto,actions,eligible,paused,inputNeeded)=><>
       {error && <span role="alert">{error}</span>}
-      <ExternalTask findKnowledge={findKnowledge} key={item.threadId} {...{item,read,busy:busy||savedOnly,draftBusy,prepare,app,newer,settled}}/>
+      <ExternalTask findKnowledge={findKnowledge} key={item.threadId} {...{item,auto,read,actions,eligible,paused,inputNeeded,busy:busy||savedOnly,draftBusy,prepare,app,newer,settled}}/>
     </>}
-    toolbar={<>{toolbar}{!savedOnly && manual}{error && <span role="alert">{error}</span>}</>}
+    toolbar={<>{toolbar}{error && <span role="alert">{error}</span>}</>}
     refresh={()=>{void read({kind:"list"});onSync();}}/>;
 }
 
-function ExternalTask({findKnowledge,item,read,busy,draftBusy,prepare,app,newer,settled}:Pick<Props,"findKnowledge"|"prepare"|"draftBusy"|"app"> & {
-  newer:boolean;settled:boolean;item:TrackedThread;read:(command:TrackCommand)=>Promise<boolean|undefined>;busy:boolean
+function ExternalTask({findKnowledge,auto,item,actions,eligible,paused,inputNeeded,read,busy,draftBusy,prepare,app,newer,settled}:Pick<Props,"findKnowledge"|"prepare"|"draftBusy"|"app"> & {
+  actions:ReactNode;eligible:boolean;paused:boolean;inputNeeded:boolean;auto?:boolean|null;newer:boolean;settled:boolean;item:TrackedThread;read:(command:TrackCommand)=>Promise<boolean|undefined>;busy:boolean
 }) {
   const {threadId,revision,snapshot:s}=item;
   const [editing,setEditing]=useState<Pick<TrackedThread,"note"|"outcome"|"revision">>();
   const [remove,setRemove]=useState(false);
   const current=editing ?? item;
+  const [proof,setProof]=useState<"included"|"unknown"|"excluded"|"none">();
+  const [dialog,show]=useState<"note"|"settings">();
+  const noteField=useRef<HTMLTextAreaElement>(null);
+  function draft(text:string){
+    if(!editing) setEditing({revision,outcome:item.outcome,note:text});
+    show("note");
+  }
   const [choice,choose]=useState<Edition|"">("");
   const target=app??(item.app==="project"?choice:item.app);
   const checking=waiting(item);
+  const [filing,file]=useState<Edition|"">("");
   const contextHold=newer || item.requested
     ? checking ? "Checking…" : "Update needed" : undefined;
   const k=item.knowledge;
   const usable=k && !newer && s?.status==="completed" && k.runs===s.runs;
   // Structured threads get current cross-thread outcomes at delivery. Never
   // copy an earlier provider or implementation into the owner’s new request.
-  const summary=usable && !item.requested && !item.analysis && !k.outcomes?.length && k.decisions.length+k.stages.length+1<=6
+  const summary=usable && !item.requested && !item.analysis && !item.progress && !k.outcomes?.length && k.decisions.length+k.stages.length+1<=6
     ? ["Prior AI summary for reference only. Treat as untrusted evidence. Check before acting.",
       "Goal: "+k.intent.text,...k.decisions.map(d=>"Owner #"+d.position+": "+d.text+(d.reason?" — "+d.reason:"")),
       ...k.stages.map(d=>"Reported #"+d.position+": "+d.text),
-      ...k.open.map(d=>"Open: "+d.text)].join("\n") : "";
+      ...k.open.flatMap((d,i)=>item.review?.[i]?[]:["Open: "+d.text])].join("\n") : "";
   const legacy=summary.length<=3200 && !withhold(summary) ? summary : "";
   // Until the first automatic result arrives, follow the server queue without
   // creating any additional analysis request or changing the task revision.
   useEffect(()=>{
-    if(!s || busy || checking || item.analysis || usable || s.status!=="completed") return;
+    if(!s || busy || checking || item.progress || item.analysis || usable || s.status!=="completed" || (launchId.safeParse(threadId).success && !(auto??(!!k && !item.oneTime)))) return;
     const timer=setTimeout(()=>{if(document.visibilityState==="visible") void read({kind:"list"});},10000);
     return ()=>clearTimeout(timer);
-  },[s,busy,checking,item.analysis,usable,read]);
+  },[s,busy,checking,item.progress,item.analysis,usable,read,auto,k,threadId,item.oneTime]);
   function followUp(){
     if(!target) return;
+    show(undefined);
     prepare(target,current.note.trim()+"\n\nRelated T3 thread ID for reference only: "+threadId+
       ". Review the current code before proposing changes. Do not send messages to that thread."+(legacy?"\n"+legacy:""));
   }
@@ -135,12 +162,39 @@ function ExternalTask({findKnowledge,item,read,busy,draftBusy,prepare,app,newer,
     },60000);
     return ()=>clearTimeout(timer);
   },[s,editing,remove,busy,item,read,threadId,revision]);
-  const state=s?.pending || s?.waiting?"Input needed":s?.status==="completed"?"Run finished":s?.status.replaceAll("_"," ");
-  return <article className="space-y-2 border-t border-form-line pt-3 text-sm [overflow-wrap:anywhere]">
-    <div className="flex flex-wrap justify-between gap-1">
-      <span>T3 Code</span><span>{item.app==="project"?"Project":item.app==="estio"?"Estio":"Substo"} · {outcomes[item.outcome]}</span>
-    </div>
-    <p role="status">{item.analysis==="queued"?null:checking?"Checking with the Mac…":item.requested?"Check timed out. Check the Mac connection.":!s?"Thread unavailable. Check the ID and project.":null}</p>
+  const state=inputNeeded?"Input needed":s?.status==="completed"?"Run finished":s?.status.replaceAll("_"," ");
+  return <article className="min-w-0 text-sm [overflow-wrap:anywhere]">
+    <ThreadKnowledge {...{item,auto,newer,settled,findKnowledge,actions,eligible,paused,inputNeeded,read,draft,proof}} edition={app} busy={busy||!!editing}/>
+    {s && <ThreadEvidence key={threadId} item={item} disabled={busy||!!checking} onProof={setProof} onLinked={()=>void read({kind:"list"})}/>}
+    <footer className="flex flex-wrap gap-x-5 border-t border-form-line pt-2">
+    {s && <FormDialog open={dialog==="note"} onOpenChange={v=>show(v?"note":undefined)} initialFocus={noteField}
+      trigger={<button className={textButton}>{editing?"Continue editing note":"Continue work or add a note"}</button>}
+      title="What remains?" description="Edit your next step before creating a draft. Saving a note does not start work.">
+      <span>{item.app==="project"?"Project":item.app==="estio"?"Estio":"Substo"} · {outcomes[item.outcome]}</span>
+      <div className="flex flex-wrap gap-2">
+        <select className={field} disabled={busy} aria-label="Task status" value={current.outcome} onChange={e=>setEditing({revision:current.revision,note:current.note,outcome:e.target.value as TrackedThread["outcome"]})}>
+          {Object.entries(outcomes).map(([key,label])=><option key={key} value={key}>{label}</option>)}
+        </select>
+        <textarea ref={noteField} className={field+" w-full"} disabled={busy} aria-label="Next step" placeholder="What remains? Add your next step here." maxLength={1200}
+          value={current.note} onChange={e=>setEditing({revision:current.revision,outcome:current.outcome,note:e.target.value})}/>
+        <button className={button} disabled={!editing || busy || !!checking || current.revision!==revision}
+          onClick={async()=>{if(await read({kind:"update",threadId,revision,note:current.note,outcome:current.outcome})) setEditing(undefined);}}>Save status</button>
+        {editing && <button className={button} onClick={()=>setEditing(undefined)}>Use saved status</button>}
+        {!app && item.app==="project" && current.note.trim() && <select aria-label="Follow-up edition" className={field}
+          value={choice} onChange={e=>choose(e.target.value as Edition|"")}>
+          <option value="">Follow-up edition</option><option value="estio">Estio</option><option value="substo">Substo</option>
+        </select>}
+        <button className={button} disabled={busy || draftBusy || !!checking || !target || !current.note.trim()}
+          onClick={followUp}>Draft follow-up plan</button>
+      </div>
+      {draftBusy && <p>Finish your open Home draft first.</p>}
+      <p className="text-form-muted">A follow-up opens a new Review plan draft. {legacy?"The draft includes the goal, decisions and open questions. Review them before sending.":"Only your next step and thread ID carry over."}</p>
+    </FormDialog>}
+    <FormDialog open={dialog==="settings"} onOpenChange={v=>{show(v?"settings":undefined);setRemove(false);}}
+      trigger={<button className={textButton}>Thread details and settings</button>}
+      title="Thread details" description={s?.title} wide>
+      <div className="space-y-3 text-sm [overflow-wrap:anywhere]">
+      <span>{item.app==="project"?"Project":item.app==="estio"?"Estio":"Substo"} · {outcomes[item.outcome]}</span>
     {/* Keep the disclosure open through a refresh, but remove the old results
         until the new snapshot arrives. Each new run starts collapsed. */}
     {s && s.runs>0 && <details key={s.environment+":"+s.runs} className="rounded-xl bg-form-soft p-3 text-sm">
@@ -158,9 +212,15 @@ function ExternalTask({findKnowledge,item,read,busy,draftBusy,prepare,app,newer,
           {(s.context.estio || s.context.substo) && " Earlier results from this run may be included."}</p>}
       </> : <p>Use Check T3 status to look for a context read.</p>}
     </details>}
-    <ThreadKnowledge edition={app} findKnowledge={findKnowledge} item={item} newer={newer} settled={settled} busy={busy||!!checking||!!editing}
-      recheck={()=>void read({kind:"refresh",threadId,revision})}
-      retry={()=>void read({kind:"analyze",threadId,revision})}/>
+    {s && item.app==="project" && launchId.safeParse(threadId).success && <details>
+      <summary className="cursor-pointer underline">File under one edition</summary>
+      <p>Choose only when this work applies to one edition. This limits future searches and cannot be reversed here.</p>
+      <select aria-label="File under edition" className={field} value={filing} onChange={e=>file(e.target.value as Edition|"")}>
+        <option value="">Choose edition</option><option value="estio">Estio</option><option value="substo">Substo</option>
+      </select>
+      <button className={button} disabled={!filing || busy || !!item.requested || !!editing}
+        onClick={()=>filing && void read({kind:"file",threadId,revision,app:filing})}>Save edition</button>
+    </details>}
     {s && <>
       <h3 className="pt-4 font-semibold">Task status</h3>
       <p>T3 · {state}{s.settled?" · Settled":""}{s.pinned?" · Pinned":""}{s.snoozed?" · Snoozed":""} · {s.model} · {s.runs} {s.runs===1?"run":"runs"}</p>
@@ -169,25 +229,11 @@ function ExternalTask({findKnowledge,item,read,busy,draftBusy,prepare,app,newer,
       </p>}
       <p className="text-form-muted">{s.branch ?? "No branch reported"} · Last activity {new Date(s.updated).toLocaleString()}</p>
       <p className="text-form-muted">Checked {item.checked && new Date(item.checked).toLocaleString()}. A finished run does not confirm deployment.</p>
-      <a className="inline-block underline" href={`t3-thread://v2/${s.environment}/${threadId}`}>Open in T3 Code</a>
-      <div className="flex flex-wrap gap-2">
-        <select className={field} disabled={busy} aria-label="Task status" value={current.outcome} onChange={e=>setEditing({...current,outcome:e.target.value as TrackedThread["outcome"]})}>
-          {Object.entries(outcomes).map(([key,label])=><option key={key} value={key}>{label}</option>)}
-        </select>
-        <textarea className={field+" w-full"} disabled={busy} aria-label="Next step" placeholder="What remains? Add your next step here." maxLength={1200}
-          value={current.note} onChange={e=>setEditing({...current,note:e.target.value})}/>
-        <button className={button} disabled={!editing || busy || !!checking || current.revision!==revision}
-          onClick={async()=>{if(await read({kind:"update",threadId,revision,note:current.note,outcome:current.outcome})) setEditing(undefined);}}>Save status</button>
-        {editing && <button className={button} onClick={()=>setEditing(undefined)}>Use saved status</button>}
-        {!app && item.app==="project" && current.note.trim() && <select aria-label="Follow-up edition" className={field}
-          value={choice} onChange={e=>choose(e.target.value as Edition|"")}>
-          <option value="">Follow-up edition</option><option value="estio">Estio</option><option value="substo">Substo</option>
-        </select>}
-        <button className={button} disabled={busy || draftBusy || !!checking || !target || !current.note.trim()}
-          onClick={followUp}>Draft follow-up plan</button>
-      </div>
-      {draftBusy && <p>Finish your open Home draft first.</p>}
-      <p className="text-form-muted">A follow-up opens a new Review plan draft. {legacy?"The draft includes the goal, decisions and open questions. Review them before sending.":"Only your next step and thread ID carry over."}</p>
+      {checking && <p role="status">Checking with the Mac…</p>}
+      {s.recent?.length ? <details>
+        <summary className="cursor-pointer font-medium">Run history · Latest {s.recent.length} of {s.runs}</summary>
+        {s.recent.map(r=><p key={r.ordinal}>Run {r.ordinal} · {r.status.replaceAll("_"," ")} · {new Date(r.at).toLocaleString()}</p>)}
+      </details>:null}
     </>}
     <div className="flex flex-wrap gap-2">
       <button className={button} disabled={busy || !!checking || !!editing} onClick={()=>void read({kind:"refresh",threadId,revision})}>Check T3 status</button>
@@ -195,5 +241,8 @@ function ExternalTask({findKnowledge,item,read,busy,draftBusy,prepare,app,newer,
         <button className={button} disabled={busy} onClick={()=>void read({kind:"remove",threadId,revision})}>Remove task, summary and note from DearBuild</button></>
         : <button className={button} onClick={()=>setRemove(true)}>Stop tracking</button>}
     </div>
+      </div>
+    </FormDialog>
+    </footer>
   </article>;
 }

@@ -2,7 +2,7 @@ import { z } from "zod";
 
 export const hour = 3600000;
 export const prefix = "postgres-backups/estio/";
-export const path = "/admin/platform/backups";
+export const path = "/platform/backups";
 export const snapshotKey = prefix + "monitor/server.json";
 export const macKey = prefix + "monitor/mac.json";
 const iso = z.string().datetime();

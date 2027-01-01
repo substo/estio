@@ -5,7 +5,7 @@ import {
   GitBranch, ListChecks, LockKeyhole, RefreshCw, TriangleAlert,
 } from "lucide-react";
 import { useEffect, useId, useState, type ReactNode } from "react";
-import {WorkPipeline,type WorkRow} from "./work-pipeline";
+import {WorkPipeline,type WorkRow,type T3Controls} from "./work-pipeline";
 import { FormButton } from "@/components/form";
 import { libraryReadHeader } from "@/lib/build/library-owner-check-api";
 import { playbookSourcesHeader, researchPanelHeader, type PlaybookRule, parseOwnerPanel, type LibraryDifference, type OwnerPanel, type PanelRequest, type PanelWorkItem } from "@/lib/build/owner-panels-api";
@@ -25,7 +25,7 @@ type PilotTools = {
   feedback?: boolean; history: boolean; filing: boolean; delivery: boolean; review: boolean; guidance: boolean; comparison: boolean; productRules?: boolean; pageFeatures?: boolean;
 };
 type ReviewDifference = (hint: LibraryDifference) => void;
-type PanelProps = PanelRequest & { pipeline?:{rows:WorkRow[];toolbar:ReactNode;leave?:()=>void}; tools?: PilotTools; reviewDifference?: ReviewDifference };
+type PanelProps = PanelRequest & { pipeline?:{t3?:T3Controls;rows:WorkRow[];toolbar:ReactNode;leave?:()=>void}; tools?: PilotTools; reviewDifference?: ReviewDifference };
 
 export function OwnerPanels(props: PanelProps) {
   return <PanelReader key={`${props.view}/${props.app ?? "all"}`} {...props} />;
@@ -96,7 +96,7 @@ function PanelReader({ view, app, tools, reviewDifference, pipeline }: PanelProp
         }));
       }
     }
-    return <WorkPipeline leave={pipeline.leave} rows={rows} toolbar={<>
+    return <WorkPipeline t3={pipeline.t3} leave={pipeline.leave} rows={rows} toolbar={<>
       {pipeline.toolbar}
       {(!state||state==="failed")&&content}
       {limited&&<span>Showing the latest Build records per status.</span>}

@@ -3,7 +3,7 @@ import db from "@/lib/db";
 import { clerk, record, type Entry, type Realm } from "./store";
 export const site = (realm: Realm) =>
   realm === "estio" ? "https://estio.co" : "https://substo.com";
-export const review = "https://estio.co/admin/platform/access";
+export const review = "https://estio.co/platform/access";
 export const accessSender = {
   estio: "Estio <notifications@estio.co>",
   substo: "Substo <notifications@substo.com>",

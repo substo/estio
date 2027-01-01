@@ -139,6 +139,10 @@ test("track outside work, verify receipt, save a blocker and draft a separate Re
   sql("-f","prisma/migrations/20261224170000_dearbuild_project_threads/migration.sql");
   sql("-f","prisma/migrations/20261224180000_dearbuild_thread_knowledge/migration.sql");
   sql("-f","prisma/migrations/20261226090000_dearbuild_history/migration.sql");
+  sql("-f","prisma/migrations/20261231160000_dearbuild_launch_import/migration.sql");
+  sql("-f","prisma/migrations/20261231170000_dearbuild_launch_outcomes/migration.sql");
+  sql("-f","prisma/migrations/20261231190000_dearbuild_thread_review/migration.sql");
+  sql("-f","prisma/migrations/20261231200000_dearbuild_background/migration.sql");
   const {POST}=await import("../../api/build/chat-relay/route");
   const inspect=async(analysis=false)=>await (await POST(new Request("https://estio.co/api/build/chat-relay",{
     method:"POST",headers:{host:"estio.co",authorization:"Bearer "+secret,"content-type":"application/json",[trackingHeader]:"v1",...(analysis?{"x-dearbuild-analysis":"v1"}:{})},
@@ -150,10 +154,10 @@ test("track outside work, verify receipt, save a blocker and draft a separate Re
   const {page}=await session(390);
   const button=(name:string)=>page.getByRole("button",{name,exact:true});
   await button("Work").click();
-  await page.getByText("Find older T3 thread").click();
+  await button("Import T3 thread").press("Enter");
   await page.getByLabel("T3 thread ID or link").fill(thread.link);
-  await button("Track task").click();
-  await page.getByRole("button").filter({hasText:threadId}).click();
+  await button("Import and open").click();
+  await page.getByRole("heading",{name:threadId}).waitFor();
   await page.getByText("Checking with the Mac…").waitFor();
   assert.equal((await track({kind:"add",threadId,app:"project"})).status,200);
   assert.equal((await track({kind:"add",threadId,app:"substo"})).status,409);
@@ -192,21 +196,26 @@ test("track outside work, verify receipt, save a blocker and draft a separate Re
   assert.equal((await track({kind:"analyze",threadId,revision:(await read())[0].revision})).status,409);
 
   await button("← Back to Work").click();
-  await button("Reload list").click();
+  await button("Refresh T3").click();
   await page.getByLabel("Find a thread").fill("breadcrumbs");
   await page.getByRole("button",{name:/Review navigation/}).click();
+  await page.getByText(/Goal and decisions ·/).click();
   await page.getByText("Keep breadcrumbs",{exact:true}).waitFor();
-  await page.getByText(/2 follow-ups/).waitFor();
-  assert.equal(await button("Board").isVisible(),false);
-  await page.getByText(/Run finished/).waitFor();
-  assert.equal(await page.getByLabel("Task status").inputValue(),"open");
+  await page.keyboard.press("Escape");
   assert.equal(await page.getByRole("link",{name:"Open in T3 Code"}).getAttribute("href"),`t3-thread://v2/${environment}/${threadId}`);
+  await page.getByText("Thread details and settings").click();
+  assert.equal(await button("Board").isVisible(),false);
+  await page.getByRole("dialog").getByText(/Run finished/).waitFor();
+
   await page.getByText("DearBuild context · Run 4 · Context returned").click({timeout:4000});
   await page.getByText(/Earlier results from this run/).waitFor({timeout:4000});
   await page.getByText("Estio · Context returned",{exact:true}).waitFor();
   await page.getByText("Substo · No match",{exact:true}).waitFor();
   const original=(await read())[0];
   assert.equal(original.snapshot?.context,undefined,"older clients retain their original contract");
+  await page.keyboard.press("Escape");
+  await page.getByText("Continue work or add a note").click();
+  assert.equal(await page.getByLabel("Task status").inputValue(),"open");
   await page.getByLabel("Task status").selectOption("blocked");
   await page.getByLabel("Next step").fill("Check layout on phones");
   await button("Save status").click();
@@ -224,6 +233,7 @@ test("track outside work, verify receipt, save a blocker and draft a separate Re
   const {page:desktop}=await session(1440);
   await desktop.getByRole("button",{name:"Work",exact:true}).click();
   await desktop.getByRole("button").filter({hasText:"Review navigation"}).press("Enter");
+  await desktop.getByText("Thread details and settings").press("Enter");
   await desktop.getByText("Project · Blocked",{exact:true}).waitFor();
   await desktop.getByText("DearBuild context · Run 4 · Context returned").press("Enter");
   await desktop.getByText("Estio · Context returned",{exact:true}).waitFor();
@@ -232,10 +242,11 @@ test("track outside work, verify receipt, save a blocker and draft a separate Re
   const click=(name:string)=>phone.getByRole("button",{name,exact:true}).click();
   await click("Work");
   await phone.getByRole("button").filter({hasText:"Review navigation"}).click();
+  await phone.getByText("Thread details and settings").click();
   await phone.getByText(/This older summary has no feature outcomes yet/).waitFor();
   await phone.getByText("DearBuild context · Run 4 · Context returned").waitFor();
-  await desktop.getByRole("button",{name:"Analyze again"}).click();
-  await desktop.getByText("Checking with the Mac…").waitFor();
+  await desktop.getByRole("button",{name:"Check T3 status"}).click();
+  await desktop.getByRole("dialog").getByText("Checking with the Mac…").waitFor();
   const emptyWindow=await inspect();
   assert.equal(emptyWindow.analyze,undefined);
   assert.deepEqual(await relay({...receipt,...emptyWindow,snapshot:{
@@ -248,7 +259,7 @@ test("track outside work, verify receipt, save a blocker and draft a separate Re
   assert.ok(await desktop.getByText("Estio · Context returned",{exact:true}).isVisible(),
     "the open run should remain expanded after a status check");
   await desktop.getByRole("button",{name:"Check T3 status"}).click();
-  await desktop.getByText("Checking with the Mac…").waitFor();
+  await desktop.getByRole("dialog").getByText("Checking with the Mac…").waitFor();
   assert.equal(await desktop.getByText(/Context returned/).count(),0);
   assert.ok(await desktop.getByText("Waiting for the latest T3 status.",{exact:true}).isVisible());
   const again=await inspect();
@@ -264,6 +275,7 @@ test("track outside work, verify receipt, save a blocker and draft a separate Re
   assert.equal(await phone.getByText(/Context returned/).count(),0);
   assert.equal(await phone.getByText(/Check the edition and existing tasks/).count(),0);
   assert.equal(await inspect(),null);
+  await phone.keyboard.press("Escape");
   await click("Find related decisions in Product");
   const search=phone.getByRole("searchbox",{name:"Name, alias or subject link"});
   const found=phone.getByRole("region",{name:"Thread knowledge"});

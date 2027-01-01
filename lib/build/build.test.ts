@@ -15,6 +15,8 @@ test("Build uses the platform gate: location admin, Substo and impersonation can
   for (const option of [{ role: "ADMIN", realm: "estio", actor: null }, { role: "PLATFORM_ADMIN", realm: "substo", actor: null }, { role: "PLATFORM_ADMIN", realm: "estio", actor: {} }, { role: "PLATFORM_ADMIN", realm: "estio", actor: null }]) {
     const module = { exports: {} as { getPlatformAdminContext: () => Promise<unknown> } };
     const deps: Record<string, unknown> = { "server-only": {}, react: { cache: (fn: unknown) => fn }, "@clerk/nextjs/server": { auth: async () => ({ userId: "clerk", actor: option.actor }) }, "@/lib/auth/request-realm": { getRequestAuthRealm: async () => option.realm }, "@/lib/auth/auth-realm": { isBusinessRealm: () => true, realmClerkIdWhere: () => ({}) }, "@/lib/db": { default: { user: { findUnique: async () => ({ id: "admin", clerkId: "clerk", authRealm: option.realm, platformRole: option.role }) } } } };
+    deps["next/headers"] = { headers: () => new Headers({ host: "estio.co" }) };
+    deps["@/lib/auth/host-brand"] = { getHostBrandConfig: () => ({}), resolveHostBrand: () => "estio" };
     const code = ts.transpileModule(fs.readFileSync("lib/auth/platform-access.ts", "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText;
     vm.runInNewContext(code, { module, exports: module.exports, require: (name: string) => deps[name] });
     assert.equal(Boolean(await module.exports.getPlatformAdminContext()), option.role === "PLATFORM_ADMIN" && option.realm === "estio" && !option.actor);

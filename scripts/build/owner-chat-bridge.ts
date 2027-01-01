@@ -1,3 +1,4 @@
+import {readThreadPage} from "./thread-pages";
 import { boundMode, checkMode, taskMode, type BoundMode, type TaskMode } from "./chat-access";
 import { activeChat, exclusivePoll, maxBranchRechecks, type ActiveChat } from "./chat-active";
 import { delegationBaseline, settledWork, watchDelegation } from "./chat-delegation";
@@ -380,11 +381,18 @@ async function poll(config:Connection, call:Call, relay:Relay, receiptKey?:strin
   }
   const inspection=trackTicket.safeParse(response);
   if (inspection.success && choices?.length) {
-    const snapshot=await inspectTrackedThread(config.projectId,inspection.data.inspect,call).catch(()=>null);
-    const {hints,...ticket}=inspection.data;
+    const snapshot=await inspectTrackedThread(config.projectId,inspection.data.inspect,call,inspection.data.archive?.environment??inspection.data.environment).catch(()=>null);
+    const {hints,previous,...ticket}=inspection.data;
     const {analyze,inspect}=ticket;
-    const knowledge=snapshot && analyze && snapshot.updated===analyze && choices.includes("sol-low")
-      ? await analyzeThread(config.projectId,inspect,snapshot.environment,analyze,call,undefined,hints).catch(()=>undefined) : undefined;
+    if(ticket.archive){
+      const page=snapshot && snapshot.updated===ticket.archive.updated && snapshot.runs===ticket.archive.runs
+        ? await readThreadPage(config.projectId,inspect,ticket.archive,call).catch(()=>undefined) : undefined;
+      await relay({action:"tracked-result",...ticket,snapshot:null,...(page?{page}:{})});
+      return true;
+    }
+    const knowledge=snapshot && analyze && snapshot.updated===analyze && choices.includes("sol-low") &&
+      (ticket.analysisRuns===undefined || snapshot.runs===ticket.analysisRuns)
+      ? await analyzeThread(config.projectId,inspect,snapshot.environment,analyze,call,undefined,hints,previous,ticket.analysisRuns).catch(()=>undefined) : undefined;
     await relay({action:"tracked-result",...ticket,snapshot,...(knowledge?{knowledge}:{})});
     return true;
   }

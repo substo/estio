@@ -52,3 +52,14 @@ test("previous work and features have separate links, no extra pages, status or 
   assert.deepEqual(map.byId.get("page:" + after.id)?.jobIds, ["current"]);
   assert.ok(matches(map.byId.get(feature.id)!, { q: "old dearbuild" }));
 });
+
+test("Platform retains one historical link per moved screen only after the scanner retires it", () => {
+  for (const suffix of ["", "/access", "/access/settings", "/notifications", "/health", "/backups"]) {
+    const retired = page("old", "/admin/platform" + suffix, true);
+    const current = page("new", "/platform" + suffix);
+    assert.deepEqual([...previousPages([retired, current])], [[current.id, retired]]);
+    assert.equal(previousPages([page("live", retired.spec.route), current]).size, 0);
+    assert.equal(previousPages([retired, current, page("duplicate", current.spec.route)]).size, 0);
+  }
+  assert.equal(previousPages([page("old", "/admin/platform/other", true), page("new", "/platform/other")]).size, 0);
+});

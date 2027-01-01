@@ -161,6 +161,35 @@ export async function readPublicationStatus() {
   return publicationStatus(await readReleaseTrail());
 }
 
+// Use one committed trail for the whole thread. An abbreviated ID in a
+// message is a suggestion only. The owner must link an exact commit and
+// the server must check that commit again at the time of the write.
+export async function readLinkedPublications(commits: string[], mentions: string[] = []) {
+  const trail = await readReleaseTrail();
+  const observed = publishedCommits(trail);
+  const { included } = publicationStatus(trail,observed);
+  function receipt(commit:string) {
+    const release = observed.get(commit);
+    return {commit, publication:release ? {revision:release.revision,
+      at:new Date(release.at).toISOString(), included:included(commit)} : null};
+  }
+  const linked = [...new Set(commits)].map(receipt);
+  const known = new Set(linked.map(item=>item.commit));
+  const suggestions = new Set<string>();
+  let unmatched = 0;
+  for (const mention of new Set(mentions)) {
+    let match:string|undefined;
+    for (const commit of observed.keys()) {
+      if (!commit.startsWith(mention)) continue;
+      if (match) { match=undefined; break; }
+      match=commit;
+    }
+    if (!match) unmatched++;
+    else if (!known.has(match)) suggestions.add(match);
+  }
+  return {linked,suggestions:[...suggestions].map(receipt),unmatched,partial:trail.partial || !trail.parents.size};
+}
+
 // Read the release trail at the point of use. A result from the browser or
 // a previous transaction cannot authorize a second release of a known commit.
 export async function publishedLookup() {

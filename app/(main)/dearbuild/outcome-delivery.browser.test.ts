@@ -10,21 +10,21 @@ import { analyzeThread } from "../../../scripts/build/thread-knowledge";
 import { taskWorkspace } from "./owner-task.test.fixture";
 
 const bin=process.env.DEARBUILD_TEST_PG_BIN;
-test("Product, fresh Ask AI and a fresh plan use the same correction after an older import", {skip:!bin,timeout:65000},async t=>{
+test("Product, fresh Ask AI and a fresh plan use the same correction after an older import", {skip:!bin,timeout:110000},async t=>{
   Object.assign(snapshot,{version:1,digest:"a".repeat(64),entries:[],nodes:[
     {file:"app/(main)/finance/invoices/page.tsx",heading:"Invoices",layer:"Screen",partial:false,
       edges:[["lib/export.ts","import",3]]},
     {file:"lib/export.ts",layer:"Server",partial:false,edges:[["Prisma/Invoice","model",4]]},
     {file:"Prisma/Invoice",layer:"Data",partial:false,edges:[]},
   ]});
-  const {prepare,db,post,relay,session,poll,sql,secret,plannerModel}=await taskWorkspace(t,bin!);
+  const {prepare,db,post,request:ownerRequest,relay,session,poll,sql,secret,plannerModel}=await taskWorkspace(t,bin!);
   for(const name of ["20261224090000_dearbuild_tracked_threads","20261224150000_dearbuild_thread_sync",
-    "20261224170000_dearbuild_project_threads","20261224180000_dearbuild_thread_knowledge","20261226090000_dearbuild_history"])
+    "20261224170000_dearbuild_project_threads","20261224180000_dearbuild_thread_knowledge","20261226090000_dearbuild_history","20261231160000_dearbuild_launch_import","20261231170000_dearbuild_launch_outcomes","20261231190000_dearbuild_thread_review","20261231200000_dearbuild_background"])
     sql("-f","prisma/migrations/"+name+"/migration.sql");
   const {POST}=await import("../../api/build/chat-relay/route");
   const worker=async(sync=false)=>await (await POST(new Request("https://estio.co/api/build/chat-relay",{
     method:"POST",headers:{host:"estio.co",authorization:"Bearer "+secret,"content-type":"application/json",
-      "x-dearbuild-track":"v1","x-dearbuild-analysis":"v1","x-dearbuild-backfill":"v1",
+      "x-dearbuild-coverage":"v1","x-dearbuild-track":"v1","x-dearbuild-analysis":"v1","x-dearbuild-backfill":"v1",
       ...(sync?{[syncHeader]:"v1"}:{})},body:JSON.stringify(poll)
   }))).json();
   await relay(poll);
@@ -83,7 +83,7 @@ test("Product, fresh Ask AI and a fresh plan use the same correction after an ol
     const items=current?[owner,{...owner,position:1,text:"Owner notes. ".repeat(100)+correction},
       ...Array.from({length:600},(_,i)=>({...reply,position:i+2,text:"Checking export. ".repeat(40)})),reply]:[owner,reply];
     let calls=0;
-    const knowledge=await analyzeThread(projectId,threadId,environment,updated,async(_,args)=>{
+    const analyze=(previous?:Awaited<ReturnType<typeof analyzeThread>>)=>analyzeThread(projectId,threadId,environment,updated,async(_,args)=>{
       const batch=items.filter(m=>m.position>Number(args.afterPosition)).slice(0,100);
       return {thread,items:batch,hasMore:batch.at(-1)?.position!==position,nextPosition:batch.at(-1)?.position};
     },async prompt=>{
@@ -101,19 +101,41 @@ test("Product, fresh Ask AI and a fresh plan use the same correction after an ol
           status:"implemented",summary:"Owners print one sheet per customer.",position,value:null,replaces:[]},{
           featureId:null,area:"Platform",feature:"Backups",topic:"Export size",pages:[],edition:"estio",
           status:"implemented",summary:other,position,value:null,replaces:[]}]};
-      });
+      },[],previous);
+    let knowledge=await analyze();
     assert.equal(calls,1);
     assert.equal(knowledge.partial,current);
     assert.equal(knowledge.messages,items.length);
     assert.deepEqual(await relay({...receipt,...ticket,knowledge}),{ok:true});
     assert.equal(await worker(),null);
+    if(current) {
+      // The first pass of a long thread is not yet a current Product report.
+      const chat=await import("../../api/build/owner-chat/route");
+      const send=(command:unknown)=>chat.POST(ownerRequest({url:"https://estio.co/api/build/owner-chat",
+        headers:{"sec-fetch-site":"same-origin","x-forwarded-host":"estio.co","x-forwarded-proto":"https",
+          "x-forwarded-port":"443","x-studio-tenant":null,cookie:"__session=fixture","x-dearbuild-coverage":"v1","x-dearbuild-roots":"v2"},
+        body:JSON.stringify({action:"tracked",command})}));
+      while(knowledge.coverage!.section<knowledge.coverage!.sections){
+        assert.equal(await worker(),null);
+        const saved=(await (await send({kind:"list"})).json()).find((r:{threadId:string})=>r.threadId===threadId);
+        assert.equal((await send({kind:"coverage",mode:"continue",threadId,revision:saved.revision})).status,200);
+        const {previous,...next}=await worker();
+        assert.equal(previous.coverage.section,calls);
+        knowledge=await analyze(previous);
+        assert.deepEqual(await relay({...receipt,...next,knowledge}),{ok:true});
+      }
+
+      assert.equal(calls,knowledge.coverage!.sections);
+      assert.equal(knowledge.coverage!.included,items.length);
+      assert.equal(knowledge.partial,false);
+    }
     if(current) reanalyze=async(runs,omit)=>{
       sql("-c",`UPDATE "BuildTrackedThread" SET snapshot=jsonb_set(snapshot,'{runs}','${runs}') WHERE "threadId"='${threadId}'`);
       const next=await worker();
       assert.equal(next.inspect,threadId);
       const outcomes=omit ? knowledge.outcomes!.filter(item=>item.topic!=="Invoice export") : knowledge.outcomes;
       assert.deepEqual(await relay({...next,action:"tracked-result",snapshot:{...snapshot,runs},
-        knowledge:{...knowledge,outcomes,runs}}),{ok:true});
+        knowledge:{...knowledge,coverage:undefined,outcomes,runs}}),{ok:true});
     };
   }
   // A bounded summary can lose the corrected topic on the next run.

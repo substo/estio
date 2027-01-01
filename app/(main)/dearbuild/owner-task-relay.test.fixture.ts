@@ -33,8 +33,8 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "reope
   const stops:string[][]=[];
   const { session, post, settlementPage, legacySettlement, reopenRequest, relay, secret, db, web, sql } = throughVerification ?? await taskWorkspace(t, bin);
   const { root, checkout, tree, directory, git, commit } = taskRepo(t);
-  const file = "app/(main)/admin/platform/page.tsx";
-  mkdirSync(root + "/app/(main)/admin/platform", {recursive: true});
+  const file = "app/(main)/platform/page.tsx";
+  mkdirSync(root + "/app/(main)/platform", {recursive: true});
   writeFileSync(root + "/" + file, "export default () => <table />;\n");
   git("-C", root, "add", file);
   commit(root);

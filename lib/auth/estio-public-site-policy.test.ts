@@ -48,10 +48,10 @@ test("only GET and HEAD on public paths are rewritten", () => {
   assert.equal(isEstioPublicSiteRequest("GET", "/admin"), false);
 });
 
-test("no builder page or website redirect can take DearBuild paths", async () => {
+test("no builder page or website redirect can take Platform or DearBuild paths", async () => {
   const { substoPlatformSiteRewrite } = await import("./host-routing-policy");
   const { redirectSource, validateLocalRedirectTarget } = await import("../website-redirects/policy");
-  for (const path of ["/dearbuild", "/dearbuild/design", "/dearbuild/extra"]) {
+  for (const path of ["/platform", "/platform/access/settings", "/platform/health", "/dearbuild", "/dearbuild/design", "/dearbuild/extra"]) {
     for (const method of ["GET", "HEAD"]) {
       assert.equal(isEstioPublicSiteRequest(method, path), false);
       assert.equal(substoPlatformSiteRewrite(method, path), null);

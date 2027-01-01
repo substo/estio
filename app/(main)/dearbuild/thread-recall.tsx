@@ -1,8 +1,8 @@
 "use client";
-import {useEffect, useMemo, useState} from "react";
-import {singleTopic,matchingTasks, memoryResponse, taskRecallHeader, type PublishedTask, identityLabel, featureOutcomes, type FeatureOutcome, forAgentOutcomes, summaryContext, summaryForAgent, recall, recallSources} from "@/lib/build/thread-recall";
-import {useBuildRequests} from "./access-boundary";
-import {importCheckHeader, importResult, importUnavailable, matchesImport} from "@/lib/build/isolated-import";
+import {useThreadMemory} from "./use-thread-memory";
+import {useEffect, useMemo, useRef, useState} from "react";
+import {singleTopic,matchingTasks, type PublishedTask, identityLabel, featureOutcomes, type FeatureOutcome, forAgentOutcomes, summaryContext, summaryForAgent, recall} from "@/lib/build/thread-recall";
+import {importResult, importUnavailable, matchesImport} from "@/lib/build/isolated-import";
 
 import {PageFeature} from "./page-feature";
 import {ArchitectureView} from "./architecture-view";
@@ -12,61 +12,32 @@ type Props={
   showEmpty?:boolean;
   confirmPage?:(id:string)=>void;
   app?:"estio"|"substo";query:string;product?:string;preview?:boolean;
-  productId?:string;productRevision?:number;sourceThread?:string;products?:LookupProduct[];openProduct?:(item:LookupProduct)=>void
+  productId?:string;productRevision?:number;sourceThread?:string;sourceTopic?:string;products?:LookupProduct[];openProduct?:(item:LookupProduct)=>void
 };
 const scope={project:"Project",estio:"Estio",substo:"Substo"};
 const kind={decision:"Owner decision",goal:"Original goal",progress:"Reported progress"};
 
-export function ThreadRecall({showEmpty,confirmPage,app,query,product,preview,productId,productRevision,sourceThread,products,openProduct}:Props) {
-  const {denyAccess,isDenied}=useBuildRequests();
-  const [memory,setMemory]=useState<ReturnType<typeof memoryResponse.parse>>();
-  const sources=memory?.sources;
-  const [error,setError]=useState(false);
-  const [retry,setRetry]=useState(0);
+export function ThreadRecall({showEmpty,confirmPage,app,query,product,preview,productId,productRevision,sourceThread,sourceTopic,products,openProduct}:Props) {
   const includeImport=!!app && !sourceThread && matchesImport(productId,productRevision);
+  const {memory,error,retry}=useThreadMemory({app,includeImport,preview,revision:sourceThread});
+  const sources=memory?.sources;
   const check=includeImport && memory?.importCheck?.app===app ? memory?.importCheck : undefined;
-  useEffect(()=>{
-    if(!includeImport) return;
-    const refresh=()=>{
-      setMemory(undefined);
-      if(document.visibilityState==="visible") setRetry(n=>n+1);
-    };
-    document.addEventListener("visibilitychange",refresh);
-    return ()=>document.removeEventListener("visibilitychange",refresh);
-  },[includeImport]);
-  // One private read per view and edition. Unsent drafts and search terms
-  // stay local. The relay checks eligibility independently at delivery.
-  useEffect(()=>{
-    const controller=new AbortController();
-    setError(false);
-    setMemory(undefined);
-    async function read() {
-      const response=await fetch("/api/build/owner-chat",{
-        method:"POST",mode:"same-origin",cache:"no-store",redirect:"error",
-        headers:{"Content-Type":"application/json",[taskRecallHeader]:preview?"v2":"v3",...(includeImport?{[importCheckHeader]:"v2"}:{})},
-        signal:AbortSignal.any([controller.signal,AbortSignal.timeout(12000)]),
-        body:JSON.stringify({action:"tracked",command:{kind:"recall",app}})
-      });
-      if(response.status===401 || response.status===403) return denyAccess();
-      if(!response.ok) throw Error();
-      const body=await response.json();
-      const list=Array.isArray(body)?{sources:recallSources.parse(body),tasks:[]}:memoryResponse.parse(body);
-      if(!controller.signal.aborted && !isDenied()) setMemory(list);
-    }
-    void read().catch(()=>{if(!controller.signal.aborted && !isDenied()) setError(true);});
-    return ()=>controller.abort();
-  },[app,denyAccess,isDenied,retry,includeImport,preview]);
   const reports=useMemo(()=>sourceThread?[]:matchingTasks(memory?.tasks??[],app,query,productId),
     [memory,app,query,productId,sourceThread]);
   const [detail,setDetail]=useState<{key:string;search:string}>();
-  const search=JSON.stringify([app,sourceThread,productId,query]);
+  const search=JSON.stringify([app,sourceThread,sourceTopic,productId,query]);
   const active=detail?.search===search?detail.key:undefined;
   useEffect(()=>setDetail(undefined),[search]);
   const {topics,hits,pending}=useMemo(()=>{
     const list=sources??[];
     // A Work link identifies a source. Consolidate across all eligible
     // threads first so a correction in a different thread remains visible.
-    const all=featureOutcomes(list,app,sourceThread || active?"":query,product,productId,preview?reports:undefined);
+    const all=featureOutcomes(list,app,sourceThread || active?"":query,product,productId,preview?reports:undefined,
+      preview?"question":"product");
+    if(sourceThread && sourceTopic) return {
+      topics:all.filter(item=>item.key===sourceTopic && [...item.citations,...item.history].some(hit=>
+        (hit.outcomeIndex!==undefined || item.historyOnly) && hit.source.threadId===sourceThread)),hits:[]
+    };
     if(active) return {topics:all.filter(item=>featureKey(item)===active),hits:[]};
     const topics=sourceThread ? all.filter(o=>[...o.citations,...o.history].some(h=>h.source.threadId===sourceThread)) : all;
     if (preview && topics.length) return {topics:forAgentOutcomes(topics,query),hits:[]};
@@ -75,11 +46,16 @@ export function ThreadRecall({showEmpty,confirmPage,app,query,product,preview,pr
     if(!preview) return {topics,hits:summaryContext(results)};
     const evidence=summaryForAgent(results,query,3200);
     return {topics,hits:evidence.hits,pending:evidence.warning};
-  },[sources,app,query,product,preview,sourceThread,productId,reports,active]);
+  },[sources,app,query,product,preview,sourceThread,sourceTopic,productId,reports,active]);
+  const outcomeRegion=useRef<HTMLElement>(null);
+  useEffect(()=>{
+    if(sourceTopic && topics.length) outcomeRegion.current?.focus();
+  },[sourceTopic,topics.length]);
   if(error) return <p className="text-sm text-form-muted">Thread history unavailable.{" "}
-    <button className="underline" onClick={()=>setRetry(r=>r+1)}>Retry history</button></p>;
+    <button className="underline" onClick={retry}>Retry history</button></p>;
 
   if(!check && !pending && !reports.length && !hits.length && !topics.length) {
+    if(sourceTopic) return <p role="status">{sources?"This outcome changed. Open Work to check the latest report.":"Checking this outcome…"}</p>;
     if(sourceThread && sources) return <p role="status">No current analysis for this thread in this view. Check its status in Work.</p>;
     if(showEmpty) return <p role="status">{sources ? "No matching products or decisions in this view." : "Checking related decisions…"}</p>;
     return null;
@@ -94,16 +70,16 @@ export function ThreadRecall({showEmpty,confirmPage,app,query,product,preview,pr
         <p>{importResult}</p>
         <p className="text-form-muted">Simulated database and metadata. Live behavior needs a separate check.</p>
       </> : <p role="status">{importUnavailable}</p>}
-      <button type="button" className="py-2 text-form-accent underline" onClick={()=>{setMemory(undefined);setRetry(n=>n+1);}}>Recheck build</button>
+      <button type="button" className="py-2 text-form-accent underline" onClick={retry}>Recheck build</button>
     </section>}
     {pending && <p role="status" className="text-sm text-form-muted">{pending}</p>}
     {active && <button autoFocus type="button" className="py-2 text-sm text-form-accent underline" onClick={()=>setDetail(undefined)}>Back to matching topics</button>}
-    {!!topics.length && <section aria-label="Feature outcomes" className="min-w-0 rounded-2xl border border-form-line px-4 py-2 text-sm">
+    {!!topics.length && <section tabIndex={-1} ref={outcomeRegion} aria-label="Feature outcomes" className="min-w-0 rounded-2xl border border-form-line px-4 py-2 text-sm">
       <details open={expanded} key={JSON.stringify([expanded,sourceThread,productId])}>
         <summary className="cursor-pointer py-2 font-semibold">{preview?"Related feature outcomes":"Feature outcomes"} · {topics.length}</summary>
         <p className="pb-2 text-xs text-form-muted">AI summaries from Work. Playbook rules take priority. Deployment reports need independent verification.</p>
         <OutcomeGroups confirmPage={confirmPage} key={JSON.stringify([search,active])} topics={topics}
-          inspect={!active && !browse && !preview && !productId?key=>setDetail({search,key}):undefined}
+          inspect={!sourceTopic && !active && !browse && !preview && !productId?key=>setDetail({search,key}):undefined}
           browse={browse} products={products} openProduct={openProduct} preview={preview}/>
       </details>
     </section>}
@@ -152,12 +128,13 @@ function Citation({row}:{row:EvidenceRow}) {
     href={`t3-thread://v2/${source.environment}/${source.threadId}`}>{source.title} · Message #{position}</a>;
 }
 
-function Evidence({rows}:{rows:EvidenceRow[]}) {
+function Evidence({rows,earlier=false}:{rows:EvidenceRow[];earlier?:boolean}) {
   return <ul className="divide-y divide-form-line">{rows.map((row,i)=>{
     const {source,kind:type,text,reason,messageAt}=row;
     return <li key={i} className="space-y-1 py-3 [overflow-wrap:anywhere]">
+      {earlier?<p className="text-xs text-form-muted">{scope[source.app]} · Earlier report{messageAt && <> · <time dateTime={messageAt}>{new Date(messageAt).toLocaleDateString()}</time></>}</p>:
       <p className="text-xs text-form-muted">{row.related && "Same thread · "}{scope[source.app]} · {kind[type]} · {messageAt?"Message updated":"Thread updated"}{" "}
-        <time dateTime={messageAt??source.updated}>{new Date(messageAt??source.updated).toLocaleDateString()}</time>{source.partial?" · Partial summary":""}</p>
+        <time dateTime={messageAt??source.updated}>{new Date(messageAt??source.updated).toLocaleDateString()}</time>{source.partial?" · Partial summary":""}</p>}
       <p>{text}</p>
       {reason && <p className="text-form-muted">{reason}</p>}
       <Citation row={row}/>
@@ -168,6 +145,7 @@ function Evidence({rows}:{rows:EvidenceRow[]}) {
 const edition={both:"Estio and Substo",unknown:"Edition unclear",estio:"Estio",substo:"Substo"};
 const statusLabel={idea:"Idea",implemented:"Implementation reported",deployed:"Reported live",planned:"Planned",uncertain:"Needs review"};
 const lanes={implemented:"Current",deployed:"Current",planned:"Next",idea:"Ideas",uncertain:"Needs review"} as const;
+const laneFor=(item:FeatureOutcome)=>item.historyOnly?"Earlier reports":lanes[item.status];
 function featureKey(item:FeatureOutcome){
   // The same screen can support independent features. Preserve area and
   // evidence scope even when two topics link to the same URL.
@@ -189,7 +167,7 @@ function OutcomeGroups({confirmPage,topics,browse,products,openProduct,preview,i
   const groups=new Map<string,FeatureOutcome[]>();
   const counts=new Map<string,number>();
   for(const item of topics) {
-    const lane=lanes[item.status];
+    const lane=laneFor(item);
     counts.set(lane,(counts.get(lane)??0)+1);
     if(filter!=="All" && lane!==filter) continue;
     // The topic key ends with the aspect. Group by verified edition and
@@ -201,7 +179,7 @@ function OutcomeGroups({confirmPage,topics,browse,products,openProduct,preview,i
   }
   return <>
     {!preview && counts.size>1 && <div role="group" aria-label="Filter feature outcomes" className="flex flex-wrap gap-1 pb-2">
-      {["All","Current","Next","Ideas","Needs review"].filter(k=>k==="All"||counts.has(k)).map(k=>
+      {["All","Current","Next","Ideas","Needs review","Earlier reports"].filter(k=>k==="All"||counts.has(k)).map(k=>
         <button key={k} type="button" aria-pressed={filter===k} className="min-h-10 rounded-full px-3 text-xs font-medium aria-pressed:bg-form-soft aria-pressed:text-form-accent"
           onClick={()=>setFilter(k)}>{k} · {counts.get(k)??topics.length}</button>)}
     </div>}
@@ -240,10 +218,13 @@ function OutcomeCard({confirmPage,outcome:o,initial,products,openProduct}:Pick<P
     <summary className="cursor-pointer py-1 font-medium">
       {o.topic}
       <span className="mt-1 block text-xs font-normal text-form-muted">
-        {lanes[o.status]} · {edition[o.edition]}{!o.featureId && (o.featurePage?" · Page linked":" · Discovered")}
+        {laneFor(o)} · {edition[o.edition]}{!o.featureId && !o.historyOnly && (o.featurePage?" · Page linked":" · Discovered")}
       </span>
     </summary>
-    {expanded && <div className="space-y-2 py-2">
+    {expanded && (o.historyOnly?<div className="py-2">
+      <p className="text-sm text-form-muted">{o.paragraphs[0]}</p>
+      <Evidence rows={o.history} earlier/>
+    </div>:<div className="space-y-2 py-2">
       <p className={o.status==="uncertain"?"text-sm font-medium text-form-notice":"text-xs font-medium text-form-muted"}>
         {statusLabel[o.status]} · {scope[o.app]} evidence{o.citations.some(c=>c.source.partial) && " · Partial evidence"}
       </p>
@@ -269,6 +250,6 @@ function OutcomeCard({confirmPage,outcome:o,initial,products,openProduct}:Pick<P
           </>}
         </>}
       </details>
-    </div>}
+    </div>)}
   </details>;
 }

@@ -45,7 +45,7 @@ export function studioNavGroups(studioLocationId: string | null): AdminNavGroup[
   return groups
 }
 
-export const lastProductKey = "estio.settings.from"
+export { lastProductKey } from "./last-product"
 
 export function settingsNavGroup(sections: SettingsSection[]): AdminNavGroup {
   const entries = [{ href: "/settings", label: "Overview", group: "" }, ...sections]

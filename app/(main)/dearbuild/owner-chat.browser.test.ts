@@ -30,7 +30,7 @@ async function openChat(t: TestContext, width: number, navigation = false, delay
       import { OwnerChat } from "./app/(main)/dearbuild/owner-chat";
       function App() {
         const [view, setView] = useState("home");
-        const navigate = window.location.hash === "#with-navigation" ? setView : undefined;
+        const navigate = useState(window.location.hash === "#with-navigation")[0] ? setView : undefined;
         const [app, setApp] = useState();
         const [draft, setDraft] = useState("");
         const [product, setProduct] = useState(${JSON.stringify(product)});
@@ -78,7 +78,7 @@ async function openChat(t: TestContext, width: number, navigation = false, delay
               checked: timestamp, result: null, apps: [], items: [] } });
           }
         }
-        if (route.request().method() === "POST" && tracked.success && tracked.data.command.kind === "recall") {
+        if (route.request().method() === "POST" && tracked.success && ["recall","recent"].includes(tracked.data.command.kind)) {
           return route.fulfill({ json: [] });
         }
         requests.push(route);
@@ -396,11 +396,74 @@ function otherDeviceTask(): ChatSnapshot {
   };
 }
 
+test("Work checks the Mac before expiry and recovers a pending finish without replaying it",async t=>{
+  const {page,button,next,count}=await openChat(t,390,true);
+  const id="mcp:launch:"+"b".repeat(64), title="Finish this record";
+  const knowledge={updated:timestamp,analyzed:timestamp,runs:27,messages:4,ownerMessages:1,partial:false,
+    model:"gpt-6.2-sol",intent:{position:0,text:"Check the layout"},decisions:[],stages:[],open:[],outcomes:[],
+    coverage:{source:5,owner:1,assistant:3,agent:1,system:0,excluded:1,included:4,shortened:0,
+      section:2,sections:2,fingerprint:"a".repeat(64),unmatched:[],limited:false,releases:[],commits:[]}};
+  const row={threadId:id,revision:crypto.randomUUID(),app:"estio",note:"",outcome:"open",knowledge,
+    requested:null,analysis:null,checked:timestamp,snapshot:{
+      environment:crypto.randomUUID(),title,model:"astra",branch:null,status:"completed",pending:0,
+      runs:27,settled:false,snoozed:false,updated:timestamp}};
+  const item={id,title,source:"external",state:"finished",settled:false,updated:timestamp,version:"a".repeat(64)};
+  const live:ChatSnapshot={...snapshot(),routes:["astra-high"],relayRemainingMs:45000};
+  let submissions=0, settled=false;
+  await page.route(endpoint,route=>{
+    const {action,command}=route.request().postDataJSON();
+    if(action==="tracked" && command.kind==="detail" && command.threadId===id)
+      return route.fulfill({json:{state:"none",updated:null,page:null,count:0,omitted:0,links:null}});
+    if(action==="tracked" && command.kind==="list")
+      return route.fulfill({json:[{...row,snapshot:{...row.snapshot,settled}}]});
+    if(action!=="threads") return route.fallback();
+    if(command.kind==="finish") {
+      assert.equal(command.background,false);
+      assert.equal(command.id,id);
+      submissions++;
+    }
+    else if(!["read","scan"].includes(command.kind)) return route.fulfill({status:403});
+    return route.fulfill({json:{revision:crypto.randomUUID(),pending:!!submissions&&!settled,
+      checked:timestamp,result:settled?"verified":null,apps:[],items:[{...item,settled}]}});
+  });
+  await (await next("list")).send(live);
+  await page.getByLabel("Workspace edition").selectOption("estio");
+  await button("Work").click();
+  // The initial T3 scan also refreshes the session.
+  await (await next("list")).send(live);
+  await button(new RegExp(title)).click();
+  const finish=button("Finish & settle");
+  await finish.and(page.locator(":enabled")).waitFor();
+  await page.clock.runFor(35000);
+  await (await next("list")).send(live);
+  await page.clock.runFor(11000);
+  await finish.press("Enter");
+  const dialog=page.getByRole("dialog",{name:"Finish & settle"});
+  await dialog.getByRole("button",{name:"Finish & settle",exact:true}).press("Enter");
+  await page.getByText("The Mac is checking T3 before settlement.").waitFor();
+  await page.clock.runFor(22000);
+  await (await next("list")).send({...snapshot(undefined,[],false),routes:[]});
+  await page.getByText("Settlement is unconfirmed. Check the Mac connection before trying again.").waitFor();
+  assert.ok(await finish.isDisabled());
+  await button("Home").click();
+  const before=count();
+  await page.clock.runFor(31000);
+  assert.equal(count(),before,"No Work connection checks while away");
+  await button("Work").click();
+  await finish.and(page.locator(":disabled")).waitFor();
+  settled=true;
+  await page.clock.runFor(31000);
+  await (await next("list")).send(live);
+  await page.getByRole("heading",{name:"Settled",exact:true}).waitFor();
+  assert.equal(submissions,1);
+});
+
 test("Work keeps saved T3 threads available during a missed heartbeat without sending work",async t=>{
   const {page,button,next,count}=await openChat(t,390,true);
   const threadId=crypto.randomUUID();
   const appId=crypto.randomUUID();
   const reads:string[]=[];
+  let failed=false;
   const data={revision:crypto.randomUUID(),pending:false,checked:timestamp,result:null,
     apps:[{id:appId,title:"Other device",app:"estio",kind:"task"}],
     items:[{id:appId,title:"Other device",source:"app",state:"finished",
@@ -408,10 +471,13 @@ test("Work keeps saved T3 threads available during a missed heartbeat without se
   await page.route(endpoint,route=>{
     const {action,command}=route.request().postDataJSON();
     if(action!=="tracked" && action!=="threads") return route.fallback();
+    if(action==="tracked" && command.kind==="recent") return route.fulfill({json:[]});
+    if(action==="tracked" && command.kind==="detail" && command.threadId===threadId)
+      return route.fulfill({json:{state:"none",updated:null,page:null,count:0,omitted:0,links:null}});
     reads.push(action+"."+command.kind);
     if(action==="threads" && command.kind==="read") return route.fulfill({json:data});
     if(action==="tracked" && command.kind==="list") return route.fulfill({json:[{
-      threadId,revision:crypto.randomUUID(),app:"project",note:"Check the heading",outcome:"open",
+      threadId,revision:crypto.randomUUID(),analysis:failed?"failed":null,app:"project",note:"Check the heading",outcome:"open",
       requested:null,checked:timestamp,snapshot:{
         environment:crypto.randomUUID(),title:"Saved on the Mac",model:"gpt-6.2-sol",branch:null,
         status:"completed",pending:0,runs:2,settled:false,snoozed:false,updated:timestamp,
@@ -428,13 +494,25 @@ test("Work keeps saved T3 threads available during a missed heartbeat without se
   await page.getByText(/Showing saved T3 status/).waitFor();
   await button("Board").click();
   await button(/Saved on the Mac/).click();
+  await page.getByText("Thread details and settings").click();
   await page.getByText("DearBuild context · Run 2 · Context returned").waitFor();
   assert.ok(await button("Check T3 status").isDisabled());
+  await page.keyboard.press("Escape");
+  await page.getByText("Continue work or add a note").click();
   assert.equal(await page.getByLabel("Next step").inputValue(),"Check the heading");
+  await page.keyboard.press("Escape");
   await page.clock.runFor(65000);
   assert.deepEqual(reads.sort(),["threads.read","tracked.list"]);
   assert.equal(count(),1);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await button(/Back to Work/).click();
+  await button(/Saved on the Mac/).waitFor();
+  failed=true;
+  await page.evaluate(id=>{location.hash="#!work/"+id;},threadId);
+  await page.getByText("The last check failed. Earlier results are saved.").waitFor();
+  assert.ok(await button("Process next").isDisabled());
+  assert.ok(await button("Finish & settle").isDisabled());
+  assert.deepEqual(reads.sort(),["threads.read","tracked.list","tracked.list"]);
   await button("Check connection").click();
   await (await next("list")).fail(403);
   await page.getByRole("alert").getByText("DearBuild access denied").waitFor();
@@ -900,6 +978,11 @@ for (const width of [390, 1280]) test(`Latest release stays visible after delaye
   const release = page.getByRole("region", { name: "Recent changes" }).locator("summary");
   assert.equal(await release.count(), 1);
   await release.getByText(releaseRow.what, { exact: true }).waitFor();
+  // The rows can be visible before Work's ResizeObserver restores the scroll position.
+  await heading.evaluate(node => new Promise<void>(resolve => {
+    const observer = new ResizeObserver(() => { observer.disconnect(); resolve(); });
+    observer.observe(node);
+  }));
   for (const target of [heading, release]) {
     const rect = await target.evaluate(node => ({ top: node.getBoundingClientRect().top,
       bottom: node.getBoundingClientRect().bottom, height: innerHeight }));

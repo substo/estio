@@ -18,6 +18,14 @@ type Note = {
 // only. The server independently verifies when the commit reached a build.
 export const reviewedEdits: readonly Omit<Note, "buildId">[] = [
   {
+    revision: "b88d2a78848929f33b83c958681f352aa23c4aec",
+    app: "estio",
+    what: "Unify Platform and DearBuild navigation",
+    why: "Platform administrators need one route to access settings and development without selecting a Location.",
+    how: "Open Platform from the dashboard. Use the same links on desktop and mobile. DearBuild keeps its own workspace and links back to Platform.",
+    checks: "Navigation checks covered both layouts, keyboard use, legacy links and access restrictions. See the 31 December Platform verification record.",
+  },
+  {
     revision: "6a862fcad9f09d7d4cd5b9ca712983b07e29d271",
     app: "estio",
     what: "Check decisions and open tasks before drafting Library feedback",

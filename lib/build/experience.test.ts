@@ -15,7 +15,7 @@ test("screens come from page routes and read as the user sees them", () => {
 });
 
 test("DearBuild has two screens outside Platform and no duplicate legacy screens", () => {
-  assert.equal(experienceFor("app/(main)/admin/platform/page.tsx")?.section, "Platform admin");
+  assert.equal(experienceFor("app/(main)/platform/page.tsx")?.section, "Platform admin");
   assert.equal(experienceFor("app/(main)/admin/platform/build/route.ts"), null);
   assert.equal(experienceFor("app/(main)/dearbuild/page.tsx")?.section, "DearBuild");
   assert.equal(experienceFor("app/(main)/dearbuild/design/page.tsx")?.name, "Design");
