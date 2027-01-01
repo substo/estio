@@ -21,6 +21,7 @@ import {
 } from "../lib/device-tunnel/gateway-node-registry";
 import {
     requireAuthoritativeDeviceTunnelTokenMode,
+    testRoutePermitted,
     resolveDeviceTunnelCanary,
 } from "../lib/device-tunnel/canary-control";
 import {
@@ -445,6 +446,7 @@ async function acceptDevice(ws: WebSocket, req: IncomingMessage) {
         bindingId: tokenPayload.bindingId,
         gatewayNodeId: GATEWAY_NODE_ID,
     });
+    if (!testRoutePermitted(tokenPayload.deviceId, canary.active)) throw new Error("Outside approved test route");
     const distributedPlacement = requireAuthoritativeDeviceTunnelTokenMode({
         canary,
         placementMode,
@@ -1007,6 +1009,7 @@ const server = createHttpServer(async (req, res) => {
 const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_FRAME_BYTES });
 server.on("upgrade", (req, socket, head) => {
     const url = new URL(req.url || "/", `http://${req.headers.host || "127.0.0.1"}`);
+    if (process.env.DEVICE_TUNNEL_TEST_DEVICE_ID && url.pathname !== "/v1/device") return socket.destroy();
     if ((url.pathname !== "/v1/device" && url.pathname !== "/v1/trends-device") || drainController.isDraining) return socket.destroy();
     wss.handleUpgrade(req, socket, head, (ws) => {
         const accept = url.pathname === "/v1/device" ? acceptDevice(ws, req) : acceptMacRelay(ws, req);

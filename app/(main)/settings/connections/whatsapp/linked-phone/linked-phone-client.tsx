@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { CheckCircle2, ChevronDown, CircleAlert, Loader2, QrCode, RefreshCw, Unplug } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
@@ -62,9 +63,11 @@ export function LinkedPhoneClient() {
     const [technicalOpen, setTechnicalOpen] = useState(false);
     const { toast } = useToast();
 
+    const request = useRef(0);
     const loadSettings = useCallback(async () => {
+        const version = ++request.current;
         const next = await getWhatsAppSettings(null);
-        setSettings(next);
+        if (version === request.current) setSettings(next);
         return next;
     }, []);
 
@@ -74,8 +77,20 @@ export function LinkedPhoneClient() {
         });
     }, [loadSettings]);
 
+    // A QR and its approval arrive via webhooks after Start returns. Read only while linking.
+    useEffect(() => {
+        if (!settings || busyAction || settings.linkedPhoneBlock) return;
+        const state = settings.webBridgeSession?.status;
+        if (!["starting", "qr", "authenticated", "restarting"].includes(state ?? "")) return;
+        const timer = window.setTimeout(() => {
+            loadSettings().catch(() => setAnnouncement("Check the connection to refresh the QR code."));
+        }, 4000);
+        return () => window.clearTimeout(timer);
+    }, [settings, busyAction, loadSettings]);
+
     const runAction = async (name: string, action: (locationId: string) => Promise<unknown>, successMessage: string) => {
         if (!settings) return;
+        ++request.current;
         setBusyAction(name);
         setAnnouncement("");
         try {
@@ -85,6 +100,7 @@ export function LinkedPhoneClient() {
             setAnnouncement(successMessage);
             toast({ title: successMessage });
         } catch (error: any) {
+            await loadSettings().catch(() => undefined);
             const message = error?.message || "The WhatsApp connection could not be updated.";
             setAnnouncement(message);
             toast({ title: "Connection update failed", description: message, variant: "destructive" });
@@ -94,6 +110,9 @@ export function LinkedPhoneClient() {
     };
 
     if (!settings) {
+        if (announcement) return <Alert><AlertTitle>Unable to check WhatsApp</AlertTitle><AlertDescription>
+            <Button onClick={() => loadSettings().catch(() => setAnnouncement("Unable to load WhatsApp."))}>Check connection</Button>
+        </AlertDescription></Alert>;
         return <div className="flex min-h-72 items-center justify-center" role="status" aria-label="Loading WhatsApp connection"><Loader2 className="h-8 w-8 animate-spin" /></div>;
     }
 
@@ -102,24 +121,38 @@ export function LinkedPhoneClient() {
     const diagnostics = settings.webBridgeDiagnostics;
     const connected = status.label === "Connected";
     const needsRestart = status.label === "Reconnecting" || diagnostics?.status === "failed";
-    const qrVisible = Boolean(session?.qrCode);
+    const block = settings.linkedPhoneBlock;
+    const qrVisible = !block && status.label === "Scan required" && Boolean(session?.qrCode);
+    const check = { label: "Check connection", name: "check", run: () => runAction("check", async () => undefined, "Connection checked") };
 
-    const primaryAction = !connected
+    const primaryAction = block ? check : !connected
         ? needsRestart && session
             ? { label: "Try reconnecting", name: "restart", run: () => runAction("restart", restartWhatsAppWebBridge, "Reconnection started") }
             : qrVisible
-                ? { label: "Check connection", name: "check", run: () => runAction("check", async () => loadSettings(), "Connection checked") }
+                ? check
                 : { label: "Connect with QR code", name: "connect", run: () => runAction("connect", connectWhatsAppWebBridge, "QR connection started") }
         : !session?.isDefaultOutbound
             ? { label: "Use this phone for messages", name: "default", run: () => runAction("default", setWhatsAppWebBridgeDefault, "This phone is now used for WhatsApp messages") }
-            : { label: "Check connection", name: "check", run: () => runAction("check", async () => loadSettings(), "Connection checked") };
+            : check;
 
     return (
-        <SettingsPage title="Connect your WhatsApp phone" lead="Link the WhatsApp account already used on your phone by scanning a QR code." crumbs={[{ label: "Connections", href: "/settings/connections" }, { label: "WhatsApp", href: "/settings/connections/whatsapp" }, { label: "Linked phone" }]}>
+        <SettingsPage title="Connect your WhatsApp phone" lead={block ? "Check the connection before you scan a WhatsApp QR code." : "Link the WhatsApp account already used on your phone by scanning a QR code."} crumbs={[{ label: "Connections", href: "/settings/connections" }, { label: "WhatsApp", href: "/settings/connections/whatsapp" }, { label: "Linked phone" }]}>
             <WhatsAppNav />
             <p className="sr-only" role="status" aria-live="polite">{announcement}</p>
 
             <div className="grid gap-6 lg:grid-cols-[1fr_1.15fr]">
+                {block ? (
+                    <Card>
+                        <CardHeader>
+                            <CardTitle>Before you link WhatsApp</CardTitle>
+                            <CardDescription>QR setup will be available when the connection is ready.</CardDescription>
+                        </CardHeader>
+                        <CardContent className="space-y-4">
+                            <p className="text-sm">Keep your phone paired. Check STO Secure Delivery for the gateway and phone status.</p>
+                            <Button asChild variant="outline"><Link href="/settings/connections/sms-relay">View STO Secure Delivery</Link></Button>
+                        </CardContent>
+                    </Card>
+                ) : (
                 <Card>
                     <CardHeader>
                         <CardTitle>How to link your phone</CardTitle>
@@ -133,9 +166,11 @@ export function LinkedPhoneClient() {
                             <li>Choose <strong>Link a device</strong>.</li>
                             <li>Scan the QR code shown here.</li>
                         </ol>
+                        <p className="mt-4 text-sm text-muted-foreground">Using the same iPhone for routing? Tap Prepare to scan a QR code in Estio before switching to WhatsApp. Return to Estio after scanning.</p>
                     </CardContent>
                 </Card>
 
+                )}
                 <Card className="border-form-line">
                     <CardHeader>
                         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -163,11 +198,11 @@ export function LinkedPhoneClient() {
                             </div>
                         )}
 
-                        {session?.lastError && (
+                        {!block && session?.lastError && (
                             <Alert variant="destructive">
                                 <CircleAlert className="h-4 w-4" aria-hidden="true" />
                                 <AlertTitle>Connection needs attention</AlertTitle>
-                                <AlertDescription>{session.lastError}</AlertDescription>
+                                <AlertDescription>Check the phone connection before trying again.</AlertDescription>
                             </Alert>
                         )}
 
@@ -176,12 +211,12 @@ export function LinkedPhoneClient() {
                                 {busyAction === primaryAction.name ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : primaryAction.name === "connect" ? <QrCode className="mr-2 h-4 w-4" /> : <RefreshCw className="mr-2 h-4 w-4" />}
                                 {primaryAction.label}
                             </Button>
-                            {session && (
+                            {!block && session && (
                                 <Button type="button" variant="outline" className="min-h-11" onClick={() => runAction("disconnect", disconnectWhatsAppWebBridge, "Phone disconnected")} disabled={Boolean(busyAction)}>
                                     <Unplug className="mr-2 h-4 w-4" aria-hidden="true" />Disconnect
                                 </Button>
                             )}
-                            {session && (
+                            {!block && session && (
                                 <AlertDialog>
                                     <AlertDialogTrigger asChild>
                                         <Button type="button" variant="outline" className="min-h-11" disabled={Boolean(busyAction)}>Forget this phone</Button>
