@@ -17,7 +17,15 @@ Substo uses its existing public phone link on all three pages. The number matche
 
 - Used a separate browser profile. Opened both roots, both support pages, both sets of standard policy addresses and Estio’s two supplementary notices at 390 and 1440 CSS pixels. All ten pages loaded with the expected headings. No horizontal overflow was measured.
 - Opened the mobile menus and checked the request links. Used Enter to close and reopen the first FAQ on each homepage. Followed the first mobile action and the final desktop action to each app’s own `/sign-up`. Both showed **Request early access**. The existing-account links opened the corresponding Clerk email and password forms. No live application was submitted.
-- Reopened the new Substo pages after saving. Checked both short notices against the saved previews. Checked the phone destination on each page and both footer links. Estio’s footer links reach the original policies and the supplementary notices.
+- Reopened the new Substo pages after saving. Checked both short notices against the saved previews. Checked the phone destination on each page and both footer links. Estio’s footer links reach the main policies and the supplementary notices.
+
+## Estio terms update
+
+After the owner approved revisions, updated [Terms of Service](https://estio.co/terms-of-service) in Webbuilder. Kept the public address and existing account, content and service provisions. Added an early access summary and described CRM, Studio and Webbuilder. Clarified that the GoHighLevel integration applies when connected. Removed the incomplete governing law provision without selecting a jurisdiction. The operator still needs to review the full terms.
+
+Before publication, copied the original sections into a private draft named “Estio terms · Previous version · 26 December 2025”. Reopened it and verified that the editor content matched the original. Its address returned 404 to a signed-out visitor. To restore the old copy, use the draft’s sections in the current terms page. Keep the archive unpublished.
+
+Reopened the published editor and checked the saved sections against the intended revision. Signed-out checks at 390 and 1440 CSS pixels found all 12 headings, no horizontal overflow and no marketplace description or jurisdiction placeholder. Followed the links to the two early access notices, support and the privacy policy. All four opened the expected pages.
 
 ## Code and outstanding checks
 
@@ -25,6 +33,6 @@ The serving template still includes property search on Estio and newsletter cont
 
 The [verification run](verification.md#test-outcomes) passed 269 focused checks and 42 isolated database checks. The shared production build completed with 113 static pages and test configuration. The scoped native TypeScript run produced the same 21 diagnostics in 12 unchanged files as the previous run. A complete standard typecheck remains outstanding.
 
-Clerk MCP returned “Authentication required” for application inventory, browser session creation and the connection check. Public sign-in forms were accessible. The build and fixture runs cannot establish real invitation delivery or acceptance. The [provider and release checks](verification.md) still apply. The existing Estio terms contain an unresolved jurisdiction placeholder and refer to a marketplace. Have the operator review both full policies and the older support claims before promotion.
+Clerk MCP returned “Authentication required” for application inventory, browser session creation and the connection check. Public sign-in forms were accessible. The build and fixture runs cannot establish real invitation delivery or acceptance. The [provider and release checks](verification.md) still apply. Have the operator review both full policies and the older support claims before promotion.
 
 DearBuild supplied partial history for both editions. *Map Domains to Platform Workspaces*, position 27, described platform root domains. *Minimal auth frame + SIM Relay to builder*, position 24, reported removal of the newsletter. The live footer still showed the newsletter control. The signed-out checks establish the serving behavior.
