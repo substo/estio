@@ -26,7 +26,7 @@ async function review(tx: Prisma.TransactionClient, actor: BuildAdmin, projectId
   const owner = await checkSetupOwner(tx, actor, projectId, lock);
   const scope = await inspectLibraryLinks(tx, projectId);
   requireCondition(!("reason" in scope), conflict);
-  const { page, links } = scope;
+  const { page, links, descriptions } = scope;
   const spec = nodeSpec.parse(page.spec);
   requireCondition(scannedPageApp(spec) === "both" && spec.app === "both" &&
     (page.spec as {sourceRevision:string}).sourceRevision === spec.sourceRevision, conflict);
@@ -78,9 +78,9 @@ async function review(tx: Prisma.TransactionClient, actor: BuildAdmin, projectId
   });
   requireCondition(features.length, conflict);
   const fingerprint = createHash("sha256").update(JSON.stringify([
-    projectId, owner, pilotCatalog.digest, page, links, rows, history,
+    projectId, owner, pilotCatalog.digest, page, links, rows, history, ...descriptions,
   ])).digest("hex");
-  return { page, spec, links, edgeId, total: links.length,
+  return { page, spec, links, edgeId, total: links.length + descriptions.length,
     view: libraryLinks.parse({ fingerprint, head: page.head, pageRevision: page.revision, features }) };
 }
 
