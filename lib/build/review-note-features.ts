@@ -1,4 +1,6 @@
 import "server-only";
+import { createHash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import type { Prisma } from "@prisma/client";
 import type { AssociationReview } from "./review-note-association-storage";
 import { edgeSpec, nodeSpec } from "./contract";
@@ -87,7 +89,8 @@ function candidate(projectId: string, page: Page, spec: ReturnType<typeof nodeSp
   };
 }
 
-function decide(note: LibraryReviewNote, changed: boolean, candidates: Candidate[], partial: boolean): Result {
+function decide(note: LibraryReviewNote, changed: boolean, candidates: Candidate[], partial: boolean,
+  hasDescriptions: boolean): Result {
   const review = (reason: Result["reason"]): Result => ({ status: "review", reason, partial, candidates });
   if (partial) return review("incomplete-links");
   if (!candidates.length) return review("no-feature");
@@ -95,7 +98,7 @@ function decide(note: LibraryReviewNote, changed: boolean, candidates: Candidate
   if (note.selection.kind !== "element") return review("page-or-region");
   if (candidates.length > 1) return { status: "choose", reason: "multiple-features", partial, candidates };
   const [{ placement, match }] = candidates;
-  if (placement !== "consistent") return review("placement-uncertain");
+  if (hasDescriptions || placement !== "consistent") return review("placement-uncertain");
   if (match !== "name" && match !== "alias") return review("weak-text");
   const opposing = note.selection.placement.key === "studio.library.search" ? importWords : searchWords;
   if ([note.comment, note.goal ?? ""].some(text => opposing.test(normalize(text)))) return review("competing-actions");
@@ -126,11 +129,29 @@ function libraryNoteFeatures(eventId: string, entry?: ReviewHistoryEntry) {
   }, entry);
 }
 
-type Snapshot = { result: Result; page?: Page; links?: Link[] };
+// The original page draft writer in store.ts saved descriptions before Product
+// identities existed. They are never filing choices or evidence for a new link.
+// Require the exact generated identity, direction, source and confirmation.
+function pageDescription(row: Link, page: Page, app: string) {
+  if (!Number.isSafeInteger(row.revision) || row.revision < 1) return false;
+  if (row.fromId !== page.id || row.toId !== row.id || !/^feature-[a-f0-9]{24}$/.test(row.id)) return false;
+  const feature = nodeSpec.safeParse(row.spec).data;
+  if (!feature || feature.productIdentity || feature.watch || feature.draft || feature.kind !== "feature" ||
+      feature.product !== "studio" || feature.app !== app || feature.route !== "/studio/library" ||
+      feature.sourceRefs.length !== 1 || feature.sourceRefs[0] !== file || feature.naming !== "owner" ||
+      feature.coverage !== "confirmed" || !/^Drafted by review .+; confirmed by owner$/.test(feature.observed) ||
+      !/^[a-f0-9]{40}:[a-f0-9]{64}$/.test(feature.sourceRevision)) return false;
+  const key = createHash("sha256").update(page.id + ":" + feature.name.toLowerCase()).digest("hex").slice(0,24);
+  return row.id === "feature-" + key && isDeepStrictEqual(row.evidence, {
+    source: "Owner confirmed draft", coverage: "confirmed", revision: feature.sourceRevision,
+  });
+}
+
+type Snapshot = { result: Result; page?: Page; links?: Link[]; descriptions?: Link[] };
 // Setup checks the same inventory and links without loading a private observation.
 export async function inspectLibraryLinks(tx: Pick<Prisma.TransactionClient, "$queryRaw">, projectId: string,
   note?: SavedNote): Promise<{ reason: "library-unavailable" | "limit" | "incomplete-links" } |
-    { page: Page; links: Link[]; candidates: Candidate[]; partial: boolean }> {
+    { page: Page; links: Link[]; descriptions: Link[]; candidates: Candidate[]; partial: boolean }> {
   const pages = await tx.$queryRaw<Page[]>`
     SELECT n.id, n.revision, n.spec, c.worker->>'head' AS head
     FROM "BuildNode" n JOIN "BuildControl" c ON c."projectId" = n."projectId" AND c.id = 'build'
@@ -149,7 +170,7 @@ export async function inspectLibraryLinks(tx: Pick<Prisma.TransactionClient, "$q
       !spec.observed.startsWith("Tracked source; ") || !/^[a-f0-9]{40}:[a-f0-9]{64}$/.test(spec.sourceRevision))
     return { reason: "library-unavailable" };
 
-  const links = await tx.$queryRaw<Link[]>`
+  const all = await tx.$queryRaw<Link[]>`
     SELECT e.id AS "edgeId", e."fromId", e."toId", e.evidence, n.id, n.revision, n.spec
     FROM "BuildEdge" e
     LEFT JOIN "BuildNode" n ON n."projectId" = e."projectId"
@@ -158,36 +179,42 @@ export async function inspectLibraryLinks(tx: Pick<Prisma.TransactionClient, "$q
       AND (e."fromId" = ${page.id} OR e."toId" = ${page.id})
       AND (n.spec->>'app' IS DISTINCT FROM 'substo') AND (n.spec->>'kind' IS DISTINCT FROM 'process')
     ORDER BY n.id COLLATE "C" LIMIT ${pageFeatureLimit + 1}`;
-  if (links.length > pageFeatureLimit) return { reason: "limit" };
-  if (new Set(links.map(row => row.id)).size !== links.length ||
-      new Set(links.map(row => row.edgeId)).size !== links.length) return { reason: "incomplete-links" };
+  if (all.length > pageFeatureLimit) return { reason: "limit" };
+  if (new Set(all.map(row => row.id)).size !== all.length ||
+      new Set(all.map(row => row.edgeId)).size !== all.length) return { reason: "incomplete-links" };
+  const links: Link[] = [], descriptions: Link[] = [];
   const candidates: Candidate[] = [];
   let partial = false;
-  for (const row of links) {
+  for (const row of all) {
+    if (pageDescription(row, page, spec.app)) {
+      descriptions.push(row);
+      continue;
+    }
+    links.push(row);
     let item;
     try { item = candidate(projectId, page, spec, row, note); }
     catch { /* Missing or malformed identity. Never expose the source or promote a surviving match. */ }
     if (!item) partial = true;
     else candidates.push(item);
   }
-  return { page, links, candidates, partial };
+  return { page, links, descriptions, candidates, partial };
 }
 
 async function matchLibraryFeatures(tx: Pick<Prisma.TransactionClient, "$queryRaw">, projectId: string,
   note: SavedNote, includeEvent: boolean): Promise<Snapshot> {
   const inspection = await inspectLibraryLinks(tx, projectId, note);
   if ("reason" in inspection) return incomplete(inspection.reason);
-  const { page, links, candidates, partial } = inspection;
-  const result = decide(note, page.head !== note.release.revision, candidates, partial);
+  const { page, links, descriptions, candidates, partial } = inspection;
+  const result = decide(note, page.head !== note.release.revision, candidates, partial, descriptions.length > 0);
   const output = includeEvent ? { eventId: note.eventId, ...result } : result;
   if (Buffer.byteLength(JSON.stringify(output)) > reviewNoteFeaturesByteLimit) return incomplete("limit");
-  return { result, page, links };
+  return { result, page, links, descriptions };
 }
 
 /** Internal only. Called inside the original author's guarded transaction.
  * Never spread this result into a browser response. */
 export async function libraryAssociationSnapshot(tx: Pick<Prisma.TransactionClient, "$queryRaw">, projectId: string, note: SavedNote) {
-  const { result, page, links } = await matchLibraryFeatures(tx, projectId, note, true);
+  const { result, page, links, descriptions = [] } = await matchLibraryFeatures(tx, projectId, note, true);
   const choices = { eventId: note.eventId, ...result };
   const unavailable = { choices, review: null, identity: null };
   if (result.partial || !page || !links) return unavailable;
@@ -206,5 +233,5 @@ export async function libraryAssociationSnapshot(tx: Pick<Prisma.TransactionClie
   const review: AssociationReview = { choices, inventoryHead: page.head, pageId: page.id,
     pageRevision: page.revision, pageSourceRevision, links: directed };
   // Bind even a change to confirmation history that leaves the visible match unchanged.
-  return { choices, review, identity: [page.spec, ...links.map(row => row.spec)] };
+  return { choices, review, identity: [page.spec, ...links.map(row => row.spec), ...descriptions] };
 }

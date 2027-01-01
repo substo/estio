@@ -83,8 +83,8 @@ async function suggestions(tx: Tx, projectId: string, release: Publication) {
   for (const [target,feature] of Object.entries(placements)) {
     const match = links.candidates.find(c => c.id === "pilot-20261220-" + feature);
     if (match) offers.set(target,{ id: match.id, revision: match.revision, name: match.name,
-      verified: same && match.link === "verified", ...(!same && {differentRelease:true as const}),
-      fingerprint: digest([target, links.page, links.links, release.revision, same]) });
+      verified: !links.descriptions.length && same && match.link === "verified", ...(!same && {differentRelease:true as const}),
+      fingerprint: digest([target, links.page, links.links, release.revision, same, ...links.descriptions]) });
   }
   return offers;
 }

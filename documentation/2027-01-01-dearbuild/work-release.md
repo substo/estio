@@ -102,3 +102,32 @@ The live editor was above the viewport. The regression test reproduced the retur
 dialog trigger. The fix suppresses that return only when opening a draft.
 The draft, Library feedback and Library link browser tests passed, as did the scoped TypeScript check.
 Verify the focus change after a subsequent release. These observations do not verify deployment from Work.
+
+## Combined replacement for request 2
+
+The keeper reported that the GitHub revision check timed out during upload.
+The release guard stopped request 2 before cutover. No Work migration ran.
+The first accepted build stayed live. The owner approved one replacement after checks.
+The remote release commit `6eff7729bd61945604ed2646b5c65451f79c1f43` and task commit
+`a09880ade2e60322069d52775bc9c93209304637` have identical Git trees.
+
+The keeper counted one matching Library page, three original pilot features and two page links.
+Neither link had the source marker for a current owner description. These counts do not identify
+the records. The earlier writer in `f074b58773b0:lib/build/store.ts` created descriptions
+before Product identities existed. A disposable database with two such descriptions reproduced
+the incomplete list. The expected initial state was an empty list of filing choices.
+
+The 390 px test in `app/(main)/dearbuild/legacy-library-links.browser.test.ts` now links
+Import video in Settings and files an existing observation through the owner endpoint.
+Both older links survive. A corrupted evidence revision blocks setup and filing.
+The descriptions count toward the page limit and prevent automatic selection.
+The association test now gives the second synthetic owner platform access so middleware can
+pass the request to the author isolation check. Production permissions did not change.
+
+After acceptance, verify the live links before confirming Import video. Use the existing
+verification comment. Check the feature view, draft focus and release order in Work.
+
+The combined replacement passed 123 Node checks across 20 files, with no skips.
+All eight Python queue tests and the scoped TypeScript check passed.
+The installed relay bundle answered HTTP 200. GitHub returned both expected branch tips.
+These checks precede the replacement deployment.
