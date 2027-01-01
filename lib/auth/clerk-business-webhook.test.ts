@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { Webhook } from "svix";
-import { realmAcceptsTeamInvites, realmHandlesTenantContacts, verifyClerkBusinessWebhook } from "./clerk-business-webhook";
+import { realmHandlesTenantContacts, verifyClerkBusinessWebhook } from "./clerk-business-webhook";
 
 const estioSecret = `whsec_${Buffer.alloc(32, 5).toString("base64")}`;
 const substoSecret = `whsec_${Buffer.alloc(32, 7).toString("base64")}`;
@@ -111,9 +111,55 @@ test("legacy Estio configuration without instance or Substo settings keeps worki
   assert.equal(result.realm, "estio");
 });
 
-test("Substo events cannot create Business members or tenant contacts through the webhook", () => {
-  assert.equal(realmAcceptsTeamInvites("estio"), true);
+test("Only Estio can handle tenant contacts", () => {
   assert.equal(realmHandlesTenantContacts("estio"), true);
-  assert.equal(realmAcceptsTeamInvites("substo"), false);
   assert.equal(realmHandlesTenantContacts("substo"), false);
+});
+
+test("late team webhooks cannot grant access, and a customer signup only writes a verified same-app contact", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { runInNewContext } = await import("node:vm");
+  const ts = (await import("typescript")).default;
+  const source = readFileSync("app/api/webhooks/clerk/route.ts", "utf8");
+  const exports = {} as {POST: (req:Request)=>Promise<Response>};
+  const contacts = new Map<string,{email:string}>();
+  const deps: Record<string,unknown> = {
+    "@/lib/db": {
+      location:{findFirst:async ({where}:{where:{id:string;authRealm:string}})=>
+        where.id==="customer" && where.authRealm==="estio" ? {id:where.id} : null},
+      contact:{upsert:async ({where,create,update}:{where:{clerkUserId:string};create:{email:string};update:object})=>{
+        assert.equal(Object.keys(update).length,0);
+        if (!contacts.has(where.clerkUserId)) contacts.set(where.clerkUserId,create);
+      }},
+    },
+    "@/lib/jwt-utils": { verifyPublicSignupLocationToken:(token:string)=>({locationId:token}) },
+    "@/lib/auth/clerk-business-webhook": {
+      realmHandlesTenantContacts,
+      verifyClerkBusinessWebhook:(req:Request)=>verifyClerkBusinessWebhook(req,env),
+    },
+  };
+  runInNewContext(ts.transpileModule(source,{compilerOptions:{esModuleInterop:true,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,
+    {exports, Response, require:(key:string)=>{assert.ok(key in deps,key);return deps[key];}});
+  const deliver = async (locationId?:string, locationToken?:string, substo=false) => {
+    const payload = JSON.parse(userCreated(substo?"ins_substo_fixture":"ins_estio_fixture"));
+    Object.assign(payload.data,{
+      primary_email_address_id:"primary",email_addresses:[{id:"secondary",email_address:"wrong@example.org"},
+        {id:"primary",email_address:"lead@example.org",verification:{status:"verified"}}],
+      unsafe_metadata: {locationId,locationToken},
+    });
+    const res=await exports.POST(request(JSON.stringify(payload),substo
+      ? {host:"substo.example.com",secret:substoSecret}
+      : {host:"estio.co",secret:estioSecret}));
+    assert.equal(res.status,200);
+  };
+  await deliver();
+  await deliver();
+  await deliver("customer","customer",true);
+  await deliver("customer","wrong");
+  await deliver("foreign","foreign");
+  assert.equal(contacts.size,0);
+  await deliver("customer","customer");
+  await deliver("customer","customer");
+  assert.equal(contacts.size,1);
+  assert.equal(contacts.get("user_same")?.email,"lead@example.org");
 });

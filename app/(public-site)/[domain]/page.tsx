@@ -5,6 +5,7 @@ import { FeaturedProperties } from "./_components/featured-properties";
 import { TrustedPartnerSection } from "./_components/trusted-partner-section";
 import { CategoriesSection } from "../_components/categories-section";
 import { PublicBlockRenderer } from "../_components/public-block-renderer";
+import { publicSection } from "@/lib/website/product-sections";
 import { websiteBlockConfig } from "@/lib/website/config";
 
 
@@ -40,12 +41,17 @@ export default async function PublicHomePage(props: { params: Promise<{ domain: 
     // Sort by order
     sections.sort((a, b) => a.order - b.order);
 
+    // Estio renders each block separately. Pass only visible fragment names to the client.
+    const anchors = sections.filter(s => s.enabled && s.type.startsWith("product-"))
+        .flatMap(s => "anchor" in s && typeof s.anchor === "string" ? [s.anchor] : []);
+
     // Find Categories Block Config
-    const categoriesBlock = sections.find(s => s.type === 'categories') as any;
+    const categoriesBlock = sections.find(s => s.enabled && s.type === 'categories') as any;
 
     // Fetch Data with Config (if any)
-    const featuredProperties = await getFeaturedProperties(config.locationId);
-    const categoryCounts = await getCategoryCounts(config.locationId, categoriesBlock);
+    const featuredProperties = sections.some(section => section.enabled && section.type === "featured-properties")
+        ? await getFeaturedProperties(config.locationId) : [];
+    const categoryCounts = categoriesBlock?.enabled ? await getCategoryCounts(config.locationId, categoriesBlock) : null;
 
     return (
         <main>
@@ -64,6 +70,7 @@ export default async function PublicHomePage(props: { params: Promise<{ domain: 
                             },
                         }} />;
                     case 'categories':
+                        if (!categoryCounts) return null;
                         return (
                             <CategoriesSection
                                 key={section.id}
@@ -91,7 +98,7 @@ export default async function PublicHomePage(props: { params: Promise<{ domain: 
                         );
                     default:
                         // Use the Generic Block Renderer for AI-generated or other section types
-                        return <PublicBlockRenderer key={section.id} blocks={[section]} siteConfig={websiteBlockConfig(config)} />;
+                        return <PublicBlockRenderer key={section.id} blocks={[publicSection(section)]} anchors={anchors} siteConfig={websiteBlockConfig(config)} />;
                 }
             })}
         </main>

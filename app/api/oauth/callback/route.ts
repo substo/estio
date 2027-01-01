@@ -1,10 +1,15 @@
 import { GHL_CONFIG } from "@/config/ghl";
 import db from "@/lib/db";
-import { realmEmailWhere } from "@/lib/auth/auth-realm";
+import { isGhlIntegrationEnabled } from "@/lib/ghl/integration-gate";
+import { resolveActiveLocation } from "@/lib/auth/active-location";
 import { verifyOAuthState } from "@/lib/jwt-utils";
 import { NextRequest, NextResponse } from "next/server";
 
 export async function GET(request: NextRequest) {
+    if (!isGhlIntegrationEnabled()) return new NextResponse(null, {status:404});
+    const active = await resolveActiveLocation();
+    if (active.status !== "authorized" || active.location?.authRealm !== "estio" || active.role !== "ADMIN")
+        return new NextResponse(null, {status:403});
     const searchParams = request.nextUrl.searchParams;
     const code = searchParams.get("code");
     const stateStr = searchParams.get("state");
@@ -37,7 +42,6 @@ export async function GET(request: NextRequest) {
         }
 
         const tokenData = await tokenResponse.json();
-        console.log("[OAuth] Token Response Data:", JSON.stringify(tokenData, null, 2));
 
         // Parse state to get agency/location context if available
         let context: any = {};
@@ -56,14 +60,10 @@ export async function GET(request: NextRequest) {
         // Determine identifiers from token response
         let locationId = tokenData.locationId || context.locationId;
         let agencyId = tokenData.agencyId || context.agencyId;
-        let userId = tokenData.userId || context.userId;
-        const internalLocationId = context.internalLocationId;
+        if (!context.internalLocationId || context.internalLocationId !== active.location.id)
+            return new NextResponse(null, {status:403});
 
-        console.log(`[OAuth] Derived IDs - Location: ${locationId}, Agency: ${agencyId}, User: ${userId}`);
-
-        // If we have a userId,
-        // Upsert Location into our DB
-        let dbLocation;
+        // Integration credentials are not a signup or membership grant.
         const locationData = {
             ghlAccessToken: tokenData.access_token,
             ghlRefreshToken: tokenData.refresh_token,
@@ -74,87 +74,11 @@ export async function GET(request: NextRequest) {
             ghlAgencyId: agencyId,
         };
 
-        if (internalLocationId) {
-            const existingLocation = await db.location.findUnique({
-                where: { id: internalLocationId },
-                select: { id: true },
-            });
-
-            if (existingLocation) {
-                dbLocation = await db.location.update({
-                    where: { id: internalLocationId },
-                    data: locationData,
-                });
-            }
-        }
-
-        if (!dbLocation) {
-            const where = locationId ? { ghlLocationId: locationId } : { ghlAgencyId: agencyId };
-            dbLocation = await db.location.upsert({
-                where: where as any, // Prisma types might be tricky with optional uniques, but this should work if defined correctly
-                update: locationData,
-                create: {
-                    ...locationData,
-                    name: "New Location", // Placeholder
-                },
-            });
-        }
-        console.log("[OAuth] Location upserted successfully. ID:", dbLocation.id);
-
-        // Link User to Location if we have user details
-        // We might need to fetch user details again if we didn't earlier, but we likely did if we needed context
-        // Or we can try to fetch them now if we have the token
-        try {
-            let userEmail = "";
-            let userName = "";
-            let ghlUserId = "";
-
-            // If we already fetched userData earlier (variable scope issue, let's refactor slightly or just fetch again/use what we have)
-            // In the current code, userData is inside a block. Let's fetch if we don't have it.
-            // For simplicity, let's just fetch user details again using the new token to be sure
-            const userResponse = await fetch(`${GHL_CONFIG.API_BASE_URL}/users/${userId}`, {
-                headers: {
-                    "Authorization": `Bearer ${tokenData.access_token}`,
-                    "Version": "2021-07-28"
-                }
-            });
-
-            if (userResponse.ok) {
-                const userData = await userResponse.json();
-                userEmail = userData.email;
-                userName = userData.name;
-                ghlUserId = userData.id;
-
-                if (userEmail) {
-                    console.log(`[OAuth] Linking user ${userEmail} to location ${dbLocation.id}`);
-
-                    // Upsert User and connect to Location (GHL OAuth is Estio-realm only)
-                    await db.user.upsert({
-                        where: realmEmailWhere("estio", userEmail),
-                        update: {
-                            name: userName,
-                            ghlUserId: ghlUserId,
-                            locations: {
-                                connect: { id: dbLocation.id }
-                            }
-                        },
-                        create: {
-                            authRealm: "estio",
-                            email: userEmail,
-                            name: userName,
-                            ghlUserId: ghlUserId,
-                            locations: {
-                                connect: { id: dbLocation.id }
-                            }
-                        }
-                    });
-                    console.log(`[OAuth] User linked successfully`);
-                }
-            }
-        } catch (err) {
-            console.error("[OAuth] Failed to link user to location:", err);
-            // Don't fail the whole request, just log
-        }
+        const dbLocation = await db.location.update({
+            where: { id: active.location.id, authRealm: "estio" },
+            data: locationData,
+            select: { id: true },
+        });
 
         // Return a success page with manual integration instructions
         // Standard plan does not have access to Custom Menu Link API

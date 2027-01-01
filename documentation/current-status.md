@@ -2,6 +2,10 @@
 
 Updated 2026-11-08. This is the task/status source of truth; [architecture and decisions](how-the-app-works.md) owns product rules. Historical checkpoints do not override this page.
 
+## Signup and first use · 1 January 2027 · task branch
+
+[Both editions](2027-01-01-signup/verification.md) have draft pages and isolated tests for admission, first use and commercial controls. Approval stays on. No deployment or public page change. Review the controlled-account and policy checks before promotion.
+
 ## DearBuild owner checks · 28 December 2026
 
 The [five-phase acceptance record](2026-12-26-dearbuild/completion-review.md#owner-acceptance-on-28-december-2026) covers the live Estio feature confirmation and verified Autonomous push.

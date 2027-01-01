@@ -111,10 +111,12 @@ async function assets() {
       setup(plugin) {
         const mocks: Record<string, string> = {
           "next/link": 'import { createElement, forwardRef } from "react"; export default forwardRef(({ href, prefetch, ...props }, ref) => createElement("a", { href, ref, ...props }));',
+          "@/lib/access/opened": "export async function openedBusiness() {}",
           "next/navigation": 'const router = { push() {}, refresh() {} }; export const useRouter = () => router; export const usePathname = () => location.pathname; export const useSearchParams = () => new URLSearchParams(location.search); export function notFound() { throw new Error("not found"); } export const redirect = notFound;',
           "@/app/(main)/studio/_components/studio-pages.css": "",
           "./_components/context": "export const requireSettingsContext = async () => ({ app: window.fixture.app, access: window.fixture, tenantHost: false });",
           "../_components/context": "export const requireSettingsContext = async () => ({ app: window.fixture.app, access: window.fixture, tenantHost: false });",
+          "./brand-draft": "export const BrandDraftLink = () => null, BrandDraftPage = () => null;",
           "@/components/onboarding/onboarding-page": 'import {createElement} from "react"; export const OnboardingPage = ({ homeHref }) => createElement("a", { href: homeHref }, "Back to General");',
           "../../_components/context": "export const requireSettingsContext = async () => ({locationId: window.fixture.locationId, access: window.fixture, app: window.fixture.app, tenantHost: false});",
           "@/lib/locations/substo-locations": "export const getSubstoLocationActor = async () => window.fixture;",
@@ -149,7 +151,7 @@ async function assets() {
           "@/lib/build/library-feedback": "export const feedbackPage = async () => null;",
           "../../_components/library-plan-picker": "export const LibraryPlanPicker = () => null;",
           "@/lib/brand-profile/service": "export async function getBrandProfile() { return {}; }",
-          "@/lib/onboarding/auto-open": "export async function onboardingRedirectFor() { return null; }",
+          "@/lib/onboarding/auto-open": "export async function onboardingLandingFor() { return null; }",
           "@/lib/studio/access": "export async function getStudioAccess() { return window.fixture; }",
           "@/lib/studio/route-context": "export async function studioRouteParams() { return window.fixture; }",
           "@/lib/studio/library": "export async function listStudioLibrary() { return { records: window.fixture.records, access: window.fixture, page: 0, hasNext: false }; }",

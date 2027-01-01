@@ -12,7 +12,7 @@ One Next.js codebase serves two apps, chosen by the domain. **Estio** (estio.co)
 - the **CRM**: contacts, conversations, pipeline, tasks, website and posting;
 - **Studio**: content creation, research, competitor and virality tracking.
 
-A customer is a **Location** (a business with a team; Substo screens call it a Brand), and it uses both products. There is no billing yet.
+A customer is a **Location** (a business with a team; Substo screens call it a Brand), and it uses both products. There is no live billing. The [billing sandbox](2027-01-01-signup/verification.md) models one subscription per business. It cannot charge or grant access.
 
 ## Core principle: the customer's own machine and subscriptions first, not paid APIs
 

@@ -1,39 +1,16 @@
 import db from "@/lib/db";
 import { User as ClerkUser } from "@clerk/nextjs/server";
-import type { AuthRealm } from "@/lib/auth/auth-realm";
-import { ensureRealmUser, type RealmUserStore } from "@/lib/auth/realm-user-link";
+import { realmClerkIdWhere, type AuthRealm } from "@/lib/auth/auth-realm";
 import { getRequestAuthRealm } from "@/lib/auth/request-realm";
 
-const store: RealmUserStore = {
-    user: {
-        findUnique: (args) => db.user.findUnique(args),
-        update: (args) => db.user.update(args),
-        create: (args) => db.user.create(args as Parameters<typeof db.user.create>[0]),
-    },
-};
-
-/**
- * Ensures that a Clerk user exists in the local database, within the identity
- * realm of the request's host (or an explicitly verified realm).
- * A same-realm user found by email (invited/placeholder) is linked to the Clerk ID.
- * Users in another realm are never found or linked, even with the same email.
- */
+// Property saves can use the current account, but must never claim a
+// placeholder, replace a Clerk binding or create a missing business account.
 export async function ensureUserExists(clerkUser: ClerkUser, realm?: AuthRealm) {
-    if (!clerkUser) return null;
-
-    try {
-        return await ensureRealmUser(store, realm ?? await getRequestAuthRealm(), {
-            clerkId: clerkUser.id,
-            email: clerkUser.emailAddresses[0]?.emailAddress,
-            firstName: clerkUser.firstName,
-            lastName: clerkUser.lastName,
-        });
-    } catch (error) {
-        console.error("[Auth Sync] Error ensuring user exists:", error);
-        // Don't throw, just return null so the app doesn't crash, 
-        // but functionality might be limited.
-        return null;
-    }
+    if (!clerkUser?.id) return null;
+    return db.user.findUnique({
+        where: realmClerkIdWhere(realm ?? await getRequestAuthRealm(), clerkUser.id),
+        select: { id: true, authRealm: true, email: true, clerkId: true, firstName: true, lastName: true },
+    });
 }
 
 /**

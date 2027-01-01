@@ -9,7 +9,8 @@ const service = fs.readFileSync(path.join(process.cwd(), "lib/team/location-sess
 test("Team access and sessions remain location-filtered and Clerk failures are isolated", () => {
   assert.match(page, /where: \{ locationId \}/);
   assert.match(page, /AccessSessionsSection/);
-  assert.match(page, /catch \(error\)[\s\S]*Clerk invitations are temporarily unavailable/);
+  assert.match(page, /db.locationInvitation.findMany[\s\S]*where: \{ locationId, authRealm: "estio", status: "PENDING" \}/);
+  assert.doesNotMatch(page, /getInvitationList|checkGHLSMTPStatus/);
   assert.match(service, /access\.role !== "ADMIN"/);
   assert.match(service, /where: \{ userId: targetUserId, locationId \}/);
   assert.doesNotMatch(service, /ipAddress:\s*session/);

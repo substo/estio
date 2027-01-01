@@ -3,7 +3,8 @@
 # brands, contract) on a disposable local PostgreSQL cluster. Never point this
 # at a real database.
 #
-#   bash scripts/test-user-auth-realm-db.sh
+#   bash scripts/test-user-auth-realm-db.sh --current   # current services and schema
+#   bash scripts/test-user-auth-realm-db.sh             # historic migration rehearsal
 #
 # USER_AUTH_REALM_BASE_REF selects the previous release's schema (default
 # release/studio-go-live); USER_AUTH_REALM_TEST_PORT selects the local port.
@@ -89,6 +90,24 @@ new_user() { # id, email, clerkId-or-NULL, [realm]
     echo "INSERT INTO \"User\" (id, email, \"clerkId\", \"updatedAt\"$realm_columns) VALUES ('$1', '$2', $3, now()$realm_values)"
 }
 
+access_schema() {
+    sql -f prisma/migrations/20261224080000_platform_access/migration.sql
+    for migration in prisma/migrations/20270101*access*/migration.sql; do
+        sql -f "$migration"
+    done
+}
+
+if [[ "${1:-}" == "--current" ]]; then
+    # The historical schema predates Location-owned Studio. Recreate today's
+    # Prisma tables plus the realm triggers and the SQL-only access tables.
+    node_modules/.bin/prisma migrate diff --from-empty --to-schema-datamodel prisma/schema.prisma --script | sql
+    sed -n '/^CREATE FUNCTION "estio_assert_same_auth_realm"/,$p' "$task_brands_sql" |
+        sed 's/BrandInvitation/LocationInvitation/g; s/estio_brand_invitation/estio_location_invitation/g' | sql
+    access_schema
+    NODE_ENV=test LOCATIONS_TEST_DATABASE_URL="$task_database_url" node_modules/.bin/tsx --test --test-concurrency=1 lib/locations/location-service.db.test.ts lib/substo-sites/service.db.test.ts
+    exit 0
+fi
+
 echo "# 1. Previous release schema ($task_base_ref) with legacy users"
 git show "$task_base_ref:prisma/schema.prisma" >"$task_pg_root/previous.prisma"
 if grep -q "authRealm" "$task_pg_root/previous.prisma"; then fail "base ref $task_base_ref already contains authRealm"; fi
@@ -172,6 +191,7 @@ expect_unique_violation "Clerk ID stays globally unique after contract" \
 expect_equal "estio row untouched by substo writes" "$(sql -c "SELECT \"clerkId\" FROM \"User\" WHERE id = 'legacy-1'")" "user_estio_1"
 
 echo "# 5. Brand service against the migrated database"
-LOCATIONS_TEST_DATABASE_URL="$task_database_url" npx tsx --test --test-concurrency=1 lib/locations/location-service.db.test.ts lib/substo-sites/service.db.test.ts
+access_schema
+NODE_ENV=test LOCATIONS_TEST_DATABASE_URL="$task_database_url" npx tsx --test --test-concurrency=1 lib/locations/location-service.db.test.ts lib/substo-sites/service.db.test.ts
 
 echo "# All user auth realm migration checks passed"

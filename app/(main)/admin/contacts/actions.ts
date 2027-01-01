@@ -958,6 +958,9 @@ export async function createContact(
       return contact;
     });
 
+    if (contact.leadFollowUpDate) await import("@/lib/access/visit")
+      .then(({ savedResult }) => savedResult(contact.locationId))
+      .catch(() => console.warn("[Access] Could not record first result"));
     revalidatePath('/admin/contacts');
     return {
       message: 'Contact created successfully.',
@@ -1168,6 +1171,9 @@ async function updateContactCore(
         payload: { preferredUserId: internalUserId }
       });
     });
+    if (data.leadFollowUpDate && changedFields.includes("leadFollowUpDate")) await import("@/lib/access/visit")
+      .then(({ savedResult }) => savedResult(data.locationId))
+      .catch(() => console.warn("[Access] Could not record first result"));
     mark('10_txComplete');
 
     mark('11_returning');

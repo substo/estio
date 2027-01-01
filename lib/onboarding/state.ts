@@ -19,6 +19,7 @@ export const pageExcerptSchema = z.object({ url: z.string().max(2048), title: z.
 export const onboardingStateSchema = z.object({
   status: z.enum(["not_started", "in_progress", "done"]).default("not_started"),
   startedAt: iso.nullable().default(null), completedAt: iso.nullable().default(null),
+  firstAction: z.enum(["contact", "idea", "script"]).optional(),
   currentTopic: z.string().max(40).nullable().default(null),
   skippedTopics: z.array(z.string().max(40)).max(20).default([]),
   input: z.object({ name: z.string().max(200).optional(), website: z.string().max(2048).optional() }).strict().default({}),
@@ -45,7 +46,7 @@ export function say(state: OnboardingState, role: OnboardingMessage["role"], tex
 export function startBatch(state: OnboardingState, batch: string, topics: string[], input: OnboardingState["input"], now = new Date()): OnboardingState {
   const at = now.toISOString();
   const runs = [...state.runs.filter(r => r.batch !== batch), ...topics.map(topic => ({ id: `${batch}:${topic}`, batch, topic, status: "queued" as const, queuedAt: at }))].slice(-60);
-  return { ...state, status: state.status === "done" ? "in_progress" : state.status === "not_started" ? "in_progress" : state.status, startedAt: state.startedAt ?? at,
+  return { ...state, status: state.status === "done" ? "done" : "in_progress", startedAt: state.startedAt ?? at,
     batch, input, runs, pages: [] };
 }
 export function updateRun(state: OnboardingState, id: string, patch: Partial<ResearchRun>): OnboardingState {
@@ -63,8 +64,7 @@ export function skipTopic(state: OnboardingState, topic: string): OnboardingStat
 export const researching = (state: OnboardingState) => state.runs.some(r => r.batch === state.batch && (r.status === "queued" || r.status === "running"));
 
 /**
- * When onboarding opens by itself: for an admin acting as themselves, until it is done. Without an AI connection it still
- * opens, locked on the "connect an AI" step, so the owner learns what is needed instead of never seeing it.
+ * Only the AI conversation is locked without a connection. Manual setup remains available.
  */
 export function onboardingOpenMode(input: { role: string | null; impersonating: boolean; status: OnboardingState["status"]; aiAvailable: boolean }): "none" | "open" | "locked" {
   if (input.role !== "ADMIN" || input.impersonating || input.status === "done") return "none";

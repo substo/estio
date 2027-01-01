@@ -67,8 +67,8 @@ test("no application or script code resolves a User by email without a realm", (
 
 test("user resolution, impersonation and Studio schedule authority are realm-scoped", () => {
   const syncUser = read("lib/auth/sync-user.ts");
-  assert.match(syncUser, /ensureRealmUser\(store, realm \?\? await getRequestAuthRealm\(\)/);
-  assert.doesNotMatch(syncUser, /where: \{ (?:email|clerkId)/);
+  assert.match(syncUser, /realmClerkIdWhere\(realm \?\? await getRequestAuthRealm\(\), clerkUser.id\)/);
+  assert.doesNotMatch(syncUser, /ensureRealmUser|db\.user\.(upsert|create|update)|where: \{ (?:email|clerkId)/);
   const impersonation = read("lib/auth/impersonation.ts");
   assert.match(impersonation, /where: realmClerkIdWhere\(realm, authState\.userId\)/);
   assert.match(impersonation, /target\.authRealm !== realm/);
@@ -77,7 +77,7 @@ test("user resolution, impersonation and Studio schedule authority are realm-sco
   assert.match(read("lib/auth/current-user.ts"), /where: businessClerkIdWhere\(clerkUserId\)/);
   assert.match(read("lib/studio/schedule-authority.ts"), /authRealm_clerkId: \{ authRealm: "estio", clerkId: userId \}/);
   const team = read("app/(main)/settings/team/actions.ts");
-  assert.match(team, /findUnique\(\{ where: realmEmailWhere\(realm, normalizedEmail\) \}\)/);
+  assert.match(team, /inviteMember\(db, "estio",/);
   assert.match(team, /where: \{ authRealm: realm, email: \{ equals: targetEmail/);
 });
 
@@ -85,10 +85,13 @@ test("Business Clerk webhooks verify and act per realm", () => {
   const route = read("app/api/webhooks/clerk/route.ts");
   assert.match(route, /await verifyClerkBusinessWebhook\(req\)/);
   assert.doesNotMatch(route, /process\.env\.CLERK_WEBHOOK_SECRET|new Webhook\(/);
-  assert.match(route, /claimInvitedRealmUser\(invitedUserStore, realm,/);
-  assert.match(route, /if \(!realmAcceptsTeamInvites\(realm\)\)/);
+  assert.doesNotMatch(route, /claimInvitedRealmUser|userLocationRole|db\.user\.|public_metadata/);
+  assert.match(route, /verifyPublicSignupLocationToken\(token\)\.locationId !== locationId/);
   assert.match(route, /if \(!realmHandlesTenantContacts\(realm\)\)/);
-  assert.match(route, /verifiedPhone && realmHandlesTenantContacts\(realm\)/);
+  assert.match(route, /clerkUserId: id, location:\s*\{\s*authRealm: realm/);
+  for (const path of ["app/(main)/sso/validate/route.ts", "app/api/oauth/callback/route.ts"]) {
+    assert.doesNotMatch(read(path), /syncGHLUserToClerk|db\.userLocationRole\.upsert|db\.user\.upsert|db\.location\.upsert/);
+  }
   const mail = read("app/api/webhooks/clerk-mail/route.ts");
   assert.match(mail, /!== 'estio'\) \{\s*return new Response\('Not found', \{ status: 404 \}\)/);
   assert.match(mail, /where: realmEmailWhere\('estio', toEmail\)/);
@@ -106,7 +109,7 @@ test("Substo team and general settings are allowed and protected; moved routes s
   for (const path of ["/brand/team", "/brand/settings", "/brand-x", "/admin/team", "/admin/settings"]) assert.equal(classifySubstoRoute(path), "blocked");
   assert.match(read("middleware.ts"), /routeKind === "studio" \|\| routeKind === "settings" \|\| routeKind === "profile" \|\| routeKind === "crm"\) await auth\.protect\(\)/);
   assert.match(read("app/(main)/settings/layout.tsx"), /requireSettingsContext\(\)/);
-  assert.match(read("app/(main)/admin/layout.tsx"), /prepareCurrentSubstoUserOnEntry\(\)/);
+  assert.match(read("app/(main)/admin/layout.tsx"), /await resolveActiveLocation\(\)/);
 });
 
 test("Substo Studio access comes from the brand team, never from Studio membership alone", () => {

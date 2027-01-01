@@ -1,3 +1,6 @@
+import { ProductSite } from "@/components/website/product-site";
+import { productFrameConfig } from "@/lib/website/config";
+import type { WebsiteMode } from "@/lib/website/product-sections";
 import type { ReactNode } from "react";
 import { ThemeProvider } from "@/components/theme-provider";
 import { HeaderProvider } from "@/app/(public-site)/[domain]/_components/header-context";
@@ -11,8 +14,8 @@ function publicNavLinks(links: NavLink[]): NavLink[] {
     }));
 }
 
-export function WebsiteShell({ config, children, navLinks = config.navLinks || [], isTeamMember = false, realEstateEnabled = true, basePath = "", analytics }: {
-    config: any; children: ReactNode; navLinks?: NavLink[]; isTeamMember?: boolean; realEstateEnabled?: boolean; basePath?: string; analytics?: ReactNode;
+export function WebsiteShell({ config, children, navLinks = config.navLinks || [], isTeamMember = false, realEstateEnabled = true, basePath = "", registrationMode = null, productFrame = false, analytics }: {
+    config: any; children: ReactNode; navLinks?: NavLink[]; isTeamMember?: boolean; realEstateEnabled?: boolean; basePath?: string; analytics?: ReactNode; registrationMode?: WebsiteMode; productFrame?: boolean;
 }) {
     const theme = config.theme;
     const logo = theme?.logo && {
@@ -39,6 +42,9 @@ export function WebsiteShell({ config, children, navLinks = config.navLinks || [
             mobile: contact?.mobile, phone: contact?.phone, landline: contact?.landline, email: contact?.email,
         },
     };
+    const frame = registrationMode && productFrame
+        ? productFrameConfig({ ...footer, navLinks: publicNavLinks(navLinks) })
+        : undefined;
     const globalHeaderStyle = theme?.headerStyle || "transparent";
     const primaryColor = theme?.primaryColor;
     const primaryHsl = primaryColor ? hexToHsl(primaryColor) : null;
@@ -68,31 +74,32 @@ export function WebsiteShell({ config, children, navLinks = config.navLinks || [
             }`}</style>
                 )}
 
-                {/* Public Site Header */}
-                <PublicHeader
-                    domain={config.domain || config.location.name || "Real Estate"}
-                    navLinks={publicNavLinks(navLinks)}
-                    primaryColor={primaryColor}
-                    logo={logo}
-                    menuStyle={theme?.menuStyle}
-                    publicListingEnabled={config.publicListingEnabled ?? true}
-                    isTeamMember={isTeamMember}
-                    realEstateEnabled={realEstateEnabled}
-                    basePath={basePath}
-                />
+                <ProductSite mode={registrationMode} frame={frame}>
+                    {!frame && <PublicHeader
+                        domain={config.domain || config.location.name || "Real Estate"}
+                        navLinks={publicNavLinks(navLinks)}
+                        primaryColor={primaryColor}
+                        logo={logo}
+                        menuStyle={theme?.menuStyle}
+                        publicListingEnabled={config.publicListingEnabled ?? true}
+                        isTeamMember={isTeamMember}
+                        realEstateEnabled={realEstateEnabled}
+                        basePath={basePath}
+                    />}
 
-                {/* Main Content */}
-                {analytics}
-                <main className="flex-1">
-                    {children}
-                </main>
+                    {/* Main Content */}
+                    {analytics}
+                    <main className="flex-1">
+                        {children}
+                    </main>
 
-                {/* Public Footer */}
-                <PublicFooter
-                    siteConfig={footer}
-                    realEstateEnabled={realEstateEnabled}
-                    primaryColor={primaryColor}
-                />
+                    {/* Public Footer */}
+                    {!frame && <PublicFooter
+                        siteConfig={footer}
+                        realEstateEnabled={realEstateEnabled}
+                        primaryColor={primaryColor}
+                    />}
+                </ProductSite>
             </HeaderProvider>
         </ThemeProvider>
     );

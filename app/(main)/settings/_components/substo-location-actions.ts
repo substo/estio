@@ -11,19 +11,18 @@ import {
   revokeLocationInvitation,
   type TeamResult,
 } from "@/lib/locations/location-service";
-import { getSubstoLocationActor, substoLocationDeps, substoSignUpUrl } from "@/lib/locations/substo-locations";
-import { isStudioProviderUnavailable } from "@/lib/studio/rest";
+import { getSubstoLocationActor, substoLocationDeps } from "@/lib/locations/substo-locations";
 
 export type LocationFormState = { error?: string; message?: string };
 
 const toState = (result: TeamResult): LocationFormState => (result.ok ? { message: result.message } : { error: result.error });
 
-/** Role changes and removals update Studio's team mirror first, so they wait while Studio is unavailable. */
-async function whileStudioReachable(change: () => Promise<TeamResult>): Promise<TeamResult> {
+/** Role changes commit once for CRM and Studio. A concurrent change can require a refresh. */
+async function saveTeamChange(change: () => Promise<TeamResult>): Promise<TeamResult> {
   try { return await change(); }
   catch (error) {
-    if (!isStudioProviderUnavailable(error)) throw error;
-    return { ok: false, error: "Studio is temporarily unavailable, so team roles can't change right now. Please try again later." };
+    if (!(error && typeof error === "object" && "code" in error && error.code === "P2034")) throw error;
+    return { ok: false, error: "Team access changed. Refresh and try again." };
   }
 }
 
@@ -40,11 +39,13 @@ export async function inviteLocationMemberAction(_previous: LocationFormState, f
   const actor = await requireActor(formData);
   const role = parseLocationRole(formData.get("role"));
   if (!role) return { error: "Choose a role." };
-  const signUpUrl = await substoSignUpUrl();
-  if (!signUpUrl) return { error: "The sign-up address could not be resolved." };
-  const result = await inviteToLocation(substoLocationDeps(), actor, { email: formData.get("email"), role, signUpUrl });
-  revalidatePath("/settings/team");
-  return toState(result);
+  try {
+    const result = await inviteToLocation(substoLocationDeps(), actor, { email: formData.get("email"), role });
+    revalidatePath("/settings/team");
+    return toState(result);
+  } catch {
+    return { error: "Could not save this invitation. Check the brand name and team access." };
+  }
 }
 
 export async function revokeLocationInvitationAction(formData: FormData) {
@@ -57,7 +58,7 @@ export async function changeLocationMemberRoleAction(_previous: LocationFormStat
   const actor = await requireActor(formData);
   const role = parseLocationRole(formData.get("role"));
   if (!role) return { error: "Choose a role." };
-  const result = await whileStudioReachable(() => changeMemberRole(substoLocationDeps(), actor, String(formData.get("userId") || ""), role));
+  const result = await saveTeamChange(() => changeMemberRole(substoLocationDeps(), actor, String(formData.get("userId") || ""), role));
   revalidatePath("/settings/team");
   return toState(result);
 }
@@ -65,7 +66,7 @@ export async function changeLocationMemberRoleAction(_previous: LocationFormStat
 export async function removeLocationMemberAction(_previous: LocationFormState, formData: FormData): Promise<LocationFormState> {
   const actor = await requireActor(formData);
   const targetUserId = String(formData.get("userId") || "");
-  const result = await whileStudioReachable(() => removeMember(substoLocationDeps(), actor, targetUserId));
+  const result = await saveTeamChange(() => removeMember(substoLocationDeps(), actor, targetUserId));
   if (result.ok && targetUserId === actor.userId) redirect("/studio/select?choose=1");
   revalidatePath("/settings/team");
   return toState(result);

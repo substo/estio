@@ -1,3 +1,4 @@
+import { BrandDraftLink } from "@/app/(main)/settings/general/profile/brand-draft";
 import { getLocationConfig } from "@/lib/location-config/service";
 import { getRequestAuthRealm } from "@/lib/auth/request-realm";
 import { getEditorWebsiteConfig } from "@/lib/website/editor-config";
@@ -29,7 +30,7 @@ export default async function SiteSettingsPage() {
         const config = await getEditorWebsiteConfig(locationId);
         return (
             <FormPage width="form" frame={false}>
-                <ContentHead crumbs={[{ label: "Website", href: "/settings/website" }, { label: "Appearance" }]} title="Website appearance" lead="Choose how your website looks to the public." />
+                <ContentHead actions={<BrandDraftLink locationId={locationId} />} crumbs={[{ label: "Website", href: "/settings/website" }, { label: "Appearance" }]} title="Website appearance" lead="Choose how your website looks to the public." />
                 <div className="fm-panel" style={{ padding: "1.25rem" }}>
                     <SiteSettingsForm initialData={config} locationId={locationId} locationName={actor.locationName} locationTimeZone="" settingsVersion={0} realEstateEnabled={false} />
                 </div>
@@ -72,7 +73,7 @@ export default async function SiteSettingsPage() {
 
     return (
         <FormPage width="form" frame={false}>
-            <ContentHead crumbs={[{ label: "Website", href: "/settings/website" }, { label: "Appearance" }]} title="Website appearance" lead="Choose how your real estate website looks to the public." />
+            <ContentHead actions={<BrandDraftLink locationId={locationId} />} crumbs={[{ label: "Website", href: "/settings/website" }, { label: "Appearance" }]} title="Website appearance" lead="Choose how your real estate website looks to the public." />
             <div className="fm-panel" style={{ padding: "1.25rem" }}>
                 <SiteSettingsForm
                     initialData={initialData}

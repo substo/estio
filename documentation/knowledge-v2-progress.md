@@ -1,5 +1,9 @@
 # Knowledge v2 — progress tracker
 
+## 2027-01-01 — Shared app shell fixture
+
+The subject layout test now isolates the shared business visit and AI usage actions. Both browser fixture bundles compile without a server dependency. No Knowledge content or publication behavior changed. See the [verification record](2027-01-01-signup/verification.md).
+
 ## 2026-12-31 — AI selection, local verification
 
 Migration `20261231150000_ai_model_admission` removes the automatic takeaway model override. It rejects a changed pin or an incompatible billing model. Companion 119 keeps the compact prompt and leaves reasoning to the CLI. Knowledge synthesis checks the queued model against the current Location plan. The existing job route carries model IDs. The worker reads current reasoning when it starts.

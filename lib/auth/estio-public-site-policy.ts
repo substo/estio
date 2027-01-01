@@ -22,8 +22,17 @@ export const ESTIO_APP_PATH_ROOTS = [
 
 const appPathRoots: ReadonlySet<string> = new Set(ESTIO_APP_PATH_ROOTS);
 
+/** Exact application screens. All other nested /sign-up paths stay with Clerk. */
+export function signupScreen(pathname: string): "status" | "reply" | "unsubscribe" | null {
+  if (/^\/sign-up\/status\/?$/.test(pathname)) return "status";
+  if (/^\/sign-up\/unsubscribe\/?$/.test(pathname)) return "unsubscribe";
+  if (/^\/sign-up\/reply\/?$/.test(pathname)) return "reply";
+  return null;
+}
+
 /** True when the path belongs to the application and must never be served by the builder. */
 export function isEstioAppPath(pathname: string): boolean {
+  if (signupScreen(pathname)) return true;
   const root = pathname.split("/").find((segment) => segment.length > 0);
   return root !== undefined && appPathRoots.has(root);
 }

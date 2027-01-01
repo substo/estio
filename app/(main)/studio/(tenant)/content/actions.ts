@@ -46,8 +46,18 @@ export async function saveContentAction(
     console.error("[studio-content] Save failed", error instanceof StudioRestError ? { status: error.status, code: error.code } : { type: "unavailable" });
     return { error: "Studio could not save this piece. Your draft is still here; try again." };
   }
+  if (version === 0) await recordCreatedPiece(locationId);
   revalidatePath(`/studio/content`);
   redirect(`/studio/content/${recordId}`);
+}
+
+async function recordCreatedPiece(locationId: string) {
+  try {
+    const { savedResult } = await import("@/lib/access/visit");
+    await savedResult(locationId);
+  } catch {
+    console.warn("[Access] Could not record first result");
+  }
 }
 
 export async function createSourceIdeaAction(locationId: string, sourceId: string, ideaId: string, draftReviewId: string | undefined,
@@ -57,6 +67,7 @@ export async function createSourceIdeaAction(locationId: string, sourceId: strin
   } catch {
     return { error: "Could not create this idea with its source. Your draft is still here. Check that the source is active and use your own account, then retry." };
   }
+  await recordCreatedPiece(locationId);
   revalidatePath("/studio/content");
   revalidatePath(`/studio/library/${sourceId}`);
   redirect(scriptEditorHref(ideaId));

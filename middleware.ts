@@ -29,11 +29,22 @@ const clerkHandler = clerkMiddleware(async (auth, req: NextRequest) => {
   const url = req.nextUrl;
   const brand = getRequestBrand(req);
   if ((brand !== "tenant" || /^\/(admin|settings|api\/studio)(\/|$)/.test(url.pathname)) && !/^\/sign-(in|up)(\/|$)/.test(url.pathname) &&
-      !isEstioPublicSiteRequest(req.method, url.pathname) && !url.pathname.startsWith("/api/webhooks/")) {
-    const { userId } = await auth();
-    if (userId && !(await (await import("@/lib/access/store")).allowed(brand === "substo" ? "substo" : "estio", userId))) {
+      !isEstioPublicSiteRequest(req.method, url.pathname) && !url.pathname.startsWith("/api/webhooks/") &&
+      !(url.pathname === "/studio/access-help" && req.method === "GET")) {
+    const { userId, actor } = await auth();
+    const entry = brand !== "tenant" && !actor && req.method === "GET" &&
+      /^\/(admin|settings|studio|select-location|dashboard|account)(\/|$)/.test(url.pathname) &&
+      !req.headers.has("next-router-prefetch") && req.headers.get("purpose") !== "prefetch";
+    const access = userId ? await (await import("@/lib/access/store")).accessResult(
+      brand === "substo" ? "substo" : "estio", userId, undefined, entry,
+    ) : null;
+    if (access && access !== "granted") {
       if (req.method !== "GET" || url.pathname.startsWith("/api/")) {
         return NextResponse.json({error:"Access requires approval"},{status:403});
+      }
+      if (brand !== "tenant" && access !== "denied") {
+        const path = access === "restricted" ? "/studio/access-help?restricted=1" : "/studio/access-help";
+        return NextResponse.redirect(new URL(path,req.url), {headers: {"Cache-Control":"private, no-store"}});
       }
       return NextResponse.redirect(new URL("/sign-up?access=required",req.url));
     }

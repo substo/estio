@@ -22,7 +22,7 @@ import { auth } from '@clerk/nextjs/server';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { getCalendars, createCalendarService } from '@/lib/ghl/calendars';
-import { updateGHLUser, searchGHLUsers, removeGHLUserFromLocation, createGHLUser } from '@/lib/ghl/users';
+import { updateGHLUser, searchGHLUsers, removeGHLUserFromLocation } from '@/lib/ghl/users';
 import { isGhlIntegrationEnabled } from '@/lib/ghl/integration-gate';
 import {
     assertOffboardingPair,
@@ -59,7 +59,7 @@ import {
     type AssignmentRecoveryCounts,
 } from '@/lib/team/assignment-recovery';
 import { resolveActiveLocation, validateActiveLocationSelection } from '@/lib/auth/active-location';
-import { realmEmailWhere } from '@/lib/auth/auth-realm';
+import { inviteMember, revokeMemberInvite } from '@/lib/access/team-invitations';
 import { getRequestAuthRealm } from '@/lib/auth/request-realm';
 
 type OffboardingPreview = {
@@ -842,302 +842,43 @@ export async function inviteUserToLocation(formData: FormData) {
     const locationId = await getSubmittedTeamLocation(formData.get('locationId'));
     const adminUserId = await requireAdminRole(locationId);
 
-    const email = formData.get('email') as string;
-    const role = formData.get('role') as 'ADMIN' | 'MEMBER';
+    return submitTeamInvite(locationId, adminUserId, formData.get('email'), formData.get('role'));
+}
 
-    if (!email || !role) {
-        return { success: false, error: 'Email and role are required' };
-    }
-
+async function submitTeamInvite(locationId: string, userId: string, email: unknown, role: unknown, previousId?: string) {
+    if (await getRequestAuthRealm() !== "estio") throw Error("Estio administrator required");
     try {
-        const normalizedEmail = email.toLowerCase().trim();
-
-        // 1. Check if user already exists in OUR DB, within this host's identity realm only
-        const realm = await getRequestAuthRealm();
-        let user = await db.user.findUnique({ where: realmEmailWhere(realm, normalizedEmail) });
-
-        const client = await clerkClient();
-
-        if (user) {
-            // User exists in DB. Check if they exist in Clerk (REAL user vs ZOMBIE user)
-            // If they were deleted from Clerk but remain in our DB, we should NOT just link them.
-            // We should treat it as a new invitation.
-
-            let clerkUserExists = false;
-            try {
-                let foundClerkUser = null;
-                if (user.clerkId) {
-                    foundClerkUser = await client.users.getUser(user.clerkId).catch(() => null);
-                }
-
-                if (foundClerkUser) {
-                    clerkUserExists = true;
-                } else {
-                    // Clerk ID invalid/missing? Check by email (they might have re-registered)
-                    const clerkUsers = await client.users.getUserList({ emailAddress: [normalizedEmail] });
-                    if (clerkUsers.data.length > 0) {
-                        clerkUserExists = true;
-                        // Correction: Update our DB with the new Clerk ID so we don't have this issue again
-                        user = await db.user.update({
-                            where: { id: user.id },
-                            data: { clerkId: clerkUsers.data[0].id }
-                        });
-                    }
-                }
-            } catch (e) {
-                console.warn('[Team] Failed to check Clerk status for existing DB user, assuming reset needed');
-            }
-
-            if (clerkUserExists) {
-                // User exists in DB AND Clerk -> Just connect them (Silent immediate add)
-                await db.user.update({
-                    where: { id: user.id },
-                    data: { locations: { connect: { id: locationId } } }
-                });
-
-                // Restore GHL User if missing (was offboarded)
-                const location = await db.location.findUnique({ where: { id: locationId } });
-                if (isGhlIntegrationEnabled() && location?.ghlLocationId && !user.ghlUserId) {
-                    try {
-                        console.log(`[Team] Restoring GHL User for ${user.email}...`);
-                        const ghlUser = await createGHLUser(location.ghlLocationId, {
-                            firstName: user.firstName || '',
-                            lastName: user.lastName || '',
-                            email: user.email,
-                            type: 'account',
-                            role: role === 'ADMIN' ? 'admin' : 'user',
-                            companyId: location.ghlAgencyId || undefined
-                        });
-
-                        await db.user.update({
-                            where: { id: user.id },
-                            data: { ghlUserId: ghlUser.id }
-                        });
-                        console.log(`[Team] GHL User Restored: ${ghlUser.id}`);
-                    } catch (e) {
-                        console.error('[Team] Failed to restore GHL user on re-invite:', e);
-                    }
-                }
-
-                // Create role
-                try {
-                    await db.userLocationRole.upsert({
-                        where: { userId_locationId: { userId: user.id, locationId } },
-                        update: { role, invitedById: adminUserId, invitedAt: new Date() },
-                        create: {
-                            userId: user.id,
-                            locationId,
-                            role,
-                            invitedById: adminUserId,
-                            invitedAt: new Date()
-                        },
-                    });
-                } catch (e) {
-                    console.warn('[Team] UserLocationRole table not ready, skipping role assignment');
-                }
-
-                // Sync role to Clerk metadata for Settings page visibility
-                if (user.clerkId) {
-                    try {
-                        await client.users.updateUser(user.clerkId, {
-                            publicMetadata: {
-                                ghlRole: role === 'ADMIN' ? 'admin' : 'user',
-                                locationId,
-                                ghlLocationId: location?.ghlLocationId || '',
-                            }
-                        });
-                        console.log(`[Team] Synced role to Clerk metadata for user ${user.id}`);
-                    } catch (e) {
-                        console.warn('[Team] Failed to sync role to Clerk metadata:', e);
-                    }
-                }
-
-                revalidatePath('/settings/team');
-                return { success: true, message: 'Existing Estio account restored. No invitation email was needed.' };
-            }
-
-            // If we get here, User is in DB but NOT in Clerk (Zombie). 
-            // Fall through to Branch 3 (Create Invitation).
-            // Do NOT connect to location yet (wait for invite acceptance).
-            console.log(`[Team] User ${email} found in DB but not in Clerk (Zombie). Sending fresh invitation.`);
-        }
-
-        // 2. Check if user exists in Clerk (but not in our DB)
-        // Note: We already initialized 'client' above
-        if (!user) {
-            const clerkUsers = await client.users.getUserList({ emailAddress: [normalizedEmail] });
-            if (clerkUsers.data.length > 0) {
-                // ... existing logic for Branch 2 ... ('Create user in DB and connect')
-                const clerkUser = clerkUsers.data[0];
-                // Create user in DB and connect
-                user = await db.user.create({
-                    data: {
-                        authRealm: realm,
-                        email: normalizedEmail,
-                        clerkId: clerkUser.id,
-                        locations: { connect: { id: locationId } }
-                    }
-                });
-
-                try {
-                    await db.userLocationRole.upsert({
-                        where: { userId_locationId: { userId: user.id, locationId } },
-                        update: { role, invitedById: adminUserId, invitedAt: new Date() },
-                        create: {
-                            userId: user.id,
-                            locationId,
-                            role,
-                            invitedById: adminUserId,
-                            invitedAt: new Date()
-                        },
-                    });
-                } catch (e) { }
-
-                revalidatePath('/settings/team');
-                return { success: true, message: 'User added to team immediately.' };
-            }
-        }
-
-        // 3. User does not exist -> Create Invitation
-        // We need the domain for the redirect URL
-        // Currently we can infer it or just use a standard one.
-        // Let's use the origin from the request if possible, or build it.
-        // Server actions don't have easy access to request origin unless passed.
-        // We'll trust Clerk's default or hardcode a sensible path.
-        // Ideally: https://tenant.com/sign-in
-        // But we don't know the tenant domain easily here without DB lookup on Location -> SiteConfig
-        // Let's look up the location to get the domain if possible.
-
-        const location = await db.location.findUnique({
-            where: { id: locationId }
+        const result = await inviteMember(db, "estio", {locationId, userId, role:"ADMIN"}, {email,role,previousId}, async address => {
+            const users = await (await clerkClient()).users.getUserList({emailAddress:[address], limit:2});
+            return users.data.length === 1 ? users.data[0] : null;
         });
-
-        const domain = location?.domain || 'estio.co'; // Fallback
-        const protocol = domain.includes('localhost') ? 'http' : 'https';
-        const redirectUrl = `${protocol}://${domain}/sign-up?email_address=${encodeURIComponent(normalizedEmail)}`;
-
-        const sourceUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
-
-        // Fix: Check for existing pending invitations and revoke them to prevent 422 Error
-        try {
-            const pendingInvites = await client.invitations.getInvitationList({ status: 'pending' });
-            const existingInvite = pendingInvites.data.find(inv =>
-                inv.emailAddress.toLowerCase() === normalizedEmail && inv.publicMetadata?.locationId === locationId
-            );
-
-            if (existingInvite) {
-                console.log(`[Team] Found pending invitation for ${normalizedEmail}, revoking to send fresh one.`);
-                await client.invitations.revokeInvitation(existingInvite.id);
-            }
-        } catch (e) {
-            console.warn('[Team] Failed to check/revoke pending invitations, proceeding anyway:', e);
-        }
-
-        await client.invitations.createInvitation({
-            emailAddress: normalizedEmail,
-            redirectUrl: redirectUrl,
-            notify: true,
-            publicMetadata: {
-                locationId,
-                ghlLocationId: location?.ghlLocationId || "", // Correctly use GHL Location ID
-                role,
-                invitedBy: adminUserId,
-                source: "team_invite",
-                sourceUrl: sourceUrl
-            }
-        });
-
+        if (!result.ok) return { success: false, error: result.error };
         revalidatePath('/settings/team');
-        return { success: true, message: 'Invitation created. Clerk was asked to send the access email.' };
-
-    } catch (error: any) {
-        console.error('[Team] Failed to invite user:', error);
-        // Handle Clerk "already exists" errors specifically if needed
-        return { success: false, error: error.errors?.[0]?.message || error.message || 'Failed to invite user' };
+        return { success: true, message: result.message };
+    } catch {
+        return { success: false, error: 'Could not save this invitation. Check the business name and team access.' };
     }
 }
 
 export async function revokeInvitation(invitationId: string, expectedLocationId?: string) {
     await assertCrmActionAllowed("team/actions.ts", "revokeInvitation");
     const locationId = await getSubmittedTeamLocation(expectedLocationId);
-    await requireAdminRole(locationId);
-
-    try {
-        const client = await clerkClient();
-        const invitations = await client.invitations.getInvitationList({ status: 'pending' });
-        const invitation = invitations.data.find((entry) => entry.id === invitationId && entry.publicMetadata?.locationId === locationId);
-        if (!invitation) return { success: false, error: 'Invitation not found for this location' };
-        await client.invitations.revokeInvitation(invitation.id);
-        revalidatePath('/settings/team');
-        return { success: true };
-    } catch (error) {
-        console.error('Failed to revoke invitation:', error);
-        return { success: false, error: 'Failed to revoke invitation' };
-    }
+    const userId = await requireAdminRole(locationId);
+    const result = await revokeMemberInvite(db, "estio", {locationId, userId, role:"ADMIN"}, invitationId);
+    revalidatePath('/settings/team');
+    return result.ok ? { success:true } : { success:false, error:result.error };
 }
 
 export async function resendInvitation(invitationId: string, expectedLocationId?: string) {
     await assertCrmActionAllowed("team/actions.ts", "resendInvitation");
-    console.log(`[ResendInvitation] Started for invitationId: ${invitationId}`);
     const locationId = await getSubmittedTeamLocation(expectedLocationId);
-    await requireAdminRole(locationId);
-
-    try {
-        const client = await clerkClient();
-
-        // 1. Get existing invitation data
-        const invitationList = await client.invitations.getInvitationList({ status: 'pending' });
-        const invitation = invitationList.data.find((inv) => inv.id === invitationId);
-
-        if (!invitation || invitation.publicMetadata?.locationId !== locationId) {
-            console.warn(`[ResendInvitation] Invitation ${invitationId} NOT FOUND in pending list.`);
-            return { success: false, error: 'Invitation not found' };
-        }
-        console.log(`[ResendInvitation] Found existing invitation for ${invitation.emailAddress}`);
-
-        // Reconstruct redirect URL (same logic as inviteUserToLocation)
-        const location = await db.location.findUnique({
-            where: { id: locationId }
-        });
-
-        const domain = location?.domain || 'estio.co';
-        const protocol = domain.includes('localhost') ? 'http' : 'https';
-        const redirectUrl = `${protocol}://${domain}/sign-up?email_address=${encodeURIComponent(invitation.emailAddress)}`;
-        console.log(`[ResendInvitation] Reconstructed redirectUrl: ${redirectUrl}`);
-
-        // 2. Revoke old invitation
-        console.log(`[ResendInvitation] Revoking old invitation ${invitationId}...`);
-        await client.invitations.revokeInvitation(invitationId);
-        console.log(`[ResendInvitation] Revoked.`);
-
-        // 3. Create new invitation
-        console.log(`[ResendInvitation] Creating NEW invitation for ${invitation.emailAddress}...`);
-
-        // IDEMPOTENCY: Tag with source URL to avoid cross-environment sending
-        const sourceUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
-
-        const newInvite = await client.invitations.createInvitation({
-            emailAddress: invitation.emailAddress,
-            redirectUrl: redirectUrl,
-            publicMetadata: {
-                ...(invitation.publicMetadata || {}),
-                locationId, // Explicitly set locationId to ensure visibility
-                ghlLocationId: location?.ghlLocationId || "", // Correctly use GHL Location ID
-                sourceUrl: sourceUrl
-            },
-            ignoreExisting: true
-        });
-        console.log(`[ResendInvitation] New Invitation Created with ID: ${newInvite.id}. Status: ${newInvite.status}`);
-
-        revalidatePath('/settings/team');
-        return { success: true, message: 'Invitation resent successfully' };
-    } catch (error: any) {
-        console.error('[ResendInvitation] Failed:', error);
-        return { success: false, error: error.errors?.[0]?.message || 'Failed to resend invitation' };
-    }
+    const userId = await requireAdminRole(locationId);
+    const invitation = await db.locationInvitation.findFirst({
+        where:{id:invitationId,locationId,authRealm:"estio",status:"PENDING"},
+    });
+    if (!invitation) return { success: false, error: "Invitation not found" };
+    return submitTeamInvite(locationId, userId, invitation.email, invitation.role, invitation.id);
 }
-
-
 
 export async function updateUserRole(userId: string, newRole: 'ADMIN' | 'MEMBER', expectedLocationId?: string) {
     await assertCrmActionAllowed("team/actions.ts", "updateUserRole");

@@ -1,3 +1,5 @@
+import { websiteRegistrationMode } from "@/lib/website/registration";
+import { hasProductFrame } from "@/lib/website/product-sections";
 import { WebsiteShell } from "@/components/website/shell";
 import { headers } from "next/headers";
 import { getHostOrigin } from "@/lib/auth/host-brand";
@@ -153,7 +155,9 @@ export default async function PublicSiteLayout(props: Props) {
         <ClerkProvider {...providerProps}>
             <html lang="en" suppressHydrationWarning>
                 <body className={websiteBodyClassName}>
-                    <WebsiteShell config={config} navLinks={navLinks} isTeamMember={isTeamMember}
+                    <WebsiteShell config={config}
+                        registrationMode={await websiteRegistrationMode("estio", params.domain === APP_DOMAIN)}
+                        productFrame={hasProductFrame(config.homeSections)} navLinks={navLinks} isTeamMember={isTeamMember}
                         analytics={<Suspense fallback={null}><AnalyticsTracker domain={params.domain} eventName="page_view" /></Suspense>}>
                         {children}
                     </WebsiteShell>

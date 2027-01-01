@@ -12,7 +12,7 @@ test("compiled Settings middleware reaches authentication directly with or witho
       export const createRouteMatcher = () => () => true;
       export const clerkMiddleware = handler => req => handler(Object.assign(
         async () => ({userId: "fixture"}), {protect: async () => {}}), req);`,
-    "@/lib/access/store": "export const allowed = async () => true;",
+    "@/lib/access/store": "export const accessResult = async () => 'granted';",
     "@/lib/auth/clerk-runtime": "export const getClerkBrandKeys = () => ({}), getSubstoClerkConfigConflicts = () => [], hasClerkEncryptionKey = () => true;",
     "@/lib/studio/config": "export const hasStudioDatabaseConfig = () => true;",
   };

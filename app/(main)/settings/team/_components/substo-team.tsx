@@ -17,7 +17,7 @@ export async function SubstoTeam() {
   return (
     <SettingsPage title="Team" lead="Everyone here can use this brand's CRM and Studio according to their role. Admins manage the team and AI settings.">
       {isAdmin ? (
-        <SettingsCard id="invite" title="Invite someone" help="They get an email from Substo. If they already have a Substo account, they are added right away.">
+        <SettingsCard id="invite" title="Invite someone" help="Active members can join immediately. Other invitations may need access review.">
           <InviteMemberForm locationId={actor.locationId} />
         </SettingsCard>
       ) : null}

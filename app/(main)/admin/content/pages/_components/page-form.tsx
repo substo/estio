@@ -11,13 +11,13 @@ import { GEMINI_FLASH_LATEST_ALIAS, GOOGLE_AI_MODELS } from "@/lib/ai/models";
 import { getAiModelPickerDefaultsAction } from "@/app/(main)/admin/conversations/actions";
 import { BlockEditor } from "./block-editor";
 
-import { PublicBlockRenderer } from "@/app/(public-site)/_components/public-block-renderer";
-import { SiteThemeWrapper } from "@/components/site-theme-wrapper";
+import dynamic from "next/dynamic";
 import { HeroImageField } from "../../_components/content-client";
 import type { RedirectRealm } from "@/lib/website-redirects/policy";
 import { EditorRedirectOption } from "../../_components/editor-redirect-option";
 import { saveFailureText } from "../../_components/content-text";
-import { Pencil } from "lucide-react";
+
+const WebsitePreview = dynamic(() => import("./website-preview"));
 
 const initialState = {
     message: "",
@@ -109,22 +109,8 @@ export function PageForm({
         }
     };
 
-    if (previewMode) {
-        return (
-            <div className="grid gap-3">
-                <div className="fm-toolbar" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
-                    <p className="fm-meta">Preview of {title || "this page"} on {siteConfig?.domain || "your domain"}. Nothing is saved yet.</p>
-                    <FormButton variant="surface" icon={<Pencil aria-hidden="true" />} onClick={() => setPreviewMode(false)}>Back to editing</FormButton>
-                </div>
-                {/* The public site renders in its own theme on purpose. */}
-                <div style={{ borderRadius: "var(--form-radius-field)", overflow: "hidden", minHeight: "30rem", background: "#fff" }}>
-                    <SiteThemeWrapper siteConfig={siteConfig}>
-                        <PublicBlockRenderer blocks={blocks} siteConfig={siteConfig} />
-                    </SiteThemeWrapper>
-                </div>
-            </div>
-        );
-    }
+    if (previewMode) return <WebsitePreview page={{ title, blocks, headerStyle, heroImage: heroImageUrl }}
+        config={siteConfig} close={() => setPreviewMode(false)} />;
 
     return (
         <div className="grid gap-4">

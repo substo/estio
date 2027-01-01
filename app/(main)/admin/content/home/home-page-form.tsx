@@ -4,16 +4,11 @@ import { useState, useActionState } from "react";
 import { updateHomeConfig } from "@/app/(main)/admin/content/actions";
 import { BlockEditor } from "@/app/(main)/admin/content/pages/_components/block-editor";
 import { FormButton } from "@/components/form/button";
-import { Plus } from "lucide-react";
-import { toast } from "sonner";
+import dynamic from "next/dynamic";
 import { saveFailureText } from "../_components/content-text";
+import { SectionPicker } from "../pages/_components/section-picker";
 
-import {
-    DropdownMenu,
-    DropdownMenuContent,
-    DropdownMenuItem,
-    DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+const WebsitePreview = dynamic(() => import("../pages/_components/website-preview"));
 
 const initialState = {
     message: "",
@@ -44,21 +39,8 @@ export function HomePageForm({ initialBlocks, siteConfig, realEstateEnabled = tr
 
     const [state, formAction, pending] = useActionState(updateHomeConfig, initialState);
 
-    const addSystemBlock = (type: "featured-properties" | "trusted-partners" | "categories") => {
-        if (blocks.some(b => b.type === type)) {
-            toast.error(`This section is already added.`);
-            return;
-        }
-        setBlocks(prev => [...prev, { type, enabled: true }]);
-    };
-
-    const addHeroBlock = () => {
-        if (blocks.some(b => b.type === "hero")) {
-            toast.error(`Only one Hero section is currently supported.`);
-            return;
-        }
-        setBlocks(prev => [...prev, { type: "hero", layout: "full-width", headline: "Welcome Home" }]);
-    }
+    const [preview, setPreview] = useState(false);
+    if (preview) return <WebsitePreview home config={siteConfig} page={{ title: siteConfig.name || "", blocks }} close={() => setPreview(false)} />;
 
     return (
         <div className="grid gap-4">
@@ -68,26 +50,15 @@ export function HomePageForm({ initialBlocks, siteConfig, realEstateEnabled = tr
 
                 <div className="fm-toolbar" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
                     <h2 className="fm-h3">Page sections</h2>
-                    <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                            <FormButton variant="surface" icon={<Plus aria-hidden="true" />}>Add section</FormButton>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end">
-                            <DropdownMenuItem onClick={addHeroBlock}>Hero section</DropdownMenuItem>
-                            {realEstateEnabled && <>
-                            <DropdownMenuItem onClick={() => addSystemBlock("categories")}>Categories (search grid)</DropdownMenuItem>
-                            <DropdownMenuItem onClick={() => addSystemBlock("featured-properties")}>Featured properties</DropdownMenuItem>
-                            <DropdownMenuItem onClick={() => addSystemBlock("trusted-partners")}>Trusted partners</DropdownMenuItem>
-                            </>}
-                            {["text", "features", "feature-section", "stats", "cta", "testimonials", "pricing", "accordion", "gallery", "form"].map(type => <DropdownMenuItem key={type} onClick={() => setBlocks(previous => [...previous, { type, enabled: true, title: "New section", animation: "none" }])}>{type.replaceAll("-", " ")}</DropdownMenuItem>)}
-                        </DropdownMenuContent>
-                    </DropdownMenu>
+                    <SectionPicker platform={Boolean(siteConfig.registrationMode)} propertySections={realEstateEnabled}
+                        existingHomeTypes={blocks.map(block => block.type)} onAdd={block => setBlocks(previous => [...previous, block])} />
                 </div>
 
                 <BlockEditor
                     blocks={blocks}
                     onChange={setBlocks}
-                    onPreview={() => window.open(siteConfig.domain?.startsWith("/") ? siteConfig.domain : `${siteConfig.domain?.includes("localhost") ? "http" : "https"}://${siteConfig.domain}`, "_blank", "noopener,noreferrer")}
+                    home
+                    onPreview={() => siteConfig.registrationMode ? setPreview(true) : window.open(siteConfig.domain?.startsWith("/") ? siteConfig.domain : `${siteConfig.domain?.includes("localhost") ? "http" : "https"}://${siteConfig.domain}`, "_blank", "noopener,noreferrer")}
                     siteConfig={siteConfig}
                 />
 

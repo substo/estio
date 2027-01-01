@@ -37,7 +37,7 @@ test("only a non-impersonating Substo admin gets the cross-site shortcut and it 
         assert.deepEqual(args,["secret-user","private-location",app]); return admin;
       } },
       "@/lib/auth/platform-access": { getPlatformAdminContext: () => null },
-      "next/navigation": {}, "@/lib/onboarding/auto-open": { onboardingRedirectFor: () => null },
+      "next/navigation": {}, "@/lib/onboarding/auto-open": { onboardingLandingFor: () => null },
     });
     const html = renderToStaticMarkup(await page({}));
     assert.equal(html.includes('href="https://estio.co/platform" target="_blank" rel="noopener noreferrer"'),

@@ -1,3 +1,4 @@
+import { hasProductFrame } from "./product-sections";
 import { websiteSettings, safeImageUrl, siteLink } from "@/lib/substo-sites/policy";
 
 /** Public design fields only. Provider keys and Location credentials never cross this boundary. */
@@ -37,11 +38,42 @@ export function hostedWebsiteConfig(row: any, slug: string, fallbackName = "Our 
             logo: { url: safeImageUrl(logo.url) || legacy.logoUrl, lightUrl: safeImageUrl(logo.lightUrl) || "", iconUrl: safeImageUrl(logo.iconUrl) || "", faviconUrl: safeImageUrl(logo.faviconUrl) || "", textTop: text(logo.textTop, legacy.title), textBottom: text(logo.textBottom) },
         },
         contactInfo: { address: text(row?.contactInfo?.address), mapsLink: siteLink(row?.contactInfo?.mapsLink, slug) || "", mapsLinkTitle: text(row?.contactInfo?.mapsLinkTitle), mobile: text(row?.contactInfo?.mobile), landline: text(row?.contactInfo?.landline), email: text(row?.contactInfo?.email, legacy.email) },
-        navLinks: navLinks.length ? navLinks : [{ label: "Home", href: "/" }, { label: "Blog", href: "/blog" }],
+        navLinks: navLinks.length || hasProductFrame(row?.homeSections) ? navLinks : [{ label: "Home", href: "/" }, { label: "Blog", href: "/blog" }],
         footerLinks: links(row?.footerLinks), legalLinks: links(row?.legalLinks),
         socialLinks: Array.isArray(row?.socialLinks) ? row.socialLinks.slice(0, 30).flatMap((link: any) => {
             const url = safeImageUrl(link?.url); return url ? [{ platform: text(link.platform), url }] : [];
         }) : [],
         footerBio: text(row?.footerBio, legacy.description), footerDisclaimer: text(row?.footerDisclaimer), publicListingEnabled: false,
+    };
+}
+
+export type ProductLink = { href: string; label: string; children?: ProductLink[] };
+
+function productLinks(links: unknown): ProductLink[] {
+    if (!Array.isArray(links)) return [];
+    return links.flatMap(link => {
+        if (typeof link?.label !== "string") return [];
+        const children = productLinks(link.children);
+        if (children.length) return [{ label: link.label, href: "#", children }];
+        const href = siteLink(link.href, "");
+        if (!href) return [];
+        const url = new URL(href, "https://site.invalid");
+        // Account links come only from the current host policy. Do not send old tickets to the client.
+        if (/^\/(?:sign-in|sign-up)(?:\/|$)/i.test(url.pathname)
+            || [...url.searchParams.keys()].some(key => /^(?:access|reply|__clerk_ticket|token)$/i.test(key))) return [];
+        return [{ label: link.label, href }];
+    });
+}
+
+/** Public fields for the optional product header and footer, also used in the editor preview. */
+export function productFrameConfig(config: any) {
+    const logo = config.theme?.logo;
+    return {
+        name: logo?.textTop || config.location?.name || config.name || config.domain,
+        logo: safeImageUrl(logo?.url) ?? undefined,
+        navLinks: productLinks(config.navLinks),
+        footerLinks: productLinks(config.footerLinks),
+        legalLinks: productLinks(config.legalLinks),
+        disclaimer: config.footerDisclaimer,
     };
 }

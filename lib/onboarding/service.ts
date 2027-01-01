@@ -25,6 +25,7 @@ import { findTopic, topicsFor, type FieldValue } from "./topics";
 import { confirmField, setOwnerField, setFieldState } from "./facts";
 import { answerPrompt, isValidFieldValue, parseResearchOutput } from "./research-contract";
 import { finish, reopen, say, skipTopic, startBatch, type OnboardingState } from "./state";
+import { OnboardingError, ownerAction } from "./owner";
 import { buildOnboardingView } from "./view";
 import { chooseResearchProvider, runOnboardingRoute } from "./providers";
 import { loadOnboardingState, ONBOARDING_FETCH, updateBusinessProfile, updateOnboardingState } from "./research";
@@ -34,20 +35,22 @@ import { loadOnboardingState, ONBOARDING_FETCH, updateBusinessProfile, updateOnb
  * writes for an admin acting as themselves. Facts go to the Business profile; name and time zone to Location.
  */
 export type Actor = { locationId: string; app: "estio" | "substo"; role: string | null; impersonating: boolean; clerkUserId: string; dbUserId: string | null };
-export class OnboardingError extends Error {}
+export { OnboardingError };
 
-async function load(actor: Actor) {
-  const [{ state }, doc, location, ai] = await Promise.all([
+async function load(actor: Actor, initialSetup: boolean) {
+  const [{ state, version }, doc, location, firstAction] = await Promise.all([
     loadOnboardingState(actor.locationId),
     settingsService.getDocument<BusinessProfile>({ scopeType: "LOCATION", scopeId: actor.locationId, domain: SETTINGS_DOMAINS.LOCATION_BUSINESS }),
     db.location.findUnique({ where: { id: actor.locationId }, select: { name: true, timeZone: true } }),
-    getAiConnections(actor),
+    ownerAction(actor),
   ]);
-  return { state, profile: doc ? businessProfileSchema.parse(doc.payload) : null, location: { name: location?.name ?? null, timeZone: location?.timeZone ?? null },
-    ai: ai.connections, researchNote: researchNoteFor(state, ai.devices) };
+  // New owners do not need device or provider readiness to confirm the basics.
+  const ai = initialSetup && firstAction && state.status === "not_started" ? null : await getAiConnections(actor).catch(() => null);
+  return { state, version, firstAction, profile: doc ? businessProfileSchema.parse(doc.payload) : null, location: { name: location?.name ?? null, timeZone: location?.timeZone ?? null },
+    ai: ai?.connections ?? { available: false, sources: [] }, researchNote: researchNoteFor(state, ai?.devices ?? []) };
 }
-export async function getOnboardingView(actor: Actor) {
-  const loaded = await load(actor);
+export async function getOnboardingView(actor: Actor, initialSetup = false) {
+  const loaded = await load(actor, initialSetup);
   return buildOnboardingView({ app: actor.app, ...loaded, role: actor.role, impersonating: actor.impersonating });
 }
 const owner = (actor: Actor) => actor.dbUserId ?? actor.clerkUserId;
@@ -174,13 +177,6 @@ export async function setStatus(actor: Actor, action: "finish" | "reopen") {
     : say(reopen(s), "agent", "Let's update your business profile. Change anything in your profile, or ask me to research again."), owner(actor));
   return getOnboardingView(actor);
 }
-/** Where the app should send an admin: the onboarding screen, until it is done. */
-export async function onboardingOpenModeFor(actor: Actor) {
-  const [{ state }, ai] = await Promise.all([loadOnboardingState(actor.locationId), getAiConnections(actor)]);
-  const { onboardingOpenMode } = await import("./state");
-  return onboardingOpenMode({ role: actor.role, impersonating: actor.impersonating, status: state.status, aiAvailable: ai.connections.available });
-}
-
 export async function changeFieldState(actor: Actor, topicId: string, key: string, status: "not_applicable" | "not_yet" | "empty") {
   requireEditor(actor);
   const { field: f } = field(topicId, key);

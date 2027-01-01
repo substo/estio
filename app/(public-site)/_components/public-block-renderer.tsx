@@ -1,5 +1,7 @@
 "use client";
 
+import { ProductBlock } from "@/components/website/product-section";
+import { isProductType } from "@/lib/website/product-sections";
 import { motion } from "framer-motion";
 import * as LucideIcons from "lucide-react";
 import { ArrowRight, Check, Star } from "lucide-react";
@@ -575,12 +577,18 @@ const defaultAnimations: Record<string, string> = {
     default: "fade-up"
 };
 
-export function PublicBlockRenderer({ blocks, siteConfig }: { blocks: any[]; siteConfig?: any }) {
+export function PublicBlockRenderer({ blocks, siteConfig, anchors = [] }: { blocks: any[]; siteConfig?: any; anchors?: string[] }) {
     if (!blocks || !Array.isArray(blocks) || blocks.length === 0) return null;
 
     return (
         <div className="flex flex-col bg-slate-50">
             {blocks.map((block, index) => {
+                if (isProductType(block.type)) {
+                    if (block.enabled === false) return null;
+                    const destination = block.target && (anchors.includes(block.target) || blocks.some(other =>
+                        other !== block && isProductType(other?.type) && other.enabled !== false && other.anchor === block.target));
+                    return <ProductBlock key={index} block={destination ? block : { ...block, target: undefined }} />;
+                }
                 // Resolve animation: preference > block specific default > generic default
                 const animationKey = block.animation || defaultAnimations[block.type] || defaultAnimations.default;
                 const AnimationVariant = animations[animationKey as keyof typeof animations] || animations["fade-up"];

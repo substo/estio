@@ -59,7 +59,7 @@ export function PendingInvitationsList({ invitations, isAdmin }: PendingInvitati
                             <div>
                                 <div className="text-sm font-medium">{inv.emailAddress}</div>
                                 <div className="text-xs text-muted-foreground">
-                                    Sent{' '}
+                                    Created{' '}
                                     <span suppressHydrationWarning>
                                         {new Date(inv.createdAt).toLocaleDateString()}
                                     </span>

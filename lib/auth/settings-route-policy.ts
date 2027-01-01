@@ -16,6 +16,7 @@ const SUBSTO_SETTINGS_PAGES = new Set([
   "/settings/conversations",
   "/settings/voices",
   "/settings/general",
+  "/settings/billing",
   "/settings/general/profile",
   "/settings/website",
   "/settings/website/domains",
