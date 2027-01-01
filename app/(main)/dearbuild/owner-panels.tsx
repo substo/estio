@@ -5,7 +5,8 @@ import {
   GitBranch, ListChecks, LockKeyhole, RefreshCw, TriangleAlert,
 } from "lucide-react";
 import { useEffect, useId, useState, type ReactNode } from "react";
-import { Deployments } from "./deployments";
+import type {ReleaseRecord} from "@/lib/build/work-release";
+import { Deployments, DeploymentContext } from "./deployments";
 import { deploymentHeader } from "@/lib/build/deployment-queue";
 import {WorkPipeline,type WorkRow,type T3Controls} from "./work-pipeline";
 import { FormButton } from "@/components/form";
@@ -27,7 +28,7 @@ type PilotTools = {
   feedback?: boolean; history: boolean; filing: boolean; delivery: boolean; review: boolean; guidance: boolean; comparison: boolean; productRules?: boolean; pageFeatures?: boolean;
 };
 type ReviewDifference = (hint: LibraryDifference) => void;
-type PanelProps = PanelRequest & { pipeline?:{t3?:T3Controls;rows:WorkRow[];toolbar:ReactNode;leave?:()=>void}; tools?: PilotTools; reviewDifference?: ReviewDifference };
+type PanelProps = PanelRequest & { pipeline?:{releases?:ReleaseRecord[];t3?:T3Controls;rows:WorkRow[];toolbar:ReactNode;leave?:()=>void}; tools?: PilotTools; reviewDifference?: ReviewDifference };
 
 export function OwnerPanels(props: PanelProps) {
   return <PanelReader key={`${props.view}/${props.app ?? "all"}`} {...props} />;
@@ -101,13 +102,14 @@ function PanelReader({ view, app, tools, reviewDifference, pipeline }: PanelProp
         }));
       }
     }
-    return <WorkPipeline deployments={state && state!=="failed" && state.view==="work" &&
-      <Deployments report={state.deployments}/>} t3={pipeline.t3} leave={pipeline.leave} rows={rows} toolbar={<>
+    const report=state && state!=="failed" && state.view==="work" ? state.deployments : undefined;
+    return <DeploymentContext.Provider value={report}><WorkPipeline deployments={state && state!=="failed" && state.view==="work" &&
+      <Deployments report={report} links={pipeline.releases}/>} t3={pipeline.t3} leave={pipeline.leave} rows={rows} toolbar={<>
       {pipeline.toolbar}
       {(!state||state==="failed")&&content}
       {limited&&<span>Showing the latest Build records per status.</span>}
       <button className="underline" disabled={!state} onClick={refresh}>{state==="failed"?"Retry":"Refresh Build"}</button>
-    </>}/>;
+    </>}/></DeploymentContext.Provider>;
   }
   return <section aria-labelledby={titleId} className="min-w-0 space-y-4 [overflow-wrap:anywhere]">
     <div className="flex flex-wrap items-center justify-between gap-2">

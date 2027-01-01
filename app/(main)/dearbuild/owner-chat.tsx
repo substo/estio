@@ -188,7 +188,8 @@ export function OwnerChat({ direct, libraryWork, libraryProduct, selectDraftProd
   const selection = targetChat ? directChat : picked?.scope === linked ? picked?.chat : undefined;
   const setSelection = (chat?: ChatSummary) => setPicked(chat && { chat, scope: linked });
   const [showChanges, setShowChanges] = useState<OwnerChatProps["linked"]>();
-  const displayed = view === "home" ? homeThread : view === "chats" ? selection?.id : undefined;
+  const [workTask,setWorkTask] = useState<string>();
+  const displayed = view === "home" ? homeThread : view === "chats" ? selection?.id : view === "work" ? workTask : undefined;
   const session = useOwnerChatSession(displayed,
     !visible ? undefined : view === "work" || (view === "home" && !displayed) ? app ?? "all" : "task",
     visible && view === "work");
@@ -687,12 +688,57 @@ export function OwnerChat({ direct, libraryWork, libraryProduct, selectDraftProd
   function proceed(command: Command, id = selection?.id, correction?: string, choice?: LookupProduct) {
     const conversation = id && session.threads[id];
     const latest = conversation ? conversation.turns.at(-1) : undefined;
-    const summary = session.snapshot?.threads.find(t => t.id === id);
+    const summary = session.snapshot?.threads.find(t => t.id === id) ?? (view==="work" && conversation ? conversation.summary : undefined);
     if (!canSend || !summary || !latest?.workflow || (latest.status !== "answered" && !latest.canReplan && !latest.canReapprove)) return;
     const w = advance(command, latest.workflow, false, latest.canReplan || latest.canReapprove);
     if (!choices.includes(w.route)) return;
     void session.send({ action: "send", threadId: summary.id, turnId: crypto.randomUUID(), previous: latest.id,
       app: summary.app, model: routes[w.route][0], task: command, ...(choice ? {chooseProduct:choice} : {}), question: correction ?? taskText(w,command), product: null }, () => {});
+  }
+
+  function taskAction(chat:ChatSummary | undefined, turn:ChatTurn, outdated:boolean) {
+    if (!chat) return null;
+    const current=session.threads[chat.id];
+    if (!current || !turn.workflow || current.turns.at(-1)!==turn || !showTaskAction(turn,outdated,!!current.publication)) return null;
+    return <TaskAction key={turn.id} thread={current} w={turn.workflow} stopped={turn.canReplan}
+      profile={profile} products={products} chooseIn={chat.productId===null ? chat.app : undefined}
+      choices={choices} directOnly={directOnly} releaseNotice={session.releaseNotice}
+      disabled={staleDetail || !canSend || current.reopen==="pending"}
+      decline={head=>void session.decline(chat.id,turn.id,head)}
+      submit={(command,note,choice)=>proceed(command,chat.id,note,choice)} />;
+  }
+
+  function workControls(chat:ChatSummary) {
+    const current=session.threads[chat.id];
+    const turn=current?.turns.at(-1);
+    if (!visible || !current || !turn?.workflow || staleDetail || (app && app!==chat.app)) return null;
+    const listed=session.snapshot?.threads.find(t=>t.id===chat.id);
+    if (session.availability!=="ready" || !session.snapshot?.routes ||
+        (!listed && session.snapshot.threads.length<50) ||
+        (listed && (listed.app!==chat.app || listed.updated>chat.updated || listed.productId!==chat.productId ||
+        listed.productRevision!==chat.productRevision || listed.task?.state!==chat.task?.state || listed.task?.label!==chat.task?.label)))
+      return <p role="status">Task status changed. Refresh task history before continuing.</p>;
+    const record=products?.find(item=>item.id===chat.productId && isInEdition(item,chat.app));
+    const earlier=record && !!chat.productRevision && record.revision>chat.productRevision;
+    const outdated=!!current.productOutdated || !!earlier;
+    const w=turn.workflow;
+    const inquiry=w.inquiry;
+    return <section aria-label="Task controls" className="space-y-3">
+      {current.taskAccess && <p className="text-form-muted">This task · {accessLabel[current.taskAccess]}</p>}
+      {outdated && changedProduct}
+      {turn.guidance && <GuidanceSources key={turn.id} source={turn.guidance} products={products} refresh={refreshProducts}/>}
+      {w.result && (w.stage==="plan" || w.declined || w.guidanceChanged || !w.result.ok) &&
+        <TaskReport w={w} change={turn.change} outdated={outdated} retryFullRequest={turn.retryFullRequest}
+          comparison={!outdated && comparePlan(chat)}/>}
+      {turn.status==="sending" && inquiry &&
+        <OwnerInquiry key={inquiry.ref} inquiry={inquiry} draft={inquiryDraft(chat.id,turn.id,inquiry)}
+          disabled={!!session.busy} submit={answers=>void session.answer(chat.id,turn.id,inquiry.ref,answers)}/>}
+      {settlementControl(chat.id,turn)}
+      <PauseTask key={"pause-"+turn.id} turn={turn} disabled={!!session.busy} pause={action=>void session.pause(chat.id,turn.id,action)}/>
+      {taskAction(chat,turn,outdated)}
+      {earlier && reviewUpdatedProduct(chat,record)}
+      {endTaskControl(chat.id,turn,outdated)}
+    </section>;
   }
 
   function reply() {
@@ -747,7 +793,7 @@ export function OwnerChat({ direct, libraryWork, libraryProduct, selectDraftProd
     </div>;
   const notices = <>
     {staleList}
-    {staleDetail && <div role="status" className="space-y-2 rounded-xl bg-form-soft p-3 text-sm">
+    {staleDetail && view!=="work" && <div role="status" className="space-y-2 rounded-xl bg-form-soft p-3 text-sm">
       <p>{session.watching === displayed ? "Connection interrupted. Checking again shortly." :
         "Couldn’t confirm the latest update. Check again before continuing."}</p>
       {!shouldCheckAnswer(view === "home" ? homeLatest : latest, session.watching === displayed) &&
@@ -914,6 +960,10 @@ export function OwnerChat({ direct, libraryWork, libraryProduct, selectDraftProd
   }
   if (view==="work") {
     const listed=[...tasks,...waitingChats];
+    // Closing a task removes it from the active page. Keep its confirmation
+    // and settlement receipt on screen until the owner returns to the list.
+    const opened=workTask && session.threads[workTask]?.summary;
+    if (opened && opened.task && (!app || opened.app===app) && !listed.some(t=>t.id===opened.id)) listed.push(opened);
     // The selected conversation can be older than the first page of active tasks.
     if(deliveryReview && summary?.id===deliveryReview && summary.task?.state==="attention" &&
         (!app || app===summary.app) && !listed.some(t=>t.id===summary.id)) listed.push(summary);
@@ -922,7 +972,7 @@ export function OwnerChat({ direct, libraryWork, libraryProduct, selectDraftProd
       taskApp:t.task?t.app:undefined,
       exitDeliveryReview:t.id===deliveryReview?()=>setDeliveryReview(undefined):undefined,
       open:session.busy?undefined:()=>openSummary(t),
-      lane:t.task?.state==="attention"||t.askWaiting?"attention":"progress",
+      lane:t.task?.state==="done"?"results":t.task?.state==="attention"||t.askWaiting?"attention":"progress",
       content:<FormButton size="sm" disabled={!!session.busy} onClick={()=>openSummary(t)}>Open chat</FormButton>
     }));
     if(directChat && !rows.some(r=>r.id===directChat.id)){
@@ -940,9 +990,9 @@ export function OwnerChat({ direct, libraryWork, libraryProduct, selectDraftProd
       <button className="underline" onClick={()=>changeHeading.current?.focus()}>Jump to recent changes</button>}
       {pages.controls}</>;
     return <div ref={workView} className="space-y-4 [&:has([data-thread-detail])_.work-history]:hidden">
-      {staleList}
+      {notices}
       {/* A configured workspace can read saved threads even without a live task route. */}
-      <WorkTaskReader.Provider value={session.request}>
+      <WorkTaskReader.Provider value={{session,selected:workTask ?? directChat?.id,select:setWorkTask,controls:workControls}}>
       <WorkVisibility.Provider value={visible}>
       {navigate && session.snapshot?.routes ? <TrackedThreads savedOnly={!choices.length} findKnowledge={findKnowledge} app={app} rows={rows} toolbar={toolbar}
         onSync={()=>{if(!session.busy) void session.refresh();}}
@@ -1102,9 +1152,7 @@ export function OwnerChat({ direct, libraryWork, libraryProduct, selectDraftProd
       {homeOutdated && reviewUpdatedProduct(homeSummary,replacement)}
       <PauseTask key={"pause-" + homeLatest.id} turn={homeLatest} disabled={staleDetail || !!session.busy} pause={action => void session.pause(homeThread, homeLatest.id, action)} />
       {settlementControl(homeThread,homeLatest)}
-      {homeLatest.workflow && showTaskAction(homeLatest,homeOutdated,!!session.threads[homeThread]?.publication) &&
-        <TaskAction profile={profile} products={products} chooseIn={homeSummary?.productId === null ? homeSummary.app : undefined} directOnly={directOnly} releaseNotice={session.releaseNotice} thread={session.threads[homeThread]!} stopped={homeLatest.canReplan} key={homeLatest.id} w={homeLatest.workflow} choices={choices} disabled={staleDetail || !canSend || session.threads[homeThread]?.reopen==="pending"}
-          decline={head => void session.decline(homeThread, homeLatest.id, head)} submit={(command, note, choice) => proceed(command, homeThread, note, choice)} />}
+      {taskAction(homeSummary ?? session.threads[homeThread]?.summary,homeLatest,homeOutdated)}
       {endTaskControl(homeThread,homeLatest,homeOutdated)}
       {!homeOutdated && planRuleEditor(homeSummary,homeLatest)}
       {homeLatest.workflow && ((homeLatest.status === "uncertain" && homeLatest.workflow.interrupt!=="stopped") ||
@@ -1281,8 +1329,7 @@ export function OwnerChat({ direct, libraryWork, libraryProduct, selectDraftProd
         {!outdated && planFromAnswer(summary, latest)}
         {latest?.workflow ? <>
           <PauseTask key={"pause-" + latest.id} turn={latest} disabled={staleDetail || !!session.busy} pause={action => void session.pause(selection.id, latest.id, action)} />
-          {showTaskAction(latest,!!outdated,!!thread.publication) && <TaskAction profile={profile} products={products} chooseIn={summary.productId === null ? summary.app : undefined} directOnly={directOnly} releaseNotice={session.releaseNotice} thread={thread} stopped={latest.canReplan} key={latest.id} w={latest.workflow} choices={choices} disabled={staleDetail || !canSend || thread.reopen==="pending"}
-            decline={head => void session.decline(selection.id, latest.id, head)} submit={(command, note, choice) => proceed(command, selection.id, note, choice)} />}
+          {taskAction(summary,latest,!!outdated)}
           {earlier && reviewUpdatedProduct(summary,record)}
           {endTaskControl(selection.id,latest,outdated)}
           {!outdated && planRuleEditor(summary,latest)}

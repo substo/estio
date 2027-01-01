@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { deploymentHeaders } from "../../../scripts/build/deployment-queue";
+import { deploymentHeaders, queueClear } from "../../../scripts/build/deployment-queue";
 import { deploymentHeader } from "@/lib/build/deployment-queue";
 import { taskWorkspace } from "./owner-task.test.fixture";
 
@@ -27,11 +27,13 @@ os.umask(0o077)
 db=q.connect(q.Path(sys.argv[1]))
 def add(n):
     return q.mutate(db,"enqueue",branch="task"+str(n),sha=str(n)*40,area="Studio",
-        requester="private session",summary="private change",approval="private reference",
+        requester="private session"+str(n),summary="private change",approval="private reference",
         path="/private",cleanup="held",smoke=["/studio"])
 ${code}`,root]);
   assert.deepEqual(deploymentHeaders(root),{});
   db("add(1);add(2)");
+  assert.equal(queueClear("private session1",root),false);
+  assert.equal(queueClear("other",root),true);
   const initial = deploymentHeaders(root);
   assert.ok(initial[deploymentHeader]);
   assert.doesNotMatch(Buffer.from(initial[deploymentHeader],"base64url").toString(),/private/);
@@ -54,12 +56,15 @@ q.mutate(db,"verifying",id=1,claim=claim,revision="c"*40,build="green")`);
   assert.equal((await send(initial)).status,200);
   assert.equal((await send({[deploymentHeader]:"malformed"})).status,200);
   await refresh();
+  assert.equal(queueClear("private session1",root),false);
   await queue.getByText("Checking release").waitFor();
   assert.equal(await rows.count(),1);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
   db(`claim=q.first(db)["claim"]
 q.mutate(db,"finish",id=1,claim=claim,outcome="accepted",revision="c"*40,build="green")`);
   assert.equal((await send(deploymentHeaders(root))).status,200);
+  assert.equal(queueClear("private session1",root),true);
+  assert.equal(queueClear("private session2",root),false);
   sql("-c",`UPDATE "BuildChatRelay" SET "deploymentQueue"=jsonb_set("deploymentQueue",'{observed}','1')`);
   const desktop=(await session(1240)).page;
   await desktop.getByRole("button",{name:"Work",exact:true}).click();

@@ -25,3 +25,20 @@ export function deploymentHeaders(root = join(homedir(), ".config/estio/ship-que
     return {};
   }
 }
+
+// Publication can precede acceptance. Check the full local ledger, including
+// jobs outside the bounded Work report, before organizing the original thread.
+export function queueClear(thread:string, root=join(homedir(),".config/estio/ship-queue")){
+  const file=join(root,"queue.sqlite3");
+  try {
+    const stat=lstatSync(file);
+    if(!stat.isFile() || stat.uid!==process.getuid?.() || stat.mode & 0o077) return false;
+    const db=new DatabaseSync(file,{readOnly:true});
+    try {
+      return !db.prepare(`SELECT 1 FROM jobs JOIN replies ON job=id WHERE requester=?
+        AND state IN ('queued','claimed','deploying','verifying','held') LIMIT 1`).get(thread);
+    } finally { db.close(); }
+  } catch(error) {
+    return (error as NodeJS.ErrnoException).code==="ENOENT";
+  }
+}

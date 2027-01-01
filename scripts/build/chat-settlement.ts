@@ -1,3 +1,4 @@
+import {queueClear} from "./deployment-queue";
 import path from "node:path";
 import { z } from "zod";
 import { isDeepStrictEqual } from "node:util";
@@ -66,6 +67,7 @@ export async function settleClosedTask(config:Config,call:Call,relay:Relay,settl
   let open=false;
   let hold: SettlementHold | undefined;
   try {
+    check(opening || queueClear(job.thread));
     const local=binding.parse(readPrivateJson(path.join(config.directory,
       job.stopped ? id+".stopped.json" : conversation+".json")));
     const branch=taskBranch(conversation);
@@ -154,7 +156,7 @@ export async function settleClosedTask(config:Config,call:Call,relay:Relay,settl
         check(isDeepStrictEqual(job,settlementJob.parse(await relay({action:"settle-check",...ticket}))));
         if(item!==local) await state(local,inventory);
         if(!await state(item,inventory)) {
-          check(Date.now()-started<90_000);
+          check(Date.now()-started<90_000 && queueClear(job.thread));
           await settle(item.thread).catch(()=>undefined);
           check(await state(item));
         }

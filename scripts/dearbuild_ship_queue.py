@@ -23,7 +23,8 @@ def require(ok, message):
 
 
 def git(*args):
-    return subprocess.check_output(["git", *args], text=True, timeout=40,
+    return subprocess.check_output(["git", "--no-replace-objects", "-c", "core.fsmonitor=false",
+                                    "-c", "core.hooksPath=/dev/null", *args], text=True, timeout=40,
                                    env=dict(os.environ, GIT_TERMINAL_PROMPT="0")).strip()
 
 
@@ -129,6 +130,14 @@ def mutate(db, command, **a):
             existing = db.execute("SELECT * FROM jobs WHERE branch=? AND sha=? ORDER BY id DESC LIMIT 1",
                                   (a["branch"], a["sha"])).fetchone()
             retry = a.get("retry")
+            if a.get("panel"):
+                # Revalidate the exact queue state inside the writer transaction. Another sender
+                # may have filed this revision during the checkout and remote checks.
+                require((not existing and not retry) or
+                        (existing and existing["state"] in ("failed","blocked") and existing["id"] == retry),
+                        "Release changed during approval")
+                require(not db.execute("SELECT 1 FROM replies WHERE json_extract(details,'$.approval')=? LIMIT 1",
+                                       (a["approval"],)).fetchone(), "Approval already used")
             if existing and existing["state"] in ("failed","blocked") and retry:
                 require(existing["id"] == retry, "Retry must reference the last failed request")
                 existing = None
@@ -142,7 +151,8 @@ def mutate(db, command, **a):
                 job = db.execute("INSERT INTO jobs(branch,sha,area,created,retry) VALUES(?,?,?,?,?)",
                                  (a["branch"],a["sha"],a["area"],int(time.time()),retry)).lastrowid
                 state = "queued"
-            details = json.dumps({k:a[k] for k in ("summary","smoke","approval","cleanup","path")})
+            details = json.dumps({**{k:a[k] for k in ("summary","smoke","approval","cleanup","path")},
+                                  **({"panel":True} if a.get("panel") else {})})
             db.execute("INSERT OR IGNORE INTO replies(job,requester,details) VALUES(?,?,?)",
                        (job,a["requester"],details))
             result.update(id=job, state=state)
@@ -208,6 +218,68 @@ def verify_candidate(row, revision):
     git("merge-base","--is-ancestor",row["sha"],revision)
 
 
+
+def panel_review(db, requester, branch, native=False):
+    """Review only the registered checkout that T3 supplied. No branch or path comes from the web."""
+    path = Path.cwd()
+    root = Path.home() / ".t3/worktrees/Estio"
+    require(path.parent == root and path.resolve() == path, "Use a registered Estio task checkout")
+    require(re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_./-]{0,159}", branch) and
+            not branch.startswith("release/") and native == branch.startswith("t3/dearbuild-"), "Unsupported branch")
+    # Validate the linked checkout before Git reads any repository configuration.
+    marker = path / ".git"
+    require(marker.is_file() and not marker.is_symlink() and marker.stat().st_size < 4096, "Missing worktree binding")
+    line = marker.read_text().strip()
+    admin = Path(line[len("gitdir: "):])
+    require(line.startswith("gitdir: ") and admin.parent == Path.home() / "Projects/Estio/.git/worktrees"
+            and admin.resolve() == admin and (admin / "gitdir").read_text().strip() == str(marker),
+            "Wrong worktree binding")
+    sha = git("rev-parse","HEAD")
+    args = argparse.Namespace(command="enqueue",sha=sha,requester=requester,cleanup="held")
+    check_checkout(args)
+    require(args.branch == branch and re.fullmatch("[a-f0-9]{40}",sha), "Wrong branch")
+    common = Path(git("rev-parse","--path-format=absolute","--git-common-dir"))
+    require(common == Path.home() / "Projects/Estio/.git", "Wrong repository")
+    receipt = common / "estio-worktree-closeout" / (hashlib.sha256(os.fsencode(path)).hexdigest()+".json")
+    record = json.loads(receipt.read_text())
+    require(record["t3"] and record["session"] == requester, "Wrong T3 owner")
+    base = remote_tip(RELEASE)
+    require(re.fullmatch("[a-f0-9]{40}",base), "Invalid release")
+    merge = git("merge-base",base,sha)
+    commits = int(git("rev-list","--count",base+".."+sha))
+    git("diff","--no-ext-diff","--check",merge,sha)
+    files = git("diff","--no-ext-diff","--name-only","-z",merge,sha).count("\0")
+    current = db.execute("SELECT id,state FROM jobs WHERE branch=? AND sha=? ORDER BY id DESC LIMIT 1",
+                         (branch,sha)).fetchone()
+    key = [record["git_id"],record["checkout_id"],requester,branch,sha,base,dict(current) if current else None]
+    result = dict(branch=branch,head=sha,base=base,commits=commits,files=files,
+                  binding=hashlib.sha256(json.dumps(key).encode()).hexdigest())
+    if current:
+        result["job"] = dict(current)
+    return result
+
+
+def panel_submit(db, args):
+    candidate = panel_review(db,args.requester,args.branch,getattr(args,"native",False))
+    if getattr(args,"native",False):
+        require(candidate.get("job"), "No prior handoff")
+    if not args.approval:
+        return dict(report=candidate)
+    previous = candidate.get("job")
+    require(args.binding == candidate["binding"] and
+            ((candidate["commits"] and candidate["files"]) or (previous and previous["state"] == "failed")),
+            "Review changed or no changes")
+    require(not previous or previous["state"] in ("failed","blocked"), "Already requested")
+    require(re.fullmatch("[a-f0-9-]{36}",args.approval), "Missing approval reference")
+    # Keep the existing checkout disposition. This operation never enrolls or deletes a checkout.
+    result = mutate(db,"enqueue",sha=candidate["head"],branch=args.branch,requester=args.requester,
+                    approval="DearBuild Work "+args.approval,summary="Approved from DearBuild Work",
+                    area="Estio",cleanup="held",path=str(Path.cwd()),smoke=["/api/version","/api/health"],
+                    retry=previous["id"] if previous else None, panel=True)
+    candidate["job"] = dict(id=result["id"],state=result["state"])
+    return dict(report=candidate,**({"wake":result["wake"]} if "wake" in result else {}))
+
+
 def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
@@ -219,6 +291,12 @@ def main():
     add.add_argument("--area", choices=AREAS, required=True)
     add.add_argument("--cleanup", choices=["enrolled","held","excluded"], required=True)
     add.add_argument("--smoke", action="append", required=True)
+    panel = commands.add_parser("panel")
+    panel.add_argument("--requester",required=True)
+    panel.add_argument("--branch",required=True)
+    panel.add_argument("--approval")
+    panel.add_argument("--binding")
+    panel.add_argument("--native",action="store_true")
     commands.add_parser("status")
     commands.add_parser("wake")
     for cmd in ("notified","claim"):
@@ -239,9 +317,12 @@ def main():
             sub.add_argument("--outcome", choices=["accepted","blocked","failed"], required=True)
             sub.add_argument("--reconciled",action="store_true")
     args = parser.parse_args()
-    if args.command not in ("status","wake","notified"):
+    if args.command not in ("status","wake","notified","panel"):
         check_checkout(args)
     db = connect(ROOT)
+    if args.command == "panel":
+        print(json.dumps(panel_submit(db,args)))
+        return
     if args.command == "status":
         print(db.execute("SELECT snapshot FROM inbox").fetchone()[0] or "No requests")
         pending = db.execute("""SELECT DISTINCT job FROM replies JOIN jobs ON job=id
