@@ -321,7 +321,7 @@ test("A confirmed feature keeps its permanent ID across a rename and isolates ea
   assert.equal(await search.inputValue(),"");
 });
 
-for(const width of [390,1440]) test("Product separates current behavior from plans and ideas at "+width,async t=>{
+for(const width of [390,1440]) test("Product separates dated reports from plans and ideas at "+width,async t=>{
   const past={area:outcome.area,feature:outcome.feature,featureId:null,topic:"Receipt fallback",edition:"estio",
     position:7,summary:"Earlier receipts used a fallback queue.",at:first};
   const rows=[
@@ -350,12 +350,51 @@ for(const width of [390,1440]) test("Product separates current behavior from pla
   assert.equal(await section.getByRole("link",{name:/Message #7/}).getAttribute("href"),"t3-thread://v2/"+environment+"/"+base.threadId);
   assert.equal(await section.getByText(current).count(),0);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
-  for(const [name,expected] of [["Ideas","Consider Nova later."],["Next","Plan to try Comet."],["Current",current]]){
+  for(const [name,expected] of [["Ideas","Consider Nova later."],["Next","Plan to try Comet."],["Reported",current]]){
     const button=section.getByRole("button",{name:name+" · 1"});
     await button.press("Enter");
     await section.getByText(expected).waitFor();
     assert.equal(await button.getAttribute("aria-pressed"),"true");
-    assert.equal(await section.getByText(current).count(),name==="Current"?1:0);
+    assert.equal(await section.getByText(current).count(),name==="Reported"?1:0);
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  }
+});
+
+test("Product retains the dated deployment report after rollback removes the matching edit",async t=>{
+  const task={app:"estio",area:"Platform",feature:"Receipt delivery",id:"receipt-delivery",revision:1,commit:"abcdef012345",
+    at:first,what:"Added receipt retries",how:"Use the billing screen",why:"Recover missed receipts"};
+  const report={...base,outcomes:[{...outcome,status:"deployed"}]};
+  let included=true;
+  const {page}=await open(t,{width:390,ownerDashboard:true,network:async route=>{
+    const url=new URL(route.request().url());
+    const input=route.request().postDataJSON();
+    if(url.pathname==="/api/build") return route.fulfill({json:{mode:"lookup-only",products:[]}});
+    if(url.pathname==="/api/build/product-link") return route.fulfill({json:{kind:"unknown"}});
+    if(url.pathname==="/api/build/owner-panels") return route.fulfill({json:{mode:"lookup-only",app:null,view:"home",attention:group,blockers:group}});
+    if(input.action==="list") return route.fulfill({json:{online:true,models:["gpt-6.2-sol"],routes:["sol-medium"],threads:[],thread:null}});
+    if(input.command.kind==="recent") return route.fulfill({json:[]});
+    assert.equal(input.command.kind,"recall");
+    return route.fulfill({json:{sources:[report,earlier],tasks:included?[task]:[]}});
+  }});
+  for(const beforeRollback of [true,false]){
+    included=beforeRollback;
+    if(!included) await page.reload();
+    await page.getByRole("button",{name:"Product",exact:true}).press("Enter");
+    await page.getByRole("searchbox").fill("Receipt delivery");
+    const section=page.getByRole("region",{name:"Feature outcomes"});
+    await section.getByText(current).waitFor();
+    assert.doesNotMatch(await section.innerText(),/Current ·|Reported live|Copper/);
+    assert.match(await section.innerText(),/Deployment reported/);
+    assert.equal(await section.locator("time").getAttribute("datetime"),update);
+    assert.equal(await page.getByText(task.what,{exact:true}).count(),included?1:0);
+    if(included){
+      const edits=page.getByRole("region",{name:"Published task reports"});
+      assert.match(await edits.innerText(),/included these commits at the last check/);
+      assert.match(await edits.innerText(),/abcdef012345/);
+    } else assert.doesNotMatch(await page.locator("body").innerText(),/abcdef012345/);
+    await section.getByText("Sources and history").press("Enter");
+    await section.getByText(old).waitFor();
+    assert.equal(await section.locator('a[href$="'+base.threadId+'"]').first().innerText(),title+" · Message #23");
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   }
 });

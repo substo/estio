@@ -129,7 +129,7 @@ test("the Mac reads the exact T3 HTTPS thread link and rejects lookalikes",async
 });
 
 const bin=process.env.DEARBUILD_TEST_PG_BIN;
-test("track outside work, verify receipt, save a blocker and draft a separate Review plan", {skip:!bin,timeout:65000},async t=>{
+test("track outside work, verify receipt, save a blocker and draft a separate Review plan", {skip:!bin,timeout:90000},async t=>{
   const {post,relay,session,poll,sql,secret,plannerModel}=await taskWorkspace(t,bin!);
   const {libraryDraftOwner}=await import("@/lib/build/library-draft-owner");
   assert.equal(await libraryDraftOwner("clerk"),true);
@@ -225,8 +225,9 @@ test("track outside work, verify receipt, save a blocker and draft a separate Re
   await page.getByLabel("Follow-up edition").selectOption("estio");
   await button("Draft follow-up plan").click();
   await button("Create plan").waitFor();
-  assert.match(await page.getByRole("textbox",{name:"Question",exact:true}).inputValue(),/Check layout on phones/);
-  assert.match(await page.getByRole("textbox",{name:"Question",exact:true}).inputValue(),/Keep breadcrumbs/);
+  const followUpDraft=await page.getByRole("textbox",{name:"Question",exact:true}).inputValue();
+  assert.match(followUpDraft,/Check layout on phones/);
+  assert.match(followUpDraft,/Keep breadcrumbs/);
   assert.equal(await page.getByRole("combobox",{name:"Task mode"}).inputValue(),"review");
   assert.equal((await read())[0].outcome,"blocked");
   assert.equal(await relay(poll),null);
@@ -357,9 +358,36 @@ test("track outside work, verify receipt, save a blocker and draft a separate Re
   assert.equal((await read())[0].knowledge?.runs,5);
   assert.deepEqual(await recall(),[]);
   assert.equal(await inspect(true),null,"do not repeat lost analysis");
+  assert.equal((await track({kind:"file",threadId,revision:(await read())[0].revision,app:"estio"})).status,200);
   assert.equal((await track({kind:"analyze",threadId,revision:(await read())[0].revision})).status,200);
   const retry=await inspect(true);
   assert.equal(retry.analyze,last.updated);
+
+  // Save the original draft with the ordinary plan request. The browser
+  // recovers both directions from the ledger without a T3 delivery receipt.
+  const followUp={...plan,threadId:randomUUID(),turnId:randomUUID(),question:followUpDraft};
+  assert.equal((await post(followUp,"v2")).status,200);
+  const otherEdition={...followUp,threadId:randomUUID(),turnId:randomUUID(),app:"substo"};
+  assert.equal((await post(otherEdition,"v2")).status,200);
+  const {page:fresh}=await session(390);
+  await fresh.evaluate(id=>{location.hash="#!work/"+id;},threadId);
+  const overview=fresh.getByRole("region",{name:"Thread overview"});
+  await overview.getByRole("heading",{name:"Review navigation",exact:true}).waitFor();
+  await overview.getByText("Linked follow-up work",{exact:true}).press("Enter");
+  const linked=overview.getByRole("link",{name:/Check layout on phones/});
+  assert.equal(await linked.getAttribute("href"),"#!work/chat/"+followUp.threadId);
+  assert.equal(await overview.getByRole("link",{name:/Improve breadcrumbs on phones/}).count(),0);
+  await linked.press("Enter");
+  await fresh.reload();
+  const history=overview.getByRole("region",{name:"Task history"});
+  const source=history.getByRole("link",{name:"Review navigation",exact:true});
+  assert.equal(await source.getAttribute("href"),"#!work/"+threadId);
+  await source.press("Enter");
+  await overview.getByRole("heading",{name:"Review navigation",exact:true}).waitFor();
+  await fresh.evaluate(id=>{location.hash="#!work/chat/"+id;},otherEdition.threadId);
+  await history.getByText(/^Substo · Review plan$/).waitFor();
+  assert.equal(await source.count(),0);
+
   sql("-c",`UPDATE "BuildProjectMember" SET "revokedAt"=now() WHERE "userId"='private-admin'`);
   assert.equal(await libraryDraftOwner("clerk"),false);
   assert.equal(await relay({...receipt,...retry,snapshot:last,knowledge:{...updated,runs:6,updated:last.updated}}),null);

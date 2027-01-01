@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { defaults, reportText, type Workflow } from "@/lib/build/chat-task";
 import { chatSnapshot } from "@/lib/build/owner-chat-api";
-import { taskWorkspace } from "./owner-task.test.fixture";
+import { taskWorkspace, trackingTables } from "./owner-task.test.fixture";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
 test("Work and Product date a change by its verified exclusion and return, without repeating an edit",
@@ -125,6 +125,20 @@ test("Work and Product date a change by its verified exclusion and return, witho
   assert.deepEqual(await records(),before);
   assert.equal(await relay(poll),null);
   phase="published reports in Product and fresh questions";
+  // Keep the thread unchanged as publication evidence changes. Even an
+  // included edit to this feature does not verify the thread's claim.
+  trackingTables(sql);
+  const updated="2026-12-21T16:05:00Z";
+  const snapshot={environment:randomUUID(),title:"Repeat import",model,branch:null,status:"completed",pending:0,
+    runs:1,settled:true,snoozed:false,updated};
+  const summary="The importer now preserves annotations.";
+  const knowledge={updated,analyzed:updated,runs:1,model,partial:false,messages:2,ownerMessages:1,
+    intent:{text:"Preserve annotations.",position:0},decisions:[],stages:[],open:[],messageDates:[{position:1,at:updated}],
+    outcomes:[{featureId:product.id,feature:"Import video",area:"Studio",topic:"Annotations",pages:[],edition:"estio",
+      status:"deployed",summary,position:1,value:null,replaces:[]}]};
+  sql("-c",`INSERT INTO "BuildTrackedThread" ("projectId","userId","ownerVersion","accountVersion","threadId",app,requested,checked,snapshot,knowledge,note)
+    SELECT "projectId","userId","ownerVersion","accountVersion",gen_random_uuid(),'estio',NULL,now(),
+      '${JSON.stringify(snapshot)}','${JSON.stringify(knowledge)}','' FROM "BuildChatTurn" WHERE "threadId"='${threadId}'`);
   for(const included of [true,false]){
     if(!included){
       const reverted=release(7);
@@ -138,10 +152,15 @@ test("Work and Product date a change by its verified exclusion and return, witho
     await page.getByRole("searchbox",{name:"Name, alias or subject link"}).fill("Import video");
     const reports=page.getByRole("region",{name:"Published task reports"});
     await reports.getByText("Fit on phone",{exact:true}).waitFor();
+    const outcomes=page.getByRole("region",{name:"Feature outcomes"});
+    await outcomes.getByText(summary).waitFor();
+    assert.match(await outcomes.innerText(),/Deployment reported/);
+    assert.doesNotMatch(await outcomes.innerText(),/Current ·|Reported live/);
     assert.equal(await reports.getByText("Retain notes",{exact:true}).count(),included?1:0);
     assert.doesNotMatch(await reports.innerText(),/Keep the notes when importing again|Layout question|fixture-run/);
     await page.getByRole("combobox",{name:"Edition",exact:true}).selectOption("substo");
     await reports.waitFor({state:"detached"});
+    await outcomes.waitFor({state:"detached"});
     await click("Home");
     await page.getByRole("combobox",{name:"Edition",exact:true}).selectOption("estio");
     await page.getByLabel("Task mode").selectOption("ask");
@@ -156,6 +175,10 @@ test("Work and Product date a change by its verified exclusion and return, witho
     const {id,claim}=await relay(poll);
     const ticket={id,claim,thread:"report-reader-"+included};
     const {prompt}=await relay({...ticket,action:"release"});
+    assert.match(prompt,/"evidence":"thread report","verifiesCurrentBehavior":false/);
+    assert.match(prompt,/"title":"Repeat import","position":1,"messageAt":"2026-12-21T16:05:00Z"/);
+    assert.ok(prompt.includes(summary));
+    assert.match(prompt,/"evidence":"release-included edit","verifiesCurrentBehavior":false/);
     assert.match(prompt,/Fit on phone/);
     assert.equal(prompt.includes("Retain notes"),included);
     assert.equal(prompt.includes(first.slice(0,12)),included);

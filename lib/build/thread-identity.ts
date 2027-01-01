@@ -29,3 +29,23 @@ export function externalRoot(t:Record<string,unknown>,id:string) {
   } else if(t.createdBy!=="user") return;
   return link;
 }
+
+// An owner-authored navigation hint only. Never infer delivery, permission or ownership.
+const referencePrefix = "Related T3 thread ID for reference only: ";
+const referenceSuffix = ". Review the current code before proposing changes. Do not send messages to that thread.";
+
+export function followUpReference(id:string) {
+  return referencePrefix + externalId.parse(id) + referenceSuffix;
+}
+
+export function followUpSource(turn?: {workflow?: {stage:string; automatic?:boolean} | null; question:string}) {
+  if (turn?.workflow?.stage!=="plan" || turn.workflow.automatic) return;
+  return referencedThread(turn.question);
+}
+
+export function referencedThread(question:string) {
+  const [reference,...other] = question.split(/\r?\n/).filter(line=>line.startsWith(referencePrefix));
+  if (!other.length && reference?.endsWith(referenceSuffix)) {
+    return externalId.safeParse(reference.slice(referencePrefix.length,-referenceSuffix.length)).data;
+  }
+}

@@ -15,7 +15,7 @@ type Props={
   productId?:string;productRevision?:number;sourceThread?:string;sourceTopic?:string;products?:LookupProduct[];openProduct?:(item:LookupProduct)=>void
 };
 const scope={project:"Project",estio:"Estio",substo:"Substo"};
-const kind={decision:"Owner decision",goal:"Original goal",progress:"Reported progress"};
+const kind={decision:"Reported decision",goal:"Original goal",progress:"Reported progress"};
 
 export function ThreadRecall({showEmpty,confirmPage,app,query,product,preview,productId,productRevision,sourceThread,sourceTopic,products,openProduct}:Props) {
   const includeImport=!!app && !sourceThread && matchesImport(productId,productRevision);
@@ -77,7 +77,7 @@ export function ThreadRecall({showEmpty,confirmPage,app,query,product,preview,pr
     {!!topics.length && <section tabIndex={-1} ref={outcomeRegion} aria-label="Feature outcomes" className="min-w-0 rounded-2xl border border-form-line px-4 py-2 text-sm">
       <details open={expanded} key={JSON.stringify([expanded,sourceThread,productId])}>
         <summary className="cursor-pointer py-2 font-semibold">{preview?"Related feature outcomes":"Feature outcomes"} · {topics.length}</summary>
-        <p className="pb-2 text-xs text-form-muted">AI summaries from Work. Playbook rules take priority. Deployment reports need independent verification.</p>
+        <p className="pb-2 text-xs text-form-muted">AI summaries from Work can outlast a rollback. Accepted Playbook decisions take priority. Verify behavior on the current release.</p>
         <OutcomeGroups confirmPage={confirmPage} key={JSON.stringify([search,active])} topics={topics}
           inspect={!sourceTopic && !active && !browse && !preview && !productId?key=>setDetail({search,key}):undefined}
           browse={browse} products={products} openProduct={openProduct} preview={preview}/>
@@ -105,7 +105,7 @@ function TaskReports({rows,preview,browse,products,openProduct}:Pick<Props,"prod
   return <section aria-label={title} className="min-w-0 rounded-2xl border border-form-line px-4 py-2 text-sm">
     <details open={!preview && !browse}>
       <summary className="cursor-pointer py-2 font-semibold">{title} · {rows.length}</summary>
-      <p className="text-xs text-form-muted">These edits are in the release at the last check. Later work can change their behavior.</p>
+      <p className="text-xs text-form-muted">The release included these commits at the last check. This does not verify current behavior.</p>
       <ul className="divide-y divide-form-line">{rows.slice(0,all?rows.length:3).map(row=>{
         const item=products?.find(p=>p.id===row.id && p.revision===row.revision && (p.app==="both"||p.app===row.app));
         return <li key={[row.app,row.id,row.commit].join("/")} className="space-y-1 py-3 [overflow-wrap:anywhere]">
@@ -122,6 +122,10 @@ function TaskReports({rows,preview,browse,products,openProduct}:Pick<Props,"prod
 }
 
 type EvidenceRow=ReturnType<typeof recall>[number];
+function MessageDate({at}:{at?:string}) {
+  return at?<>Message updated <time dateTime={at}>{new Date(at).toLocaleDateString()}</time></>:"Message date unknown";
+}
+
 function Citation({row}:{row:EvidenceRow}) {
   const {source,position}=row;
   return <a className="inline-block py-1 text-xs text-form-accent underline"
@@ -132,7 +136,7 @@ function Evidence({rows,earlier=false}:{rows:EvidenceRow[];earlier?:boolean}) {
   return <ul className="divide-y divide-form-line">{rows.map((row,i)=>{
     const {source,kind:type,text,reason,messageAt}=row;
     return <li key={i} className="space-y-1 py-3 [overflow-wrap:anywhere]">
-      {earlier?<p className="text-xs text-form-muted">{scope[source.app]} · Earlier report{messageAt && <> · <time dateTime={messageAt}>{new Date(messageAt).toLocaleDateString()}</time></>}</p>:
+      {earlier?<p className="text-xs text-form-muted">{scope[source.app]} · Earlier report · <MessageDate at={messageAt}/></p>:
       <p className="text-xs text-form-muted">{row.related && "Same thread · "}{scope[source.app]} · {kind[type]} · {messageAt?"Message updated":"Thread updated"}{" "}
         <time dateTime={messageAt??source.updated}>{new Date(messageAt??source.updated).toLocaleDateString()}</time>{source.partial?" · Partial summary":""}</p>}
       <p>{text}</p>
@@ -143,8 +147,8 @@ function Evidence({rows,earlier=false}:{rows:EvidenceRow[];earlier?:boolean}) {
 }
 
 const edition={both:"Estio and Substo",unknown:"Edition unclear",estio:"Estio",substo:"Substo"};
-const statusLabel={idea:"Idea",implemented:"Implementation reported",deployed:"Reported live",planned:"Planned",uncertain:"Needs review"};
-const lanes={implemented:"Current",deployed:"Current",planned:"Next",idea:"Ideas",uncertain:"Needs review"} as const;
+const statusLabel={idea:"Idea",implemented:"Implementation reported",deployed:"Deployment reported",planned:"Planned",uncertain:"Needs review"};
+const lanes={implemented:"Reported",deployed:"Reported",planned:"Next",idea:"Ideas",uncertain:"Needs review"} as const;
 const laneFor=(item:FeatureOutcome)=>item.historyOnly?"Earlier reports":lanes[item.status];
 function featureKey(item:FeatureOutcome){
   // The same screen can support independent features. Preserve area and
@@ -179,7 +183,7 @@ function OutcomeGroups({confirmPage,topics,browse,products,openProduct,preview,i
   }
   return <>
     {!preview && counts.size>1 && <div role="group" aria-label="Filter feature outcomes" className="flex flex-wrap gap-1 pb-2">
-      {["All","Current","Next","Ideas","Needs review","Earlier reports"].filter(k=>k==="All"||counts.has(k)).map(k=>
+      {["All","Reported","Next","Ideas","Needs review","Earlier reports"].filter(k=>k==="All"||counts.has(k)).map(k=>
         <button key={k} type="button" aria-pressed={filter===k} className="min-h-10 rounded-full px-3 text-xs font-medium aria-pressed:bg-form-soft aria-pressed:text-form-accent"
           onClick={()=>setFilter(k)}>{k} · {counts.get(k)??topics.length}</button>)}
     </div>}
@@ -228,7 +232,10 @@ function OutcomeCard({confirmPage,outcome:o,initial,products,openProduct}:Pick<P
       <p className={o.status==="uncertain"?"text-sm font-medium text-form-notice":"text-xs font-medium text-form-muted"}>
         {statusLabel[o.status]} · {scope[o.app]} evidence{o.citations.some(c=>c.source.partial) && " · Partial evidence"}
       </p>
-      {o.paragraphs.map((text,i)=><p key={i} className="text-base leading-relaxed">{text}</p>)}
+      {o.paragraphs.map((text,i)=><div key={i}>
+        {o.citations[i] && <p className="text-xs text-form-muted"><MessageDate at={o.citations[i].messageAt}/></p>}
+        <p className="text-base leading-relaxed">{text}</p>
+      </div>)}
       {o.featurePage && <p className="text-sm">Page in this build · {o.featurePage}</p>}
       {!o.featurePage && !!o.screens.length && <p className="text-sm">Pages · {o.screens.join(" · ")}</p>}
       {!o.featurePage && !!o.pages.length && <p className="text-xs text-form-muted">Reported pages · {o.pages.join(" · ")}</p>}

@@ -10,7 +10,8 @@ import { feedbackDraft, feedbackPath, feedbackRequest, feedbackSelection, type F
 import { ownerFeedbackEnabled, ownerFilingEnabled } from "./owner-filing-access";
 import { readOwnerRequest } from "./owner-request";
 import { adminProject, BuildForbidden, projectIdOf, withOwnerLookup } from "./project-access";
-import { readLocalReleaseEvidence } from "./release-evidence";
+import { readLocalReleaseEvidence, sameLibraryPlacement } from "./release-evidence";
+import type { Publication } from "./release-publication";
 import { ownerLibraryRows } from "./review-authority";
 import { appendReviewNoteAssociation, associationEvidenceDigest } from "./review-note-association-storage";
 import { inspectLibraryLinks, libraryAssociationSnapshot } from "./review-note-features";
@@ -69,15 +70,21 @@ const placements: Partial<Record<FeedbackDraft["target"],string>> = {
   "studio.library": "studio-library",
 };
 // Read the page's eligible links together. The choice stays in the browser until Save.
-async function suggestions(tx: Tx, projectId: string, revision: string) {
+async function suggestions(tx: Tx, projectId: string, release: Publication) {
   const offers=new Map<string, NonNullable<FeedbackOffer> & {id:string;revision:number}>();
   if (!ownerFilingEnabled()) return offers;
   const links = await inspectLibraryLinks(tx, projectId);
-  if ("reason" in links || links.partial || links.page.head !== revision) return offers;
+  if ("reason" in links || links.partial) return offers;
+  // Use the same complete, confirmed choices as Saved comments. The owner
+  // can explicitly choose an existing link even when the scan predates a
+  // release. Only an unchanged verified placement can be preselected.
+  const same = links.page.head === release.revision ||
+    (links.candidates.some(c => c.link === "verified") && await sameLibraryPlacement(release,links.page.head));
   for (const [target,feature] of Object.entries(placements)) {
     const match = links.candidates.find(c => c.id === "pilot-20261220-" + feature);
     if (match) offers.set(target,{ id: match.id, revision: match.revision, name: match.name,
-      verified: match.link === "verified", fingerprint: digest([target, links.page, links.links]) });
+      verified: same && match.link === "verified", ...(!same && {differentRelease:true as const}),
+      fingerprint: digest([target, links.page, links.links, release.revision, same]) });
   }
   return offers;
 }
@@ -120,8 +127,9 @@ export async function ownerFeedback(request: Request) {
       }
       await recheck();
       if (input.action === "inspect") {
-        const offers = await suggestions(tx, projectId, release.revision);
-        return Object.fromEntries([...offers].map(([key,{name,fingerprint,verified}])=>[key,{name,fingerprint,verified}]));
+        const offers = await suggestions(tx, projectId, release);
+        return Object.fromEntries([...offers].map(([key,{name,fingerprint,verified,differentRelease}])=>
+          [key,{name,fingerprint,verified,differentRelease}]));
       }
       // Project both requests into exactly the same field order for signing.
       const draft = feedbackDraft.strip().parse(input);
@@ -139,7 +147,7 @@ export async function ownerFeedback(request: Request) {
         if (!same) throw new BuildConflict();
         return { saved: eventId };
       }
-      const offer = filing ? (await suggestions(tx, projectId, release.revision)).get(target) : null;
+      const offer = filing ? (await suggestions(tx, projectId, release)).get(target) : null;
       if (filing && offer?.fingerprint !== filing) throw new BuildConflict();
       if (input.action === "prepare") {
         const expires = Date.now() + lifetime;

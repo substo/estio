@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {defaults, type Workflow} from "@/lib/build/chat-task";
+import {followUpReference,followUpSource} from "@/lib/build/thread-identity";
 import {taskOverview} from "./work-task";
 
 type Turn = Parameters<typeof taskOverview>[0][number];
@@ -30,4 +31,22 @@ test("uncertain delivery never suggests resending or overrides a closed replacem
   assert.match(taskOverview([turn])!.result,/Do not resend/);
   assert.match(taskOverview([turn])!.next,/Check delivery/);
   assert.equal(taskOverview([turn],{state:"done",label:"Closed"})?.next,"Closed");
+});
+
+test("a source comes from one explicit ID in the original plan wording",()=>{
+  const launch = "mcp:launch:"+"c".repeat(64);
+  const uuid = "fad81054-d989-4be6-8296-d3a866f74cc1";
+  for (const id of [launch,uuid]) {
+    const reference = followUpReference(id);
+    const question = "Review navigation\n\n"+reference;
+    assert.equal(followUpSource(step("plan",question)),id);
+    assert.equal(followUpSource(step("plan",question+"\nPrior AI summary for reference only.")),id);
+    assert.equal(followUpSource(step("plan",question,true)),undefined);
+    assert.equal(followUpSource(step("implement",question)),undefined);
+    const answerOnly = {...step("plan","Review navigation"),answer:reference};
+    assert.equal(followUpSource(answerOnly),undefined);
+    assert.equal(followUpSource(step("plan","Review navigation "+id)),undefined);
+    assert.equal(followUpSource(step("plan",question+"\n"+followUpReference(uuid))),undefined);
+    assert.equal(followUpSource(step("plan",question.replace(id,id+"a"))),undefined);
+  }
 });

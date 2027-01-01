@@ -2,8 +2,8 @@
 import {FormDialog} from "@/components/form";
 import {textButton} from "./thread-finish";
 import {destination} from "@/lib/build/conversation-links";
-import {ThreadEvidence} from "./thread-evidence";
-import {rootHeader,launchId,workLink} from "@/lib/build/thread-identity";
+import {ThreadEvidence, ThreadFollowUps} from "./thread-evidence";
+import {rootHeader,launchId,workLink,followUpReference} from "@/lib/build/thread-identity";
 import type {ReactNode} from "react";
 import type {WorkRow} from "./work-pipeline";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -14,6 +14,7 @@ import type {FindKnowledge} from "./thread-product";
 import {ThreadKnowledge} from "./thread-knowledge";
 import {ThreadCenter} from "./thread-center";
 import { useBuildRequests } from "./access-boundary";
+import {WorkSources} from "./work-task";
 
 type Edition="estio"|"substo";
 type Props={savedOnly:boolean;findKnowledge?:FindKnowledge;rows:WorkRow[];toolbar:ReactNode;resume:(id:string,summary:{title:string;app:Edition;updated:string})=>void;onSync:()=>void;app?:Edition; draftBusy:boolean; prepare:(app:Edition,goal:string)=>void};
@@ -101,13 +102,18 @@ export function TrackedThreads({savedOnly,findKnowledge,app,prepare,draftBusy,re
     if(!trackingRequest.safeParse({action:"tracked",command}).success) {setError("Paste a T3 thread ID or link.");return;}
     return read(command);
   };
-  return <ThreadCenter savedOnly={savedOnly} edition={app} tracked={rows} busy={busy} resume={resume} tasks={tasks}
+  const sources = new Map(rows.flatMap(row=>row.snapshot && (!app || row.app==="project" || row.app===app)
+    ? [[row.threadId,{app:row.app,title:row.snapshot.title}] as const] : []));
+  return <WorkSources.Provider value={sources}>
+    <ThreadCenter savedOnly={savedOnly} edition={app} tracked={rows} busy={busy} resume={resume} tasks={tasks}
     importThread={importThread} details={(item,newer,settled,auto,actions,eligible,paused,inputNeeded)=><>
       {error && <span role="alert">{error}</span>}
+      {item.snapshot && <ThreadFollowUps key={[item.threadId,item.revision,app].join(":")} item={item} app={app}/>}
       <ExternalTask findKnowledge={findKnowledge} key={item.threadId} {...{item,auto,read,actions,eligible,paused,inputNeeded,busy:busy||savedOnly,draftBusy,prepare,app,newer,settled}}/>
     </>}
     toolbar={<>{toolbar}{error && <span role="alert">{error}</span>}</>}
-    refresh={()=>{void read({kind:"list"});onSync();}}/>;
+    refresh={()=>{void read({kind:"list"});onSync();}}/>
+  </WorkSources.Provider>;
 }
 
 function ExternalTask({findKnowledge,auto,item,actions,eligible,paused,inputNeeded,read,busy,draftBusy,prepare,app,newer,settled}:Pick<Props,"findKnowledge"|"prepare"|"draftBusy"|"app"> & {
@@ -150,8 +156,7 @@ function ExternalTask({findKnowledge,auto,item,actions,eligible,paused,inputNeed
   function followUp(){
     if(!target) return;
     show(undefined);
-    prepare(target,current.note.trim()+"\n\nRelated T3 thread ID for reference only: "+threadId+
-      ". Review the current code before proposing changes. Do not send messages to that thread."+(legacy?"\n"+legacy:""));
+    prepare(target,current.note.trim()+"\n\n"+followUpReference(threadId)+(legacy?"\n"+legacy:""));
   }
   useEffect(()=>{
     // Only poll running work while visible. Each request is metadata-only.

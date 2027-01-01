@@ -7,7 +7,10 @@ export const feedbackPath = "/api/build/library-feedback";
 const target = z.custom<LibraryTargetKey>(key => typeof key === "string" && Object.hasOwn(libraryDraftLabels, key));
 const digest = z.string().regex(/^[0-9a-f]{64}$/);
 const base = z.object({ page: digest, target }).strict();
-export const feedbackOffer = z.object({ name: z.string().min(1).max(160), fingerprint: digest, verified: z.boolean() }).strict().nullable();
+export const feedbackOffer = z.object({
+  name: z.string().min(1).max(160), fingerprint: digest, verified: z.boolean(),
+  differentRelease: z.literal(true).optional(),
+}).strict().nullable();
 // No page content is collected. Reject common accidental pastes in both
 // free-text fields before transmission and again when parsing the request.
 export function privateFeedbackText(value: string) {

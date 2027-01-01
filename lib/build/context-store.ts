@@ -87,7 +87,11 @@ async function buildContext(tx:Prisma.TransactionClient,who:Awaited<ReturnType<t
   const sources=await readRecall(tx,who,app);
   const {rules,studio}=await readContextRules(tx,app,topic,async()=>reportedFeature(sources,app,topic));
   const navigation=(studio || /\bstudio\b/i.test(topic)) ? studioNavigationGuidance+"\n" : "";
-  const history=knowledgeBrief(sources,app,topic,"",null,4300-navigation.length,(id,pages,screens)=>outcomePaths(project,app,id,pages,screens),await publishedTasks(tx,who,app),"topic");
+  // Use only the projected identity. An empty journal can still have
+  // linked reports, while an ambiguous or withheld match has no subject.
+  const subject="subject" in rules ? rules.subject : undefined;
+  const history=knowledgeBrief(sources,app,topic,"",subject?.id??null,4300-navigation.length,
+    (id,pages,screens)=>outcomePaths(project,app,id,pages,screens),await publishedTasks(tx,who,app),"topic");
   let guidance=rules.promptBlock;
   if("subject" in rules) {
     const work=await contextWorkNote(tx,who,rules.subject);
@@ -108,7 +112,7 @@ async function buildContext(tx:Prisma.TransactionClient,who:Awaited<ReturnType<t
     }
   }
   return {text:navigation+[guidance,history||"No matching shareable thread outcomes. Keep existing constraints."].join("\n"),
-    subject:"subject" in rules?rules.subject.name:null,hasHistory:!!history};
+    subject:subject?.name??null,hasHistory:!!history};
 }
 
 // Each MCP request has to prove an active, unexpired grant. A membership

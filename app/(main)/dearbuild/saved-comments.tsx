@@ -8,6 +8,7 @@ import {
   type RecentReviewNotes, type ReviewNoteDetail, type ReviewNotePageRequest,
 } from "@/lib/build/review-history-api";
 import { BuildRequestError, useBuildRequests } from "./access-boundary";
+import { SavedCommentActions, type SavedCommentDraft } from "./saved-comment-draft";
 import { LibraryPickerLink } from "./library-target-draft";
 import { CorrectSavedPin } from "./correct-saved-pin";
 import { LocateSavedComment, type SavedPinCapability } from "./locate-saved-comment";
@@ -40,6 +41,7 @@ export function SavedComments(props: {
   visible?: boolean;
   work?: ContextSession["work"];
   discussTarget?: boolean;
+  prepareDraft?: (draft: SavedCommentDraft) => void;
   feedback?: boolean;
   products?: LookupProduct[];
   historyOnly: true; pinCorrections?: boolean; session: HistorySession; savedPin?: SavedPinCapability; routing?: ProductMemorySession["filedComments"];
@@ -198,6 +200,13 @@ export function SavedComments(props: {
       : savedPin && <LocateSavedComment capability={savedPin} original={note} canRequest={session.canRequest} cancelRef={cancelLocate} />;
     const original = (visible: boolean) => props.historyOnly ? <>
       <OriginalComment note={note} discuss={props.discussTarget} feedback={props.feedback} />
+      {props.discussTarget && <SavedCommentActions key={"draft-" + eventId} note={note}
+        read={async id => reviewNoteDetail.parse(await session.request({ action: "read-review-note", eventId: id }))}
+        prepare={props.prepareDraft && (draft => {
+          if (!visible || !session.canRequest()) return;
+          close();
+          props.prepareDraft?.(draft);
+        })} />}
       {pin}
       {(props.ownerFiling || props.routing) && <HistoryDelivery products={props.products} key={eventId} eventId={eventId} filing={filing}
         draftPlan={props.draftPlan && (offer=>{ close(); props.draftPlan?.(offer,eventId); })}

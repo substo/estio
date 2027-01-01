@@ -57,7 +57,10 @@ test("use positions within a legacy source and retain both statements as history
   const decisions=[{text:"Limit exports",position:8,reason:null},{text:"Allow exports",position:2,reason:null}];
   const hits=recall(recallSources.parse([{...sample,decisions}]),"estio","exports");
   assert.deepEqual(hits.map(h=>h.position),[8,2]);
-  assert.match(recallContext(hits,3200),/"messageAt":null/);
+  const context=recallContext(hits,3200);
+  assert.match(context,/"messageAt":null/);
+  assert.match(context,/"evidence":"thread report","verifiesCurrentBehavior":false/);
+  assert.match(context,/Reported decisions are not accepted rules/);
 });
 
 const entry={area:"Billing",feature:"Invoices",featureId:null,topic:"Export format",edition:"estio",status:"implemented",
@@ -287,6 +290,38 @@ test("consistent area and feature punctuation groups duplicates without merging 
   const rows=recallSources.parse([variant("Sales & billing","estio"),variant("Sales and Billing","estio"),variant("Sales and Billing","substo")]);
   assert.equal(featureOutcomes(rows,undefined,"billing").length,2);
   assert.equal(featureOutcomes(rows,"estio","billing")[0].paragraphs.length,1);
+});
+
+test("a rollback changes release evidence without promoting or erasing a dated report",()=>{
+  const binding={id:"page-feature-estio-invoices",area:"CRM",name:"Invoices",app:"estio"};
+  const task=publishedTask.parse({app:"estio",area:"CRM",feature:binding.name,id:binding.id,revision:1,commit:"abcdef012345",
+    at:"2026-03-01T08:00:00Z",what:"Added workbook downloads",how:"Use Export",why:"Keep totals"});
+  const rows=recallSources.parse([old,change].map(source=>({...source,outcomes:source.outcomes.map(item=>({
+    ...item,binding,status:"deployed"
+  }))})));
+  for(const mode of ["question","topic"] as const){
+    // The publication reader drops excluded commits on its next authorized read.
+    for(const tasks of [[task],[],[{...task,app:"substo" as const}]]){
+      const included=tasks[0]?.app==="estio";
+      const brief=knowledgeBrief(rows,"estio","CSV",binding.name,binding.id,4300,undefined,tasks,mode);
+      const lines=brief.split("\n").filter(l=>l.startsWith("{")).map(l=>JSON.parse(l));
+      assert.equal(lines.length,included?2:1);
+      const [report,edit]=lines;
+      assert.equal(report.evidence,"thread report");
+      assert.equal(report.verifiesCurrentBehavior,false);
+      assert.equal(report.status,"deployed");
+      assert.deepEqual(report.paragraphs,[change.outcomes[0].summary]);
+      assert.deepEqual(report.sources,[{title:change.title,position:8,messageAt:change.messageDates[0].at,partial:true}]);
+      assert.doesNotMatch(brief,/Export uses CSV|current outcomes/);
+      assert.equal(brief.includes(task.commit),included);
+      if(included){
+        assert.equal(edit.evidence,"release-included edit");
+        assert.equal(edit.verifiesCurrentBehavior,false);
+        assert.equal(edit.commit,task.commit);
+        assert.equal(edit.started,task.at);
+      }
+    }
+  }
 });
 
 test("published task reports need safe text, the same edition and room for a complete citation",()=>{
