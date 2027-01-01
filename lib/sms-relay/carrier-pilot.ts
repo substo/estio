@@ -1,3 +1,5 @@
+import { matchesPairingCode } from "./device-capabilities";
+
 // Device possession alone must never opt a Location into remote SIM access.
 // A single, operator-configured test pair keeps the pilot off by default.
 type Pilot = { line: string; peer: string };
@@ -19,8 +21,8 @@ export function isCarrierDevice(device: Pick<Device, "capabilities">): boolean {
 export function carrierPilot(device: Device): Pilot | null {
     const pilot = pilotForLocation(device.locationId);
     return pilot && device.platform === "ios" && device.phoneNumber === pilot.line
-        && isCarrierDevice(device) && device.capabilities.includes("peer:" + pilot.peer)
-        && device.capabilities.length === 2 ? pilot : null;
+        && matchesPairingCode(device, "ios_carrier_sms", device.capabilities.includes("whatsapp_egress"))
+        && device.capabilities.includes("peer:" + pilot.peer) ? pilot : null;
 }
 
 export function carrierRoute(devices: (Device & {lastSeenAt: Date | null; status: string})[], phone: string, now = Date.now()) {

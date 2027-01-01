@@ -1,3 +1,4 @@
+import { checkedBrowserRoute } from "../lib/device-tunnel/browser-route";
 import { createServer, IncomingMessage, ServerResponse } from "http";
 import { createRequire } from "module";
 import { execFileSync } from "child_process";
@@ -448,7 +449,7 @@ function classifyOperationalError(value: unknown) {
 
 async function getDeviceTunnelProxyGeneration(sessionId: string) {
     if (!DEVICE_TUNNEL_INTERNAL_SECRET) {
-        throw createRuntimeOwnershipUnavailableError("WhatsApp Android egress gateway authentication is unavailable.");
+        throw createRuntimeOwnershipUnavailableError("WhatsApp phone routing gateway authentication is unavailable.");
     }
     const response = await fetch(`${DEVICE_TUNNEL_GATEWAY_URL}/sessions/${encodeURIComponent(sessionId)}`, {
         headers: { "x-device-tunnel-secret": DEVICE_TUNNEL_INTERNAL_SECRET },
@@ -457,7 +458,7 @@ async function getDeviceTunnelProxyGeneration(sessionId: string) {
     const payload = response?.ok ? await response.json().catch(() => null) : null;
     const generation = String(payload?.proxyGeneration || payload?.gatewayGeneration || "").trim();
     if (!generation) {
-        throw createRuntimeOwnershipUnavailableError("WhatsApp Android egress proxy generation is unavailable.");
+        throw createRuntimeOwnershipUnavailableError("WhatsApp phone routing proxy generation is unavailable.");
     }
     return generation;
 }
@@ -525,7 +526,7 @@ async function activelyProbeReadySessions(force = false) {
     await Promise.all(Array.from(sessions.values()).map((session) => activelyProbeManagedSession(session, force)));
 }
 
-function createRuntimeOwnershipUnavailableError(message = "WhatsApp Android egress runtime ownership is unavailable.") {
+function createRuntimeOwnershipUnavailableError(message = "WhatsApp phone routing runtime ownership is unavailable.") {
     const error: any = new Error(message);
     error.code = "DEVICE_EGRESS_OFFLINE";
     return error;
@@ -1186,16 +1187,17 @@ async function getDeviceTunnelProxy(
     locationId: string,
     expectedOwnership?: DeviceTunnelRuntimeOwnership | null,
 ) {
-    const session = await (db as any).whatsAppWebBridgeSession.findUnique({
+    const stored = await db.whatsAppWebBridgeSession.findUnique({
         where: { locationId },
-        select: { id: true, sessionId: true, egressMode: true },
-    }).catch(() => null);
-    if (session?.egressMode !== "device_tunnel") return null;
-    if (session.sessionId !== sessionId) {
-        throw createRuntimeOwnershipUnavailableError("The Android egress binding does not match this WhatsApp session.");
-    }
+        select: {
+            id: true, sessionId: true, egressMode: true,
+            tunnelBinding: { select: { id: true, desiredState: true, status: true } },
+        },
+    });
+    const session = checkedBrowserRoute(stored, sessionId, Boolean(expectedOwnership));
+    if (!session) return null;
     if (!DEVICE_TUNNEL_INTERNAL_SECRET) {
-        const error: any = new Error("WhatsApp Android egress is required but DEVICE_TUNNEL_INTERNAL_SECRET is not configured.");
+        const error: any = new Error("WhatsApp phone routing is required but DEVICE_TUNNEL_INTERNAL_SECRET is not configured.");
         error.code = "DEVICE_EGRESS_OFFLINE";
         throw error;
     }
@@ -1205,15 +1207,15 @@ async function getDeviceTunnelProxy(
         signal: AbortSignal.timeout(5_000),
     }).catch(() => null);
     if (!response?.ok) {
-        const error: any = new Error("The assigned Android WhatsApp network relay is offline.");
+        const error: any = new Error("The assigned WhatsApp network relay is offline.");
         error.code = "DEVICE_EGRESS_OFFLINE";
         throw error;
     }
     const payload = await response.json();
     const proxyHost = String(payload?.proxyHost || "").trim();
     const proxyPort = Number(payload?.proxyPort || 0);
-    if (!payload?.ready || proxyHost !== "127.0.0.1" || !Number.isInteger(proxyPort) || proxyPort <= 0) {
-        const error: any = new Error("The Android WhatsApp network relay returned an invalid proxy endpoint.");
+    if (!payload?.ready || payload.bindingId !== session.bindingId || proxyHost !== "127.0.0.1" || !Number.isInteger(proxyPort) || proxyPort <= 0 || proxyPort > 65535) {
+        const error: any = new Error("The WhatsApp network relay returned an invalid proxy endpoint.");
         error.code = "DEVICE_EGRESS_OFFLINE";
         throw error;
     }
@@ -1237,7 +1239,7 @@ async function getDeviceTunnelProxy(
     }
     const gatewayGeneration = String(payload?.proxyGeneration || payload?.gatewayGeneration || "").trim();
     if (!gatewayGeneration) {
-        throw createRuntimeOwnershipUnavailableError("The Android egress gateway did not provide a proxy generation.");
+        throw createRuntimeOwnershipUnavailableError("The phone routing gateway did not provide a proxy generation.");
     }
     return {
         proxyHost,
@@ -1285,16 +1287,26 @@ async function recordDeviceTunnelSendProof(session: ManagedSession, messageId: s
 }
 
 async function startSession(sessionId: string, locationId: string, expectedOwnership?: DeviceTunnelRuntimeOwnership | null) {
+    let tunnelProxy: Awaited<ReturnType<typeof getDeviceTunnelProxy>>;
+    try {
+        tunnelProxy = await getDeviceTunnelProxy(sessionId, locationId, expectedOwnership);
+    } catch (error: any) {
+        if (!error?.code) error.code = "DEVICE_TUNNEL_PROXY_RESOLUTION_FAILED";
+        throw error;
+    }
     const existing = sessions.get(sessionId);
     if (existing) {
-        if (
+        if (existing.locationId !== locationId) throw createRuntimeOwnershipUnavailableError();
+        if ((existing.deviceTunnelBindingId || null) !== (tunnelProxy?.bindingId || null)) {
+            await fenceManagedSession(existing, "WhatsApp routing changed");
+        } else if (
             (existing.runtimeLeaseEnforced || Boolean(expectedOwnership))
             && expectedOwnership
             && !sameDeviceTunnelRuntimeOwnership(existing.ownership, expectedOwnership)
         ) {
             await fenceManagedSession(existing, "Runtime ownership changed");
         } else if (existing.deviceTunnelBindingId) {
-            const gatewayGeneration = await getDeviceTunnelProxyGeneration(sessionId);
+            const gatewayGeneration = tunnelProxy?.gatewayGeneration || null;
             if (didDeviceTunnelGatewayGenerationChange({
                 deviceTunnelBindingId: existing.deviceTunnelBindingId,
                 sessionGeneration: existing.gatewayGeneration,
@@ -1308,7 +1320,7 @@ async function startSession(sessionId: string, locationId: string, expectedOwner
             }
             await assertManagedSessionOwnership(existing);
             if (!existing.ready && existing.status === "failed" && !existing.restarting) {
-                await restartStaleSession(existing, new Error("WhatsApp browser initialization failed and was requested again by the connected Android relay."));
+                await restartStaleSession(existing, new Error("WhatsApp browser initialization failed and was requested again by the connected phone."));
             }
             return existing;
         } else {
@@ -1317,13 +1329,6 @@ async function startSession(sessionId: string, locationId: string, expectedOwner
         }
     }
 
-    let tunnelProxy: Awaited<ReturnType<typeof getDeviceTunnelProxy>>;
-    try {
-        tunnelProxy = await getDeviceTunnelProxy(sessionId, locationId, expectedOwnership);
-    } catch (error: any) {
-        if (!error?.code) error.code = "DEVICE_TUNNEL_PROXY_RESOLUTION_FAILED";
-        throw error;
-    }
     const runtimeLeaseEnforced = Boolean(expectedOwnership || tunnelProxy?.ownership);
     const authDurableRequired = runtimeLeaseEnforced && Boolean(SESSION_AUTH_COORDINATOR);
     let authAttachment: any = null;

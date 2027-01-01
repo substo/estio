@@ -14,6 +14,7 @@ final class RelayController: ObservableObject {
     @Published private(set) var outcome: String?
     @Published var composer: Job?
 
+    let tunnel = WhatsAppTunnel()
     private let account = Persistence.shared
     private let api = APIService.shared
     private var generation = UUID()
@@ -30,6 +31,7 @@ final class RelayController: ObservableObject {
 
     func connected() {
         paired = account.isPaired
+        tunnel.setPairing(paired && account.tunnelEnabled ? account.deviceID : nil)
         notice = nil
         lastSync = nil
         outcome = nil
@@ -38,6 +40,7 @@ final class RelayController: ObservableObject {
 
     func setActive(_ value: Bool) {
         active = value
+        tunnel.setActive(value)
         if !value { generation = UUID() }
     }
 
@@ -48,6 +51,7 @@ final class RelayController: ObservableObject {
     }
 
     private func disconnect() {
+        tunnel.setPairing(nil)
         generation = UUID()
         running = false
         let previous = try? file
@@ -66,6 +70,7 @@ final class RelayController: ObservableObject {
         defer { busy = false }
         running = false
         do {
+            tunnel.setPaused(true)
             try await api.unpair()
             disconnect()
         } catch APIError.unauthorized { disconnect() }
@@ -85,7 +90,10 @@ final class RelayController: ObservableObject {
             try state.reserve(job, file: url)
             approval = nil
             if send { composer = job }
-            else { try state.finish("cancelled", file: url) }
+            else {
+                try state.finish("cancelled", file: url)
+                try await reportReceipt(&state, file: url)
+            }
         } catch APIError.unauthorized { disconnect() }
         catch { notice = "Cannot verify approval. Check the pairing or cancel this message." }
     }
@@ -97,7 +105,44 @@ final class RelayController: ObservableObject {
             var state = try RelayJournal.load(url)
             guard state.receipt?.jobID == job.id, !account.isCarrier else { return }
             try state.finish(result, file: url)
+            busy = true
+            Task {
+                defer { busy = false }
+                do { try await reportReceipt(&state, file: url) }
+                catch APIError.unauthorized { disconnect() }
+                catch { notice = "Result saved. Reopen SIMRelay to retry syncing." }
+            }
         } catch { notice = "Could not record the result. Check Messages before trying again." }
+    }
+
+    // Only reconcile a durable result. Never claim a job or send SMS in the background.
+    private func reportReceipt(_ journal: inout RelayJournal, file url: URL) async throws {
+        guard let receipt = journal.receipt else { return }
+        if receipt.result == "unknown" && receipt.attemptID == nil {
+            outcome = "Approval interrupted. Check Messages before sending again."
+            journal.receipt = nil
+            try journal.save(url)
+            return
+        }
+        let upload = Task { @MainActor in
+            try await api.reportResult(jobId: receipt.jobID, result: receipt.result, attemptID: receipt.attemptID)
+        }
+        let time = UIApplication.shared.beginBackgroundTask(withName: "Finish SMS receipt") {
+            upload.cancel()
+        }
+        defer {
+            if time != .invalid { UIApplication.shared.endBackgroundTask(time) }
+        }
+        do {
+            try await upload.value
+            outcome = receipt.result == "unknown" ? "Outcome unknown. Check with the recipient." :
+                (receipt.result == "sent" ? "SMS submitted" : "Message " + receipt.result)
+        } catch APIError.serverError(404) {
+            journal.unmatched = (journal.unmatched ?? []) + [receipt]
+            outcome = "Estio no longer has this job. Check the original SMS on this phone."
+        }
+        journal.receipt = nil
+        try journal.save(url)
     }
 
     private func allowed(_ store: CarrierStore, _ session: UUID) -> Bool {
@@ -114,23 +159,7 @@ final class RelayController: ObservableObject {
         do {
             let url = try file
             var state = try RelayJournal.load(url)
-            if let receipt = state.receipt {
-                // Older interactive servers have no unknown-result mode.
-                if receipt.result == "unknown" && receipt.attemptID == nil {
-                    outcome = "Approval interrupted. Check Messages before sending again."
-                } else {
-                    do {
-                        try await api.reportResult(jobId: receipt.jobID, result: receipt.result, attemptID: receipt.attemptID)
-                        outcome = receipt.result == "unknown" ? "Outcome unknown. Check with the recipient." :
-                            (receipt.result == "sent" ? "SMS submitted" : "Message " + receipt.result)
-                    } catch APIError.serverError(404) {
-                        state.unmatched = (state.unmatched ?? []) + [receipt]
-                        outcome = "Estio no longer has this job. Check the original SMS on this phone."
-                    }
-                }
-                state.receipt = nil
-                try state.save(url)
-            }
+            try await reportReceipt(&state, file: url)
             guard running, active, session == generation else { return }
             if account.isCarrier {
                 store.refresh()
@@ -201,6 +230,7 @@ final class RelayController: ObservableObject {
                 // An interrupted send cannot safely be retried.
                 outcome = "Outcome unknown. Check with the recipient."
             }
+            try await reportReceipt(&state, file: url)
         } catch APIError.unauthorized {
             disconnect()
         } catch APIError.serverError(let code) where code == 403 || code == 409 {

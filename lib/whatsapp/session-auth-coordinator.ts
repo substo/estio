@@ -18,6 +18,7 @@ import {
     inspectLocalAuthProfileState,
 } from "./session-auth-profile";
 import { SessionAuthPlacementStore } from "./session-auth-store";
+import type { SessionAuthPlacementRecord } from "./session-auth-placement";
 import { selectSessionAuthGenerationsForDeletion } from "./session-auth-retention";
 
 type ObjectStore = {
@@ -147,12 +148,12 @@ export class WhatsAppSessionAuthCoordinator {
     }
 
     async checkpointAndDetach(args: {
-        placement: any;
+        placement: SessionAuthPlacementRecord;
         ownership: DeviceTunnelRuntimeOwnership;
         bridgeSessionId: string;
         quiesce: () => Promise<void>;
     }) {
-        const claimed = await this.dependencies.store.claimDetach(args.placement.id, args.ownership);
+        const claimed = await this.dependencies.store.claimDetach(args.placement, args.ownership);
         const profilePath = this.profilePath(args.bridgeSessionId);
         let unpublishedObjectKey: string | null = null;
         let checkpointPublished = false;
@@ -160,7 +161,7 @@ export class WhatsAppSessionAuthCoordinator {
             await args.quiesce();
             await ensureSessionAuthProfileQuiescent({ profilePath, terminate: true });
             const plaintext = await createQuiescedSessionAuthArchive({ profilePath });
-            const generation = claimed.currentGeneration + 1;
+            const generation = claimed.nextGeneration;
             const archive = await encryptSessionAuthArchive({
                 plaintext,
                 scope: {

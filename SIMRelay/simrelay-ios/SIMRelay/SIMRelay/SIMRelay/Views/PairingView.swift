@@ -8,6 +8,7 @@ struct PairingView: View {
     @State private var pairCode = ""
     @State private var mode = SMSMode.interactive
     @State private var consent = false
+    @State private var tunnelConsent = false
     @State private var isLoading = false
     @State private var errorMessage: String?
 
@@ -58,6 +59,12 @@ struct PairingView: View {
                     }
                     #endif
                 }
+                Section("WhatsApp Web") {
+                    Toggle("Allow Estio to route WhatsApp Web traffic through this iPhone", isOn: $tunnelConsent)
+                    Text("This uses Wi-Fi or mobile data while SIMRelay is open. Data charges may apply. Unpair to withdraw permission.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
                 Section {
                     Button(action: pairDevice) {
                         if isLoading {
@@ -84,12 +91,16 @@ struct PairingView: View {
 
     private func resetConsent() {
         consent = false
+        tunnelConsent = false
         errorMessage = nil
     }
 
     private func pairDevice() {
         guard canPair else { return }
+        let selectedMode = mode
         let selectedLine = mode == .carrier ? lineID : nil
+        let selectedCode = code
+        let identity = tunnelConsent ? TunnelIdentity() : nil
         isLoading = true
         errorMessage = nil
         Task {
@@ -97,17 +108,20 @@ struct PairingView: View {
             do {
                 let response = try await APIService.shared.pair(
                     baseURL: Persistence.origin,
-                    pairCode: code,
+                    pairCode: selectedCode,
                     label: UIDevice.current.name,
-                    mode: mode
+                    mode: selectedMode,
+                    tunnelIdentity: identity
                 )
-                guard mode == .interactive || consent else { throw APIError.invalidResponse }
-                try Persistence.shared.save(response, lineID: selectedLine)
+                guard code == selectedCode, mode == selectedMode, tunnelConsent == (identity != nil),
+                      mode == .interactive || (hasLine && lineID == selectedLine && consent)
+                else { throw APIError.invalidResponse }
+                try Persistence.shared.save(response, lineID: selectedLine, tunnelIdentity: identity)
                 onPaired()
             } catch APIError.unauthorized {
                 errorMessage = "The code is invalid or expired. Use a new code from Estio."
             } catch APIError.serverError(403) {
-                errorMessage = "Check that SMS Relay is enabled and the code matches this SMS mode."
+                errorMessage = "Check that SMS Relay is enabled. Match the SMS mode and WhatsApp Web setting to the pairing code."
             } catch APIError.invalidResponse {
                 errorMessage = "Estio did not confirm this pairing. Check Connected Devices and use a new code."
             } catch {

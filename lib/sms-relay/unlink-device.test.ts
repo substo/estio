@@ -13,11 +13,11 @@ function repository(device: any) {
     repo: {
       smsRelayDevice: {
         findFirst: method("device.findFirst", device),
-        update: method("device.update", {}),
+        updateMany: method("device.revoke", { count: device ? 1 : 0 }),
       },
       message: { updateMany: method("message.updateMany", { count: 1 }) },
       smsRelayOutbox: { updateMany: method("outbox.updateMany", { count: 3 }) },
-      deviceTunnelBinding: { update: method("binding.update", {}) },
+      deviceTunnelBinding: { updateMany: method("binding.update", { count: 1 }) },
       deviceTunnelSessionLease: { updateMany: method("lease.updateMany", { count: 1 }) },
       whatsAppSessionAuthPlacement: { updateMany: method("placement.updateMany", { count: 1 }) },
       whatsAppWebBridgeSession: { updateMany: method("session.updateMany", { count: 1 }) },
@@ -36,18 +36,18 @@ test("revokes an audited tunnel device without deleting retained history", async
 
   assert.deepEqual(result, { found: true, canceledJobs: 3, retainedForAudit: true });
   assert.deepEqual(harness.calls.map(([name]) => name), [
+    "device.revoke",
     "device.findFirst",
     "outbox.updateMany",
+    "binding.update",
     "lease.updateMany",
     "placement.updateMany",
-    "binding.update",
     "session.updateMany",
-    "device.update",
   ]);
   const binding = harness.calls.find(([name]) => name === "binding.update")?.[1];
   assert.equal(binding.data.status, "revoked");
   assert.equal(binding.data.desiredState, "disabled");
-  const device = harness.calls.find(([name]) => name === "device.update")?.[1];
+  const device = harness.calls.find(([name]) => name === "device.revoke")?.[1];
   assert.equal(device.data.paired, false);
   assert.equal(device.data.deviceApiTokenHash, null);
   assert.equal(device.data.tunnelRevokedAt, now);
@@ -56,6 +56,7 @@ test("revokes an audited tunnel device without deleting retained history", async
   assert.equal(placement.data.recoveryStatus, "relink_required");
   const session = harness.calls.find(([name]) => name === "session.updateMany")?.[1];
   assert.equal(session.data.status, "disconnected");
+  assert.equal(session.data.egressMode, "device_tunnel");
   assert.equal(session.data.phone, null);
   assert.equal(session.data.isDefaultOutbound, false);
   assert.equal(harness.calls.some(([name]) => name.includes("delete")), false);
@@ -68,7 +69,8 @@ test("a foreign or missing device performs no mutation", async () => {
     locationId: "location-1",
   });
   assert.deepEqual(result, { found: false, canceledJobs: 0, retainedForAudit: false });
-  assert.deepEqual(harness.calls.map(([name]) => name), ["device.findFirst"]);
+  assert.deepEqual(harness.calls.map(([name]) => name), ["device.revoke"]);
+  assert.deepEqual(harness.calls[0][1].where, { id: "foreign-device", locationId: "location-1" });
 });
 
 test("unpairing an iPhone closes only pending messages cancelled by this unlink", async () => {

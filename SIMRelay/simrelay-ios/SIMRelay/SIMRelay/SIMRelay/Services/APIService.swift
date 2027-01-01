@@ -33,10 +33,13 @@ final class APIService {
     static let shared = APIService()
 
     private let session: URLSession
+    private let currentCredentials: () -> Persistence.Credentials?
     private let decoder = JSONDecoder()
     private let encoder = JSONEncoder()
 
-    init(configuration: URLSessionConfiguration = .ephemeral) {
+    init(configuration: URLSessionConfiguration = .ephemeral,
+         currentCredentials: @escaping () -> Persistence.Credentials? = { Persistence.shared.credentials }) {
+        self.currentCredentials = currentCredentials
         configuration.urlCache = nil
         configuration.urlCredentialStorage = nil
         configuration.httpCookieStorage = nil
@@ -45,13 +48,25 @@ final class APIService {
     }
 
     private func credentials() throws -> Persistence.Credentials {
-        guard let credentials = Persistence.shared.credentials else { throw APIError.missingCredentials }
+        guard let credentials = currentCredentials() else { throw APIError.missingCredentials }
         return credentials
     }
 
-    private func send<Response: Decodable>(_ path: String, credentials: Persistence.Credentials? = nil,
+    private enum Endpoint {
+        case sms(String)
+        case tunnelToken
+
+        var path: String {
+            switch self {
+            case .sms(let name): return "/api/sms-relay/gateway/" + name
+            case .tunnelToken: return "/api/device-relay/v1/tunnel-token"
+            }
+        }
+    }
+
+    private func send<Response: Decodable>(_ endpoint: Endpoint, credentials: Persistence.Credentials? = nil,
                                            body: Data? = nil, carrierPoll: Bool = false) async throws -> Response {
-        guard let url = URL(string: Persistence.origin + "/api/sms-relay/gateway/" + path) else {
+        guard let url = URL(string: Persistence.origin + endpoint.path) else {
             throw APIError.invalidURL
         }
         var request = URLRequest(url: url, timeoutInterval: 15)
@@ -69,7 +84,7 @@ final class APIService {
         }
         let (data, response) = try await session.data(for: request)
         // A late response, including a 401, must never act on a replacement pairing.
-        if let credentials, Persistence.shared.deviceToken != credentials.token { throw CancellationError() }
+        if let credentials, currentCredentials()?.token != credentials.token { throw CancellationError() }
         guard let http = response as? HTTPURLResponse, http.url == url else { throw APIError.invalidResponse }
         if http.statusCode == 401 { throw APIError.unauthorized }
         guard (200..<300).contains(http.statusCode) else { throw APIError.serverError(http.statusCode) }
@@ -77,22 +92,41 @@ final class APIService {
         return decoded
     }
 
-    func pair(baseURL: String, pairCode: String, label: String, mode: SMSMode = .interactive) async throws -> PairingResponse {
+    func pair(baseURL: String, pairCode: String, label: String, mode: SMSMode = .interactive,
+              tunnelIdentity: TunnelIdentity? = nil) async throws -> PairingResponse {
         #if SIMRELAY_APPROVAL_ONLY
         guard mode == .interactive else { throw APIError.invalidResponse }
         #endif
         guard Persistence.accepts(baseURL) else { throw APIError.invalidURL }
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
         let request = PairingRequest(pairCode: pairCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(),
-                                     deviceLabel: label, appVersion: version, capabilities: [mode])
-        let response: PairingResponse = try await send("pair", body: encoder.encode(request))
-        guard response.validates(mode) else { throw APIError.invalidResponse }
+                                     deviceLabel: label, appVersion: version,
+                                     capabilities: mode.capabilities(tunnel: tunnelIdentity != nil),
+                                     tunnelPublicKey: tunnelIdentity?.publicKey)
+        let response: PairingResponse = try await send(.sms("pair"), body: encoder.encode(request))
+        guard response.validates(mode, tunnel: tunnelIdentity != nil) else { throw APIError.invalidResponse }
         return response
+    }
+
+    func tunnelGrant() async throws -> (url: URL, token: String) {
+        let account = try credentials()
+        guard let identity = account.tunnelIdentity else { throw APIError.missingCredentials }
+        let reply: TunnelChallenge = try await send(.tunnelToken, credentials: account,
+                                                   body: encoder.encode(["action": "challenge"]))
+        guard reply.challenge.wholeMatch(of: #/[a-zA-Z0-9_-]{43}/#) != nil,
+              reply.credentialVersion > 0 else { throw APIError.invalidResponse }
+        try Task.checkCancellation()
+        let exchange = ["action": "exchange", "challenge": reply.challenge,
+                        "signature": try identity.sign(reply.challenge)]
+        let grant: TunnelGrant = try await send(.tunnelToken, credentials: account, body: encoder.encode(exchange))
+        try Task.checkCancellation()
+        guard let url = grant.endpoint else { throw APIError.invalidResponse }
+        return (url, grant.tunnelToken)
     }
 
     func fetchJobs() async throws -> [Job] {
         let account = try credentials()
-        let jobs: [Job] = try await send("jobs?limit=1", credentials: account, carrierPoll: account.isCarrier)
+        let jobs: [Job] = try await send(.sms("jobs?limit=1"), credentials: account, carrierPoll: account.isCarrier)
         guard jobs.count <= 1 else { throw APIError.invalidResponse }
         if let job = jobs.first {
             guard !job.id.isEmpty, !job.to.isEmpty, !job.body.isEmpty else { throw APIError.invalidResponse }
@@ -108,7 +142,7 @@ final class APIService {
 
     private func post(_ path: String, credentials: Persistence.Credentials, body: Data,
                       accepting statuses: [String] = ["ok"]) async throws {
-        let reply: GatewayAcknowledgement = try await send(path, credentials: credentials, body: body)
+        let reply: GatewayAcknowledgement = try await send(.sms(path), credentials: credentials, body: body)
         guard statuses.contains(reply.status) else { throw APIError.invalidResponse }
     }
 
@@ -146,7 +180,7 @@ final class APIService {
     }
 
     func unpair() async throws {
-        let reply: UnpairResponse = try await send("unpair", credentials: credentials(), body: Data("{}".utf8))
+        let reply: UnpairResponse = try await send(.sms("unpair"), credentials: credentials(), body: Data("{}".utf8))
         guard reply.success else { throw APIError.invalidResponse }
     }
 }

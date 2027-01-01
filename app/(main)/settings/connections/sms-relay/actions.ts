@@ -13,6 +13,7 @@ import { getLocationContext } from "@/lib/auth/location-context";
 import db from "@/lib/db";
 import { issuePairingCode, type PilotConsent } from "@/app/api/sms-relay/devices/initiate-pairing/issue";
 import { pilotForLocation } from "@/lib/sms-relay/carrier-pilot";
+import { canBindWhatsApp } from "@/lib/sms-relay/egress";
 import type { PairingMode } from "@/lib/sms-relay/device-capabilities";
 import { requireSmsRelayPhoneNumber } from "@/lib/sms-relay/phone-number";
 import { verifyUserIsLocationAdmin } from "@/lib/auth/permissions";
@@ -31,6 +32,7 @@ export type SmsRelayDevice = {
     status: string;
     paired: boolean;
     capabilities: string[];
+    canBindWhatsApp: boolean;
     appVersion: string | null;
     lastSeenAt: string | null;
     createdAt: string;
@@ -75,7 +77,7 @@ export async function getSmsRelayDevices(): Promise<SmsRelayDevice[]> {
     const location = await getSmsRelayLocation();
     if (!location) return [];
 
-    const devices = await (db as any).smsRelayDevice.findMany({
+    const devices = await db.smsRelayDevice.findMany({
         where: {
             locationId: location.id,
             tunnelRevokedAt: null,
@@ -93,16 +95,21 @@ export async function getSmsRelayDevices(): Promise<SmsRelayDevice[]> {
             status: true,
             paired: true,
             capabilities: true,
+            deviceApiTokenHash: true,
+            tunnelPublicKey: true,
+            tunnelRevokedAt: true,
             appVersion: true,
             lastSeenAt: true,
             createdAt: true,
         },
     });
 
-    return devices.map((d: any) => ({
+    return devices.map(({ deviceApiTokenHash, tunnelPublicKey, tunnelRevokedAt, ...d }) => ({
         ...d,
-        ...(d.capabilities.includes("ios_carrier_sms") && (!d.lastSeenAt ||
-            Date.now() - new Date(d.lastSeenAt).getTime() > 30_000) ? { status: "offline" } : {}),
+        canBindWhatsApp: canBindWhatsApp({ ...d, deviceApiTokenHash, tunnelPublicKey, tunnelRevokedAt }),
+        ...(d.platform === "ios" && (!d.lastSeenAt ||
+            Date.now() - d.lastSeenAt.getTime() > (d.capabilities.includes("ios_carrier_sms") ? 30_000 : 120_000))
+            ? { status: "offline" } : {}),
         capabilities: d.capabilities.filter((value: string) => !value.startsWith("peer:")),
         lastSeenAt: d.lastSeenAt ? new Date(d.lastSeenAt).toISOString() : null,
         createdAt: new Date(d.createdAt).toISOString(),
@@ -113,13 +120,13 @@ export async function getSmsRelayDevices(): Promise<SmsRelayDevice[]> {
 // Authorize the same pairing modes as the public Settings API.
 // ---------------------------------------------------------------------------
 
-export async function initiatePairing(label: string, mode: PairingMode = "sms_relay", pilot?: PilotConsent) {
+export async function initiatePairing(label: string, mode: PairingMode = "sms_relay", pilot?: PilotConsent, iphoneEgress = false) {
     await assertCrmActionAllowed("settings/connections/sms-relay/actions.ts", "initiatePairing");
     const location = await getSmsRelayLocation({ required: true });
     return issuePairingCode(location.id, {
         label,
         platform: mode === "sms_relay" ? "android" : "ios",
-        capabilities: [mode],
+        capabilities: mode !== "sms_relay" && iphoneEgress === true ? [mode, "whatsapp_egress"] : [mode],
         pilot,
     });
 }

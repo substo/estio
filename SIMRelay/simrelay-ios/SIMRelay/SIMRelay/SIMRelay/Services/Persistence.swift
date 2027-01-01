@@ -16,23 +16,30 @@ final class Persistence {
         let carrierLine: String?
         let carrierPeer: String?
         let lineID: String?
+        let tunnelIdentity: TunnelIdentity?
 
         var isCarrier: Bool { lineID != nil }
     }
 
-    private struct Pairing: Codable {
+    // Keep consent, the device token and its dedicated key in one device-only
+    // Keychain item. Old pairings have no key and cannot start a tunnel.
+    struct Pairing: Codable {
         let response: PairingResponse
         let lineID: String?
+        let tunnelPrivateKey: Data?
 
         var credentials: Credentials? {
             #if SIMRELAY_APPROVAL_ONLY
             guard lineID == nil else { return nil }
             #endif
             guard lineID?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != true,
-                  response.validates(lineID == nil ? .interactive : .carrier) else { return nil }
+                  response.validates(lineID == nil ? .interactive : .carrier,
+                                     tunnel: tunnelPrivateKey != nil) else { return nil }
+            let identity = try? tunnelPrivateKey.map { try TunnelIdentity(keychainData: $0) }
+            guard tunnelPrivateKey == nil || identity != nil else { return nil }
             return Credentials(token: response.deviceApiToken, deviceID: response.deviceId,
                                carrierLine: response.carrierLine, carrierPeer: response.carrierPeer,
-                               lineID: lineID)
+                               lineID: lineID, tunnelIdentity: identity)
         }
     }
 
@@ -60,6 +67,10 @@ final class Persistence {
 
     var credentials: Credentials? {
         guard baseURL != nil, let data = read() else { return nil }
+        return Self.decodeCredentials(data)
+    }
+
+    static func decodeCredentials(_ data: Data) -> Credentials? {
         if let pairing = try? JSONDecoder().decode(Pairing.self, from: data) {
             return pairing.credentials
         }
@@ -67,7 +78,7 @@ final class Persistence {
         guard let token = String(data: data, encoding: .utf8),
               token.wholeMatch(of: #/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/#) != nil
         else { return nil }
-        return Credentials(token: token, deviceID: nil, carrierLine: nil, carrierPeer: nil, lineID: nil)
+        return Credentials(token: token, deviceID: nil, carrierLine: nil, carrierPeer: nil, lineID: nil, tunnelIdentity: nil)
     }
 
     var deviceToken: String? { credentials?.token }
@@ -76,10 +87,11 @@ final class Persistence {
     var carrierPeer: String? { credentials?.carrierPeer }
     var lineID: String? { credentials?.lineID }
     var isCarrier: Bool { credentials?.isCarrier == true }
+    var tunnelEnabled: Bool { credentials?.tunnelIdentity != nil }
     var isPaired: Bool { credentials != nil }
 
-    func save(_ response: PairingResponse, lineID: String?) throws {
-        let pairing = Pairing(response: response, lineID: lineID)
+    func save(_ response: PairingResponse, lineID: String?, tunnelIdentity: TunnelIdentity? = nil) throws {
+        let pairing = Pairing(response: response, lineID: lineID, tunnelPrivateKey: tunnelIdentity?.keychainData)
         guard pairing.credentials != nil, !isPaired else { throw APIError.invalidResponse }
         let data = try JSONEncoder().encode(pairing)
         let attributes: [String: Any] = [

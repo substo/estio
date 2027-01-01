@@ -82,6 +82,8 @@ async function renderSettings({ app, role, devices, code, type, impersonating }:
         { id: "android_fixture", label: "Fixture Android", platform: "android", paired: true, status: "online", lastSeenAt: new Date().toISOString() },
         { id: "stale_fixture", label: "Old Android", platform: "android", paired: true, status: "online", lastSeenAt: "2020-01-01T00:00:00Z" },
         { id: "ios_fixture", label: "Fixture iPhone", platform: "ios", paired: true, status: "online" },
+        { id: "ios_pilot", label: "Pilot", platform: "ios", paired: true, status: "online", lastSeenAt: new Date().toISOString(),
+          capabilities: ["ios_carrier_sms", "whatsapp_egress"], canBindWhatsApp: true },
       ];
     } },
   }, "MobileDevices");
@@ -211,6 +213,8 @@ test("The mobile filter limits the relay inventory to Estio admins", async () =>
   assert.match(admin, /Fixture Android<\/span>Online/);
   assert.match(admin, /Old Android<\/span>Offline/);
   assert.match(admin, /Fixture iPhone<\/span>Approval required/);
+  assert.match(admin, /Pilot<\/span>Online/);
+  assert.match(admin, /iPhone carrier pilot · WhatsApp Web allowed while SIMRelay is open/);
   assert.match(admin, /Manage mobile devices/);
   assert.match(admin, /aria-current="page" href="\/settings\/computer\?type=mobile"/);
   for (const [app, role, impersonating] of [["estio", "MEMBER", false], ["estio", "ADMIN", true], ["substo", "ADMIN", false]] as const) {

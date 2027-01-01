@@ -30,7 +30,8 @@ export type PairingMode = "sms_relay" | "interactive_sms" | "ios_carrier_sms";
 
 export function pairingMode(platform: unknown, capabilities: unknown): PairingMode | null {
     if (platform === "ios") {
-        if (!Array.isArray(capabilities) || capabilities.length !== 1) return null;
+        if (!Array.isArray(capabilities) || !(capabilities.length === 1 ||
+            (capabilities.length === 2 && capabilities[1] === "whatsapp_egress"))) return null;
         const mode = capabilities[0];
         return mode === "interactive_sms" || mode === "ios_carrier_sms" ? mode : null;
     }
@@ -44,8 +45,13 @@ export function pairingMode(platform: unknown, capabilities: unknown): PairingMo
 export function matchesPairingCode(
     device: { platform: string; capabilities: string[] },
     mode: PairingMode,
+    iphoneEgress: boolean,
 ): boolean {
-    return device.platform === (mode === "sms_relay" ? "android" : "ios")
-        && device.capabilities.includes(mode)
-        && device.capabilities.every(c => c === mode || (mode === "ios_carrier_sms" && c.startsWith("peer:")));
+    const { platform, capabilities } = device;
+    if (mode === "sms_relay") return platform === "android" && capabilities.length === 1 && capabilities[0] === mode;
+    const carrier = mode === "ios_carrier_sms";
+    return platform === "ios" && capabilities.includes(mode)
+        && capabilities.includes("whatsapp_egress") === iphoneEgress
+        && (!carrier || capabilities.some(c => /^peer:\+[1-9]\d{7,14}$/.test(c)))
+        && capabilities.length === 1 + Number(carrier) + Number(iphoneEgress);
 }

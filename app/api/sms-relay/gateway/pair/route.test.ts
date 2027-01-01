@@ -33,13 +33,11 @@ const db = {
             });
         },
         updateMany({ where, data }: any) {
-            const row = rows.find(row => row.id === where.id && row.pairTokenHash === where.pairTokenHash
-                && row.paired === where.paired && row.pairExpiresAt > where.pairExpiresAt.gt);
+            const row = rows.find(row => row.id === where.id && row.locationId === where.locationId &&
+                (!where.pairTokenHash || (row.pairTokenHash === where.pairTokenHash
+                    && row.paired === where.paired && row.pairExpiresAt > where.pairExpiresAt.gt)));
             if (row) Object.assign(row, data);
             return { count: row ? 1 : 0 };
-        },
-        update({ where, data }: any) {
-            Object.assign(rows.find(row => row.id === where.id), data);
         },
     },
     message: { updateMany: () => ({ count: 1 }) },
@@ -163,3 +161,38 @@ test("an Android QR code still supports the signed tunnel, while an expired code
     assert.equal(response.tunnel_enabled, true);
     assert.equal(rows[0].tunnelPublicKey, body.tunnel_public_key);
 });
+
+for (const sms of [interactive, carrier]) {
+    test(`${sms.capabilities[0]} binds WhatsApp consent to this code, with a matching P-256 key`, async () => {
+        const capabilities = [...sms.capabilities, "whatsapp_egress"];
+        const grant = { platform: "ios", capabilities };
+        const key = (namedCurve: string) => generateKeyPairSync("ec", { namedCurve }).publicKey
+            .export({ format: "der", type: "spki" }).toString("base64");
+        const tunnel_public_key = key("prime256v1");
+        admin = false;
+        assert.equal((await initiate(request({ ...grant, pilot }))).status, 403);
+        admin = true;
+        for (const invalid of [["whatsapp_egress"], [...capabilities].reverse(), [...capabilities, "whatsapp_egress"],
+            [...sms.capabilities, "peer:" + pilot.peer], [...interactive.capabilities, ...carrier.capabilities]]) {
+            assert.equal((await initiate(request({ platform: "ios", capabilities: invalid, pilot }))).status, 400);
+        }
+        const { pairCode: smsCode } = await (await initiate(request({ ...sms, pilot, label: "SMS" }))).json();
+        assert.equal((await pair(request({ ...grant, pair_code: smsCode, tunnel_public_key }))).status, 403);
+        assert.equal((await pair(request({ ...sms, pair_code: smsCode, tunnel_public_key }))).status, 400);
+        assert.equal(rows[0].paired, false);
+        const { pairCode: pair_code } = await (await initiate(request({ ...grant, pilot }))).json();
+        assert.equal((await pair(request({ ...sms, pair_code }))).status, 403);
+        for (const invalid of [undefined, "", "garbage", key("secp384r1"), key("secp256k1"),
+            tunnel_public_key.trimEnd() + " ", tunnel_public_key.replace(/=+$/, "")]) {
+            assert.equal((await pair(request({ ...grant, pair_code, tunnel_public_key: invalid }))).status, 400);
+        }
+        assert.equal(rows[1].paired, false);
+        const body = { ...grant, pair_code, tunnel_public_key };
+        const reply = await (await pair(request(body))).json();
+        assert.deepEqual(reply.capabilities, capabilities);
+        assert.equal(reply.tunnel_enabled, true);
+        assert.equal(rows[1].tunnelPublicKey, tunnel_public_key);
+        assert.deepEqual(carrierPilot(rows[1]), sms === carrier ? pilot : null);
+        assert.equal((await pair(request(body))).status, 401);
+    });
+}

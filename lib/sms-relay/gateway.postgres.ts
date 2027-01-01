@@ -1,5 +1,6 @@
 // Run through scripts/test-sms-relay-gateway.sh only.
 import assert from "node:assert/strict";
+import { generateKeyPairSync, sign } from "node:crypto";
 import test from "node:test";
 import { NextRequest } from "next/server";
 import { generateDeviceToken, hashDeviceToken } from "./auth";
@@ -196,6 +197,8 @@ test("only one carrier submission and one committed message status per attempt",
         clientMessageId: "pilot-crm", messageBody: "Synthetic dispatch", carrierDeviceId: "phone" };
     await db.smsRelayDevice.update({ where: { id: "phone" }, data: { lastSeenAt: new Date(0) } });
     assert.equal((await sendSmsRelayMessage(send)).success, false);
+    // A WhatsApp grant must not invalidate the pilot or change its inbound/outbound checks.
+    await db.smsRelayDevice.update({ where: { id: "phone" }, data: { capabilities: { push: "whatsapp_egress" } } });
     await poll();
     assert.equal((await sendSmsRelayMessage({ ...send, carrierDeviceId: undefined })).success, false);
     assert.equal((await sendSmsRelayMessage({ ...send, carrierDeviceId: "android" })).success, false);
@@ -220,4 +223,188 @@ test("only one carrier submission and one committed message status per attempt",
     assert.equal(fresh.unreadCount, 1);
     assert.equal(await db.message.count({ where: { conversationId, direction: "inbound", body: "STOP" } }), 1);
     assert.equal((await sendSmsRelayMessage({ ...send, clientMessageId: "after-stop" })).success, false);
+});
+
+test("an iPhone needs consent, an active binding and its signing key, including after a rebind", async t => {
+    t.after(() => db.$disconnect());
+    const locationId = "egress-test";
+    await db.location.create({ data: { id: locationId }, select: { id: true } });
+    let admin = true, actorLocation = locationId;
+    function stub(path: string, value: unknown) {
+        require.cache[require.resolve(path)] = { loaded: true, exports: value } as NodeModule;
+    }
+    stub("@clerk/nextjs/server", { auth: () => ({ userId: "operator" }) });
+    stub("@/lib/auth/location-context", { getLocationContext: () => ({ id: actorLocation }) });
+    stub("@/lib/auth/permissions", { verifyUserIsLocationAdmin: () => admin });
+    const { clearWhatsAppWebBridgeSession } = require("@/lib/whatsapp/web-bridge");
+    stub("@/lib/whatsapp/web-bridge", {
+        buildWhatsAppWebBridgeSessionId: () => "bridge-test",
+        getWhatsAppWebBridgeHealth: async () => null,
+        clearWhatsAppWebBridgeSession: async () => ({ workerCleared: true }),
+    });
+    Object.assign(process.env, {
+        SMS_RELAY_JWT_SECRET: "fixture", DEVICE_TUNNEL_JWT_SECRET: "fixture".repeat(6),
+        DEVICE_TUNNEL_PUBLIC_URL: "wss://example.test/device-tunnel",
+        DEVICE_TUNNEL_DISTRIBUTED_PLACEMENT: "false", DEVICE_TUNNEL_RUNTIME_LEASE_ENFORCEMENT: "false",
+        DEVICE_TUNNEL_CANARY_SCOPES: "[]", DEVICE_TUNNEL_PRODUCTION_SCOPES: "[]",
+    });
+    const { issuePairingCode } = require("@/app/api/sms-relay/devices/initiate-pairing/issue");
+    const { POST: pair } = require("@/app/api/sms-relay/gateway/pair/route");
+    const { POST: unpair } = require("@/app/api/sms-relay/gateway/unpair/route");
+    const { POST: bind, DELETE: disable } = require("@/app/api/admin/whatsapp-egress/bind/route");
+    const { GET: status } = require("@/app/api/admin/whatsapp-egress/status/route");
+    const { POST: reconnect } = require("@/app/api/admin/whatsapp-egress/reconnect/route");
+    const { POST: token } = require("@/app/api/device-relay/v1/tunnel-token/route");
+    const { verifyDeviceTunnelToken } = require("@/lib/device-tunnel/auth");
+    const { authorizeDeviceTunnelGatewayConnection, iphoneConnectionFilter } = require("@/lib/device-tunnel/gateway-authorization");
+    const request = (body: object, authorization = "") => new NextRequest("https://example.test", {
+        method: "POST", headers: { authorization }, body: JSON.stringify(body),
+    });
+    const keys = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+    const pairPhone = async (grant: boolean) => {
+        const input = { platform: "ios", capabilities: grant ? ["interactive_sms", "whatsapp_egress"] : ["interactive_sms"] };
+        const { data } = await issuePairingCode(locationId, input);
+        const result = await pair(request({ ...input, pair_code: data.pairCode,
+            tunnel_public_key: grant ? keys.publicKey.export({ type: "spki", format: "der" }).toString("base64") : undefined }));
+        assert.equal(result.status, 200);
+        return result.json();
+    };
+    const sms = await pairPhone(false);
+    assert.equal((await bind(request({ deviceId: sms.device_id }))).status, 409);
+    const phone = await pairPhone(true);
+    const deviceId = phone.device_id;
+    const bearer = "Bearer " + phone.device_api_token;
+    const challenge = () => token(request({}, bearer));
+    const assign = () => bind(request({ deviceId }));
+    const state = async () => (await status()).json();
+    assert.equal((await challenge()).status, 403);
+    admin = false;
+    assert.equal((await assign()).status, 403);
+    admin = true;
+    actorLocation = "other";
+    assert.equal((await assign()).status, 409);
+    actorLocation = locationId;
+    const android = await db.smsRelayDevice.create({ data: {
+        locationId, label: "Existing Android", paired: true, deviceApiTokenHash: "fixture",
+        platform: "android", capabilities: ["sms_relay", "whatsapp_egress"],
+        tunnelPublicKey: keys.publicKey.export({ type: "spki", format: "der" }).toString("base64"),
+    } });
+    assert.equal((await bind(request({ deviceId: android.id }))).status, 200);
+    await db.deviceTunnelBinding.update({ where: { deviceId: android.id }, data: { status: "online", lastSeenAt: new Date() } });
+    assert.equal((await assign()).status, 409);
+    assert.equal((await state()).binding.device.id, android.id);
+    assert.equal((await state()).tunnelStatus, "online");
+    assert.equal((await disable()).status, 200);
+
+    process.env.DEVICE_TUNNEL_DISTRIBUTED_PLACEMENT = "true";
+    process.env.DEVICE_TUNNEL_RUNTIME_LEASE_ENFORCEMENT = "true";
+    assert.equal((await assign()).status, 503);
+    assert.equal((await state()).gatewayUnavailable, true);
+    const pending = await (await challenge()).json();
+    const denied = await token(request({
+        action: "exchange", challenge: pending.challenge,
+        signature: sign("sha256", Buffer.from(pending.challenge), keys.privateKey).toString("base64"),
+    }, bearer));
+    assert.equal(denied.status, 503);
+    assert.equal((await denied.json()).tunnelToken, undefined);
+
+    process.env.DEVICE_TUNNEL_DISTRIBUTED_PLACEMENT = "false";
+    process.env.DEVICE_TUNNEL_RUNTIME_LEASE_ENFORCEMENT = "false";
+    assert.equal((await assign()).status, 200);
+    assert.equal((await state()).gatewayUnavailable, false);
+    assert.equal((await state()).tunnelStatus, "offline");
+    assert.equal((await reconnect(request({}))).status, 409);
+    assert.equal((await token(request({}, phone.device_api_token))).status, 401);
+    const { challenge: nonce } = await (await challenge()).json();
+    const exchange = (key = keys.privateKey) => token(request({
+        action: "exchange", challenge: nonce, signature: sign("sha256", Buffer.from(nonce), key).toString("base64"),
+    }, bearer));
+    assert.equal((await exchange(generateKeyPairSync("ec", { namedCurve: "prime256v1" }).privateKey)).status, 401);
+    const response = await exchange();
+    assert.equal(response.status, 200);
+    assert.equal((await exchange()).status, 401);
+    const { tunnelToken, nodeId } = await response.json();
+    const grant = verifyDeviceTunnelToken(tunnelToken, nodeId);
+    const authorize = () => authorizeDeviceTunnelGatewayConnection({ db, token: grant, gatewayNodeId: nodeId, distributedPlacement: false });
+    const initial = await authorize();
+    assert.equal(initial.deviceId, deviceId);
+    const connectionActive = async (generation: number) => Boolean(await db.deviceTunnelBinding.findFirst({
+        where: iphoneConnectionFilter(grant, generation), select: { id: true },
+    }));
+    assert.equal(await connectionActive(initial.reconnectGeneration), true);
+    await db.deviceTunnelBinding.update({ where: { deviceId }, data: { status: "online", lastSeenAt: new Date() } });
+    assert.equal((await state()).tunnelStatus, "online");
+    assert.equal((await state()).browserStatus, "unavailable");
+    assert.equal((await reconnect(request({}))).status, 202);
+    assert.equal(await connectionActive(initial.reconnectGeneration), false);
+    assert.equal((await state()).tunnelStatus, "offline");
+    const refreshed = await authorize();
+    assert.equal(refreshed.reconnectGeneration, initial.reconnectGeneration + 1);
+    assert.equal(await connectionActive(refreshed.reconnectGeneration), true);
+    const scope = { locationId, bindingId: grant.bindingId, sessionId: grant.sessionId };
+    const node = await db.deviceTunnelGatewayNode.create({ data: {
+        id: "fixture-node", startedAt: new Date(), lastHeartbeatAt: new Date(), status: "online",
+        publicUrl: "wss://fixture.egress.estio.co/device-tunnel",
+    } });
+    const attached = {
+        state: "attached", gatewayNodeId: node.id, ownerInstanceId: "owner", assignmentEpoch: 1,
+        leaseEpoch: 3, authEpoch: 7, currentGeneration: 5, lastKnownGoodGeneration: 4,
+    };
+    const placement = await db.whatsAppSessionAuthPlacement.create({ data: { ...scope, ...attached } });
+    const assertReset = async () => {
+        const row = await db.whatsAppSessionAuthPlacement.findUniqueOrThrow({ where: { id: placement.id } });
+        assert.equal(row.state, "relink_required");
+        assert.equal(row.gatewayNodeId, null);
+        assert.equal(row.ownerInstanceId, null);
+        assert.equal(row.leaseEpoch, 0);
+        assert.equal(row.authEpoch, 8);
+        assert.equal(row.currentGeneration, 0);
+        assert.equal(row.lastKnownGoodGeneration, 0);
+    };
+    const originalFetch = globalThis.fetch;
+    try {
+        globalThis.fetch = async () => Response.json({ success: true });
+        // A previous phone's delayed unlink must not clear the new selection.
+        assert.equal((await clearWhatsAppWebBridgeSession(locationId, android.id)).skipped, true);
+        await clearWhatsAppWebBridgeSession(locationId);
+    } finally {
+        globalThis.fetch = originalFetch;
+    }
+    await assertReset();
+    await db.whatsAppSessionAuthPlacement.update({ where: { id: placement.id }, data: attached });
+    await db.whatsAppSessionAuthAuditEvent.create({ data: {
+        ...scope, placementId: placement.id, eventType: "fixture", outcome: "success",
+        assignmentEpoch: 0, leaseEpoch: 0, authEpoch: 0,
+    } });
+    assert.equal((await disable()).status, 200);
+    assert.equal((await state()).tunnelStatus, "unbound");
+    assert.equal((await challenge()).status, 403);
+    await assert.rejects(authorize);
+    assert.equal(await connectionActive(refreshed.reconnectGeneration), false);
+    assert.equal((await assign()).status, 200);
+    await assert.rejects(authorize);
+    assert.equal(await connectionActive(refreshed.reconnectGeneration), false);
+    Object.assign(process.env, {
+        DEVICE_TUNNEL_DISTRIBUTED_PLACEMENT: "true", DEVICE_TUNNEL_RUNTIME_LEASE_ENFORCEMENT: "true",
+        DEVICE_TUNNEL_TRUSTED_HOST_SUFFIXES: "egress.estio.co",
+        DEVICE_TUNNEL_PRODUCTION_SCOPES: JSON.stringify([{ ...scope, gatewayNodeId: node.id,
+            gatewayUrl: node.publicUrl, changeRef: "fixture" }]),
+        WHATSAPP_SESSION_AUTH_MODE: "encrypted_snapshot",
+        WHATSAPP_SESSION_AUTH_KMS_KEY_PATH: "projects/p/locations/global/keyRings/r/cryptoKeys/k",
+        CLOUDFLARE_R2_ACCOUNT_ID: "a".repeat(32), WHATSAPP_SESSION_AUTH_R2_BUCKET: "fixture",
+        WHATSAPP_SESSION_AUTH_R2_ACCESS_KEY_ID: "fixture", WHATSAPP_SESSION_AUTH_R2_SECRET_ACCESS_KEY: "fixture",
+    });
+    const approved = await (await challenge()).json();
+    const distributed = await token(request({
+        action: "exchange", challenge: approved.challenge,
+        signature: sign("sha256", Buffer.from(approved.challenge), keys.privateKey).toString("base64"),
+    }, bearer));
+    assert.equal(distributed.status, 200);
+    assert.equal((await distributed.json()).placementMode, "distributed_canary");
+    assert.equal((await unpair(request({}, bearer))).status, 200);
+    await assertReset();
+    assert.equal((await assign()).status, 409);
+    assert.equal((await challenge()).status, 403);
+    assert.equal((await state()).tunnelStatus, "unbound");
+    assert.equal(await db.whatsAppSessionAuthAuditEvent.count({ where: scope }), 1);
 });

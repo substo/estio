@@ -44,6 +44,8 @@ export type DeviceTunnelAssignmentDb = AssignmentTransaction & {
 export async function assignDeviceTunnelBindingToGateway(args: {
     db: DeviceTunnelAssignmentDb;
     bindingId: string;
+    expectedDeviceId: string;
+    expectedAssignmentEpoch: number;
     region?: string | null;
     now?: Date;
     heartbeatTimeoutMs?: number;
@@ -52,19 +54,25 @@ export async function assignDeviceTunnelBindingToGateway(args: {
 }): Promise<DeviceTunnelAssignment> {
     const now = args.now || new Date();
     const heartbeatTimeoutMs = args.heartbeatTimeoutMs ?? DEFAULT_DEVICE_TUNNEL_NODE_HEARTBEAT_TIMEOUT_MS;
-    if (!args.bindingId || !Number.isSafeInteger(heartbeatTimeoutMs) || heartbeatTimeoutMs < 1_000) {
+    if (!args.bindingId || !args.expectedDeviceId || !Number.isSafeInteger(args.expectedAssignmentEpoch)
+        || args.expectedAssignmentEpoch < 0 || !Number.isSafeInteger(heartbeatTimeoutMs) || heartbeatTimeoutMs < 1_000) {
         throw new Error("Device tunnel assignment input is invalid");
     }
 
     return args.db.$transaction(async (tx) => {
-        const locked = await tx.$queryRaw<AssignmentBinding[]>(Prisma.sql`
-            SELECT "id", "locationId", "deviceId", "sessionId", "gatewayNodeId", "assignmentEpoch", "assignedAt"
+        const locked = await tx.$queryRaw<(AssignmentBinding & { desiredState: string; status: string })[]>(Prisma.sql`
+            SELECT "id", "locationId", "deviceId", "sessionId", "gatewayNodeId", "assignmentEpoch", "assignedAt", "desiredState", "status"
             FROM "DeviceTunnelBinding"
             WHERE "id" = ${args.bindingId}
             FOR UPDATE
         `);
         const binding = locked[0];
-        if (!binding) throw new Error("Device tunnel binding no longer exists");
+        // Check the locked version, not the snapshot read before challenge exchange.
+        if (!binding || binding.deviceId !== args.expectedDeviceId ||
+            binding.assignmentEpoch !== args.expectedAssignmentEpoch ||
+            binding.desiredState !== "active" || binding.status === "revoked") {
+            throw new Error("Device tunnel binding changed before assignment");
+        }
 
         const nodes = await tx.deviceTunnelGatewayNode.findMany({
             where: {

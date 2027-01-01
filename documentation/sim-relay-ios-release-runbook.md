@@ -1,6 +1,31 @@
 # SIMRelay for iPhone
 
-## Foreground pilot implemented locally on 1 January 2027
+## WhatsApp Web on iPhone, 1 January 2027
+
+**Local installation** — SIMRelay 1.0 build 2 runs on the test iPhone. The installed Approval target requires a tap for each SMS. Its development profile expires on 8 January 2027. The matching Estio changes have not shipped. Live pairing, WhatsApp sign-in and delivery remain open.
+
+Both iPhone targets offer optional WhatsApp Web routing. The Estio browser uses the iPhone’s network for approved WhatsApp destinations on TCP port 443. WhatsApp keeps its own login and number. The phone does not expose a general proxy, Studio or Trends. Existing SMS pairings stay unchanged.
+
+Keep SIMRelay open. The app reconnects when it returns to the foreground or the network changes. **Pause routing** persists across restarts. A QR scan can use [limited background time](https://developer.apple.com/documentation/uikit/extending-your-app-s-background-execution-time). The app stops that exception after 45 seconds or sooner if iOS ends it. The exception never starts a new background tunnel or authorizes SMS.
+
+### Live acceptance procedure
+
+1. Release the matching API, Settings, gateway and WhatsApp bridge together through the [release workflow](release-workflow.md). Use a separate Location and test WhatsApp account. Keep the existing Android route in service.
+2. Enable Device SMS. Open **Settings → Connections → SIM Relay** as a Location admin. Choose **iPhone (user-approved SMS)** for the installed build. Select **Allow WhatsApp Web traffic through this iPhone for this pairing**. Generate a pairing code.
+3. Enter the code on the phone first. Turn on **WhatsApp Web** and tap **Pair this iPhone**. The phone stores a signing key in its Keychain. An SMS-only code cannot enable routing.
+4. Select the phone under **STO Secure Delivery**. An existing assigned phone must be disabled before switching to an iPhone. Never disable a live route for this test.
+5. Check the [gateway configuration](whatsapp/multi-node-device-egress-runbook.md). With distributed routing enabled, authorize the exact Location, session, binding and gateway. A saved assignment can remain unavailable until this step succeeds.
+6. Wait for **Connected** on the phone. Start WhatsApp Web sign-in in Estio. Tap **Prepare to scan a QR code** before opening WhatsApp on the same iPhone. Scan the Estio code under **Linked Devices** and return immediately. Request a new QR code if the time expires.
+7. Verify the browser session becomes ready. Use an authorized test recipient to check delivery, replies and gateway traffic evidence. Confirm that locking the phone interrupts routing. Confirm that Estio blocks the route when the phone is unavailable.
+8. Reopen SIMRelay. Verify reconnection, Wi-Fi to cellular changes, **Pause routing**, restart and **Resume routing**. Check **Reconnect STO** closes the old connection. Disable the test assignment and verify that a stale connection cannot return. Unpair the test device.
+
+### Local evidence
+
+- Xcode signed and installed the Approval build. A temporary signed test app on the phone checked Keychain operations, approval restrictions, stream handling and reconnection with simulated peers. The normal app was restored and launched. The carrier target built unsigned.
+- The [Swift suite](../SIMRelay/simrelay-ios/SIMRelay/SIMRelay/Tests/run.sh) includes a local WebSocket server, signature interoperability, network transitions and QR expiry. Run it from the iOS project with the repository Node dependencies installed.
+- The second verification run passed 105 SMS and CRM tests, 177 routing, Settings and session tests, and eight disposable PostgreSQL tests. These cover authorization, reconnect, revocation, stale assignments, relinking and duplicate prevention. They do not prove live carrier or WhatsApp delivery.
+
+## Foreground SMS pilot implemented locally on 1 January 2027
 
 Pilot two-way SMS on a dedicated business iPhone in Cyprus. Start with one active test SIM, a second phone and an isolated Estio Location. Keep Android in service until the pilot proves the required workflow. Keep the existing iPhone approval mode available.
 
@@ -29,15 +54,15 @@ Pilot two-way SMS on a dedicated business iPhone in Cyprus. Start with one activ
 
 - The app polls every four seconds while active. It stores a protected local receipt before requesting final authorization. It retries the receipt after a connection loss. It never repeats a carrier call for an uncertain attempt.
 - The server binds a one-use claim to the device and job. It checks access, phone number and contact restrictions again at confirmation. A successful submission is not proof of recipient delivery.
-- Only eligible SMS replies from the configured peer on the selected SIM sync to the CRM. The reply window is seven days. The local and server filters for verification codes are heuristic. Use dedicated test lines. Other senders, unapproved formats and locally composed texts stay on the phone.
+- Only eligible SMS replies from the configured peer on the selected SIM sync to the CRM. The reply window is seven days. The server requires a confirmed send. It checks the original attempt time so a delayed acknowledgement can still cover a fast reply. The local and server filters for verification codes are heuristic. Use dedicated test lines. Other senders, unapproved formats and locally composed texts stay on the phone.
 - The server now treats a device-reported failure as final on Android and interactive iOS too. Android can report failure after losing an acknowledgement. Review uncertain delivery before composing another text. Jobs that have not reached a device can still recover.
-- APNs, background remote dispatch, iMessage, WhatsApp network relay, full MMS/RCS presentation and store distribution are outside this pilot. The inbox has partial MMS/RCS previews. It cannot open attachments. Do not switch a personal phone to this pilot.
+- APNs, background remote dispatch, iMessage, full MMS/RCS presentation and store distribution are outside this pilot. The inbox has partial MMS/RCS previews. It cannot open attachments. Do not switch a personal phone to this pilot.
 
 ### What changed in iOS 26
 
 - [TelephonyMessagingKit](https://developer.apple.com/documentation/telephonymessagingkit) gives the selected carrier app direct SMS, MMS and RCS APIs on iPhone. The user must have an EU-registered Apple Account and be in the EU with the phone. Apple allows development testing elsewhere with its provisioning profile. A development install cannot prove production eligibility.
 - Add the [Default Carrier Messaging App entitlement](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.carrier-messaging-app) in Xcode. The owner must select SIMRelay for carrier messages in Settings. The [instant messaging default](https://developer.apple.com/documentation/messages/preparing-your-app-to-be-the-default-messaging-app) alone does not grant this access.
-- [Apple routes all new carrier messages to the selected app](https://developer.apple.com/documentation/telephonymessagingkit/creating-a-carrier-messaging-app). The app can receive background launch time for incoming messages. Queued messages can expire. Plan for every active line, including personal lines. Exclude iMessage, old Apple Messages history and Android's WhatsApp/STO network relay.
+- [Apple routes all new carrier messages to the selected app](https://developer.apple.com/documentation/telephonymessagingkit/creating-a-carrier-messaging-app). The app can receive background launch time for incoming messages. Queued messages can expire. Plan for every active line, including personal lines. Exclude iMessage and old Apple Messages history. WhatsApp routing uses a separate permission.
 - [Apple's developer agreement, TelephonyMessagingKit APIs, section H](https://developer.apple.com/support/downloads/terms/apple-developer-program/Apple-Developer-Program-License-Agreement-English.pdf#page=36) requires user-initiated sending and a way to read received messages. Protect messages and metadata in transit and at rest. Exclude unsolicited sends, bulk campaigns and autonomous replies. Confirm the proposed CRM initiation and shared access model with Apple before relying on it for distribution.
 - A CRM job arrives over the internet. It does not trigger Apple's incoming SMS wake-up. [Background pushes](https://developer.apple.com/documentation/usernotifications/pushing-background-updates-to-your-app) may arrive late or disappear. Apple advises at most two or three per hour. Do not promise continuous service on a locked iPhone.
 
@@ -63,7 +88,7 @@ In **Xcode → Settings → Apple Accounts**, verify the team. A saved account c
 
 The approval app calls the gateway confirmation endpoint before it opens Messages. Use a server revision with the matching confirmation and unpair routes. A successful install alone does not test the live Estio connection.
 
-## Existing interactive mode
+## Interactive mode with SMS only
 
 The iOS project is at `SIMRelay/simrelay-ios/SIMRelay/SIMRelay/SIMRelay.xcodeproj`.
 

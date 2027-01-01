@@ -96,15 +96,16 @@ export async function getWhatsAppWebBridgeStatusForLocation(location: LocationCo
         sessionId: expectedSessionId,
         locationId: location.id,
     });
-    const binding = managedSession?.tunnelBinding || null;
+    const binding = managedSession?.tunnelBinding?.desiredState === "active" ? managedSession.tunnelBinding : null;
     const bindingFresh = Boolean(
         binding?.lastSeenAt
         && Date.now() - new Date(binding.lastSeenAt).getTime() <= 45_000
     );
     const sto = buildStoSecureDeliveryStatus({
-        configured: managedSession?.egressMode === "device_tunnel",
+        configured: managedSession?.egressMode === "device_tunnel" && Boolean(binding),
         deviceAlias: binding?.device?.label || null,
-        deviceStatus: binding?.device?.status || null,
+        // The iPhone SMS poll can stop independently of the WhatsApp socket.
+        deviceStatus: binding?.device?.platform === "ios" ? binding.status : binding?.device?.status || null,
         deviceRevoked: Boolean(binding?.device?.tunnelRevokedAt),
         bindingStatus: binding?.status || null,
         bindingFresh,

@@ -22,3 +22,19 @@ test("STO outbound dispatch cannot switch a Web Bridge send to Cloud API", async
     assert.doesNotMatch(webBridgeBranch, /sendWhatsAppCloud(?:Text|Media|Template)/);
     assert.match(webBridgeBranch, /throw createDeviceEgressOfflineError/);
 });
+
+import { checkedBrowserRoute } from "./browser-route";
+
+test("the browser may use direct routing only for a matching explicit server session", () => {
+    const direct = { id: "session", sessionId: "bridge", egressMode: "server", tunnelBinding: null };
+    const binding = { id: "binding", desiredState: "active", status: "online" };
+    const routed = { ...direct, egressMode: "device_tunnel", tunnelBinding: binding };
+    assert.equal(checkedBrowserRoute(direct, "bridge", false), null);
+    assert.deepEqual(checkedBrowserRoute(routed, "bridge", true), { id: "session", bindingId: "binding" });
+    assert.throws(() => checkedBrowserRoute(direct, "bridge", true));
+    for (const row of [null, { ...direct, sessionId: "other" }, { ...direct, tunnelBinding: binding },
+        { ...routed, tunnelBinding: null }, { ...routed, tunnelBinding: { ...binding, desiredState: "disabled" } },
+        { ...routed, tunnelBinding: { ...binding, status: "revoked" } }]) {
+        assert.throws(() => checkedBrowserRoute(row, "bridge", false), { code: "DEVICE_EGRESS_OFFLINE" });
+    }
+});

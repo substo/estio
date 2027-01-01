@@ -20,6 +20,29 @@ function record(value: any): SessionAuthPlacementRecord {
     return value as SessionAuthPlacementRecord;
 }
 
+async function nextCheckpointGeneration(tx: DbLike, placement: SessionAuthPlacementRecord) {
+    // Rollback and relink move the restore pointer. Even deleted rows still reserve their number.
+    const latest = await tx.whatsAppSessionAuthGeneration.findFirst({
+        where: { placementId: placement.id },
+        orderBy: { generation: "desc" },
+        select: { generation: true },
+    });
+    const next = Math.max(placement.currentGeneration, latest?.generation ?? 0) + 1;
+    if (!Number.isSafeInteger(next) || next > 2_147_483_647) throw new Error("Session-auth generation is exhausted");
+    return next;
+}
+
+function previousRecoverableGeneration(tx: DbLike, placementId: string, generation: number) {
+    return tx.whatsAppSessionAuthGeneration.findFirst({
+        where: {
+            placementId, generation: { lt: generation }, status: { in: ["verified", "retired"] },
+            // Retention temporarily marks even quarantined rows retired during object deletion.
+            quarantinedAt: null,
+        },
+        orderBy: { generation: "desc" },
+    });
+}
+
 function auditData(placement: SessionAuthPlacementRecord, eventType: string, outcome: string, generation?: number, errorCode?: string) {
     return {
         placementId: placement.id,
@@ -155,13 +178,15 @@ export class SessionAuthPlacementStore {
         });
     }
 
-    async claimDetach(placementId: string, ownership: DeviceTunnelRuntimeOwnership) {
+    async claimDetach(attached: SessionAuthPlacementRecord, ownership: DeviceTunnelRuntimeOwnership) {
         return this.transaction(async (tx) => {
             if (!await validateDeviceTunnelRuntimeOwnership({ db: tx, ownership })) {
                 throw new Error("Session-auth detach runtime ownership is not authoritative");
             }
-            const placement = record(await tx.whatsAppSessionAuthPlacement.findUnique({ where: { id: placementId } }));
+            const placement = record(await tx.whatsAppSessionAuthPlacement.findUnique({ where: { id: attached.id } }));
+            if (placement.authEpoch !== attached.authEpoch) throw new Error("Session-auth detach was fenced by a newer login");
             const transition = beginSessionAuthDetach({ placement, ownership });
+            const nextGeneration = await nextCheckpointGeneration(tx, placement);
             const changed = await tx.whatsAppSessionAuthPlacement.updateMany({
                 where: {
                     id: placement.id, state: "attached", gatewayNodeId: ownership.gatewayNodeId,
@@ -173,7 +198,7 @@ export class SessionAuthPlacementStore {
             if (changed.count !== 1) throw new Error("Session-auth detach lost the single-writer race");
             const claimed = record({ ...placement, ...transition });
             await tx.whatsAppSessionAuthAuditEvent.create({ data: auditData(claimed, "detach_claimed", "success") });
-            return claimed;
+            return { ...claimed, nextGeneration };
         });
     }
 
@@ -195,7 +220,19 @@ export class SessionAuthPlacementStore {
                 operationId: String(args.placement.operationId),
                 generation: args.generation,
             });
-            if (current.lastKnownGoodGeneration > 0) {
+            if (!await validateDeviceTunnelRuntimeOwnership({ db: tx, ownership: args.ownership })) {
+                throw new Error("Session-auth checkpoint runtime ownership is not authoritative");
+            }
+            if (args.generation !== await nextCheckpointGeneration(tx, current)) {
+                throw new Error("Session-auth checkpoint generation was fenced");
+            }
+            if (current.currentGeneration === 0 && args.generation > 1) {
+                // Publish the new login and exclude its predecessors from recovery atomically.
+                await tx.whatsAppSessionAuthGeneration.updateMany({
+                    where: { placementId: current.id, status: { in: ["verified", "retired"] }, quarantinedAt: null },
+                    data: { status: "quarantined", quarantinedAt: new Date(), errorCode: "login_replaced" },
+                });
+            } else if (current.lastKnownGoodGeneration > 0) {
                 await tx.whatsAppSessionAuthGeneration.updateMany({
                     where: { placementId: current.id, generation: current.lastKnownGoodGeneration, status: "verified" },
                     data: { status: "retired", retentionUntil: new Date(Date.now() + 30 * 86_400_000) },
@@ -242,17 +279,17 @@ export class SessionAuthPlacementStore {
     async quarantineAndSelectPrevious(placement: SessionAuthPlacementRecord, generation: number, errorCode: string) {
         return this.transaction(async (tx) => {
             const current = record(await tx.whatsAppSessionAuthPlacement.findUnique({ where: { id: placement.id } }));
-            if (current.authEpoch !== placement.authEpoch || current.state !== "attaching") {
+            if (
+                current.state !== "attaching" || current.authEpoch !== placement.authEpoch
+                || current.operationId !== placement.operationId || current.currentGeneration !== generation || generation <= 0
+            ) {
                 throw new Error("Session-auth corruption recovery was fenced");
             }
             await tx.whatsAppSessionAuthGeneration.updateMany({
                 where: { placementId: current.id, generation, status: "verified" },
                 data: { status: "quarantined", quarantinedAt: new Date(), errorCode: errorCode.slice(0, 64) },
             });
-            const previous = await tx.whatsAppSessionAuthGeneration.findFirst({
-                where: { placementId: current.id, status: { in: ["verified", "retired"] }, generation: { lt: generation } },
-                orderBy: { generation: "desc" },
-            });
+            const previous = await previousRecoverableGeneration(tx, current.id, generation);
             if (previous) {
                 await tx.whatsAppSessionAuthGeneration.update({
                     where: { id: previous.id }, data: { status: "verified", errorCode: null },
@@ -279,7 +316,10 @@ export class SessionAuthPlacementStore {
     async failOperation(placement: SessionAuthPlacementRecord, errorCode: string) {
         return this.transaction(async (tx) => {
             const current = record(await tx.whatsAppSessionAuthPlacement.findUnique({ where: { id: placement.id } }));
-            if (current.authEpoch !== placement.authEpoch || current.operationId !== placement.operationId) return current;
+            if (
+                current.state !== placement.state || current.authEpoch !== placement.authEpoch
+                || current.operationId !== placement.operationId
+            ) return current;
             const canRestore = current.currentGeneration > 0;
             const updated = record(await tx.whatsAppSessionAuthPlacement.update({
                 where: { id: current.id },
@@ -369,14 +409,7 @@ export class SessionAuthPlacementStore {
                 || current.sessionId !== ownership.sessionId
                 || current.bindingId !== ownership.bindingId
             ) throw new Error("Session-auth rollback requires an exactly scoped detached placement");
-            const previous = await tx.whatsAppSessionAuthGeneration.findFirst({
-                where: {
-                    placementId,
-                    generation: { lt: current.currentGeneration },
-                    status: { in: ["verified", "retired"] },
-                },
-                orderBy: { generation: "desc" },
-            });
+            const previous = await previousRecoverableGeneration(tx, placementId, current.currentGeneration);
             if (!previous) throw new Error("No older verified session-auth generation is available");
             await tx.whatsAppSessionAuthGeneration.updateMany({
                 where: { placementId, generation: current.currentGeneration, status: "verified" },

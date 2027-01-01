@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import db from "@/lib/db";
 import { hashPairCode, generateDeviceToken, hashDeviceToken } from "@/lib/sms-relay/auth";
+import { validIPhoneTunnelKey } from "@/lib/sms-relay/egress";
 import { validateTunnelPublicKey } from "@/lib/device-tunnel/auth";
 import { normalizeSmsRelayPhoneNumber } from "@/lib/sms-relay/phone-number";
 import { carrierPilot } from "@/lib/sms-relay/carrier-pilot";
@@ -27,7 +28,11 @@ export async function POST(req: NextRequest) {
         const mode = pairingMode(platform, capabilities);
         if (!mode) return NextResponse.json({ error: "Invalid platform or capabilities" }, { status: 400 });
         const tunnelPublicKey = typeof tunnel_public_key === "string" ? tunnel_public_key.trim() : "";
-        if (tunnelPublicKey && (mode !== "sms_relay" || !validateTunnelPublicKey(tunnelPublicKey))) {
+        const iphoneEgress = mode !== "sms_relay" && capabilities[1] === "whatsapp_egress";
+        const invalidKey = mode === "sms_relay"
+            ? tunnelPublicKey && !validateTunnelPublicKey(tunnelPublicKey)
+            : iphoneEgress ? !validIPhoneTunnelKey(tunnel_public_key) : tunnel_public_key != null;
+        if (invalidKey) {
             return NextResponse.json({ error: "Invalid tunnel public key" }, { status: 400 });
         }
 
@@ -36,8 +41,8 @@ export async function POST(req: NextRequest) {
             where: { pairTokenHash, paired: false, pairExpiresAt: { gt: new Date() }, tunnelRevokedAt: null },
         });
         if (!device) return NextResponse.json({ error: "Invalid or expired pair code" }, { status: 401 });
-        if (!matchesPairingCode(device, mode)) {
-            return NextResponse.json({ error: "This code is for a different phone or SMS mode" }, { status: 403 });
+        if (!matchesPairingCode(device, mode, iphoneEgress)) {
+            return NextResponse.json({ error: "Check the phone type, SMS mode and WhatsApp Web option for this code." }, { status: 403 });
         }
 
         const pilot = mode === "ios_carrier_sms" ? carrierPilot(device) : null;
@@ -49,7 +54,7 @@ export async function POST(req: NextRequest) {
             platform: "android",
             requestedCapabilities: capabilities,
             hasValidTunnelPublicKey: Boolean(tunnelPublicKey),
-        }) : [mode];
+        }) : device.capabilities.filter(c => !c.startsWith("peer:"));
         const egress = accepted.includes("whatsapp_egress");
         const rawToken = generateDeviceToken(device.id, device.locationId);
 
@@ -81,7 +86,7 @@ export async function POST(req: NextRequest) {
                     devicePushToken: device_push_token ?? null,
                     label: device_label ?? device.label,
                     phoneNumber: pilot?.line ?? detectedPhoneNumber ?? device.phoneNumber,
-                    capabilities: pilot ? device.capabilities : accepted,
+                    capabilities: mode === "sms_relay" ? accepted : device.capabilities,
                     appVersion: typeof app_version === "string" ? app_version.trim().slice(0, 64) || null : null,
                     tunnelPublicKey: egress ? tunnelPublicKey : null,
                     ...(egress ? { tunnelCredentialVersion: { increment: 1 } } : {}),

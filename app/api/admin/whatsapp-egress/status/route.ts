@@ -1,3 +1,5 @@
+import { resolveDeviceTunnelCanary } from "@/lib/device-tunnel/canary-control";
+import { canBindWhatsApp, requiresIPhoneGatewayScope } from "@/lib/sms-relay/egress";
 import { NextResponse } from "next/server";
 import { auth } from "@clerk/nextjs/server";
 import db from "@/lib/db";
@@ -34,6 +36,9 @@ export async function GET() {
                                 appVersion: true,
                                 lastSeenAt: true,
                                 tunnelRevokedAt: true,
+                                tunnelPublicKey: true,
+                                deviceApiTokenHash: true,
+                                locationId: true,
                             },
                         },
                     },
@@ -50,11 +55,23 @@ export async function GET() {
     const rawBinding = session?.tunnelBinding || null;
     const binding = rawBinding
         && rawBinding.status !== "revoked"
-        && rawBinding.desiredState !== "disabled"
-        && rawBinding.device.paired
-        && !rawBinding.device.tunnelRevokedAt
+        && session.egressMode === "device_tunnel"
+        && rawBinding.desiredState === "active"
+        && rawBinding.locationId === location.id
+        && rawBinding.device.locationId === location.id
+        && canBindWhatsApp(rawBinding.device)
         ? rawBinding
         : null;
+    let gatewayUnavailable = false;
+    if (binding && requiresIPhoneGatewayScope(binding.device.platform)) {
+        try {
+            gatewayUnavailable = !resolveDeviceTunnelCanary({
+                locationId: location.id, sessionId: binding.sessionId, bindingId: binding.id,
+            }).active;
+        } catch {
+            gatewayUnavailable = true;
+        }
+    }
     const sessionRef = redactOperationalIdentifier(session?.sessionId, "session");
     const locationRef = redactOperationalIdentifier(location.id, "location");
     const workerSession = (bridgeHealth?.sessions || []).find((candidate: any) =>
@@ -63,7 +80,8 @@ export async function GET() {
         || candidate?.sessionRef === sessionRef
         || candidate?.locationRef === locationRef
     );
-    const fresh = Boolean(binding?.lastSeenAt && Date.now() - new Date(binding.lastSeenAt).getTime() < 45_000);
+    const age = binding?.lastSeenAt ? Date.now() - new Date(binding.lastSeenAt).getTime() : Infinity;
+    const fresh = age >= 0 && age < 45_000;
     const proof = binding?.lastVerifiedAt ? {
         verifiedAt: binding.lastVerifiedAt,
         networkType: binding.networkType,
@@ -89,18 +107,21 @@ export async function GET() {
     } : null;
     return NextResponse.json({
         egressMode: session?.egressMode || "server",
-        browserStatus: workerSession?.ready
-            ? "ready"
-            : workerSession?.status || session?.status || "disconnected",
-        tunnelStatus: binding?.status === "online" && fresh ? "online" : binding ? "offline" : "unbound",
+        browserStatus: !bridgeHealth?.reachable || !bridgeHealth.ok || !workerSession ? "unavailable"
+            : workerSession.ready ? "ready"
+            : workerSession.status === "ready" ? "unavailable" : workerSession.status || "disconnected",
+        gatewayUnavailable,
+        tunnelStatus: !gatewayUnavailable && binding?.status === "online" && fresh ? "online" : binding ? "offline" : "unbound",
         binding: serializableBinding,
         proof,
         protectedSession: {
             enabled: workerSession?.sessionAuthMode === "encrypted_snapshot"
                 && workerSession?.runtimeLeaseEnforced === true,
-            ready: workerSession?.authDurableReady === true
+            ready: workerSession?.sessionAuthMode === "encrypted_snapshot"
+                && workerSession.runtimeLeaseEnforced === true
+                && workerSession.authDurableReady === true
                 && workerSession?.authState === "attached",
             state: workerSession?.authState || session?.authPlacement?.state || "unavailable",
         },
-    });
+    }, { headers: { "Cache-Control": "private, no-store" } });
 }

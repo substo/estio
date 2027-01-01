@@ -44,6 +44,7 @@ struct JobsView: View {
                         }
                     }
                 }
+                TunnelSection(tunnel: relay.tunnel)
                 if let notice = relay.notice {
                     Section { Label(notice, systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }
                 }

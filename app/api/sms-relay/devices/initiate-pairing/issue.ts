@@ -33,6 +33,8 @@ export async function issuePairingCode(locationId: string, input: {
     if (!mode) return { error: "Invalid phone type or capabilities.", status: 400 } as const;
 
     const platform = mode === "sms_relay" ? "android" : "ios";
+    const iphoneEgress = platform === "ios" && Array.isArray(input.capabilities)
+        && input.capabilities[1] === "whatsapp_egress";
     const pilot = mode === "ios_carrier_sms" ? pilotForLocation(locationId) : null;
     if (mode === "ios_carrier_sms") {
         if (!pilot || pilot.line !== input.pilot?.line || pilot.peer !== input.pilot.peer) {
@@ -57,7 +59,11 @@ export async function issuePairingCode(locationId: string, input: {
         return tx.smsRelayDevice.create({
             data: {
                 locationId, label, pairTokenHash, pairExpiresAt, platform,
-                capabilities: pilot ? [mode, `peer:${pilot.peer}`] : [mode],
+                capabilities: [
+                    mode,
+                    ...(iphoneEgress ? ["whatsapp_egress"] : []),
+                    ...(pilot ? [`peer:${pilot.peer}`] : []),
+                ],
                 phoneNumber: pilot?.line ?? null,
             },
             select: { id: true },

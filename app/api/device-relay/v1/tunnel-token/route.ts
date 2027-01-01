@@ -1,3 +1,4 @@
+import { canBindWhatsApp, requiresIPhoneGatewayScope } from "@/lib/sms-relay/egress";
 import { NextRequest, NextResponse } from "next/server";
 import db from "@/lib/db";
 import { extractDeviceFromAuthHeader, hashDeviceToken } from "@/lib/sms-relay/auth";
@@ -22,7 +23,7 @@ export async function POST(req: NextRequest) {
     const authHeader = req.headers.get("authorization");
     const payload = extractDeviceFromAuthHeader(authHeader);
     const rawDeviceToken = getBearerToken(authHeader);
-    if (!payload || !rawDeviceToken) {
+    if (!authHeader?.startsWith("Bearer ") || !payload || !rawDeviceToken) {
         return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
@@ -37,21 +38,37 @@ export async function POST(req: NextRequest) {
             tunnelRevokedAt: null,
             capabilities: { has: "whatsapp_egress" },
         },
-        include: { tunnelBinding: true },
+        include: { tunnelBinding: { include: { session: { select: { locationId: true, egressMode: true } } } } },
     });
-    if (!device?.tunnelPublicKey || !device?.tunnelBinding) {
+    if (!device || !canBindWhatsApp(device) || !device.tunnelBinding
+        || device.tunnelBinding.desiredState !== "active" || device.tunnelBinding.status === "revoked"
+        || device.tunnelBinding.locationId !== device.locationId
+        || device.tunnelBinding.deviceId !== device.id
+        || device.tunnelBinding.session?.locationId !== device.locationId
+        || device.tunnelBinding.session.egressMode !== "device_tunnel") {
         return NextResponse.json({ error: "Device is not bound for WhatsApp egress" }, { status: 403 });
     }
 
+    const scope = {
+        id: device.id, locationId: payload.locationId, paired: true,
+        deviceApiTokenHash: hashDeviceToken(rawDeviceToken),
+        tunnelRevokedAt: null, tunnelCredentialVersion: device.tunnelCredentialVersion,
+        tunnelPublicKey: device.tunnelPublicKey, capabilities: { equals: device.capabilities },
+        tunnelBinding: { is: {
+            id: device.tunnelBinding.id, desiredState: "active", status: { not: "revoked" },
+            assignmentEpoch: device.tunnelBinding.assignmentEpoch,
+        } },
+    };
     if (action === "challenge") {
         const challenge = generateTunnelChallenge();
-        await (db as any).smsRelayDevice.update({
-            where: { id: device.id },
+        const saved = await db.smsRelayDevice.updateMany({
+            where: scope,
             data: {
                 tunnelChallengeHash: challenge.challengeHash,
                 tunnelChallengeExpiresAt: challenge.expiresAt,
             },
         });
+        if (!saved.count) return NextResponse.json({ error: "Binding changed" }, { status: 403 });
         return NextResponse.json({
             challenge: challenge.challenge,
             expiresAt: challenge.expiresAt.toISOString(),
@@ -85,10 +102,9 @@ export async function POST(req: NextRequest) {
 
     const claimed = await (db as any).smsRelayDevice.updateMany({
         where: {
-            id: device.id,
+            ...scope,
             tunnelChallengeHash: device.tunnelChallengeHash,
             tunnelChallengeExpiresAt: { gt: new Date() },
-            tunnelRevokedAt: null,
         },
         data: { tunnelChallengeHash: null, tunnelChallengeExpiresAt: null },
     });
@@ -97,15 +113,7 @@ export async function POST(req: NextRequest) {
     }
 
     const current = await (db as any).smsRelayDevice.findFirst({
-        where: {
-            id: payload.deviceId,
-            locationId: payload.locationId,
-            paired: true,
-            deviceApiTokenHash: hashDeviceToken(rawDeviceToken),
-            tunnelRevokedAt: null,
-            capabilities: { has: "whatsapp_egress" },
-            tunnelCredentialVersion: device.tunnelCredentialVersion,
-        },
+        where: scope,
         include: {
             tunnelBinding: {
                 include: {
@@ -136,6 +144,9 @@ export async function POST(req: NextRequest) {
     } catch {
         return NextResponse.json({ error: "Device tunnel canary configuration is invalid" }, { status: 503 });
     }
+    if (requiresIPhoneGatewayScope(current.platform) && !canary.active) {
+        return NextResponse.json({ error: "WhatsApp Web is unavailable. This iPhone needs an active gateway assignment." }, { status: 503 });
+    }
     if (canary.selected && !canary.active) {
         return NextResponse.json({ error: "Device tunnel canary prerequisites are incomplete" }, { status: 503 });
     }
@@ -146,10 +157,12 @@ export async function POST(req: NextRequest) {
             const assignment = await assignDeviceTunnelBindingToGateway({
                 db: db as any,
                 bindingId: binding.id,
+                expectedDeviceId: binding.deviceId,
+                expectedAssignmentEpoch: binding.assignmentEpoch,
                 region: String(process.env.DEVICE_TUNNEL_GATEWAY_REGION || "").trim() || null,
                 requiredNodeId: canary.scope.gatewayNodeId,
             });
-            if (assignment.gatewayNode.publicUrl !== canary.scope.gatewayUrl) {
+            if (assignment.deviceId !== current.id || assignment.gatewayNode.publicUrl !== canary.scope.gatewayUrl) {
                 throw new Error("Canary gateway URL does not match the registered node URL");
             }
             binding = {

@@ -29,7 +29,7 @@ export async function POST(req: NextRequest) {
         if (result.platform === "android") await disconnectAndroidTrendsAccessBestEffort({ deviceId, locationId });
         if (result.retainedForAudit) {
             try {
-                await clearWhatsAppWebBridgeSession(locationId);
+                await clearWhatsAppWebBridgeSession(locationId, deviceId);
             } catch {
                 console.warn("[SmsRelay] Unpaired device requires WhatsApp worker cleanup");
             }

@@ -1,3 +1,4 @@
+import { canBindWhatsApp, requiresIPhoneGatewayScope } from "@/lib/sms-relay/egress";
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@clerk/nextjs/server";
 import db from "@/lib/db";
@@ -28,75 +29,91 @@ export async function POST(req: NextRequest) {
             id: deviceId,
             locationId: location.id,
             paired: true,
+            deviceApiTokenHash: { not: null },
             tunnelRevokedAt: null,
             capabilities: { has: "whatsapp_egress" },
         },
     });
-    if (!device?.tunnelPublicKey) {
+    if (!device || !canBindWhatsApp(device)) {
         return NextResponse.json({ error: "This device is not ready for STO Secure Delivery." }, { status: 409 });
     }
 
-    const currentSession = await (db as any).whatsAppWebBridgeSession.findUnique({ where: { locationId: location.id } });
+    const currentSession = await db.whatsAppWebBridgeSession.findUnique({
+        where: { locationId: location.id }, include: { tunnelBinding: true },
+    });
+    const previous = currentSession?.tunnelBinding;
+    if (device.platform === "ios" && previous && previous.deviceId !== deviceId && previous.desiredState !== "disabled") {
+        return NextResponse.json({ error: "Disable the assigned phone before switching to an iPhone." }, { status: 409 });
+    }
     if (currentSession && !["disconnected", "failed"].includes(String(currentSession.status || ""))) {
         await stopWhatsAppWebBridgeSession(location.id);
     }
 
-    const bridgeSession = await (db as any).whatsAppWebBridgeSession.upsert({
-        where: { locationId: location.id },
-        create: {
-            locationId: location.id,
-            sessionId: buildWhatsAppWebBridgeSessionId(location.id),
-            status: "disconnected",
-            isDefaultOutbound: true,
-            egressMode: "device_tunnel",
-        },
-        update: { egressMode: "device_tunnel" },
-    });
-
-    let binding = await db.$transaction(async (tx: any) => {
-        await tx.deviceTunnelBinding.deleteMany({
+    const binding = await db.$transaction(async tx => {
+        // The worker stop can take seconds. Recheck and lock the phone before granting access.
+        const locked = await tx.smsRelayDevice.updateMany({
             where: {
-                OR: [
-                    { deviceId, sessionId: { not: bridgeSession.id } },
-                    { sessionId: bridgeSession.id, deviceId: { not: deviceId } },
-                ],
+                id: deviceId, locationId: location.id, paired: true, tunnelRevokedAt: null,
+                platform: device.platform, capabilities: { equals: device.capabilities },
+                deviceApiTokenHash: device.deviceApiTokenHash, tunnelPublicKey: device.tunnelPublicKey,
+                tunnelCredentialVersion: device.tunnelCredentialVersion,
             },
+            data: { tunnelChallengeHash: null, tunnelChallengeExpiresAt: null },
         });
-        return tx.deviceTunnelBinding.upsert({
-            where: { sessionId: bridgeSession.id },
+        if (!locked.count) return null;
+        const session = await tx.whatsAppWebBridgeSession.upsert({
+            where: { locationId: location.id },
             create: {
                 locationId: location.id,
-                deviceId,
-                sessionId: bridgeSession.id,
-                status: "offline",
+                sessionId: buildWhatsAppWebBridgeSessionId(location.id),
+                status: "disconnected",
+                isDefaultOutbound: true,
+                egressMode: "device_tunnel",
             },
+            update: { egressMode: "device_tunnel" },
+        });
+
+        // The session upsert serializes competing admin selections. Never replace
+        // a phone that another administrator just selected.
+        const existing = await tx.deviceTunnelBinding.findUnique({ where: { sessionId: session.id } });
+        if (existing?.id !== previous?.id || existing?.assignmentEpoch !== previous?.assignmentEpoch) return null;
+
+        // The session has one binding. Audit records reference it permanently.
+        // Fence the old assignment, even when selecting the same phone again.
+        const next = await tx.deviceTunnelBinding.upsert({
+            where: { sessionId: session.id, locationId: location.id },
+            create: { locationId: location.id, deviceId, sessionId: session.id },
             update: {
-                deviceId,
-                status: "offline",
-                networkType: null,
-                gatewayNodeId: null,
-                egressIpMasked: null,
-                lastConnectedAt: null,
-                lastSeenAt: null,
-                lastTrafficAt: null,
-                lastVerifiedAt: null,
-                lastProofMessageHash: null,
-                lastProofBytesToDevice: null,
-                lastProofBytesFromDevice: null,
+                deviceId, desiredState: "active", status: "offline",
+                assignmentEpoch: { increment: 1 }, assignedAt: null, drainRequestedAt: null,
+                gatewayNodeId: null, networkType: null, egressIpMasked: null,
+                lastConnectedAt: null, lastSeenAt: null, lastTrafficAt: null, lastVerifiedAt: null,
+                lastProofMessageHash: null, lastProofBytesToDevice: null, lastProofBytesFromDevice: null,
+                lastReconnectRequestId: null, lastReconnectRequestedAt: null, lastReconnectAttemptedAt: null,
+                lastReconnectErrorCode: null, lastDeviceRuntimeState: null, batteryOptimizationIgnored: null,
                 lastError: null,
             },
         });
+        await tx.deviceTunnelSessionLease.updateMany({
+            where: { bindingId: next.id, sessionId: session.id },
+            data: { state: "expired", expiresAt: new Date() },
+        });
+        return next;
     });
+    if (!binding) return NextResponse.json({ error: "Device authorization changed." }, { status: 409 });
 
     let canary;
     try {
         canary = resolveDeviceTunnelCanary({
             locationId: location.id,
-            sessionId: bridgeSession.id,
+            sessionId: binding.sessionId,
             bindingId: binding.id,
         });
     } catch {
         return NextResponse.json({ error: "STO Secure Delivery is not configured correctly." }, { status: 503 });
+    }
+    if (requiresIPhoneGatewayScope(device.platform) && !canary.active) {
+        return NextResponse.json({ error: "WhatsApp Web is unavailable. This iPhone needs an active gateway assignment." }, { status: 503 });
     }
     if (canary.selected && !canary.active) {
         return NextResponse.json({ error: "STO Secure Delivery prerequisites are incomplete." }, { status: 503 });
@@ -104,13 +121,15 @@ export async function POST(req: NextRequest) {
 
     if (canary.active) {
         try {
-            binding = await assignDeviceTunnelBindingToGateway({
+            const assignment = await assignDeviceTunnelBindingToGateway({
                 db: db as any,
                 bindingId: binding.id,
+                expectedDeviceId: binding.deviceId,
+                expectedAssignmentEpoch: binding.assignmentEpoch,
                 region: String(process.env.DEVICE_TUNNEL_GATEWAY_REGION || "").trim() || null,
                 requiredNodeId: canary.scope.gatewayNodeId,
-            }) as any;
-            if (binding.gatewayNode?.publicUrl !== canary.scope.gatewayUrl) {
+            });
+            if (assignment.deviceId !== deviceId || assignment.gatewayNode.publicUrl !== canary.scope.gatewayUrl) {
                 throw new Error("Canary gateway URL does not match the registered node URL");
             }
         } catch (error: any) {
@@ -141,18 +160,43 @@ export async function DELETE() {
         return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
-    const session = await (db as any).whatsAppWebBridgeSession.findUnique({ where: { locationId: location.id } });
-    if (session) {
-        if (!["disconnected", "failed"].includes(String(session.status || ""))) {
+    const session = await db.whatsAppWebBridgeSession.findUnique({
+        where: { locationId: location.id }, include: { tunnelBinding: true },
+    });
+    const binding = session?.tunnelBinding;
+    if (!session || session.egressMode !== "device_tunnel" || !binding || binding.desiredState === "disabled") {
+        return NextResponse.json({ success: true });
+    }
+    const changed = await db.$transaction(async tx => {
+        const now = new Date();
+        const result = await tx.deviceTunnelBinding.updateMany({
+            where: {
+                id: binding.id, locationId: location.id, sessionId: session.id,
+                deviceId: binding.deviceId, assignmentEpoch: binding.assignmentEpoch,
+            },
+            data: {
+                status: "revoked", desiredState: "disabled", drainRequestedAt: now,
+                assignmentEpoch: { increment: 1 }, gatewayNodeId: null,
+            },
+        });
+        if (!result.count) return false;
+        await tx.deviceTunnelSessionLease.updateMany({
+            where: { bindingId: binding.id, sessionId: session.id },
+            data: { state: "expired", expiresAt: now },
+        });
+        await tx.whatsAppWebBridgeSession.update({
+            where: { id: session.id, locationId: location.id },
+            data: { egressMode: "device_tunnel", status: "disconnected", isDefaultOutbound: false },
+        });
+        return true;
+    });
+    if (!changed) return NextResponse.json({ error: "Binding changed. Refresh and retry." }, { status: 409 });
+    if (!["disconnected", "failed"].includes(session.status)) {
+        try {
             await stopWhatsAppWebBridgeSession(location.id);
+        } catch {
+            return NextResponse.json({ success: true, warning: "Routing disabled. Could not confirm WhatsApp worker shutdown." });
         }
-        await db.$transaction([
-            (db as any).deviceTunnelBinding.deleteMany({ where: { sessionId: session.id } }),
-            (db as any).whatsAppWebBridgeSession.update({
-                where: { id: session.id },
-                data: { egressMode: "device_tunnel", status: "disconnected" },
-            }),
-        ]);
     }
     return NextResponse.json({ success: true });
 }

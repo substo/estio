@@ -4,7 +4,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { WebSocket, WebSocketServer } from "ws";
 import db from "../lib/db";
 import { maskIpAddress, verifyDeviceTunnelToken } from "../lib/device-tunnel/auth";
-import { authorizeDeviceTunnelGatewayConnection } from "../lib/device-tunnel/gateway-authorization";
+import { authorizeDeviceTunnelGatewayConnection, iphoneConnectionFilter } from "../lib/device-tunnel/gateway-authorization";
 import { BoundedJtiReplayCache } from "../lib/device-tunnel/jti-replay-cache";
 import { isAllowedTunnelTarget, parseAllowedTunnelSuffixes } from "../lib/device-tunnel/policy";
 import { countsTowardSendProof, isAllowedStudioEgressTarget, STUDIO_EGRESS_IDLE_MS, STUDIO_EGRESS_MAX_STREAMS } from "../lib/device-tunnel/studio-egress-policy";
@@ -120,6 +120,8 @@ type TunnelFrame = {
 };
 
 type ConnectedDevice = {
+    iphoneFilter: ReturnType<typeof iphoneConnectionFilter> | null;
+    lastControlAt: number;
     bindingId: string;
     deviceId: string;
     locationId: string;
@@ -223,6 +225,13 @@ function sendFrame(device: ConnectedDevice, frame: TunnelFrame) {
 }
 
 async function hasCurrentRuntimeOwnership(device: ConnectedDevice) {
+    if (device.iphoneFilter) {
+        const authorized = await db.deviceTunnelBinding.findFirst({
+            where: device.iphoneFilter, select: { id: true },
+        }).catch(() => null);
+        if (!authorized || device.ws.readyState !== WebSocket.OPEN
+            || devicesByBridgeSession.get(device.bridgeSessionId) !== device) return false;
+    }
     if (!device.runtimeLeaseEnforcement) return true;
     if (
         !device.ownership
@@ -343,7 +352,7 @@ function createSocksProxy(deviceBase: Omit<ConnectedDevice, "proxyServer" | "pro
                         const reconnectRequired = deviceBase.streamHealth.recordOpenTimeout();
                         fail(0x04);
                         if (reconnectRequired) {
-                            console.warn("[Device Tunnel] Stream health forced Android reconnect", {
+                            console.warn("[Device Tunnel] Stream health forced phone reconnect", {
                                 sessionRef: redactOperationalIdentifier(deviceBase.bridgeSessionId, "session"),
                                 code: "TUNNEL_STREAM_OPEN_CIRCUIT",
                             });
@@ -390,10 +399,12 @@ async function disconnectDevice(device: ConnectedDevice, reason: string) {
     await (db as any).deviceTunnelBinding.updateMany({
         where: {
             id: device.bindingId,
-            ...(device.distributedPlacement ? {
-                gatewayNodeId: GATEWAY_NODE_ID,
-                assignmentEpoch: device.assignmentEpoch,
-            } : {}),
+            deviceId: device.deviceId,
+            assignmentEpoch: device.assignmentEpoch,
+            desiredState: "active",
+            status: { not: "revoked" },
+            ...device.iphoneFilter,
+            ...(device.distributedPlacement ? { gatewayNodeId: GATEWAY_NODE_ID } : {}),
             ...(device.ownership ? {
                 sessionLease: {
                     is: {
@@ -405,6 +416,7 @@ async function disconnectDevice(device: ConnectedDevice, reason: string) {
         },
         data: {
             status: "offline",
+            ...(device.iphoneFilter ? { lastDeviceRuntimeState: "stopped" } : {}),
             lastError: reason,
             ...(!device.distributedPlacement ? { gatewayNodeId: null } : {}),
         },
@@ -491,7 +503,10 @@ async function acceptDevice(ws: WebSocket, req: IncomingMessage) {
     const renewalFence = new RuntimeLeaseRenewalFence(2, () => {
         void disconnectDevice(device, "Two consecutive runtime lease renewals were missed");
     });
+    const iphone = binding.device.platform === "ios";
     const base = {
+        iphoneFilter: iphone ? iphoneConnectionFilter(tokenPayload, binding.reconnectGeneration) : null,
+        lastControlAt: Date.now(),
         bindingId: binding.id,
         deviceId: binding.deviceId,
         locationId: binding.locationId,
@@ -553,8 +568,14 @@ async function acceptDevice(ws: WebSocket, req: IncomingMessage) {
             assignmentEpoch: tokenPayload.assignmentEpoch,
             ...(distributedPlacement ? { gatewayNodeId: GATEWAY_NODE_ID } : {}),
             ...runtimeLeaseFilter(device),
+            ...device.iphoneFilter,
         },
         data: {
+            ...(iphone ? {
+                lastDeviceRuntimeState: "connected",
+                lastReconnectErrorCode: null,
+                ...(binding.reconnectGeneration > 0 ? { lastReconnectAttemptedAt: new Date() } : {}),
+            } : {}),
             status: "online",
             ...(!distributedPlacement ? { gatewayNodeId: GATEWAY_NODE_ID } : {}),
             egressIpMasked,
@@ -563,11 +584,11 @@ async function acceptDevice(ws: WebSocket, req: IncomingMessage) {
             lastError: null,
         },
     });
-    if (Number(connected?.count || 0) !== 1) {
+    if (Number(connected?.count || 0) !== 1 || ws.readyState !== WebSocket.OPEN) {
         await disconnectDevice(device, "Tunnel assignment changed during connection");
         throw new Error("Tunnel assignment changed during connection");
     }
-    console.info("[Device Tunnel] Android relay connected", {
+    console.info("[Device Tunnel] Phone relay connected", {
         bindingRef: redactOperationalIdentifier(binding.id, "binding"),
         deviceRef: redactOperationalIdentifier(binding.deviceId, "device"),
         sessionRef: redactOperationalIdentifier(device.bridgeSessionId, "session"),
@@ -605,7 +626,7 @@ async function acceptDevice(ws: WebSocket, req: IncomingMessage) {
             return ws.close(1003, "Invalid frame");
         }
         const streamId = String(frame.streamId || "");
-        if (frame.type === "hello") {
+        if (frame.type === "hello" && !iphone) {
             device.trendsRoute.relayProtocol = readTrendsRelayCapability((frame as { trendsRelay?: unknown }).trendsRelay)?.protocolVersion ?? 0;
         }
         // A Trends stream's frames never reach the WhatsApp code below: no send-proof counter, no WhatsApp stream map.
@@ -617,6 +638,7 @@ async function acceptDevice(ws: WebSocket, req: IncomingMessage) {
                     assignmentEpoch: device.assignmentEpoch,
                     ...(device.distributedPlacement ? { gatewayNodeId: GATEWAY_NODE_ID } : {}),
                     ...runtimeLeaseFilter(device),
+                    ...device.iphoneFilter,
                 },
                 data: {
                     status: "online",
@@ -624,7 +646,8 @@ async function acceptDevice(ws: WebSocket, req: IncomingMessage) {
                     ...(frame.networkType ? { networkType: String(frame.networkType).slice(0, 32) } : {}),
                 },
             }).catch(() => null);
-            if (device.runtimeLeaseEnforcement && Number(observed?.count || 0) !== 1) {
+            if (Number(observed?.count || 0) === 1) device.lastControlAt = Date.now();
+            if ((iphone || device.runtimeLeaseEnforcement) && Number(observed?.count || 0) !== 1) {
                 void disconnectDevice(device, "Runtime ownership was fenced");
             }
             return;
@@ -774,7 +797,7 @@ const server = createHttpServer(async (req, res) => {
         const bridgeSessionId = decodeURIComponent(proofStartMatch[1]);
         const device = devicesByBridgeSession.get(bridgeSessionId);
         if (!device || device.ws.readyState !== WebSocket.OPEN) {
-            return json(res, 503, { error: "Assigned Android tunnel is offline" });
+            return json(res, 503, { error: "Assigned phone tunnel is offline" });
         }
         if (!await hasCurrentRuntimeOwnership(device)) {
             void disconnectDevice(device, "Runtime ownership was fenced");
@@ -798,7 +821,7 @@ const server = createHttpServer(async (req, res) => {
         const bridgeSessionId = decodeURIComponent(proofMatch[1]);
         const device = devicesByBridgeSession.get(bridgeSessionId);
         if (!device || device.ws.readyState !== WebSocket.OPEN) {
-            return json(res, 503, { error: "Assigned Android tunnel is offline" });
+            return json(res, 503, { error: "Assigned phone tunnel is offline" });
         }
         if (!await hasCurrentRuntimeOwnership(device)) {
             void disconnectDevice(device, "Runtime ownership was fenced");
@@ -822,7 +845,7 @@ const server = createHttpServer(async (req, res) => {
             bytesFromDevice: device.bytesFromDevice,
         });
         if (!traffic || !trafficAt) {
-            return json(res, 409, { error: "No browser traffic crossed the Android tunnel during this send" });
+            return json(res, 409, { error: "No browser traffic crossed the phone tunnel during this send" });
         }
         const { bytesToDevice, bytesFromDevice } = traffic;
         const verifiedAt = new Date();
@@ -835,6 +858,7 @@ const server = createHttpServer(async (req, res) => {
                 gatewayNodeId: GATEWAY_NODE_ID,
                 assignmentEpoch: device.assignmentEpoch,
                 ...runtimeLeaseFilter(device),
+                ...device.iphoneFilter,
             },
             data: {
                 lastTrafficAt: trafficAt,
@@ -868,7 +892,7 @@ const server = createHttpServer(async (req, res) => {
         const bridgeSessionId = decodeURIComponent(sessionMatch[1]);
         const device = devicesByBridgeSession.get(bridgeSessionId);
         if (!device || device.ws.readyState !== WebSocket.OPEN) {
-            return json(res, 503, { error: "Assigned Android tunnel is offline" });
+            return json(res, 503, { error: "Assigned phone tunnel is offline" });
         }
         if (!await hasCurrentRuntimeOwnership(device)) {
             void disconnectDevice(device, "Runtime ownership was fenced");
@@ -903,7 +927,7 @@ const server = createHttpServer(async (req, res) => {
                 void disconnectDevice(device, "Runtime ownership was fenced");
                 return json(res, 503, { available: false, reason: "route_closed" });
             }
-            route = device?.trendsRoute;
+            route = device?.iphoneFilter ? undefined : device?.trendsRoute;
         } else {
             const mac = macRelayRoutes.get(leaseId);
             route = mac && mac.deviceId === deviceId && mac.locationId === locationId ? mac : undefined;
@@ -958,7 +982,7 @@ const server = createHttpServer(async (req, res) => {
         const body = await readSmallJson(req).catch(() => null) as { locationId?: unknown } | null;
         const locationId = typeof body?.locationId === "string" ? body.locationId : "";
         if (!locationId || locationId.length > 255) return json(res, 400, { error: "Invalid request" });
-        const device = Array.from(devicesByBridgeSession.values()).find(item => item.locationId === locationId && item.ws.readyState === WebSocket.OPEN);
+        const device = Array.from(devicesByBridgeSession.values()).find(item => !item.iphoneFilter && item.locationId === locationId && item.ws.readyState === WebSocket.OPEN);
         if (!device || drainController.isDraining) return json(res, 503, { available: false, error: "No connected device network" });
         if (!await hasCurrentRuntimeOwnership(device)) {
             void disconnectDevice(device, "Runtime ownership was fenced");
@@ -1079,6 +1103,10 @@ setInterval(() => {
 setInterval(() => {
     for (const device of devicesByBridgeSession.values()) {
         if (device.ws.readyState === WebSocket.OPEN) {
+            if (device.iphoneFilter && Date.now() - device.lastControlAt > 45_000) {
+                void disconnectDevice(device, "iPhone stopped responding");
+                continue;
+            }
             device.ws.send(JSON.stringify({ type: "ping" }));
         }
     }

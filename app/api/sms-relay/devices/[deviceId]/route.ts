@@ -167,7 +167,7 @@ export async function DELETE(_req: NextRequest, { params }: RouteParams) {
         let externalWarning: string | null = null;
         if (result.retainedForAudit) {
             try {
-                const cleanup = await clearWhatsAppWebBridgeSession(location.id);
+                const cleanup = await clearWhatsAppWebBridgeSession(location.id, params.deviceId);
                 if (!cleanup.workerCleared) {
                     externalWarning = "The device is deactivated locally; WhatsApp worker cleanup will need attention if the worker returns.";
                 }

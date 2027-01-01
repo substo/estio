@@ -53,6 +53,7 @@ export async function PATCH(req: NextRequest) {
                 tunnelBinding: {
                     select: {
                         id: true,
+                        assignmentEpoch: true,
                         desiredState: true,
                         status: true,
                         lastSeenAt: true,
@@ -70,7 +71,9 @@ export async function PATCH(req: NextRequest) {
         // The iPhone pilot signals readiness only by actively fetching jobs.
         if (isCarrierDevice(device)) return NextResponse.json({ error: "Use foreground polling." }, { status: 403 });
         const now = new Date();
-        const binding = device.tunnelBinding;
+        const binding = device.tunnelBinding?.desiredState === "active"
+            && device.tunnelBinding.status !== "revoked" && device.capabilities.includes("whatsapp_egress")
+            ? device.tunnelBinding : null;
         const recordAttempt = binding && shouldRecordStoReconnectAttempt({
             requestedGeneration: binding.reconnectGeneration,
             appliedGeneration,
@@ -98,7 +101,10 @@ export async function PATCH(req: NextRequest) {
             }),
             ...(binding ? [
                 (db as any).deviceTunnelBinding.update({
-                    where: { id: binding.id },
+                    where: {
+                        id: binding.id, deviceId: device.id, locationId,
+                        desiredState: "active", assignmentEpoch: binding.assignmentEpoch,
+                    },
                     data: {
                         ...(autoReconnect ? {
                             reconnectGeneration: { increment: 1 },
@@ -124,7 +130,7 @@ export async function PATCH(req: NextRequest) {
         return NextResponse.json({
             status: "ok",
             ts: now.toISOString(),
-            sto_should_run: binding?.desiredState !== "disabled",
+            sto_should_run: Boolean(binding),
             sto_reconnect_generation: normalizeStoReconnectGeneration(
                 updatedBinding?.reconnectGeneration ?? binding?.reconnectGeneration,
             ),

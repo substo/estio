@@ -1,3 +1,4 @@
+import { canBindWhatsApp } from "@/lib/sms-relay/egress";
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@clerk/nextjs/server";
@@ -27,6 +28,12 @@ export async function POST(req: NextRequest) {
             tunnelBinding: {
                 select: {
                     id: true,
+                    locationId: true, assignmentEpoch: true,
+                    desiredState: true, status: true, lastSeenAt: true,
+                    device: { select: {
+                        locationId: true, platform: true, paired: true, capabilities: true,
+                        tunnelPublicKey: true, tunnelRevokedAt: true, deviceApiTokenHash: true,
+                    } },
                     reconnectGeneration: true,
                     lastReconnectRequestId: true,
                     lastReconnectRequestedAt: true,
@@ -35,20 +42,35 @@ export async function POST(req: NextRequest) {
         },
     });
     const binding = session?.tunnelBinding;
-    if (session?.egressMode !== "device_tunnel" || !binding) {
+    if (session?.egressMode !== "device_tunnel" || !binding || binding.locationId !== location.id
+        || binding.device.locationId !== location.id || binding.desiredState !== "active"
+        || binding.status === "revoked" || !canBindWhatsApp(binding.device)) {
         return NextResponse.json({ error: "STO Secure Delivery is not configured." }, { status: 409 });
     }
 
     const requestedAt = new Date();
+    const iphone = binding.device.platform === "ios";
+    const age = binding.lastSeenAt ? requestedAt.getTime() - binding.lastSeenAt.getTime() : Infinity;
+    if (iphone && (binding.status !== "online" || age < 0 || age >= 45_000)) {
+        return NextResponse.json({ error: "Open SIMRelay on the iPhone to reconnect." }, { status: 409 });
+    }
+    if (binding.lastReconnectRequestId === requestId) {
+        return NextResponse.json({ accepted: true, requestId, generation: binding.reconnectGeneration,
+            requestedAt: binding.lastReconnectRequestedAt?.toISOString() });
+    }
     const changed = await (db as any).deviceTunnelBinding.updateMany({
         where: {
-            id: binding.id,
+            id: binding.id, locationId: location.id,
+            assignmentEpoch: binding.assignmentEpoch, desiredState: "active",
+            ...(iphone ? { status: "online", lastSeenAt: { gt: new Date(requestedAt.getTime() - 45_000) } } : {}),
             OR: [
                 { lastReconnectRequestId: null },
                 { lastReconnectRequestId: { not: requestId } },
             ],
         },
         data: {
+            // The previous socket loses authorization in this same update.
+            ...(iphone ? { status: "offline" } : {}),
             reconnectGeneration: { increment: 1 },
             lastReconnectRequestId: requestId,
             lastReconnectRequestedAt: requestedAt,
@@ -56,12 +78,12 @@ export async function POST(req: NextRequest) {
             lastReconnectErrorCode: null,
         },
     });
-    const updated = Number(changed?.count || 0) === 1
-        ? await (db as any).deviceTunnelBinding.findUnique({
-            where: { id: binding.id },
-            select: { reconnectGeneration: true, lastReconnectRequestedAt: true },
-        })
-        : binding;
+    const updated = await db.deviceTunnelBinding.findFirst({
+        where: { id: binding.id, locationId: location.id, desiredState: "active",
+            assignmentEpoch: binding.assignmentEpoch, lastReconnectRequestId: requestId },
+        select: { reconnectGeneration: true, lastReconnectRequestedAt: true },
+    });
+    if (!updated) return NextResponse.json({ error: "Binding changed. Refresh and retry." }, { status: 409 });
     return NextResponse.json({
         accepted: true,
         requestId,
