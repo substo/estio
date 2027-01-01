@@ -449,7 +449,7 @@ async function currentContext(tx: Tx, o: Identity, threadId: string, app: Turn["
     else if (!isDeepStrictEqual(prior,work.commits)) report({kind:"commits",before:prior,now:work.commits});
     else if (!before && !prior) report({kind:"guidance"});
   }
-  return phase === "capture" ? work : version === work.version;
+  return phase === "capture" ? {...work,subject} : version === work.version;
 }
 
 // Read-only chat has no workflow column. Keep the freshness stamp outside
@@ -1905,11 +1905,18 @@ export async function relayChat(input: RelayRequest, config: Policy, access?: Ta
         requireCurrent(await matchesHandoff(tx, turn, turn.threadId, turn.ordinal-1, turn.policy, turn.app, turn.workflow, {remote:input.thread}));
       const guidance = turn.workflow?.guidance;
       const expected = turn.workflow ? guidance?.version : chatStamp.exec(turn.evidence)?.[1];
+      let recallSubject: z.infer<typeof talkSubject> | undefined;
       if (expected) {
         const fresh = !turn.workflow || turn.workflow.stage === "plan";
         const context = await currentContext(tx, turn, turn.threadId, turn.app, turn.productId,
           turn.evidence, expected, fresh ? "capture" : "check");
         requireCurrent(context);
+        // The guidance card can be empty even after a unique match.
+        // Lock the advisory revision for this read without linking the chat.
+        if (context !== true && !turn.productId) {
+          recallSubject = context.subject;
+          requireCurrent(await productCurrent(tx,{...turn,productId:recallSubject.id,revision:recallSubject.revision}));
+        }
         if (context !== true && context.note) {
           const prefix = guidance ? researchStamp.exec(turn.evidence)?.[0] ?? "" : "dearbuild-read-v1 " + context.version + "\n";
           turn.evidence = prefix + context.note + turn.evidence.replace(researchStamp,"").replace(chatStamp,"");
@@ -1942,23 +1949,22 @@ export async function relayChat(input: RelayRequest, config: Policy, access?: Ta
       let history: ((budget:number)=>string) | undefined;
       const task=turn.workflow;
       if(config.tasks && turn.projectId==="estio-pilot" && (!task || ["plan","implement","verify"].includes(task.stage))) {
-        const subject=displayedGuidance(turn.evidence,turn.app,turn.projectId,false,false);
+        const guidanceCard=displayedGuidance(turn.evidence,turn.app,turn.projectId,false,false);
         const sources=await readRecall(tx,turn,turn.app);
         const reports=await publishedTasks(tx,turn,turn.app);
         const query=task?.stage==="implement" ? task.steps[task.index]?.title ?? turn.question : turn.question;
-        // A single advisory match can inform a question without assigning
-        // the conversation to that feature. Recheck before releasing it.
-        const importScope=turn.productId ? matchesImport(turn.productId,turn.revision) :
-          matchesImport(subject?.id,subject?.revision) &&
+        const historyId=turn.productId ?? recallSubject?.id ?? null;
+        // Older turns may have only the displayed rule and no capture stamp.
+        const importScope=historyId ? matchesImport(historyId,turn.revision ?? recallSubject?.revision) :
+          matchesImport(guidanceCard?.id,guidanceCard?.revision) &&
           await productCurrent(tx,{...turn,productId:importId,revision:1});
-        const needsImport=importScope && !subject?.check;
+        const needsImport=importScope && !guidanceCard?.check;
         const commit=needsImport && !await currentLibraryCheck(turn.app,importId)
           ? await isolatedImportCommit() : undefined;
-        if(query.trim() || turn.productId) history=budget=>{
+        if(query.trim() || historyId) history=budget=>{
           const isolated=needsImport ? importCheckText(commit,turn.app) : "";
           const prefix=isolated.length<=budget ? isolated : "";
-          return prefix+knowledgeBrief(sources,turn.app,query,
-            subject && subject.id===turn.productId ? subject.name : "",turn.productId,budget-prefix.length,
+          return prefix+knowledgeBrief(sources,turn.app,query,"",historyId,budget-prefix.length,
             (id,pages,screens)=>outcomePaths(turn.projectId,turn.app,id,pages,screens),reports);
         };
       }

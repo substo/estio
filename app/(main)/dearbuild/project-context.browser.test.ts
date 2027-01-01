@@ -9,6 +9,7 @@ import {StreamableHTTPClientTransport} from "@modelcontextprotocol/sdk/client/st
 import {taskWorkspace} from "./owner-task.test.fixture";
 import {contextView,contextUrl} from "@/lib/build/context-api";
 import {studioNavigationPreference} from "@/lib/build/studio-preferences";
+import {defaults} from "@/lib/build/chat-task";
 import {dearBuildRoute} from "@/lib/auth/host-routing-policy";
 
 const bin=process.env.DEARBUILD_TEST_PG_BIN;
@@ -20,7 +21,7 @@ test("owner pairs the read-only T3 context tool on a phone, checks both editions
       edges:[["Prisma/Receipt","model",7]]},
     {file:"Prisma/Receipt",layer:"Data",partial:false,edges:[]},
   ]});
-  const {post,relay,poll,session,sql,prepare,digest,decisions,secret,web,model,db}=await taskWorkspace(t,bin!);
+  const {post,relay,poll,session,sql,prepare,digest,decisions,secret,web,model,plannerModel,db}=await taskWorkspace(t,bin!);
   for(const name of ["20261224090000_dearbuild_tracked_threads","20261224150000_dearbuild_thread_sync",
     "20261224170000_dearbuild_project_threads","20261224180000_dearbuild_thread_knowledge",
     "20261226090000_dearbuild_history","20261231160000_dearbuild_launch_import","20261231170000_dearbuild_launch_outcomes","20261231190000_dearbuild_thread_review","20261231200000_dearbuild_background","20261226100000_dearbuild_context"])
@@ -224,8 +225,10 @@ test("owner pairs the read-only T3 context tool on a phone, checks both editions
   const source=randomUUID();
   assert.equal((await post({action:"send",threadId:source,turnId:randomUUID(),previous:null,model,
     app:"estio",product,question:"Private owner request."})).status,200);
-  const edit={stage:"implement",head:"b".repeat(40),
-    result:{ok:true,what:"Import video retained the original notes.",how:"Reuse the record.",why:"Keep human edits."}};
+  const options={execution:"adaptive",mode:"review",models:defaults,push:false};
+  const edit={stage:"implement",head:"b".repeat(40),options,route:defaults.easy,index:0,automatic:false,
+    steps:[{title:"Preserve notes",difficulty:"easy"}],result:{ok:true,checks:"Retry",steps:[],
+      what:"Import video retained the original notes.",how:"Reuse the record.",why:"Keep human edits."}};
   sql("-c",`UPDATE "BuildChatTurn" SET status='answered', answer='Private response.', "t3Thread"='test-thread', "t3Run"='test-run',
     workflow='${JSON.stringify(edit)}'::jsonb WHERE "threadId"='${source}'`);
   const pending=await query("estio","Import video");
@@ -254,6 +257,14 @@ test("owner pairs the read-only T3 context tool on a phone, checks both editions
   const task=await query("estio","Import video");
   assert.match(task,/Isolated import check.*estio.*not a live measurement/);
   assert.match(task,/retained the original notes/);
+  const ask="Improve how we add videos";
+  for(const question of [ask,"Add source","Adding videos"])
+    assert.match(await query("estio",question),/retained the original notes/,question);
+  // "Imported" and "Saved sources" on Studio Library tie "Import source".
+  // The published edit must never break that tie or supply a work count.
+  const ambiguous=await query("estio","Import source");
+  assert.match(ambiguous,/No confirmed subject match.*review/);
+  assert.doesNotMatch(ambiguous,/Other Ask AI tasks|retained the original notes/);
   await topic.fill("Import video");
   await check.click();
   await result.getByText(edit.result.what,{exact:true}).waitFor();
@@ -270,9 +281,52 @@ test("owner pairs the read-only T3 context tool on a phone, checks both editions
   await result.getByText(missing,{exact:true}).waitFor();
   assert.ok((await query("estio","Import video")).includes(missing));
   assert.ok(!(await query("estio","Library search")).includes(missing));
+  // No accepted rules or published edits. The matching outcome has no
+  // query words. A different feature in the same settled thread has both.
+  const outcome={...knowledge.outcomes[0],featureId:product.id,area:"Studio",feature:"Import video",
+    topic:"Duplicates",summary:"Repeated links keep the existing research.",value:"Paperbox"};
+  const other={...outcome,featureId:null,feature:"Library search",topic:"Results",
+    summary:"Improve how we add videos to search results."};
+  sql("-c",`INSERT INTO "BuildTrackedThread" ("projectId","userId","ownerVersion","accountVersion","threadId",app,requested,checked,snapshot,knowledge,note)
+    SELECT "projectId","userId","ownerVersion","accountVersion",gen_random_uuid(),'estio',NULL,now(),
+      '${JSON.stringify({...snapshot,title:"Research workflow"})}','${JSON.stringify({...knowledge,outcomes:[other,outcome]})}','' FROM "BuildContextGrant"`);
+  const checkHistory=(text:string)=>{
+    assert.ok(text.includes(missing));
+    assert.match(text,/"match":"advisory"/);
+    assert.match(text,/"reason":"no-accepted-memory"/);
+    assert.match(text,/Other Ask AI tasks .*"implement":1/);
+    assert.match(text,/Repeated links keep the existing research/);
+    assert.match(text,/"title":"Research workflow","position":1/);
+    assert.doesNotMatch(text,/to search results|retained the original notes|Private owner request|Private response/);
+  };
+  for(const question of [ask,"Import video","Add source","Adding videos"]){
+    const text=JSON.parse(await query("estio",question))[0].text;
+    checkHistory(text);
+    const response=await grant({kind:"preview",revision:live.revision,input:{app:"estio",topic:question}});
+    assert.deepEqual((await response.json()).preview,{app:"estio",topic:question,text,subject:"Import video",hasHistory:true});
+    assert.doesNotMatch(await query("substo",question),/Repeated links|Other Ask AI tasks/);
+  }
+  assert.match(await query("estio","Search sources"),/to search results/);
+  const service=await query("estio","Paperbox");
+  assert.match(service,/Repeated links keep the existing research/);
+  assert.match(service,/to search results/);
+  assert.match(service,/No confirmed subject match/);
+  assert.doesNotMatch(service,/Other Ask AI tasks/);
+  for(const [question,plan] of [[ask,false],["Add source",false],["Adding videos",false],[ask,true]] as const){
+    const turnId=randomUUID();
+    await relay(poll);
+    assert.equal((await post({action:"send",threadId:randomUUID(),turnId,previous:null,app:"estio",product:null,
+      question,model:plan?plannerModel:model,...(plan?{task:{stage:"plan",planner:true,options}}:{})})).status,200,question);
+    const {id,claim}=await relay(poll);
+    const delivery={id,claim,thread:randomUUID()};
+    const {prompt}=await relay({...delivery,action:"release"});
+    checkHistory(prompt);
+    assert.ok(prompt.endsWith("--- Owner message ---\n"+question));
+    assert.equal((await db.buildChatTurn.findUniqueOrThrow({where:{id:turnId}})).productId,null);
+    if(!plan) await relay({...delivery,action:"finish",run:randomUUID(),answer:"Test only."});
+  }
   // Use the real owner editor in separate sessions. A connected reader must
   // pick up corrections without a new grant, including for a natural query.
-  const ask="Improve how we add videos";
   const original="Retain a duplicate video as a separate source.";
   const corrected="Reuse the existing video and preserve the original notes.";
   process.env.DEARBUILD_OWNER_PRODUCT_RULES_ENABLED="1";

@@ -3,11 +3,24 @@
 import {createContext, useContext, useEffect, useState} from "react";
 import type {ChatRequest, ChatSnapshot} from "@/lib/build/owner-chat-api";
 import {completedPush, labels, missingChildEvidence, routeLabel, type Workflow} from "@/lib/build/chat-task";
+import {followUpSource, workLink} from "@/lib/build/thread-identity";
 import {TaskReport} from "./owner-chat-tasks";
 
 type Thread = NonNullable<ChatSnapshot["thread"]>;
 type ReadTask = (input: Extract<ChatRequest,{action:"read"}>, signal: AbortSignal) => Promise<ChatSnapshot>;
 export const WorkTaskReader = createContext<ReadTask | null>(null);
+export const WorkSources = createContext<ReadonlyMap<string, {app:Edition|"project";title:string}>>(new Map());
+type Edition = "estio"|"substo";
+type WorkTaskTarget = {id:string;app:Edition};
+
+async function readWorkTask(read:ReadTask, {id,app}:WorkTaskTarget, signal:AbortSignal) {
+  const {thread,threads} = await read({action:"read",threadId:id},signal);
+  signal.throwIfAborted();
+  const summary = threads.find(t=>t.id===id);
+  if (thread?.id===id && summary?.app===app && thread.turns.some(t=>t.workflow)) {
+    return {...thread,task:summary.task};
+  }
+}
 
 function outcome(turn: Thread["turns"][number], w: Workflow) {
   if (w.cancelled) return "Cancelled";
@@ -46,19 +59,17 @@ export function taskOverview(turns: Thread["turns"], task?: TaskStatus) {
 }
 
 // Mount only for the open task. Never advance a workflow or replace an unsent chat draft.
-export function WorkTask({id, app}: {id:string; app:"estio"|"substo"}) {
+export function WorkTask({id, app}: WorkTaskTarget) {
   const read = useContext(WorkTaskReader);
-  const [detail, setDetail] = useState<(Thread & {task?:TaskStatus}) | null>();
+  const sources = useContext(WorkSources);
+  const [detail, setDetail] = useState<Awaited<ReturnType<typeof readWorkTask>> | null>();
   const [attempt, retry] = useState(0);
   useEffect(() => {
     if (!read) return;
     const controller = new AbortController();
     const {signal} = controller;
-    void read({action:"read", threadId:id},signal).then(({thread,threads})=>{
-      if (signal.aborted) return;
-      const summary=threads.find(t=>t.id===id);
-      setDetail(thread?.id===id && summary?.app===app && thread.turns.some(t=>t.workflow)
-        ? {...thread,task:summary.task} : null);
+    void readWorkTask(read,{id,app},signal).then(task=>{
+      if (!signal.aborted) setDetail(task ?? null);
     },()=>{ if (!signal.aborted) setDetail(null); });
     return ()=>controller.abort();
   },[read,id,app,attempt]);
@@ -81,6 +92,8 @@ export function WorkTask({id, app}: {id:string; app:"estio"|"substo"}) {
   const {turns,publication} = detail;
   const overview = taskOverview(turns,detail.task);
   if (!overview) return <section>{header}</section>;
+  const sourceId = followUpSource(turns[0]);
+  const source = sourceId ? sources.get(sourceId) : undefined;
   const followUps = overview.conversation.length-1;
   const implementation = steps.findLast(s=>s.w.stage==="implement" && s.turn.status==="answered" && s.w.result?.ok);
   const pushed = completedPush(turns);
@@ -90,6 +103,9 @@ export function WorkTask({id, app}: {id:string; app:"estio"|"substo"}) {
   const currentCheck = latest?.w.stage==="verify" && latest.w.head && latest.w.head===last.head;
   return <section aria-label="Task history" className="space-y-3">
     {header}
+    {sourceId && source && (source.app==="project" || source.app===app) && <p>
+      Source T3 thread · <a className="text-form-accent underline" href={workLink(sourceId)}>{source.title}</a>
+    </p>}
     <div className="space-y-2 rounded-xl bg-form-soft p-3">
       <h3 className="font-semibold">Goal</h3>
       <p className="whitespace-pre-wrap">{turns[0].question}</p>

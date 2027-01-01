@@ -405,12 +405,12 @@ function Settings({ data, tools }: { data: Extract<OwnerPanel, { view: "settings
       <dl className="divide-y divide-form-line text-sm">
         <Field name="Leave feedback">{tools?.feedback ? "Available" : "Off"}</Field>
         <Field name="Saved comments">{tools?.history ? "Available" : "Off"}</Field>
-        <Field name="Review and locate">{tools?.review ? "Available" : "Off"}</Field>
-        <Field name="File a comment">{tools?.filing ? "Available" : "Off"}</Field>
+        <Field name="Private Review">{tools?.review ? "Available" : "Off"}</Field>
+        <Field name="Save comments under a feature">{tools?.filing ? "Available" : "Off"}</Field>
         <Field name="Check delivery">{tools?.delivery ? "Read only" : "Off"}</Field>
         <Field name="Propose and review guidance">{tools?.guidance ? "Available" : "Off"}</Field>
       </dl>
-      <p className="mt-3 text-xs text-form-muted">{tools?.feedback ? "Use Leave feedback in Estio Library. You can save private comments while the Mac is offline." :
+      <p className="mt-3 text-xs text-form-muted">{tools?.feedback ? "Select Leave feedback in Estio Library. Find your private comments in Saved comments, even when the Mac is offline." :
           "Saved comments and Review use separate permissions. Saving a new comment requires a private Review session on your Mac."}</p>
     </Tile>
     <details className={disclosure+" md:col-span-2"}>
