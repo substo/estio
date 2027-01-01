@@ -78,6 +78,9 @@ final class APIService {
     }
 
     func pair(baseURL: String, pairCode: String, label: String, mode: SMSMode = .interactive) async throws -> PairingResponse {
+        #if SIMRELAY_APPROVAL_ONLY
+        guard mode == .interactive else { throw APIError.invalidResponse }
+        #endif
         guard Persistence.accepts(baseURL) else { throw APIError.invalidURL }
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
         let request = PairingRequest(pairCode: pairCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(),

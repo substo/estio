@@ -61,7 +61,9 @@ struct JobsView: View {
             .confirmationDialog("Unpair this iPhone?", isPresented: $confirmUnpair, titleVisibility: .visible) {
                 Button("Unpair", role: .destructive) { Task { await relay.unpair() } }
             } message: {
-                Text("This revokes Estio access. Local carrier messages stay in Inbox. Change the default carrier app in Settings to restore Messages.")
+                Text(account.isCarrier
+                     ? "This revokes Estio access. Local carrier messages stay in Inbox. Change the default carrier app in Settings to restore Messages."
+                     : "This revokes Estio access. Messages on this iPhone stay in Messages.")
             }
             .alert("Allow remote SMS?", isPresented: $confirmStart) {
                 Button("Cancel", role: .cancel) {}

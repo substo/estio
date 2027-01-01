@@ -38,6 +38,10 @@ struct PairingView: View {
                         .foregroundStyle(.secondary)
                 }
                 Section("SMS mode") {
+                    #if SIMRELAY_APPROVAL_ONLY
+                    Label("Approval required", systemImage: "message")
+                    Text("Review and send each text in Messages. Incoming texts stay on this iPhone.")
+                    #else
                     Picker("SMS mode", selection: $mode) {
                         Text("Approval").tag(SMSMode.interactive)
                         Text("Carrier pilot").tag(SMSMode.carrier)
@@ -52,6 +56,7 @@ struct PairingView: View {
                     } else {
                         Text("Carrier pilot requires iOS 26 and an active SIM. Select SIMRelay as the default carrier messaging app and select a business SIM.")
                     }
+                    #endif
                 }
                 Section {
                     Button(action: pairDevice) {

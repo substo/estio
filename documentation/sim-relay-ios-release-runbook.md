@@ -51,9 +51,17 @@ The branch replaces the unmapped nested Git reference with the actual Xcode proj
 - Xcode 26.3 completed component setup. The SIMRelay target built for iOS Simulator and validated an unsigned arm64 iPhone build with the iOS 26.2 SDK. Scheme selection still reported that the iOS 26.2 platform was unavailable. The target builds used `-target SIMRelay` with `-sdk iphonesimulator` or `-sdk iphoneos`.
 - An iPhone 17 Pro Max simulator on iOS 26.1 launched the app in Approval mode. An empty code disabled pairing. The app retained Approval mode after restart. Check the [dark appearance with larger text](2027-01-01-simrelay/iphone-17-pro-max-dark.png).
 - A separate Xcode-signed simulator test app used the same Swift services with synthetic credentials. It blocked submission without a SIM, protected an existing pairing, stored and cleared Keychain data and required manual start after carrier pairing. The unsigned test harness could not write to the Keychain.
-- The physical iPhone paired over USB with Developer Mode enabled. After unlock, Xcode mounted the developer disk image and confirmed that SIMRelay was absent. Xcode rejected the saved account session and found no valid signing identity or provisioning profile. No physical install or live SMS test took place.
-- For a local test, sign in under **Xcode → Settings → Apple Accounts**. Check [Personal Team provisioning](https://developer.apple.com/help/account/basics/about-your-developer-account) separately from program enrollment. Inspect the signed profile for the carrier entitlement before testing automatic dispatch. Keep Messages as the default on personal phones.
-- Complete signed provisioning, live SIM delivery, incoming cold-launch behavior, lock and restart tests, production storage review and Apple's distribution review before broader use. Verify that local history remains accessible after revocation. TestFlight and public distribution have not started.
+- On 1 January 2027, signing in again restored the Personal Team. Xcode rejected the Default Carrier Messaging App capability on this team. It signed `SIMRelayApproval` instead. The profile includes the iPhone, matches the signing certificate and expires on 8 January 2027. The installed app list confirmed version 1.0, build 1, on an iPhone 17 Pro Max with iOS 27.3. iOS initially blocked launch. A subsequent launch succeeded. A forced restart created a new process that remained running. The check did not pair the device with Estio or send SMS.
+- Both iPhone targets compiled. Only the full target linked TelephonyMessagingKit. The [approval tests](../SIMRelay/simrelay-ios/SIMRelay/SIMRelay/Tests/ApprovalOnlyTests.swift) check interactive pairing over simulated HTTP. They also verify rejection of mismatched grants, carrier pairing and direct SMS submission.
+- Complete carrier provisioning, live SIM delivery, incoming cold-launch behavior, lock and restart tests, production storage review and Apple's distribution review before broader use. Verify that local history remains accessible after revocation. TestFlight and public distribution have not started.
+
+## Approval build for a Personal Team
+
+Use the `SIMRelayApproval` scheme with a [Personal Team](https://developer.apple.com/help/account/basics/about-your-developer-account) for local interactive testing. This target uses `co.estio.simrelay.approval`. It keeps its own app storage and credentials. It has no carrier entitlement, incoming message sync or automatic SMS submission. Messages stays the default. Select the full `SIMRelay` target only with a team that can provision the carrier entitlement.
+
+In **Xcode → Settings → Apple Accounts**, verify the team. A saved account can appear even when Apple rejects the session. Refresh the session if Xcode reports a rejected login. On the iPhone, check **Settings → General → VPN & Device Management** if iOS blocks launch. Verify the developer account and app before trusting them. Rebuild and install with the same bundle ID and team when the development profile expires.
+
+The approval app calls the gateway confirmation endpoint before it opens Messages. Use a server revision with the matching confirmation and unpair routes. A successful install alone does not test the live Estio connection.
 
 ## Existing interactive mode
 
@@ -70,7 +78,7 @@ The implemented flow is:
 
 An approval-mode code grants only `interactive_sms`. This mode uses the system composer and cannot sync incoming SMS.
 
-## One-time Apple setup
+## Apple setup for distribution
 
 1. Use full Xcode with an iOS 26 or newer SDK. Check the SDK required for App Store submission before uploading.
 2. Enroll the company, not a contractor's personal account, in the Apple Developer Program. Organization enrollment needs a legal entity, D-U-N-S number, authority to bind the organization, work-domain email, public company website, and two-factor authentication. Check the current membership fee at <https://developer.apple.com/help/account/membership/program-enrollment/>
@@ -84,7 +92,7 @@ Apple's enrollment requirements: <https://developer.apple.com/help/account/membe
 ## Interactive mode device test
 
 1. Connect the iPhone to the Mac, unlock it, trust the Mac, and enable Developer Mode if iOS asks.
-2. Choose the physical iPhone as the Xcode run destination and press **Run**.
+2. Select the **SIMRelayApproval** scheme. Choose the physical iPhone as the Xcode run destination and press **Run**.
 3. In Estio Connected Devices, create an iPhone pairing code.
 4. Pair in the app and confirm the device card changes to **iPhone** with only interactive SMS capability.
 5. Queue a test SMS in Estio, refresh the iPhone app, tap **Review in Messages**, approve it in Apple's composer, and verify Estio changes the message from pending to sent.

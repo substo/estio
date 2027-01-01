@@ -25,6 +25,9 @@ final class Persistence {
         let lineID: String?
 
         var credentials: Credentials? {
+            #if SIMRELAY_APPROVAL_ONLY
+            guard lineID == nil else { return nil }
+            #endif
             guard lineID?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != true,
                   response.validates(lineID == nil ? .interactive : .carrier) else { return nil }
             return Credentials(token: response.deviceApiToken, deviceID: response.deviceId,

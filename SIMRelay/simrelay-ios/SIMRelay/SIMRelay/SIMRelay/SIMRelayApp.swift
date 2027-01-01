@@ -13,19 +13,27 @@ struct SIMRelayApp: App {
         _carrier = StateObject(wrappedValue: store)
     }
 
+    @ViewBuilder private var relayView: some View {
+        if relay.paired {
+            JobsView(relay: relay, carrier: carrier)
+        } else {
+            PairingView(lineLabel: carrier.lineLabel, lineID: carrier.lineID, onPaired: relay.connected)
+        }
+    }
+
     var body: some Scene {
         WindowGroup {
-            TabView {
-                Group {
-                    if relay.paired {
-                        JobsView(relay: relay, carrier: carrier)
-                    } else {
-                        PairingView(lineLabel: carrier.lineLabel, lineID: carrier.lineID, onPaired: relay.connected)
-                    }
+            Group {
+                #if SIMRELAY_APPROVAL_ONLY
+                relayView
+                #else
+                TabView {
+                    relayView
+                        .tabItem { Label("Relay", systemImage: "antenna.radiowaves.left.and.right") }
+                    CarrierInboxView(store: carrier)
+                        .tabItem { Label("Inbox", systemImage: "tray") }
                 }
-                .tabItem { Label("Relay", systemImage: "antenna.radiowaves.left.and.right") }
-                CarrierInboxView(store: carrier)
-                    .tabItem { Label("Inbox", systemImage: "tray") }
+                #endif
             }
             .onChange(of: phase, initial: true) { _, value in
                 relay.setActive(value == .active)

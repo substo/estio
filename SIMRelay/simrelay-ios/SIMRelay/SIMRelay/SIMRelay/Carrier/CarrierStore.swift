@@ -1,5 +1,22 @@
 import Combine
 import Foundation
+#if SIMRELAY_APPROVAL_ONLY
+// The Personal Team target has no carrier entitlement or carrier framework.
+@MainActor
+final class CarrierStore: ObservableObject {
+    let ready = false
+    let lineID: String? = nil
+    let lineLabel: String? = nil
+    let messages: [CarrierRecord] = []
+    let statusText = "This build requires approval in Messages."
+
+    func start() {}
+    func refresh() {}
+    func send(to: String, body: String, id: UInt32) async throws {
+        throw APIError.unauthorized
+    }
+}
+#else
 import TelephonyMessagingKit
 import UIKit
 import UniformTypeIdentifiers
@@ -253,3 +270,4 @@ private extension CarrierStore {
                 sender: sender, body: text, payload: payload)
     }
 }
+#endif
