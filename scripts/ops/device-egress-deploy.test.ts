@@ -31,10 +31,10 @@ const expiredCanaryEnv = {
     }]),
 };
 
-function runTs(script: string, env: NodeJS.ProcessEnv) {
+function runTs(script: string, env: Record<string, string>) {
     const clean = Object.fromEntries(Object.entries(process.env)
         .filter(([key]) => !/^(DEVICE_TUNNEL_|WHATSAPP_|CLOUDFLARE_R2_)/.test(key)));
-    return spawnSync(tsx, [script], { cwd: root, env: { ...clean, ...env }, encoding: "utf8", timeout: 60_000 });
+    return spawnSync(tsx, [script], { cwd: root, env: { ...clean, ...env, NODE_ENV: "test" }, encoding: "utf8", timeout: 60_000 });
 }
 
 test("an expired canary makes the gateway and bridge exit 0 with a clear reason", () => {
@@ -47,7 +47,7 @@ test("an expired canary makes the gateway and bridge exit 0 with a clear reason"
 });
 
 test("the deploy status command reports enabled, disabled and invalid states", () => {
-    const status = (env: NodeJS.ProcessEnv) => runTs("scripts/ops/device-egress-activation.ts", env);
+    const status = (env: Record<string, string>) => runTs("scripts/ops/device-egress-activation.ts", env);
     const disabled = status(expiredCanaryEnv);
     assert.equal(disabled.status, 0);
     assert.equal(disabled.stdout.trim(), "disabled:canary_scope_expired");
@@ -141,9 +141,9 @@ test("an enabled gateway proceeds to the normal start path", () => {
 });
 
 test("no step between the gateway and pm2 save can abort the deploy", () => {
-    const postCutover = between(remote, "    DEVICE_EGRESS_STATE=", "    pm2 save\n    pm2 list");
+    const postCutover = between(remote, "    DEVICE_EGRESS_STATE=", "    pm2 save\n    mark_rollout saved\n    pm2 list");
     assert.doesNotMatch(postCutover, /^\s*exit 1\b/m);
-    assert.ok(remote.indexOf("pm2 save\n    pm2 list") < remote.indexOf('if [ -n "$POST_CUTOVER_FAILURES" ]; then'));
+    assert.ok(remote.indexOf("pm2 save\n    mark_rollout saved\n    pm2 list") < remote.indexOf('if [ -n "$POST_CUTOVER_FAILURES" ]; then'));
     for (const app of ["$DEVICE_TUNNEL_GATEWAY_APP_NAME", "$WHATSAPP_BRIDGE_APP_NAME"]) {
         const start = remote.split("\n").find((line) => line.includes(`pm2 start npm --name "${app}"`));
         assert.ok(start?.includes("--stop-exit-codes 0"), `${app} must treat exit 0 as final`);

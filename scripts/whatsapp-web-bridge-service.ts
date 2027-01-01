@@ -1,3 +1,4 @@
+import { resolveDeviceTunnelCanary, testRoutePermitted } from "../lib/device-tunnel/canary-control";
 import { checkedBrowserRoute } from "../lib/device-tunnel/browser-route";
 import { createServer, IncomingMessage, ServerResponse } from "http";
 import { createRequire } from "module";
@@ -1191,11 +1192,15 @@ async function getDeviceTunnelProxy(
         where: { locationId },
         select: {
             id: true, sessionId: true, egressMode: true,
-            tunnelBinding: { select: { id: true, desiredState: true, status: true } },
+            tunnelBinding: { select: { id: true, deviceId: true, desiredState: true, status: true } },
         },
     });
-    const session = checkedBrowserRoute(stored, sessionId, Boolean(expectedOwnership));
+    const isolated = Boolean(process.env.DEVICE_TUNNEL_TEST_DEVICE_ID);
+    const session = checkedBrowserRoute(stored, sessionId, isolated || Boolean(expectedOwnership));
     if (!session) return null;
+    if (isolated && !testRoutePermitted(stored?.tunnelBinding?.deviceId, resolveDeviceTunnelCanary({
+        locationId, sessionId: session.id, bindingId: session.bindingId, gatewayNodeId: GATEWAY_NODE_ID,
+    }).active)) throw createRuntimeOwnershipUnavailableError();
     if (!DEVICE_TUNNEL_INTERNAL_SECRET) {
         const error: any = new Error("WhatsApp phone routing is required but DEVICE_TUNNEL_INTERNAL_SECRET is not configured.");
         error.code = "DEVICE_EGRESS_OFFLINE";
@@ -1222,7 +1227,7 @@ async function getDeviceTunnelProxy(
     const ownership = payload?.ownership
         ? validateDeviceTunnelRuntimeOwnershipDescriptor(payload.ownership)
         : null;
-    const runtimeLeaseEnforced = Boolean(expectedOwnership || ownership);
+    const runtimeLeaseEnforced = isolated || Boolean(expectedOwnership || ownership);
     if (runtimeLeaseEnforced) {
         if (!RUNTIME_LEASE_ENFORCEMENT) throw createRuntimeOwnershipUnavailableError();
         if (!ownership || ownership.locationId !== locationId || ownership.sessionId !== session.id) {
@@ -2097,6 +2102,8 @@ setInterval(() => {
 }, 5_000).unref?.();
 
 async function bootstrapPersistedSessions() {
+    // The pinned device starts its own session only after authenticated gateway connection.
+    if (process.env.DEVICE_TUNNEL_TEST_DEVICE_ID) return;
     const rows = await (db as any).whatsAppWebBridgeSession.findMany({
         where: {
             OR: [

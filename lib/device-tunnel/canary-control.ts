@@ -114,3 +114,9 @@ export function requireAuthoritativeDeviceTunnelTokenMode(args: {
     }
     return true;
 }
+
+// This restriction is additive. Normal operation still uses the existing placement policy.
+export function testRoutePermitted(deviceId: string | undefined, active: boolean, env = process.env) {
+    const pin = env.DEVICE_TUNNEL_TEST_DEVICE_ID;
+    return pin === undefined || Boolean(pin && pin === deviceId && active);
+}

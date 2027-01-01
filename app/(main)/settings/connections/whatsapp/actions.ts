@@ -3,6 +3,8 @@
 import { assertCrmActionAllowed } from "@/lib/auth/crm-action-guard";
 
 import db from "@/lib/db";
+import { linkedPhoneBlock } from "@/lib/whatsapp/linked-phone-route";
+import { linkedPhoneIssue } from "./linked-phone-status";
 import { getLocationWhatsAppWebhookSecret, setLocationWhatsAppWebhookSecret } from "@/lib/whatsapp/webhook-secret";
 import { auth } from "@clerk/nextjs/server";
 import { revalidatePath } from "next/cache";
@@ -35,7 +37,6 @@ import {
 } from "@/lib/whatsapp/templates";
 import {
     clearWhatsAppWebBridgeSession,
-    getWhatsAppWebBridgeBaseUrl,
     getWhatsAppWebBridgeHealth,
     getWhatsAppWebBridgeSession,
     restartWhatsAppWebBridgeSession,
@@ -313,7 +314,9 @@ export async function getWhatsAppSettings(locationId?: string | null) {
         (db as any).whatsAppCallingConfig.findUnique({ where: { locationId: location.id } }).catch(() => null),
     ]);
 
+    const block = await linkedPhoneBlock(db, location.id, webBridgeHealth);
     return {
+        linkedPhoneBlock: block,
         // Meta
         businessAccountId: payload.whatsappBusinessAccountId || location.whatsappBusinessAccountId || "",
         phoneNumberId: payload.whatsappPhoneNumberId || location.whatsappPhoneNumberId || "",
@@ -330,7 +333,7 @@ export async function getWhatsAppSettings(locationId?: string | null) {
             sessionId: webBridgeSession.sessionId,
             phone: webBridgeSession.phone || "",
             status: webBridgeSession.status || "disconnected",
-            qrCode: webBridgeSession.qrCode || "",
+            qrCode: !block && webBridgeSession.status === "qr" ? webBridgeSession.qrCode || "" : "",
             lastReadyAt: webBridgeSession.lastReadyAt?.toISOString?.() || null,
             lastSeenAt: webBridgeSession.lastSeenAt?.toISOString?.() || null,
             lastError: webBridgeSession.lastError || "",
@@ -444,6 +447,8 @@ export async function checkWhatsAppCallingReadinessAction(locationId?: string | 
 export async function connectWhatsAppWebBridge(locationId?: string | null) {
     await assertCrmActionAllowed("settings/connections/whatsapp/actions.ts", "connectWhatsAppWebBridge");
     const { location, localUserId } = await resolveAdminContext(locationId || null);
+    const block = await linkedPhoneBlock(db, location.id, await getWhatsAppWebBridgeHealth(1500));
+    if (block) return { success: false as const, error: linkedPhoneIssue(block).description };
     try {
         const bridgeResult = await startWhatsAppWebBridgeSession(location.id);
         const doc = await settingsService.getDocument<any>({
@@ -476,7 +481,7 @@ export async function connectWhatsAppWebBridge(locationId?: string | null) {
         });
         return {
             success: false as const,
-            error: `${error?.message || "Unable to start WhatsApp Web Bridge."} Bridge URL: ${getWhatsAppWebBridgeBaseUrl()}`,
+            error: "WhatsApp could not start. Check the phone connection and try again.",
         };
     }
 }
@@ -484,6 +489,8 @@ export async function connectWhatsAppWebBridge(locationId?: string | null) {
 export async function restartWhatsAppWebBridge(locationId?: string | null) {
     await assertCrmActionAllowed("settings/connections/whatsapp/actions.ts", "restartWhatsAppWebBridge");
     const { location, localUserId } = await resolveAdminContext(locationId || null);
+    const block = await linkedPhoneBlock(db, location.id, await getWhatsAppWebBridgeHealth(1500));
+    if (block) return { success: false as const, error: linkedPhoneIssue(block).description };
     try {
         const bridgeResult = await restartWhatsAppWebBridgeSession(location.id);
         const doc = await settingsService.getDocument<any>({
@@ -516,7 +523,7 @@ export async function restartWhatsAppWebBridge(locationId?: string | null) {
         });
         return {
             success: false as const,
-            error: `${error?.message || "Unable to restart WhatsApp Web Bridge."} Bridge URL: ${getWhatsAppWebBridgeBaseUrl()}`,
+            error: "WhatsApp could not restart. Check the phone connection and try again.",
         };
     }
 }
@@ -549,6 +556,8 @@ export async function clearWhatsAppWebBridge(locationId?: string | null) {
 export async function setWhatsAppWebBridgeDefault(locationId?: string | null) {
     await assertCrmActionAllowed("settings/connections/whatsapp/actions.ts", "setWhatsAppWebBridgeDefault");
     const { location, localUserId } = await resolveAdminContext(locationId || null);
+    const block = await linkedPhoneBlock(db, location.id, await getWhatsAppWebBridgeHealth(1500));
+    if (block) return { success: false as const, error: linkedPhoneIssue(block).description };
     const doc = await settingsService.getDocument<any>({
         scopeType: "LOCATION",
         scopeId: location.id,

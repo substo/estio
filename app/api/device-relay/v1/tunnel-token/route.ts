@@ -11,7 +11,7 @@ import {
     verifyTunnelChallengeSignature,
 } from "@/lib/device-tunnel/auth";
 import { assignDeviceTunnelBindingToGateway } from "@/lib/device-tunnel/assignment";
-import { resolveDeviceTunnelCanary } from "@/lib/device-tunnel/canary-control";
+import { resolveDeviceTunnelCanary, testRoutePermitted } from "@/lib/device-tunnel/canary-control";
 import { resolveDeviceTunnelTokenRouting } from "@/lib/device-tunnel/token-routing";
 
 export const dynamic = "force-dynamic";
@@ -145,7 +145,7 @@ export async function POST(req: NextRequest) {
     } catch {
         return NextResponse.json({ error: "Device tunnel canary configuration is invalid" }, { status: 503 });
     }
-    if (requiresIPhoneGatewayScope(current.platform) && !canary.active) {
+    if (!testRoutePermitted(current.id, canary.active) || (requiresIPhoneGatewayScope(current.platform) && !canary.active)) {
         return NextResponse.json({ error: "WhatsApp Web is unavailable. This iPhone needs an active gateway assignment." }, { status: 503 });
     }
     if (canary.selected && !canary.active) {
