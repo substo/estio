@@ -1,3 +1,4 @@
+import { isCarrierDevice } from "@/lib/sms-relay/carrier-pilot";
 /**
  * PATCH /api/sms-relay/gateway/heartbeat
  *
@@ -48,6 +49,7 @@ export async function PATCH(req: NextRequest) {
             },
             select: {
                 id: true,
+                capabilities: true,
                 tunnelBinding: {
                     select: {
                         id: true,
@@ -65,6 +67,8 @@ export async function PATCH(req: NextRequest) {
             return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
         }
 
+        // The iPhone pilot signals readiness only by actively fetching jobs.
+        if (isCarrierDevice(device)) return NextResponse.json({ error: "Use foreground polling." }, { status: 403 });
         const now = new Date();
         const binding = device.tunnelBinding;
         const recordAttempt = binding && shouldRecordStoReconnectAttempt({

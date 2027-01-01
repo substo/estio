@@ -81,8 +81,6 @@ export async function processSmsRelayInbound(
     const database = deps.db ?? db;
     const publishRealtime = deps.publishConversationRealtimeEvent ?? publishConversationRealtimeEvent;
 
-    console.log(`[SmsRelay Sync] Inbound from ${from} on device ${deviceId}`);
-
     // 1. Load location
     const location = await database.location.findUnique({
         where: { id: locationId },
@@ -99,7 +97,6 @@ export async function processSmsRelayInbound(
         select: { id: true },
     });
     if (existingMsg) {
-        console.log(`[SmsRelay Sync] Skipped duplicate inbound message (${dedupeKey})`);
         return { status: "duplicate", messageId: String(existingMsg.id) };
     }
 
@@ -139,8 +136,8 @@ export async function processSmsRelayInbound(
                         ghlContactId = match.id;
                     }
                 }
-            } catch (err) {
-                console.warn("[SmsRelay Sync] GHL contact lookup failed:", err);
+            } catch {
+                console.warn("[SmsRelay Sync] GHL contact lookup failed");
             }
         }
 
@@ -158,8 +155,6 @@ export async function processSmsRelayInbound(
                 ...(ghlContactId ? { ghlContactId } : {}),
             },
         });
-
-        console.log(`[SmsRelay Sync] Created new contact ${contact.id} for ${normalizedFrom}`);
     }
 
     // 5. Find or create conversation (one per contact per location)
@@ -181,7 +176,6 @@ export async function processSmsRelayInbound(
                 unreadCount: 1,
             },
         });
-        console.log(`[SmsRelay Sync] Created new conversation ${conversation.id}`);
     } else {
         // Update conversation metadata
         await database.conversation.update({
@@ -211,10 +205,6 @@ export async function processSmsRelayInbound(
         },
     });
 
-    console.log(
-        `[SmsRelay Sync] Created inbound message ${message.id} in conversation ${conversation.id}`
-    );
-
     const queuePropertyFeedback = deps.queueInboundPropertyFeedback
         ?? (deps.db ? null : queueInboundPropertyFeedback);
     queuePropertyFeedback?.({
@@ -240,8 +230,8 @@ export async function processSmsRelayInbound(
             isNewContact,
             deviceId,
         },
-    }).catch((err) =>
-        console.warn("[SmsRelay Sync] Failed to publish realtime event:", err)
+    }).catch(() =>
+        console.warn("[SmsRelay Sync] Failed to publish realtime event")
     );
 
     return {

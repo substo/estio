@@ -23,7 +23,7 @@ test("deriveConversationDisplayChannel maps email messages", () => {
     }), "Email");
 });
 
-test("deriveConversationDisplayChannel maps SMS relay source to Android SMS", () => {
+test("deriveConversationDisplayChannel maps SMS relay source to Device SMS", () => {
     const channel = deriveConversationDisplayChannel({
         lastMessageType: "TYPE_SMS",
         type: "TYPE_SMS",
@@ -31,7 +31,7 @@ test("deriveConversationDisplayChannel maps SMS relay source to Android SMS", ()
     });
 
     assert.equal(channel, "SMS_RELAY");
-    assert.equal(getConversationDisplayChannelLabel(channel), "Android SMS");
+    assert.equal(getConversationDisplayChannelLabel(channel), "Device SMS");
 });
 
 test("deriveConversationDisplayChannel maps native SMS sources to SMS", () => {
@@ -81,4 +81,9 @@ test("deriveComposerInitialChannel can default to SMS relay when enabled", () =>
 
     assert.equal(deriveComposerInitialChannel(conversation, { smsRelayEnabled: true }), "SMS_RELAY");
     assert.equal(deriveComposerInitialChannel(conversation, { smsRelayEnabled: false }), "SMS");
+});
+
+test("an iPhone reply keeps the next draft on the device channel", () => {
+    assert.equal(deriveComposerInitialChannel({ type: "TYPE_SMS", lastMessageType: "TYPE_SMS", lastMessageSource: "sms_relay_iphone" },
+        { smsRelayEnabled: true }), "SMS_RELAY");
 });

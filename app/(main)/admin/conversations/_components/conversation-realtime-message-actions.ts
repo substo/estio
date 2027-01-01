@@ -1,3 +1,4 @@
+import { reconcileIphoneSms } from "./conversation-iphone-sms";
 import type { Message } from '@/lib/ghl/conversations';
 import { matchesByCorrelation } from '@/lib/conversations/outbound-reconciliation';
 
@@ -83,7 +84,7 @@ export function applyRealtimeMessagePatchToMessages(
         if (!isMatch) return message;
 
         matched = true;
-        return {
+        return reconcileIphoneSms(message, {
             ...message,
             ...(normalized.messageId ? { id: normalized.messageId } : {}),
             ...(normalized.clientMessageId ? { clientMessageId: normalized.clientMessageId } : {}),
@@ -107,7 +108,7 @@ export function applyRealtimeMessagePatchToMessages(
                         : {}),
                 },
             } : {}),
-        } as Message;
+        } as Message);
     });
 
     return {

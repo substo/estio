@@ -64,6 +64,7 @@ interface ConversationComposerProps {
         text: string,
         type: ComposerChannel,
         options?: {
+            carrierDeviceId?: string;
             translationSourceText?: string | null;
             translationTargetLanguage?: string | null;
             translationDetectedSourceLanguage?: string | null;
@@ -124,7 +125,7 @@ function getPlaceholderText(channel: ComposerChannel): string {
         WhatsApp: "Write a WhatsApp message...",
         Email: "Write an email...",
         SMS: "Write a text message...",
-        SMS_RELAY: "Write an Android SMS...",
+        SMS_RELAY: "Write a device SMS...",
     };
     return channelHints[channel] || channelHints.SMS;
 }
@@ -459,7 +460,8 @@ export function ConversationComposer({
         ? capabilities.WhatsApp.label
         : null;
     const isSendUnavailable = !canDeliver || isUnavailable || !!noAvailableChannelReason || !!channelSelectorTitle;
-    const canScheduleChannel = canDeliver && (selectedChannel === "WhatsApp" || selectedChannel === "SMS_RELAY");
+    const carrierDeviceId = capabilities.SMS_RELAY.carrierDeviceId;
+    const canScheduleChannel = canDeliver && (selectedChannel === "WhatsApp" || (selectedChannel === "SMS_RELAY" && !isSmsRelayDisabled && !carrierDeviceId));
     const {
         previewingTranslation,
         translationPreviewText,
@@ -504,7 +506,9 @@ export function ConversationComposer({
         translationPreviewLanguage,
         translationPreviewDetectedSource,
         onPreviewTranslatedReply,
-        onSendMessage,
+        onSendMessage: (text, channel, options) => onSendMessage(text, channel, {
+            ...options, ...(channel === "SMS_RELAY" && carrierDeviceId ? { carrierDeviceId } : {}),
+        }),
         onDraftClear: clearReplyDraft,
         clearTranslationPreview,
     });
@@ -597,8 +601,8 @@ export function ConversationComposer({
     const smsRelaySegmentTitle = smsSegmentInfo.encoding === "unicode"
         ? "Unicode characters, emoji, or smart punctuation reduce SMS capacity to 70 characters for one part and 67 per multipart segment."
         : smsSegmentInfo.segments > 1
-            ? "This Android SMS will be sent as multipart SMS."
-            : "Android SMS segment estimate.";
+            ? "This SMS will be sent as multipart SMS."
+            : "SMS segment estimate.";
     const composerContentClassName = getConversationComposerContentClassName();
     const resolvedSurfaceTheme = surfaceTheme || getConversationSurfaceTheme(canDeliver ? selectedChannel : "default");
     const aiActionLabel = composerHasDraft ? "Refine" : "Draft";
@@ -1081,7 +1085,7 @@ export function ConversationComposer({
                                 <SelectContent>
                                     <SelectItem value="SMS" className="text-xs" disabled={isSmsDisabled}>SMS</SelectItem>
                                     {smsRelayEnabled && (
-                                        <SelectItem value="SMS_RELAY" className="text-xs" disabled={isSmsRelayDisabled}>Android SMS</SelectItem>
+                                        <SelectItem value="SMS_RELAY" className="text-xs" disabled={isSmsRelayDisabled}>{carrierDeviceId ? capabilities.SMS_RELAY.label : "Device SMS"}</SelectItem>
                                     )}
                                     <SelectItem value="Email" className="text-xs" disabled={isEmailDisabled}>Email</SelectItem>
                                     <SelectItem value="WhatsApp" className="text-xs" disabled={isWhatsAppDisabled}>WhatsApp</SelectItem>

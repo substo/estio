@@ -15,6 +15,7 @@ import {
     Smartphone,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { IPHONE_SMS_SOURCE } from "./conversation-iphone-sms";
 import { deriveOutboundWhatsAppUiState, type OutboundWhatsAppUiTone } from "./conversation-message-actions";
 import type { MessageBubbleTheme } from "./message-bubble-theme";
 
@@ -179,15 +180,10 @@ export const MessageBubbleTimestampStatusRow = memo(function MessageBubbleTimest
         warning: "text-form-notice bg-form-notice-bg border-[color:color-mix(in_srgb,var(--form-notice)_40%,transparent)]",
         danger: "text-form-danger bg-form-removed-bg border-[color:color-mix(in_srgb,var(--form-danger)_40%,transparent)]",
     };
-    const compactChannelLabel = isWhatsApp
-        ? "WA"
-        : isSMS
-            ? String(message.source || "").toLowerCase().includes("android")
-                ? "Android SMS"
-                : "SMS"
-            : isEmail
-                ? "Email"
-                : "Message";
+    const isIphone = message.source === IPHONE_SMS_SOURCE;
+    const unknownSms = isSMS && (message.status === "delivery_unconfirmed" || message.outboxState?.status === "delivery_unconfirmed");
+    const smsLabel = isIphone ? "iPhone SMS" : message.source?.toLowerCase().includes("android") ? "Android SMS" : "SMS";
+    const compactChannelLabel = isWhatsApp ? "WA" : isSMS ? smsLabel : isEmail ? "Email" : "Message";
 
     return (
         <div className="flex items-center gap-1 mt-0.5 px-1 justify-between select-none min-w-0 leading-none">
@@ -200,7 +196,7 @@ export const MessageBubbleTimestampStatusRow = memo(function MessageBubbleTimest
             </span>
 
             {isOutbound && (isSMS || isWhatsApp) && (
-                <span className="flex items-center gap-1 shrink-0 ml-2">
+                <span className={cn("flex items-center gap-1 ml-2", unknownSms ? "min-w-0 max-w-full" : "shrink-0")}>
                     {whatsAppUiState && (
                         <span
                             className={cn(
@@ -217,22 +213,28 @@ export const MessageBubbleTimestampStatusRow = memo(function MessageBubbleTimest
                             <span className="truncate">{whatsAppUiState.detail || whatsAppUiState.label}</span>
                         </span>
                     )}
-                    {!whatsAppUiState && (message.status === "sending" || message.status === "pending") && (
+                    {unknownSms && (
+                        <span role="status" className={cn("flex items-center gap-1 rounded border px-1.5 py-0.5 text-xs font-medium", toneClassName.warning)}>
+                            <AlertTriangle className="h-3 w-3 shrink-0" />
+                            Delivery unknown{isIphone ? " · Check iPhone" : ""}
+                        </span>
+                    )}
+                    {!unknownSms && !whatsAppUiState && (message.status === "sending" || message.status === "pending") && (
                         <Clock className="h-3 w-3 text-form-muted" aria-label="Sending" />
                     )}
-                    {!whatsAppUiState && message.status === "sent" && (
+                    {!unknownSms && !whatsAppUiState && message.status === "sent" && (
                         <Check className="h-3 w-3 text-form-muted" aria-label="Sent" />
                     )}
-                    {!whatsAppUiState && (message.status === "delivered" || message.status === "read" || message.status === "played") && (
+                    {!unknownSms && !whatsAppUiState && (message.status === "delivered" || message.status === "read" || message.status === "played") && (
                         <CheckCheck className={cn("h-3 w-3", message.status === "read" || message.status === "played" ? "text-form-accent" : "text-form-muted")} aria-label={message.status === "read" ? "Read" : "Delivered"} />
                     )}
-                    {(!whatsAppUiState && message.status === "failed") && (
+                    {(!unknownSms && !whatsAppUiState && message.status === "failed") && (
                         <div className="flex items-center gap-1">
                             <span className="flex items-center gap-1 text-form-danger bg-form-removed-bg px-1.5 py-0.5 rounded text-xs border border-[color:color-mix(in_srgb,var(--form-danger)_40%,transparent)] font-medium">
                                 <AlertTriangle className="h-3 w-3" />
                                 Failed
                             </span>
-                            {onResendMessage && (
+                            {!isIphone && onResendMessage && (
                                 <button
                                     type="button"
                                     onClick={(e) => {

@@ -32,14 +32,14 @@ export function deriveConversationDisplayChannel(
     if (type.includes("EMAIL")) return "Email";
     if (type.includes("NOTE")) return "Note";
     if (type.includes("SMS") || type.includes("PHONE") || type.includes("CALL")) {
-        return source === "sms_relay" || source === "sms_relay_manual" ? "SMS_RELAY" : "SMS";
+        return source === "sms_relay" || source === "sms_relay_manual" || source === "sms_relay_iphone" ? "SMS_RELAY" : "SMS";
     }
 
     return type ? "Unknown" : "Unknown";
 }
 
 export function getConversationDisplayChannelLabel(channel: ConversationDisplayChannel): string {
-    if (channel === "SMS_RELAY") return "Android SMS";
+    if (channel === "SMS_RELAY") return "Device SMS";
     return channel;
 }
 

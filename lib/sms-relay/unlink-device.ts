@@ -3,6 +3,7 @@ type SmsRelayUnlinkRepository = {
     findFirst(args: any): Promise<any>;
     update(args: any): Promise<any>;
   };
+  message: { updateMany(args: any): Promise<{ count: number }> };
   smsRelayOutbox: { updateMany(args: any): Promise<{ count: number }> };
   deviceTunnelBinding: { update(args: any): Promise<any> };
   deviceTunnelSessionLease: { updateMany(args: any): Promise<{ count: number }> };
@@ -28,7 +29,7 @@ export async function unlinkSmsRelayDevice(
   const device = await repository.smsRelayDevice.findFirst({
     where: { id: input.deviceId, locationId: input.locationId },
     select: {
-      id: true,
+      id: true, platform: true,
       tunnelBinding: { select: { id: true, sessionId: true } },
     },
   });
@@ -48,6 +49,18 @@ export async function unlinkSmsRelayDevice(
       lastError: "Device was unlinked by an administrator.",
     },
   });
+
+  if (device.platform === "ios" && canceled.count) {
+    await repository.message.updateMany({
+      where: {
+        status: "pending", direction: "outbound", conversation: { locationId: input.locationId },
+        smsRelayOutboxJobs: { some: {
+          deviceId: device.id, locationId: input.locationId, status: "cancelled", processedAt: now,
+        } },
+      },
+      data: { status: "failed" },
+    });
+  }
 
   if (device.tunnelBinding) {
     await repository.deviceTunnelSessionLease.updateMany({

@@ -11,6 +11,9 @@ import { assertCrmActionAllowed } from "@/lib/auth/crm-action-guard";
 import { auth } from "@clerk/nextjs/server";
 import { getLocationContext } from "@/lib/auth/location-context";
 import db from "@/lib/db";
+import { issuePairingCode, type PilotConsent } from "@/app/api/sms-relay/devices/initiate-pairing/issue";
+import { pilotForLocation } from "@/lib/sms-relay/carrier-pilot";
+import type { PairingMode } from "@/lib/sms-relay/device-capabilities";
 import { requireSmsRelayPhoneNumber } from "@/lib/sms-relay/phone-number";
 import { verifyUserIsLocationAdmin } from "@/lib/auth/permissions";
 import { unlinkSmsRelayDevice } from "@/lib/sms-relay/unlink-device";
@@ -98,56 +101,27 @@ export async function getSmsRelayDevices(): Promise<SmsRelayDevice[]> {
 
     return devices.map((d: any) => ({
         ...d,
+        ...(d.capabilities.includes("ios_carrier_sms") && (!d.lastSeenAt ||
+            Date.now() - new Date(d.lastSeenAt).getTime() > 30_000) ? { status: "offline" } : {}),
+        capabilities: d.capabilities.filter((value: string) => !value.startsWith("peer:")),
         lastSeenAt: d.lastSeenAt ? new Date(d.lastSeenAt).toISOString() : null,
         createdAt: new Date(d.createdAt).toISOString(),
     }));
 }
 
 // ---------------------------------------------------------------------------
-// Initiate pairing (delegates to API route internally via fetch)
+// Authorize the same pairing modes as the public Settings API.
 // ---------------------------------------------------------------------------
 
-export async function initiatePairing(
-    label: string
-): Promise<{ pairCode: string; qrPayload: string; deviceId: string; expiresInSeconds: number }> {
+export async function initiatePairing(label: string, mode: PairingMode = "sms_relay", pilot?: PilotConsent) {
     await assertCrmActionAllowed("settings/connections/sms-relay/actions.ts", "initiatePairing");
     const location = await getSmsRelayLocation({ required: true });
-
-    // Import auth helpers directly (no HTTP round-trip needed in server action)
-    const { generatePairCode } = await import("@/lib/sms-relay/auth");
-    const { pairCode, pairTokenHash } = generatePairCode();
-
-    // Remove stale unpaired devices with same label
-    await (db as any).smsRelayDevice.deleteMany({
-        where: {
-            locationId: location.id,
-            paired: false,
-            label: label.trim(),
-            tunnelBinding: null,
-        },
+    return issuePairingCode(location.id, {
+        label,
+        platform: mode === "sms_relay" ? "android" : "ios",
+        capabilities: [mode],
+        pilot,
     });
-
-    const device = await (db as any).smsRelayDevice.create({
-        data: {
-            locationId: location.id,
-            label: label.trim() || "Mobile Device",
-            pairTokenHash,
-            pairExpiresAt: new Date(Date.now() + 10 * 60 * 1000),
-            pairAttemptCount: 0,
-            paired: false,
-            status: "offline",
-        },
-    });
-
-    const baseUrl = process.env.NEXT_PUBLIC_APP_URL || process.env.APP_URL || "https://estio.co";
-    const qrPayload = JSON.stringify({
-        baseUrl,
-        pairCode,
-        deviceId: device.id,
-        expiresAt: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
-    });
-
-    return { pairCode, qrPayload, deviceId: device.id, expiresInSeconds: 600 };
 }
 
 // ---------------------------------------------------------------------------
@@ -164,8 +138,12 @@ export async function updateDevice(
         ? requireSmsRelayPhoneNumber(data.phoneNumber)
         : null;
 
-    await (db as any).smsRelayDevice.updateMany({
-        where: { id: deviceId, locationId: location.id },
+    const updated = await db.smsRelayDevice.updateMany({
+        where: {
+            id: deviceId,
+            locationId: location.id,
+            ...(typeof data.phoneNumber === "string" ? { NOT: { capabilities: { has: "ios_carrier_sms" } } } : {}),
+        },
         data: {
             ...(data.label ? { label: data.label.trim() } : {}),
             ...(typeof data.phoneNumber === "string"
@@ -173,6 +151,7 @@ export async function updateDevice(
                 : {}),
         },
     });
+    if (!updated.count) throw new Error("Cannot change this device or its dedicated number.");
 }
 
 // ---------------------------------------------------------------------------
@@ -242,17 +221,17 @@ export async function getSmsRelayStats(): Promise<SmsRelayStats> {
 // Toggle SIM Relay enabled/disabled for the current location
 // ---------------------------------------------------------------------------
 
-export async function getSmsRelayToggle(): Promise<boolean> {
+export async function getSmsRelayToggle() {
     await assertCrmActionAllowed("settings/connections/sms-relay/actions.ts", "getSmsRelayToggle");
     const location = await getSmsRelayLocation();
-    if (!location) return false;
+    if (!location) return { enabled: false, pilot: null };
 
     const loc = await db.location.findUnique({
         where: { id: location.id },
         select: { smsRelayEnabled: true },
     });
 
-    return loc?.smsRelayEnabled ?? false;
+    return { enabled: loc?.smsRelayEnabled ?? false, pilot: pilotForLocation(location.id) };
 }
 
 export async function toggleSmsRelay(enabled: boolean): Promise<boolean> {

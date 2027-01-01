@@ -1,0 +1,113 @@
+import SwiftUI
+
+struct PairingView: View {
+    var lineLabel: String? = nil
+    var lineID: String? = nil
+    let onPaired: () -> Void
+
+    @State private var pairCode = ""
+    @State private var mode = SMSMode.interactive
+    @State private var consent = false
+    @State private var isLoading = false
+    @State private var errorMessage: String?
+
+    private var code: String { pairCode.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private var hasLine: Bool {
+        guard #available(iOS 26.0, *) else { return false }
+        return lineID?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+            && lineLabel?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+    }
+
+    private var canPair: Bool {
+        !isLoading && !code.isEmpty && (mode == .interactive || (hasLine && consent))
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Pair with Estio") {
+                    SecureField("Pairing code", text: $pairCode)
+                        .textInputAutocapitalization(.characters)
+                        .autocorrectionDisabled()
+                        .textContentType(.oneTimeCode)
+                        .submitLabel(.done)
+                        .onSubmit { if mode == .interactive { pairDevice() } }
+                    Text("Use the code from Connected Devices on estio.co.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                Section("SMS mode") {
+                    Picker("SMS mode", selection: $mode) {
+                        Text("Approval").tag(SMSMode.interactive)
+                        Text("Carrier pilot").tag(SMSMode.carrier)
+                    }
+                    .pickerStyle(.segmented)
+                    if mode == .interactive {
+                        Text("Approve each text in Messages. Incoming texts stay on this iPhone.")
+                    } else if hasLine, let lineLabel {
+                        LabeledContent("Selected SIM", value: lineLabel)
+                        Text("Use a dedicated business iPhone. Check the line and test number in Estio before pairing.")
+                        Toggle("Allow Estio CRM to send SMS on this SIM without phone approval and share replies from the one configured test number with the CRM team.", isOn: $consent)
+                    } else {
+                        Text("Carrier pilot requires iOS 26 and an active SIM. Select SIMRelay as the default carrier messaging app and select a business SIM.")
+                    }
+                }
+                Section {
+                    Button(action: pairDevice) {
+                        if isLoading {
+                            ProgressView("Pairing…")
+                        } else {
+                            Text("Pair this iPhone")
+                        }
+                    }
+                    .disabled(!canPair)
+                    if let errorMessage {
+                        Text(errorMessage).foregroundStyle(.red)
+                    }
+                }
+            }
+            .disabled(isLoading)
+            .scrollDismissesKeyboard(.interactively)
+            .navigationTitle("SIMRelay")
+            .onChange(of: mode) { resetConsent() }
+            .onChange(of: lineID) { resetConsent() }
+            .onChange(of: lineLabel) { resetConsent() }
+            .onChange(of: pairCode) { resetConsent() }
+        }
+    }
+
+    private func resetConsent() {
+        consent = false
+        errorMessage = nil
+    }
+
+    private func pairDevice() {
+        guard canPair else { return }
+        let selectedLine = mode == .carrier ? lineID : nil
+        isLoading = true
+        errorMessage = nil
+        Task {
+            defer { isLoading = false }
+            do {
+                let response = try await APIService.shared.pair(
+                    baseURL: Persistence.origin,
+                    pairCode: code,
+                    label: UIDevice.current.name,
+                    mode: mode
+                )
+                guard mode == .interactive || consent else { throw APIError.invalidResponse }
+                try Persistence.shared.save(response, lineID: selectedLine)
+                onPaired()
+            } catch APIError.unauthorized {
+                errorMessage = "The code is invalid or expired. Use a new code from Estio."
+            } catch APIError.serverError(403) {
+                errorMessage = "Check that SMS Relay is enabled and the code matches this SMS mode."
+            } catch APIError.invalidResponse {
+                errorMessage = "Estio did not confirm this pairing. Check Connected Devices and use a new code."
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+}

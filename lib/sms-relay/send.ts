@@ -46,6 +46,7 @@ function normalizeTranslationTargetLanguage(input: string | null | undefined): s
 
 export async function sendSmsRelayMessage(args: {
     actorUserId: string;
+    carrierDeviceId?: string;
     locationId: string;
     conversationId: string;
     contactId: string;
@@ -111,7 +112,7 @@ export async function sendSmsRelayMessage(args: {
     if (!relayAvailability.available) {
         return {
             success: false,
-            error: relayAvailability.label || "Android SMS is unavailable.",
+            error: relayAvailability.label || "Device SMS is unavailable.",
             errorCode: relayAvailability.reason || "sms_relay_unavailable",
         };
     }
@@ -121,6 +122,13 @@ export async function sendSmsRelayMessage(args: {
         return { success: false, error: "No paired SIM Relay device found.", errorCode: "sms_relay_not_paired" };
     }
 
+    // Only the interactive CRM composer passes its displayed iPhone ID.
+    // Reject stale screens in either direction and scheduled/fallback sends.
+    const carrier = Boolean(relayAvailability.carrierLine);
+    if (carrier ? (args.carrierDeviceId !== deviceId || !args.clientMessageId?.trim()
+        || /^(scheduled_|smsfallback_)/.test(args.clientMessageId)) : args.carrierDeviceId !== undefined) {
+        return { success: false, error: "Review the current SMS line in Conversations before sending.", errorCode: "device_changed" };
+    }
     const hold = await outreachHoldReason({
         locationId, conversationId: conversation.id, contactId: contact.id, channel: "sms", delivery: true,
         actorUserId: args.actorUserId ?? null, expectedPhone: contact.phone, body: normalizedBody,
@@ -128,6 +136,7 @@ export async function sendSmsRelayMessage(args: {
     });
     if (hold) return { success: false, error: hold, errorCode: "outreach_held" };
 
+    const phone = contact.phone;
     const localMessage = await db.message.create({
         data: {
             conversationId: conversation.id,
@@ -136,10 +145,15 @@ export async function sendSmsRelayMessage(args: {
             type: "TYPE_SMS",
             direction: "outbound",
             status: "pending",
-            source: "sms_relay",
+            source: carrier ? "sms_relay_iphone" : "sms_relay",
+            ...(carrier ? { smsRelayOutboxJobs: { create: {
+                locationId, conversationId: conversation.id, deviceId, toNumber: phone, body: normalizedBody,
+                idempotencyKey: "iphone:" + createHash("sha256").update(JSON.stringify([locationId, deviceId, args.clientMessageId])).digest("hex"),
+            } } } : {}),
             userId: args.actorUserId,
             createdAt: new Date(),
         },
+        select: { id: true, smsRelayOutboxJobs: { select: { id: true } } },
     });
 
     const translationSourceText = String(args.translationSourceText || "").trim();
@@ -172,7 +186,7 @@ export async function sendSmsRelayMessage(args: {
         direction: "outbound",
     });
 
-    const outboxRow = await enqueueSmsRelayOutbox({
+    const outboxRow = carrier ? localMessage.smsRelayOutboxJobs[0] : await enqueueSmsRelayOutbox({
         locationId,
         conversationId: conversation.id,
         messageId: localMessage.id,

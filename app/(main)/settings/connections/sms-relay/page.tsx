@@ -3,7 +3,7 @@
 /**
  * app/(main)/settings/connections/sms-relay/page.tsx
  *
- * SIM Relay settings page — connect an Android phone's SMS line as a
+ * SIM Relay settings page — connect a phone's SMS line as a
  * messaging channel in Estio conversations.
  */
 
@@ -27,6 +27,8 @@ import {
     DialogTitle,
 } from "@/components/ui/dialog";
 import QRCode from "qrcode";
+import type { PairingMode } from "@/lib/sms-relay/device-capabilities";
+import type { PilotConsent } from "@/app/api/sms-relay/devices/initiate-pairing/issue";
 import {
     getSmsRelayDevices,
     getSmsRelayStats,
@@ -141,13 +143,27 @@ function StatusPill({ status, paired, isServiceActive }: { status: string; paire
 // ---------------------------------------------------------------------------
 
 function PairingModal({
+    restoreFocus,
+    pilot,
+    enabled,
+    devices,
     onClose,
     onPaired,
 }: {
+    restoreFocus: () => void;
+    pilot: PilotConsent | null;
+    enabled: boolean;
+    devices: SmsRelayDevice[];
     onClose: () => void;
     onPaired: () => void;
 }) {
-    const [deviceKind, setDeviceKind] = useState<"android" | "ios">("android");
+    const [mode, setMode] = useState<PairingMode>("sms_relay");
+    const isIPhone = mode !== "sms_relay";
+    const isPilot = mode === "ios_carrier_sms";
+    const conflict = devices.some(device => device.paired && (isPilot || device.capabilities.includes("ios_carrier_sms")));
+    const blocked = conflict ? "Unlink the paired phone before switching to or from the carrier pilot."
+        : isPilot && !pilot ? "The carrier pilot is unavailable."
+        : isPilot && !enabled ? "Enable SMS Relay first." : null;
     const [label, setLabel] = useState("Android Device");
     const [step, setStep] = useState<"form" | "scanning" | "phone">("form");
     const [phoneNumber, setPhoneNumber] = useState("");
@@ -167,10 +183,16 @@ function PairingModal({
         setError(null);
         startTransition(async () => {
             try {
-                const data = await initiatePairing(label);
+                const result = await initiatePairing(label, mode, isPilot && pilot ? pilot : undefined);
+                if (!result.data) {
+                    setError(result.error);
+                    return;
+                }
+                const data = result.data;
                 setPairData(data);
                 setCountdown(data.expiresInSeconds);
                 setStep("scanning");
+                if (isIPhone) return;
                 // Generate QR code
                 const url = await QRCode.toDataURL(data.qrPayload, {
                     width: 240,
@@ -234,11 +256,14 @@ function PairingModal({
 
     return (
         <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
-            <DialogContent className="max-h-[calc(100dvh-1.5rem)] w-[calc(100vw-1.5rem)] max-w-[640px] gap-0 overflow-x-hidden overflow-y-auto rounded-2xl p-0 sm:w-full">
+            <DialogContent
+                onCloseAutoFocus={event => { event.preventDefault(); restoreFocus(); }}
+                className="max-h-[calc(100dvh-1.5rem)] w-[calc(100vw-1.5rem)] max-w-[640px] gap-0 overflow-x-hidden overflow-y-auto rounded-2xl p-0 sm:w-full">
                 <DialogHeader className="border-b border-form-line px-5 pb-4 pr-14 pt-5 text-left sm:px-7 sm:pt-6">
                     <DialogTitle className="text-xl font-bold text-form-ink">Pair mobile device</DialogTitle>
                     <DialogDescription className="text-sm text-form-muted">
-                        Android can relay unattended SMS and STO traffic. iPhone requires approval for every SMS and cannot provide STO network relay.
+                        {isPilot ? "Use a dedicated iPhone. Keep SIMRelay open to send SMS and receive replies."
+                            : isIPhone ? "Approve each message on your iPhone." : "Android can relay SMS and STO traffic automatically."}
                     </DialogDescription>
                 </DialogHeader>
 
@@ -247,52 +272,67 @@ function PairingModal({
                         className="px-5 py-5 sm:px-7 sm:pb-7"
                         onSubmit={(event) => {
                             event.preventDefault();
-                            if (!isPending && label.trim()) handleInitiate();
+                            if (!isPending && !blocked && label.trim()) handleInitiate();
                         }}
                     >
                         <div style={styles.field}>
-                            <label style={styles.label}>Phone type</label>
+                            <label htmlFor="pairing-mode" style={styles.label}>Phone type</label>
                             <select
+                                id="pairing-mode"
                                 style={styles.input}
-                                value={deviceKind}
+                                value={mode}
+                                disabled={isPending}
                                 onChange={(event) => {
-                                    const next = event.target.value === "ios" ? "ios" : "android";
-                                    setDeviceKind(next);
-                                    setLabel(next === "ios" ? "iPhone" : "Android Device");
+                                    const next = event.target.value as PairingMode;
+                                    setMode(next);
+                                    setError(null);
+                                    setLabel(next === "sms_relay" ? "Android Device" : "iPhone");
                                 }}
                             >
-                                <option value="android">Android (automatic relay)</option>
-                                <option value="ios">iPhone (user-approved SMS)</option>
+                                <option value="sms_relay">Android (automatic relay)</option>
+                                <option value="interactive_sms">iPhone (user-approved SMS)</option>
+                                {(pilot || isPilot) && <option value="ios_carrier_sms">iPhone (carrier SMS pilot)</option>}
                             </select>
                         </div>
+                        {isPilot && pilot && !blocked && (
+                            <label key={pilot.line + pilot.peer} className="mb-4 flex items-start gap-2 text-sm text-form-ink">
+                                <input type="checkbox" required disabled={isPending} className="mt-1" />
+                                <span>
+                                    I authorize automatic SMS from <strong>{pilot.line}</strong> to <strong>{pilot.peer}</strong> only.
+                                    Estio will save replies from this number. Carrier charges may apply.
+                                </span>
+                            </label>
+                        )}
                         <div style={styles.field}>
-                            <label style={styles.label}>Device Label</label>
+                            <label htmlFor="pairing-label" style={styles.label}>Device label</label>
                             <input
+                                id="pairing-label"
                                 style={styles.input}
                                 value={label}
+                                disabled={isPending}
                                 onChange={(e) => setLabel(e.target.value)}
-                                placeholder={deviceKind === "ios" ? "e.g. Limassol Office iPhone" : "e.g. Limassol Office Android"}
+                                placeholder={isIPhone ? "e.g. Limassol Office iPhone" : "e.g. Limassol Office Android"}
                                 autoFocus
                             />
                             <p style={styles.hint}>
                                 A friendly name to identify this phone in Estio.
                             </p>
                         </div>
-                        {error && <p style={styles.errorText}>{error}</p>}
+                        {(blocked || error) && <p role="alert" style={styles.errorText}>{blocked || error}</p>}
                         <button
                             type="submit"
                             style={isPending ? styles.btnPrimary.loading : styles.btnPrimary.default}
-                            disabled={isPending || !label.trim()}
+                            disabled={isPending || !!blocked || !label.trim()}
                         >
-                            {isPending ? "Generating…" : "Generate QR Code →"}
+                            {isPending ? "Generating…" : isIPhone ? "Generate pairing code" : "Generate QR Code →"}
                         </button>
                     </form>
                 )}
 
                 {step === "scanning" && pairData && (
                     <div className="px-5 py-5 sm:px-7 sm:pb-7">
-                        <div className="mb-5 grid min-w-0 items-center justify-items-center gap-5 md:grid-cols-[180px_minmax(0,1fr)] md:justify-items-stretch">
-                            {qrDataUrl ? (
+                        <div className={isIPhone ? "mb-5" : "mb-5 grid min-w-0 items-center justify-items-center gap-5 md:grid-cols-[180px_minmax(0,1fr)] md:justify-items-stretch"}>
+                            {isIPhone ? null : qrDataUrl ? (
                                 <img
                                     src={qrDataUrl}
                                     alt="Scan this QR code with the Estio SIM Relay app"
@@ -304,7 +344,7 @@ function PairingModal({
                                 </div>
                             )}
                             <div className="min-w-0 w-full text-center">
-                                <p className="mb-2.5 text-xs text-form-muted">or enter code manually</p>
+                                <p className="mb-2.5 text-xs text-form-muted">{isIPhone ? "Pairing code" : "or enter code manually"}</p>
                                 <div
                                     className="mx-auto grid w-full max-w-[246px] grid-cols-6 gap-1.5"
                                     aria-label={`Pairing code ${pairData.pairCode.split("").join(" ")}`}
@@ -327,12 +367,22 @@ function PairingModal({
                             </div>
                         </div>
                         <div style={styles.stepsList}>
-                            <p style={styles.stepsTitle}>Steps on the {deviceKind === "ios" ? "iPhone" : "Android device"}:</p>
+                            <p style={styles.stepsTitle}>Steps on the {isIPhone ? "iPhone" : "Android device"}:</p>
                             <ol style={styles.olList}>
-                                <li>{deviceKind === "ios" ? "Install Estio Relay through TestFlight or the App Store" : "Install the SIM Relay app (APK)"}</li>
-                                <li>Open the app and choose <strong>Pair with Estio</strong></li>
-                                <li>{deviceKind === "ios" ? "Type the code shown above" : "Scan the QR code or type the code above"}</li>
-                                <li>{deviceKind === "ios" ? "Keep the app available when messages need approval" : "Grant the requested SMS and phone-number permissions"}</li>
+                                {isIPhone ? (
+                                    <>
+                                        <li>Open SIMRelay on the iPhone.</li>
+                                        <li>Choose {isPilot ? "carrier SMS" : "user-approved SMS"} and enter the code above.</li>
+                                        <li>{isPilot ? "Check the dedicated line and keep the app open." : "Open the app when messages need approval."}</li>
+                                    </>
+                                ) : (
+                                    <>
+                                        <li>Install the SIM Relay app (APK).</li>
+                                        <li>Open the app and choose <strong>Pair with Estio</strong>.</li>
+                                        <li>Scan the QR code or type the code above.</li>
+                                        <li>Grant the requested SMS and phone-number permissions.</li>
+                                    </>
+                                )}
                             </ol>
                         </div>
                         <div className="flex items-center justify-center gap-2.5 text-center">
@@ -353,7 +403,7 @@ function PairingModal({
                         <div className="mb-5 rounded-xl border border-form-line bg-form-notice-bg p-4">
                             <p className="m-0 text-sm font-semibold text-form-notice">Phone connected — one detail is missing</p>
                             <p className="mb-0 mt-1.5 text-sm leading-5 text-form-notice">
-                                {deviceKind === "ios"
+                                {isIPhone
                                     ? "Apple does not expose the SIM phone number to this app, so enter it manually."
                                     : "Android could not read the number from the SIM. Some carriers do not store it on the SIM, even when phone permissions are granted."}
                             </p>
@@ -409,6 +459,7 @@ function DeviceCard({
     onUnlink: (id: string) => void;
     onUpdated: () => void;
 }) {
+    const carrier = device.capabilities.includes("ios_carrier_sms");
     const [editing, setEditing] = useState(false);
     const [label, setLabel] = useState(device.label);
     const [phone, setPhone] = useState(device.phoneNumber || "");
@@ -421,14 +472,14 @@ function DeviceCard({
     const isUnreachable = isOnline && lastSeenMs >= 600_000; // > 10 mins
     let serviceState = "Offline";
     if (isOnline) {
-        if (isServiceActive) serviceState = "Foreground Service Active";
+        if (isServiceActive) serviceState = carrier ? "iPhone checking for messages" : "Foreground Service Active";
         else if (isUnreachable) serviceState = "Unreachable";
         else serviceState = "Service Idle";
     }
 
     const save = () => {
         startTransition(async () => {
-            await updateDevice(device.id, { label, phoneNumber: phone });
+            await updateDevice(device.id, carrier ? { label } : { label, phoneNumber: phone });
             setEditing(false);
             onUpdated();
         });
@@ -469,6 +520,8 @@ function DeviceCard({
                                 />
                                 <input
                                     style={{ ...styles.input, fontSize: 13, padding: "6px 10px" }}
+                                    readOnly={carrier}
+                                    aria-label={carrier ? "Dedicated pilot line" : "Mobile phone number"}
                                     value={phone}
                                     onChange={(e) => setPhone(e.target.value)}
                                     placeholder="e.g. +35799123456"
@@ -482,7 +535,7 @@ function DeviceCard({
                                         {device.platform === "ios" ? null : <svg style={{ width: 12, height: 12 }} viewBox="0 0 24 24" fill="currentColor">
                                             <path d="M17.523 15.3414C17.523 15.3414 17.523 15.3414 17.523 15.3414C17.0673 15.3414 16.6974 14.9723 16.6974 14.5173C16.6974 14.0623 17.0673 13.6932 17.523 13.6932C17.9787 13.6932 18.3486 14.0623 18.3486 14.5173C18.3486 14.9723 17.9787 15.3414 17.523 15.3414ZM6.47701 15.3414C6.02127 15.3414 5.65139 14.9723 5.65139 14.5173C5.65139 14.0623 6.02127 13.6932 6.47701 13.6932C6.93275 13.6932 7.30263 14.0623 7.30263 14.5173C7.30263 14.9723 6.93275 15.3414 6.47701 15.3414ZM24 13.0645V14.6749C24 16.7165 22.345 18.3715 20.3033 18.3715H3.69666C1.655 18.3715 0 16.7165 0 14.6749V13.0645C0 11.2382 1.32833 9.72124 3.08415 9.42065L4.85177 6.13098C4.94589 5.95585 5.1668 5.88764 5.34193 5.98176C5.51706 6.07588 5.58527 6.29679 5.49115 6.47192L3.84439 9.53754C7.03926 10.3344 10.6033 10.767 14.3643 10.767C15.823 10.767 17.2415 10.7107 18.6127 10.6038L18.4907 10.3768L17.2023 7.97746C17.1082 7.80234 17.1764 7.58142 17.3515 7.4873C17.5266 7.39318 17.7476 7.46139 17.8417 7.63652L19.2625 10.2825C21.7203 10.9882 23.6337 12.8711 23.9515 15.2894H24V13.0645Z" />
                                         </svg>}
-                                        {device.platform === "ios" ? "iPhone" : "Android"}
+                                        {carrier ? "iPhone pilot" : device.platform === "ios" ? "iPhone" : "Android"}
                                     </span>
                                 </div>
                                 <div style={styles.phoneBadgeContainer} onClick={copyPhone} title="Copy phone number">
@@ -665,6 +718,13 @@ export default function SmsRelaySettingsPage() {
     const [stats, setStats] = useState<SmsRelayStats | null>(null);
     const [loading, setLoading] = useState(true);
     const [showPairing, setShowPairing] = useState(false);
+    const pairingTrigger = useRef<HTMLButtonElement>(null);
+    const headerPairButton = useRef<HTMLButtonElement>(null);
+    const openPairing = (event: React.MouseEvent<HTMLButtonElement>) => {
+        pairingTrigger.current = event.currentTarget;
+        setShowPairing(true);
+    };
+    const [pilot, setPilot] = useState<PilotConsent | null>(null);
     const [enabled, setEnabled] = useState(false);
     const [togglingEnabled, setTogglingEnabled] = useState(false);
     const [, startTransition] = useTransition();
@@ -677,7 +737,7 @@ export default function SmsRelaySettingsPage() {
 
     const reload = useCallback(() => {
         startTransition(async () => {
-            const [devs, st, isEnabled, egressResponse] = await Promise.all([
+            const [devs, st, settings, egressResponse] = await Promise.all([
                 getSmsRelayDevices(),
                 getSmsRelayStats(),
                 getSmsRelayToggle(),
@@ -685,7 +745,8 @@ export default function SmsRelaySettingsPage() {
             ]);
             setDevices(devs);
             setStats(st);
-            setEnabled(isEnabled);
+            setEnabled(settings.enabled);
+            setPilot(settings.pilot);
             setEgressStatus(egressResponse);
             setLoading(false);
             setTick((t) => t + 1);
@@ -860,7 +921,7 @@ export default function SmsRelaySettingsPage() {
                             />
                         </button>
                     </div>
-                    <button style={styles.btnPrimary.default} onClick={() => setShowPairing(true)}>
+                    <button ref={headerPairButton} style={styles.btnPrimary.default} onClick={openPairing}>
                         + Pair Device
                     </button>
                 </div>
@@ -876,12 +937,12 @@ export default function SmsRelaySettingsPage() {
                     <div style={styles.infoArrow}>→</div>
                     <div style={styles.infoStep}>
                         <span style={styles.infoNum}>2</span>
-                        <p style={styles.infoText}>Android relays automatically; iPhone asks before each send</p>
+                        <p style={styles.infoText}>Choose automatic relay or approve each SMS on iPhone</p>
                     </div>
                     <div style={styles.infoArrow}>→</div>
                     <div style={styles.infoStep}>
                         <span style={styles.infoNum}>3</span>
-                        <p style={styles.infoText}>All SMS appear as conversations in Estio</p>
+                        <p style={styles.infoText}>View relayed SMS in Estio conversations</p>
                     </div>
                 </div>
             </div>
@@ -1053,7 +1114,7 @@ export default function SmsRelaySettingsPage() {
                         </p>
                         <button
                             style={styles.btnPrimary.default}
-                            onClick={() => setShowPairing(true)}
+                            onClick={openPairing}
                         >
                             Pair your first device
                         </button>
@@ -1081,6 +1142,13 @@ export default function SmsRelaySettingsPage() {
             {/* Pairing modal */}
             {showPairing && (
                 <PairingModal
+                    restoreFocus={() => {
+                        const trigger = pairingTrigger.current;
+                        (trigger?.isConnected ? trigger : headerPairButton.current)?.focus();
+                    }}
+                    enabled={enabled}
+                    pilot={pilot}
+                    devices={devices}
                     onClose={() => { setShowPairing(false); reload(); }}
                     onPaired={() => { setShowPairing(false); reload(); }}
                 />

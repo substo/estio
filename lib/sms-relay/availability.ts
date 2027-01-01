@@ -1,3 +1,4 @@
+import { carrierRoute, isCarrierDevice } from "./carrier-pilot";
 import db from "@/lib/db";
 
 export type SmsRelayAvailabilityReason =
@@ -9,6 +10,7 @@ export type SmsRelayAvailabilityReason =
     | "sms_relay_offline";
 
 export type SmsRelayAvailability = {
+    carrierLine?: string;
     available: boolean;
     reason: SmsRelayAvailabilityReason | null;
     label: string | null;
@@ -91,16 +93,26 @@ export async function resolveSmsRelayAvailabilityForLocation(input: {
     smsRelayEnabled?: boolean | null;
     contactPhone?: string | null;
 }): Promise<SmsRelayAvailability> {
-    const device = await (db as any).smsRelayDevice.findFirst({
+    const devices = await db.smsRelayDevice.findMany({
         where: {
             locationId: input.locationId,
             paired: true,
-            capabilities: { hasSome: ["sms_relay", "interactive_sms"] },
+            capabilities: { hasSome: ["sms_relay", "interactive_sms", "ios_carrier_sms"] },
         },
         orderBy: { lastSeenAt: "desc" },
-        select: { id: true, status: true, paired: true, capabilities: true },
+        select: { id: true, status: true, paired: true, capabilities: true, platform: true, locationId: true, phoneNumber: true, lastSeenAt: true },
     });
 
+    if (devices.some(isCarrierDevice)) {
+        const route = carrierRoute(devices, input.contactPhone || "");
+        if (!input.smsRelayEnabled || !route) {
+            return { available: false, deviceId: null, reason: "sms_relay_offline",
+                label: "Check the paired iPhone, the approved recipient and Device SMS settings." };
+        }
+        return { available: true, reason: null, deviceId: route.deviceId, carrierLine: route.line,
+            label: "iPhone SMS · " + route.line };
+    }
+    const [device] = devices;
     return deriveSmsRelayAvailability({
         smsRelayEnabled: input.smsRelayEnabled,
         contactPhone: input.contactPhone,

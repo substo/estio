@@ -48,6 +48,7 @@ interface UnifiedTimelineProps {
         text: string,
         type: ComposerChannel,
         options?: {
+            carrierDeviceId?: string;
             translationSourceText?: string | null;
             translationTargetLanguage?: string | null;
             translationDetectedSourceLanguage?: string | null;

@@ -1,10 +1,8 @@
 /**
  * POST /api/sms-relay/gateway/inbound
  *
- * Called by the Android companion app's BroadcastReceiver when an SMS
- * is received on the device. Forwards the message into Estio's conversation system.
- *
- * Body: { from, to, body, received_at_ms, contact_name? }
+ * Android: { from, to, body, received_at_ms, contact_name? }
+ * Carrier pilot only: { event_id, from, to, body, received_at_ms }
  * Auth: Bearer <device_api_token>
  */
 
@@ -14,6 +12,8 @@ import {
     extractDeviceFromAuthHeader,
     hashDeviceToken,
 } from "@/lib/sms-relay/auth";
+import { processCarrierInbound } from "@/lib/sms-relay/carrier-inbound";
+import { isCarrierDevice } from "@/lib/sms-relay/carrier-pilot";
 import { processSmsRelayInbound } from "@/lib/sms-relay/sync";
 
 export const dynamic = "force-dynamic";
@@ -37,9 +37,12 @@ export async function POST(req: NextRequest) {
         // heartbeat, and job-result endpoints.
         const rawToken = authHeader!.replace(/^Bearer\s+/i, "");
         const tokenHash = hashDeviceToken(rawToken);
-        const device = await (db as any).smsRelayDevice.findFirst({
+        const device = await db.smsRelayDevice.findFirst({
             where: { id: deviceId, locationId, paired: true, deviceApiTokenHash: tokenHash },
-            select: { id: true, locationId: true },
+            select: {
+                id: true, locationId: true, platform: true, capabilities: true, phoneNumber: true,
+                location: { select: { smsRelayEnabled: true, authRealm: true } },
+            },
         });
         if (!device) {
             return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -51,6 +54,17 @@ export async function POST(req: NextRequest) {
             parsed = JSON.parse(rawBody);
         } catch {
             return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+        }
+
+        if (device.platform === "ios") {
+            const result = await processCarrierInbound(device, tokenHash, parsed);
+            if (result.status === "error") {
+                return NextResponse.json({ error: result.reason }, { status: result.httpStatus });
+            }
+            return NextResponse.json({ status: result.status, message_id: result.messageId });
+        }
+        if (device.platform !== "android" || isCarrierDevice(device) || device.capabilities.includes("interactive_sms")) {
+            return NextResponse.json({ error: "Inbound SMS unavailable" }, { status: 403 });
         }
 
         const { from, to, body: smsBody, received_at_ms, contact_name } = parsed ?? {};
@@ -84,13 +98,12 @@ export async function POST(req: NextRequest) {
         }).catch(() => {});
 
         if (result.status === "error") {
-            console.error(`[SmsRelay] Inbound processing error: ${result.reason}`);
             return NextResponse.json({ error: result.reason }, { status: 422 });
         }
 
         return NextResponse.json({ status: result.status, message_id: result.messageId });
-    } catch (error: any) {
-        console.error("[SmsRelay] Inbound error:", error);
+    } catch {
+        console.error("[SmsRelay] Inbound processing failed");
         return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
     }
 }

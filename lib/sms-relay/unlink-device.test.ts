@@ -15,6 +15,7 @@ function repository(device: any) {
         findFirst: method("device.findFirst", device),
         update: method("device.update", {}),
       },
+      message: { updateMany: method("message.updateMany", { count: 1 }) },
       smsRelayOutbox: { updateMany: method("outbox.updateMany", { count: 3 }) },
       deviceTunnelBinding: { update: method("binding.update", {}) },
       deviceTunnelSessionLease: { updateMany: method("lease.updateMany", { count: 1 }) },
@@ -68,4 +69,15 @@ test("a foreign or missing device performs no mutation", async () => {
   });
   assert.deepEqual(result, { found: false, canceledJobs: 0, retainedForAudit: false });
   assert.deepEqual(harness.calls.map(([name]) => name), ["device.findFirst"]);
+});
+
+test("unpairing an iPhone closes only pending messages cancelled by this unlink", async () => {
+  const harness = repository({ id: "phone", platform: "ios", tunnelBinding: null });
+  const now = new Date();
+  await unlinkSmsRelayDevice(harness.repo, { locationId: "test", deviceId: "phone", now });
+  const update = harness.calls.find(([key]) => key === "message.updateMany")?.[1];
+  assert.equal(update.data.status, "failed");
+  assert.equal(update.where.status, "pending");
+  assert.deepEqual(update.where.smsRelayOutboxJobs.some,
+    { deviceId: "phone", locationId: "test", status: "cancelled", processedAt: now });
 });

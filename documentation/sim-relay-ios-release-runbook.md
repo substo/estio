@@ -1,39 +1,75 @@
-# Estio Relay for iPhone: build, connect, distribute, and update
+# SIMRelay for iPhone
 
-Last verified against Apple documentation: 18 August 2026.
+## Foreground pilot implemented locally on 1 January 2027
 
-## What Apple permits
+Pilot two-way SMS on a dedicated business iPhone in Cyprus. Start with one active test SIM, a second phone and an isolated Estio Location. Keep Android in service until the pilot proves the required workflow. Keep the existing iPhone approval mode available.
 
-The Android app is an unattended gateway. It polls Estio, sends SMS through `SmsManager`, receives incoming SMS through a broadcast receiver, mirrors sent messages, and keeps the STO WebSocket/network relay alive in foreground services.
+**Physical acceptance is open.** Press Send once in Estio. Require exactly one recipient copy from the business number, then one reply in the correct conversation after refresh. Keep SIMRelay open. Confirm that locking the phone stops remote dispatch.
 
-An App Store iPhone app cannot reproduce that behavior:
+### Pilot setup
 
-- `MFMessageComposeViewController` can prefill a recipient and body, but the user must approve or cancel each message. The Messages app performs the send. Apple explicitly says the composer only presents a message for the person's approval: <https://developer.apple.com/documentation/messageui/mfmessagecomposeviewcontroller>
-- iOS does not provide a general API for reading the user's SMS inbox. The IdentityLookup extension is only for classifying SMS/MMS from unknown senders; it is not an inbox relay and does not cover contacts or iMessage: <https://developer.apple.com/documentation/identitylookup/sms-and-mms-message-filtering>
-- Background notifications are low priority, may be throttled, are not guaranteed, and are intended to refresh content rather than sustain a five-second polling loop: <https://developer.apple.com/documentation/usernotifications/pushing-background-updates-to-your-app>
-- App Review guideline 2.5.4 restricts background services to their intended purposes. VPN apps have additional organization, disclosure, privacy, and `NEVPNManager` requirements under guideline 5.4: <https://developer.apple.com/app-store/review/guidelines/>
+1. Use a dedicated test Location in Estio. Keep the existing Android phone on its own Location. The pilot cannot share a Location with another paired SMS device.
+2. Install the matching server revision through the normal release workflow before testing. The app allows only `https://estio.co`. This branch has no production rollout or enabled grant.
+3. Configure these server-only values together in the approved environment. Omit them to keep carrier mode off. Keep the actual values out of Git.
 
-Therefore the supported iPhone capability is **interactive SMS**: pair, load queued messages while the app is open, open Apple's composer, and let the user approve each send. It has no inbound-SMS or STO/WhatsApp-egress capability.
+| Setting | Meaning |
+| --- | --- |
+| `SIMRELAY_IOS_LOCATION_ID` | Internal ID of one isolated Estio Location |
+| `SIMRELAY_IOS_LINE` | Business SIM number in E.164 format |
+| `SIMRELAY_IOS_PEER` | Different E.164 test number with an existing contact and conversation |
 
-## Current repository implementation
+4. Enable Device SMS in the Location. Open **Settings → Connections → SIM Relay** as its admin. Select **iPhone (carrier SMS pilot)**. Check both numbers, accept the sharing disclosure and create a code.
+5. Sign the [iPhone project](../SIMRelay/simrelay-ios/SIMRelay/SIMRelay/SIMRelay.xcodeproj/project.pbxproj) with the carrier entitlement. Install it on an eligible iPhone with exactly one active line. Select SIMRelay as the default carrier app. Send a local test SMS from **Inbox** and verify its number on the second phone. iOS service identifiers do not verify the phone number.
+6. Enter the code in **Relay**. Choose **Carrier pilot** and confirm the selected SIM. Tap **Start relay**. Check the displayed sender and recipient before accepting. A cold start requires another explicit start.
+7. Keep SIMRelay in the foreground. Open the approved conversation and select **iPhone SMS** with the correct number. A poll expires after 30 seconds. A queued send expires after five minutes. Scheduled sends and automatic fallback are disabled for this line.
+8. Reply from the test number. Verify the same thread, one unread increment and no extra lead. Send STOP and confirm that the next send is blocked. Repeat with an interrupted result upload. Verify one recipient copy and reconcile uncertain results manually.
+9. Pause and unpair the phone before retiring the pilot. Switch the default carrier app back to Messages. Unpairing preserves the local inbox. Remove the server grant. Do not copy test messages or real phone numbers into release evidence.
+
+### Scope and recovery
+
+- The app polls every four seconds while active. It stores a protected local receipt before requesting final authorization. It retries the receipt after a connection loss. It never repeats a carrier call for an uncertain attempt.
+- The server binds a one-use claim to the device and job. It checks access, phone number and contact restrictions again at confirmation. A successful submission is not proof of recipient delivery.
+- Only eligible SMS replies from the configured peer on the selected SIM sync to the CRM. The reply window is seven days. The local and server filters for verification codes are heuristic. Use dedicated test lines. Other senders, unapproved formats and locally composed texts stay on the phone.
+- The server now treats a device-reported failure as final on Android and interactive iOS too. Android can report failure after losing an acknowledgement. Review uncertain delivery before composing another text. Jobs that have not reached a device can still recover.
+- APNs, background remote dispatch, iMessage, WhatsApp network relay, full MMS/RCS presentation and store distribution are outside this pilot. The inbox has partial MMS/RCS previews. It cannot open attachments. Do not switch a personal phone to this pilot.
+
+### What changed in iOS 26
+
+- [TelephonyMessagingKit](https://developer.apple.com/documentation/telephonymessagingkit) gives the selected carrier app direct SMS, MMS and RCS APIs on iPhone. The user must have an EU-registered Apple Account and be in the EU with the phone. Apple allows development testing elsewhere with its provisioning profile. A development install cannot prove production eligibility.
+- Add the [Default Carrier Messaging App entitlement](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.carrier-messaging-app) in Xcode. The owner must select SIMRelay for carrier messages in Settings. The [instant messaging default](https://developer.apple.com/documentation/messages/preparing-your-app-to-be-the-default-messaging-app) alone does not grant this access.
+- [Apple routes all new carrier messages to the selected app](https://developer.apple.com/documentation/telephonymessagingkit/creating-a-carrier-messaging-app). The app can receive background launch time for incoming messages. Queued messages can expire. Plan for every active line, including personal lines. Exclude iMessage, old Apple Messages history and Android's WhatsApp/STO network relay.
+- [Apple's developer agreement, TelephonyMessagingKit APIs, section H](https://developer.apple.com/support/downloads/terms/apple-developer-program/Apple-Developer-Program-License-Agreement-English.pdf#page=36) requires user-initiated sending and a way to read received messages. Protect messages and metadata in transit and at rest. Exclude unsolicited sends, bulk campaigns and autonomous replies. Confirm the proposed CRM initiation and shared access model with Apple before relying on it for distribution.
+- A CRM job arrives over the internet. It does not trigger Apple's incoming SMS wake-up. [Background pushes](https://developer.apple.com/documentation/usernotifications/pushing-background-updates-to-your-app) may arrive late or disappear. Apple advises at most two or three per hour. Do not promise continuous service on a locked iPhone.
+
+## Verification and release gates
+
+The branch replaces the unmapped nested Git reference with the actual Xcode project and Swift files. It retains the existing changes from the original nested checkout. Leave that checkout intact during integration.
+
+- [Simulator pairing screen](2027-01-01-simrelay/iphone-pairing.png) on iPhone 17, iOS 26.1. A direct Swift compiler build launched on a clean simulator. The same source linked for arm64 iPhone with the iOS 26.2 SDK and iOS 17 deployment target. TelephonyMessagingKit is weak-linked.
+- [Swift checks](../SIMRelay/simrelay-ios/SIMRelay/SIMRelay/Tests/run.sh) verify receipt recovery, duplicate rejection, STOP ordering, reply filtering, corrupt storage, Swift type-checking and project files.
+- 103 focused Node tests passed. [Gateway verification](../scripts/test-sms-relay-gateway.sh) and [inbound verification](../lib/sms-relay/carrier-inbound.postgres.ts) passed seven more tests with disposable PostgreSQL. The [CRM round trip](../lib/sms-relay/gateway.postgres.ts) uses actual database writes and gateway handlers. It substitutes queue transport, realtime publication and the phone. It includes a fast reply before acknowledgement, duplicate result upload, stale failure and a STOP reply.
+- Xcode 26.3 could not load IDESimulatorFoundation against the installed DVTDownloads framework. Finish Xcode component setup before an Xcode archive. This Mac had no valid code-signing identity or connected physical iPhone during verification.
+- Complete signed provisioning, live SIM delivery, incoming cold-launch behavior, lock and restart tests, production storage review and Apple's distribution review before broader use. Verify that local history remains accessible after revocation. TestFlight and public distribution have not started.
+
+## Existing interactive mode
 
 The iOS project is at `SIMRelay/simrelay-ios/SIMRelay/SIMRelay/SIMRelay.xcodeproj`.
 
 The implemented flow is:
 
 1. In Estio, open **Connected Devices**, choose **Pair Device**, select **iPhone**, and generate a code.
-2. In the iPhone app, use the production Estio URL and enter the code.
+2. In the iPhone app, choose **Approval** and enter the code from the test Location.
 3. The app calls `POST /api/sms-relay/gateway/pair` with `platform: ios` and `capabilities: [interactive_sms]`.
 4. Estio returns the device token once. The app stores it in the iOS Keychain.
 5. The app loads jobs from `GET /api/sms-relay/gateway/jobs` while open.
-6. Tapping **Send** opens Apple's Messages composer. The result is reported to `POST /api/sms-relay/gateway/job-result` as `sent`, `cancelled`, or `failed`.
+6. Tapping **Review in Messages** rechecks the job and opens Apple's composer. The result is reported to `POST /api/sms-relay/gateway/job-result` as `sent`, `cancelled`, or `failed`.
 
-The server refuses to grant an iPhone `sms_relay` or `whatsapp_egress`, even if a modified client requests those capabilities.
+An approval-mode code grants only `interactive_sms`. This mode uses the system composer and cannot sync incoming SMS.
 
 ## One-time Apple setup
 
-1. Install the full current Xcode from the Mac App Store. This machine currently has only Command Line Tools, so `xcodebuild` cannot build the app yet.
-2. Enroll the company, not a contractor's personal account, in the Apple Developer Program. Organization enrollment needs a legal entity, D-U-N-S number, authority to bind the organization, work-domain email, public company website, and two-factor authentication. The current annual fee is USD 99: <https://developer.apple.com/help/account/membership/program-enrollment/>
+1. Use full Xcode with an iOS 26 or newer SDK. Check the SDK required for App Store submission before uploading.
+2. Enroll the company, not a contractor's personal account, in the Apple Developer Program. Organization enrollment needs a legal entity, D-U-N-S number, authority to bind the organization, work-domain email, public company website, and two-factor authentication. Check the current membership fee at <https://developer.apple.com/help/account/membership/program-enrollment/>
 3. In **Certificates, Identifiers & Profiles**, register an explicit App ID for `co.estio.simrelay` under the company's team.
 4. In App Store Connect, create the app record with the same bundle ID, a unique SKU, primary language, and the final display name.
 5. In Xcode, open the project, select the app target, open **Signing & Capabilities**, choose the company team, and keep automatic signing enabled. Change the hard-coded team if `5RYB6BGMY6` is not the production account.
@@ -41,17 +77,19 @@ The server refuses to grant an iPhone `sms_relay` or `whatsapp_egress`, even if 
 
 Apple's enrollment requirements: <https://developer.apple.com/help/account/membership/program-enrollment/>. Apple's Xcode distribution overview: <https://developer.apple.com/documentation/xcode/distributing-your-app-for-beta-testing-and-releases>.
 
-## Build and device test
+## Interactive mode device test
 
 1. Connect the iPhone to the Mac, unlock it, trust the Mac, and enable Developer Mode if iOS asks.
 2. Choose the physical iPhone as the Xcode run destination and press **Run**.
 3. In Estio Connected Devices, create an iPhone pairing code.
 4. Pair in the app and confirm the device card changes to **iPhone** with only interactive SMS capability.
-5. Queue a test SMS in Estio, refresh the iPhone app, tap **Send**, approve it in Apple's composer, and verify Estio changes the message from pending to sent.
+5. Queue a test SMS in Estio, refresh the iPhone app, tap **Review in Messages**, approve it in Apple's composer, and verify Estio changes the message from pending to sent.
 6. Test cancellation, airplane mode, an expired pairing code, an unpaired token, a phone without SMS service, and multipart/non-ASCII text.
-7. Confirm that the app never claims it can receive messages or work unattended.
+7. Confirm that approval mode cannot upload carrier replies or send unattended.
 
 ## Recommended release path
+
+Validate the signed carrier entitlement and EU eligibility again for each distribution channel. Distribution alone grants no SMS permissions.
 
 Use this progression:
 
@@ -68,7 +106,7 @@ Before the first submission:
 - Finalize app name, subtitle, description, category, age rating, support URL, marketing URL if used, privacy-policy URL, screenshots for required iPhone sizes, and the app icon.
 - Complete App Privacy answers from the actual data flow: device label, phone number entered in Estio, device identifier/token, message recipient/body fetched for sending, diagnostics, and account/location association. Do not guess these answers.
 - Give App Review a working demo account/location, an active pairing code or repeatable pairing instructions, and a video if the reviewer cannot access the CRM setup.
-- Explain prominently in Review Notes that every SMS is user-approved in Apple's standard composer and that the app does not read SMS or provide a VPN.
+- Describe each enabled mode in Review Notes. Demonstrate carrier selection, user initiation, inbox access, sync consent, revocation and the interactive fallback.
 - Archive with **Any iOS Device (arm64)**, choose **Distribute App → App Store Connect → Upload**, and wait for processing. Apple supports uploads from Xcode, Transporter, or its API: <https://developer.apple.com/help/app-store-connect/manage-builds/upload-builds>.
 - Select the processed build, complete compliance questions, add it for review, and submit: <https://developer.apple.com/help/app-store-connect/manage-submissions-to-app-review/submit-an-app>.
 - Once approved, request unlisted distribution if that is the chosen production channel.
@@ -94,11 +132,3 @@ Outside the EU, iOS does not support unrestricted website download of an IPA for
 - **EU Web Distribution** is not a practical starting route. It is limited to eligible EU users and authorized developers, requires notarization and a registered website domain, and Apple's current terms require two continuous years in good standing plus an app with more than one million first annual installs in the EU: <https://developer.apple.com/support/dma-and-apps-in-the-eu>.
 
 For this app, the best production answer is an **unlisted App Store app**. It provides the private-link experience the product wants without fragile provisioning, and Apple handles installation and updates.
-
-## Next implementation slices
-
-1. Install Xcode and complete a physical-device build/test of the current pairing slice.
-2. Add QR scanning with AVFoundation so iPhone pairing matches Android.
-3. Add normal visible APNs alerts for newly queued jobs. A notification can bring the user back to the approval screen, but it cannot silently send the SMS. APNs provider setup starts here: <https://developer.apple.com/documentation/usernotifications/setting-up-a-remote-notification-server>.
-4. Add a lightweight foreground heartbeat and show **Approval required** rather than generic **online** for iPhone in Connected Devices.
-5. Add iOS unit/UI tests, App Store screenshots, privacy policy text, review notes, and TestFlight automation.

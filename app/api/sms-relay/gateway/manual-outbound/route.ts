@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 
 import db from "@/lib/db";
 import { extractDeviceFromAuthHeader, hashDeviceToken } from "@/lib/sms-relay/auth";
+import { isCarrierDevice } from "@/lib/sms-relay/carrier-pilot";
 import { processSmsRelayManualOutbound } from "@/lib/sms-relay/send";
 
 export const dynamic = "force-dynamic";
@@ -18,12 +19,16 @@ export async function POST(req: NextRequest) {
     try {
         const rawToken = authHeader!.replace(/^Bearer\s+/i, "");
         const tokenHash = hashDeviceToken(rawToken);
-        const device = await (db as any).smsRelayDevice.findFirst({
+        const device = await db.smsRelayDevice.findFirst({
             where: { id: deviceId, locationId, paired: true, deviceApiTokenHash: tokenHash },
-            select: { id: true },
+            select: { id: true, platform: true, capabilities: true },
         });
         if (!device) {
             return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+        }
+
+        if (device.platform !== "android" || isCarrierDevice(device) || device.capabilities.includes("interactive_sms")) {
+            return NextResponse.json({ error: "Manual outbound SMS unavailable" }, { status: 403 });
         }
 
         const body = await req.json();
@@ -46,12 +51,8 @@ export async function POST(req: NextRequest) {
         }
 
         return NextResponse.json(result);
-    } catch (error: any) {
-        console.error("[SmsRelayManualOutbound] error", {
-            locationId,
-            deviceId,
-            error: error?.message || String(error),
-        });
+    } catch {
+        console.error("[SmsRelayManualOutbound] Processing failed");
         return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
     }
 }

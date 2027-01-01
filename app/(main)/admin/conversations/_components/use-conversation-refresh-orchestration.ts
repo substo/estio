@@ -1,5 +1,6 @@
 'use client';
 
+import { reconcileIphoneSnapshot } from './conversation-iphone-sms';
 import { useCallback, useEffect, useRef, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import type { Conversation, Message } from '@/lib/ghl/conversations';
 import type { ConversationFeatureFlags } from '@/lib/feature-flags';
@@ -410,7 +411,7 @@ export function useConversationRefreshOrchestration({
                     const latestSignature = getMessageSignature(latestMessages || []);
                     if (latestSignature !== messageSignatureRef.current) {
                         messageSignatureRef.current = latestSignature;
-                        setMessages(latestMessages || []);
+                        setMessages(previous => reconcileIphoneSnapshot(previous, latestMessages || []));
                     }
                     setActivityLog(latestActivity || []);
                     if (freshConversation) {

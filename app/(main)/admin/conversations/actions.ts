@@ -8067,7 +8067,8 @@ async function resolveConversationChannelCapabilitiesForLocation(
             contactPhone: phoneValue,
         });
         smsRelayCapability = relayAvailability.available
-            ? availableChannel()
+            ? { ...availableChannel(relayAvailability.label),
+                ...(relayAvailability.carrierLine ? { carrierDeviceId: relayAvailability.deviceId! } : {}) }
             : unavailableChannel(relayAvailability.reason || "sms_relay_disabled", relayAvailability.label);
     }
 

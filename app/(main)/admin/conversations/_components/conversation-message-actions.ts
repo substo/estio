@@ -1,5 +1,6 @@
 'use client';
 
+import { IPHONE_SMS_SOURCE, reconcileIphoneSms } from "./conversation-iphone-sms";
 import type { Conversation, Message } from '@/lib/ghl/conversations';
 import { matchesByCorrelation } from '@/lib/conversations/outbound-reconciliation';
 import { classifyOutboundSendFailure } from '@/lib/conversations/outbound-send-failure';
@@ -9,6 +10,7 @@ export type OutboundWhatsAppUiTone = "muted" | "info" | "success" | "warning" | 
 export type OutboundWhatsAppUiIcon = "clock" | "send" | "check" | "checkCheck" | "alert";
 
 type TranslationOptions = {
+    carrierDeviceId?: string;
     translationSourceText?: string | null;
     translationTargetLanguage?: string | null;
     translationDetectedSourceLanguage?: string | null;
@@ -21,6 +23,7 @@ type SendAck = {
     translation?: unknown;
     translations?: unknown;
     outboxJobId?: unknown;
+    outboxId?: unknown;
     queued?: unknown;
     queueAccepted?: unknown;
     dispatchMode?: unknown;
@@ -385,6 +388,7 @@ export function buildOptimisticTextMessage(args: {
         contactId: args.conversation.contactId,
         body: args.text,
         type: args.type,
+        ...(args.type === 'SMS_RELAY' ? { source: args.options?.carrierDeviceId ? IPHONE_SMS_SOURCE : 'sms_relay' } : {}),
         direction: 'outbound',
         status: 'sending',
         sendState: 'queued',
@@ -545,7 +549,7 @@ export function getWhatsAppFailureFallbackUiState(args: {
 export function getSendAckState(ack: SendAck, fallbackClientMessageId: string, options?: { media?: boolean }) {
     const ackMessageId = String(ack.messageId || "").trim();
     const ackClientMessageId = String(ack.clientMessageId || fallbackClientMessageId).trim();
-    const outboxJobId = String(ack.outboxJobId || "").trim();
+    const outboxJobId = String(ack.outboxJobId || ack.outboxId || "").trim();
     const queued = options?.media ? true : !!ack.queued;
     const queueAccepted = ack.queueAccepted !== false;
     const dispatchMode = String(ack.dispatchMode || "queued").trim();
@@ -594,7 +598,9 @@ export function applySendAckByCorrelation(messages: Message[], args: {
         const dispatchAccepted = ackState.outboxStatus === "dispatch_accepted";
         const completedFallback = ackState.fallbackSent && !dispatchAccepted;
 
-        return {
+        // The iPhone polls its saved job even when the queue notification fails.
+        const retrying = ackState.degradedDelivery && message.source !== IPHONE_SMS_SOURCE;
+        return reconcileIphoneSms(message, {
             ...message,
             ...(ackState.ackMessageId ? { id: ackState.ackMessageId } : {}),
             clientMessageId: ackState.ackClientMessageId,
@@ -602,17 +608,17 @@ export function applySendAckByCorrelation(messages: Message[], args: {
             ...(args.ack.translation && typeof args.ack.translation === "object" ? { translation: args.ack.translation as any } : {}),
             ...(Array.isArray(args.ack.translations) ? { translations: args.ack.translations as any } : {}),
             status: completedFallback ? 'sent' : (dispatchAccepted ? 'dispatch_accepted' : (ackState.queued ? 'sending' : 'sent')),
-            sendState: completedFallback ? 'sent' : (dispatchAccepted ? 'queued' : (ackState.degradedDelivery ? 'retrying' : (ackState.queued ? 'queued' : 'sent'))),
+            sendState: completedFallback ? 'sent' : (dispatchAccepted ? 'queued' : (retrying ? 'retrying' : (ackState.queued ? 'queued' : 'sent'))),
             outboxState: {
                 id: ackState.outboxJobId || (message as any)?.outboxState?.id || null,
-                status: completedFallback ? 'completed' : (ackState.degradedDelivery ? 'failed' : (ackState.outboxStatus || (ackState.queued ? 'pending' : 'completed'))),
+                status: completedFallback ? 'completed' : (retrying ? 'failed' : (ackState.outboxStatus || (ackState.queued ? 'pending' : 'completed'))),
                 ...(ackState.transport ? { transport: ackState.transport } : {}),
                 ...(ackState.stoSecureDelivery ? { stoSecureDelivery: true } : {}),
                 ...(ackState.scheduledAt ? { scheduledAt: ackState.scheduledAt } : {}),
                 ...(ackState.typingDelayMs !== null ? { typingDelayMs: ackState.typingDelayMs } : {}),
                 ...(ackState.typingDelayReason ? { typingDelayReason: ackState.typingDelayReason } : {}),
             },
-        } as Message;
+        } as Message);
     });
 }
 

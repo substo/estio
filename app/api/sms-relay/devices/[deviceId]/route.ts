@@ -1,3 +1,4 @@
+import { isCarrierDevice } from "@/lib/sms-relay/carrier-pilot";
 /**
  * /api/sms-relay/devices/[deviceId]
  *
@@ -95,9 +96,12 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
         const location = await getLocationContext();
         if (!location) return NextResponse.json({ error: "No location" }, { status: 404 });
 
+        if (!await verifyUserIsLocationAdmin(userId, location.id)) {
+            return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+        }
         const existing = await (db as any).smsRelayDevice.findFirst({
             where: { id: params.deviceId, locationId: location.id },
-            select: { id: true },
+            select: { id: true, capabilities: true },
         });
         if (!existing) return NextResponse.json({ error: "Device not found" }, { status: 404 });
 
@@ -107,6 +111,9 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
             updateData.label = body.label.trim();
         }
         if (typeof body.phoneNumber === "string") {
+            if (isCarrierDevice(existing)) {
+                return NextResponse.json({ error: "Unpair the iPhone before changing the line." }, { status: 409 });
+            }
             try {
                 updateData.phoneNumber = body.phoneNumber.trim()
                     ? requireSmsRelayPhoneNumber(body.phoneNumber)
@@ -117,7 +124,7 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
         }
 
         const updated = await (db as any).smsRelayDevice.update({
-            where: { id: params.deviceId },
+            where: { id: params.deviceId, locationId: location.id, capabilities: { equals: existing.capabilities } },
             data: updateData,
             select: { id: true, label: true, phoneNumber: true },
         });
