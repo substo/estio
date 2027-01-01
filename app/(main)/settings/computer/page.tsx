@@ -30,7 +30,7 @@ export default async function DevicesPage({ searchParams }: {
 
   let content;
   if (mobile) {
-    content = <MobileDevices app={app} role={access.role} impersonating={app === "estio" && Boolean((await auth()).actor)} />;
+    content = <MobileDevices app={app} role={access.role} impersonating={Boolean((await auth()).actor)} />;
   } else {
     const [devices, profile] = await Promise.all([getStudioDevices(locationId), getPlatformProfile()]);
     if (!devices) notFound();

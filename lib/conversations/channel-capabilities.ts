@@ -17,6 +17,8 @@ export type ChannelUnavailableReason =
     | "unknown";
 
 export type ConversationChannelCapability = {
+    carrierDeviceId?: string;
+    approvalDeviceId?: string;
     status: ChannelCapabilityStatus;
     available: boolean;
     reason: ChannelUnavailableReason | null;
@@ -31,9 +33,9 @@ const DEFAULT_UNAVAILABLE_LABELS: Record<Exclude<ChannelUnavailableReason, "unkn
     masked_phone: "Contact phone number is masked.",
     invalid_phone: "Contact phone number is invalid.",
     ghl_sms_not_configured: "SMS is not configured for this location.",
-    sms_relay_disabled: "Android SMS is disabled for this location.",
-    sms_relay_not_paired: "No paired Android SMS device is available.",
-    sms_relay_offline: "Android SMS device is offline.",
+    sms_relay_disabled: "Device SMS is disabled for this location.",
+    sms_relay_not_paired: "No paired SMS device is available.",
+    sms_relay_offline: "SMS device is offline.",
     sms_blocked_by_policy: "SMS is unavailable because location SMS is not configured.",
     whatsapp_not_connected: "WhatsApp is not connected.",
     whatsapp_number_not_found: "This number is not available on WhatsApp.",
@@ -91,7 +93,7 @@ export function resolveWebBridgeWhatsAppChannelCapability(input: {
 export function createDefaultChannelCapabilities(): ConversationChannelCapabilities {
     return {
         SMS: checkingChannel("Checking SMS availability."),
-        SMS_RELAY: checkingChannel("Checking Android SMS availability."),
+        SMS_RELAY: checkingChannel("Checking Device SMS availability."),
         Email: checkingChannel("Checking email availability."),
         WhatsApp: checkingChannel("Checking WhatsApp availability."),
     };

@@ -64,6 +64,8 @@ interface ConversationComposerProps {
         text: string,
         type: ComposerChannel,
         options?: {
+            carrierDeviceId?: string;
+            approvalDeviceId?: string;
             translationSourceText?: string | null;
             translationTargetLanguage?: string | null;
             translationDetectedSourceLanguage?: string | null;
@@ -124,7 +126,7 @@ function getPlaceholderText(channel: ComposerChannel): string {
         WhatsApp: "Write a WhatsApp message...",
         Email: "Write an email...",
         SMS: "Write a text message...",
-        SMS_RELAY: "Write an Android SMS...",
+        SMS_RELAY: "Write a device SMS...",
     };
     return channelHints[channel] || channelHints.SMS;
 }
@@ -357,10 +359,13 @@ export function ConversationComposer({
         noAvailableChannelReason,
     } = useConversationComposerChannel({
         conversation,
-        checkDelivery: canDeliver,
+        checkDelivery: canDeliver || smsRelayEnabled,
         isUnavailable,
         smsRelayEnabled,
     });
+    // Substo keeps the copy workflow. Only an explicit click may request iPhone approval.
+    const approvalDeviceId = realm === "substo" && smsRelayEnabled && capabilities.SMS_RELAY.available
+        ? capabilities.SMS_RELAY.approvalDeviceId : undefined;
     const aiDraftChannel = canDeliver ? selectedChannel : null;
     const replyContextKey = JSON.stringify([
         realm, conversation?.id, conversation?.contactId, conversation?.locationId, conversation?.replyLanguageOverride,
@@ -459,7 +464,8 @@ export function ConversationComposer({
         ? capabilities.WhatsApp.label
         : null;
     const isSendUnavailable = !canDeliver || isUnavailable || !!noAvailableChannelReason || !!channelSelectorTitle;
-    const canScheduleChannel = canDeliver && (selectedChannel === "WhatsApp" || selectedChannel === "SMS_RELAY");
+    const carrierDeviceId = capabilities.SMS_RELAY.carrierDeviceId;
+    const canScheduleChannel = canDeliver && (selectedChannel === "WhatsApp" || (selectedChannel === "SMS_RELAY" && !isSmsRelayDisabled && !carrierDeviceId));
     const {
         previewingTranslation,
         translationPreviewText,
@@ -504,10 +510,25 @@ export function ConversationComposer({
         translationPreviewLanguage,
         translationPreviewDetectedSource,
         onPreviewTranslatedReply,
-        onSendMessage,
+        onSendMessage: (text, channel, options) => onSendMessage(text, channel, {
+            ...options, ...(channel === "SMS_RELAY" && carrierDeviceId ? { carrierDeviceId } : {}),
+        }),
         onDraftClear: clearReplyDraft,
         clearTranslationPreview,
     });
+    const requestSmsApproval = async () => {
+        if (!approvalDeviceId || isUnavailable || sending || generatingDraft || !draft.trim()) return;
+        setSending(true);
+        try {
+            await onSendMessage(draft.trim(), "SMS_RELAY", { approvalDeviceId });
+            clearReplyDraft();
+            clearTranslationPreview();
+        } catch {
+            // The parent displays the send error. Keep the draft for review.
+        } finally {
+            setSending(false);
+        }
+    };
     const copyReply = async (text: string) => {
         if (isUnavailable || !text.trim()) return;
         try {
@@ -597,8 +618,8 @@ export function ConversationComposer({
     const smsRelaySegmentTitle = smsSegmentInfo.encoding === "unicode"
         ? "Unicode characters, emoji, or smart punctuation reduce SMS capacity to 70 characters for one part and 67 per multipart segment."
         : smsSegmentInfo.segments > 1
-            ? "This Android SMS will be sent as multipart SMS."
-            : "Android SMS segment estimate.";
+            ? "This SMS will be sent as multipart SMS."
+            : "SMS segment estimate.";
     const composerContentClassName = getConversationComposerContentClassName();
     const resolvedSurfaceTheme = surfaceTheme || getConversationSurfaceTheme(canDeliver ? selectedChannel : "default");
     const aiActionLabel = composerHasDraft ? "Refine" : "Draft";
@@ -855,7 +876,9 @@ export function ConversationComposer({
 
                 {!canDeliver && !isNoteMode && !isUnavailable && (
                     <p className="px-1 pb-1 text-xs text-form-muted">
-                        Copy the reply to share it in another app.
+                        {approvalDeviceId ? capabilities.SMS_RELAY.label
+                            : smsRelayEnabled && capabilities.SMS_RELAY.status === "unavailable"
+                                ? capabilities.SMS_RELAY.label : "Copy the reply to share it in another app."}
                     </p>
                 )}
                 {(isUnavailable || sendUnavailableReason || blockedSendReason) && (
@@ -1081,7 +1104,7 @@ export function ConversationComposer({
                                 <SelectContent>
                                     <SelectItem value="SMS" className="text-xs" disabled={isSmsDisabled}>SMS</SelectItem>
                                     {smsRelayEnabled && (
-                                        <SelectItem value="SMS_RELAY" className="text-xs" disabled={isSmsRelayDisabled}>Android SMS</SelectItem>
+                                        <SelectItem value="SMS_RELAY" className="text-xs" disabled={isSmsRelayDisabled}>{carrierDeviceId ? capabilities.SMS_RELAY.label : "Device SMS"}</SelectItem>
                                     )}
                                     <SelectItem value="Email" className="text-xs" disabled={isEmailDisabled}>Email</SelectItem>
                                     <SelectItem value="WhatsApp" className="text-xs" disabled={isWhatsAppDisabled}>WhatsApp</SelectItem>
@@ -1514,6 +1537,13 @@ export function ConversationComposer({
                             )}
                             {!canDeliver ? (
                                 <>
+                                    {approvalDeviceId && (
+                                        <Button type="button" size="sm" variant="outline"
+                                            disabled={isUnavailable || !composerHasDraft || generatingDraft || sending}
+                                            onClick={() => void requestSmsApproval()}>
+                                            Request SMS approval
+                                        </Button>
+                                    )}
                                     {canUseWriteTranslation && hasTranslationPreview && (
                                         <Button type="button" size="sm" variant="outline" disabled={isUnavailable}
                                             onClick={() => void copyReply(translationPreviewText)}>

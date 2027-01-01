@@ -1,16 +1,12 @@
+import { acceptsRelayHost, allowedRelayDevice } from "@/lib/sms-relay/realm";
 /**
- * lib/sms-relay/outbox.ts
- *
- * Reliable delivery queue for outbound SMS via the Android relay.
- * Mirrors the ProviderOutbox pattern (lock → process → ack → retry with backoff).
- *
- * Status lifecycle:
- *   pending → processing → sent         (happy path)
- *   pending → processing → failed       (retry up to MAX_ATTEMPTS with backoff)
- *   failed  → processing → dead         (exhausted retries)
- *   pending → cancelled                 (device unlinked / conversation deleted)
+ * Only processing jobs are safe to reclaim. After handoff, even an Android
+ * "failed" can mean that sending succeeded and posting the ACK failed.
  */
-
+import { publishConversationRealtimeEvent } from "@/lib/realtime/conversation-events";
+import type { Prisma } from "@prisma/client";
+import { extractDeviceFromAuthHeader, hashDeviceToken } from "./auth";
+import { carrierPilot, isCarrierDevice } from "./carrier-pilot";
 import { randomUUID } from "crypto";
 import db from "@/lib/db";
 import { outreachHoldReason } from "@/lib/conversations/outreach-guard";
@@ -19,10 +15,9 @@ import { outreachHoldReason } from "@/lib/conversations/outreach-guard";
 // Config
 // ---------------------------------------------------------------------------
 
-const MAX_SMS_RELAY_OUTBOX_ATTEMPTS = Math.max(
-    Number(process.env.SMS_RELAY_OUTBOX_MAX_ATTEMPTS || 5),
-    1
-);
+const CARRIER_MAX_AGE_MS = 5 * 60_000;
+const CARRIER_SOURCE = "sms_relay_iphone";
+const UNCONFIRMED = "Phone did not confirm delivery. Check the phone before retrying.";
 
 const STALE_LOCK_MS = Math.max(
     Number(process.env.SMS_RELAY_OUTBOX_STALE_LOCK_MS || 5 * 60 * 1000), // 5 min
@@ -45,18 +40,6 @@ export type SmsRelayOutboxResult = {
 // Helpers
 // ---------------------------------------------------------------------------
 
-function normalizeError(error: unknown): string {
-    if (error instanceof Error) return error.message;
-    try { return JSON.stringify(error); } catch { return String(error); }
-}
-
-function computeBackoffMs(attemptCount: number): number {
-    const exponent = Math.max(0, attemptCount - 1);
-    const baseSeconds = Math.min(30 * 60, Math.pow(2, exponent) * 15);
-    const jitter = 0.85 + Math.random() * 0.3;
-    return Math.round(baseSeconds * 1000 * jitter);
-}
-
 function buildIdempotencyKey(locationId: string, messageId: string): string {
     return `sms-relay:${locationId}:${messageId}`;
 }
@@ -76,7 +59,7 @@ export async function enqueueSmsRelayOutbox(args: {
 }) {
     const idempotencyKey = buildIdempotencyKey(args.locationId, args.messageId);
 
-    return (db as any).smsRelayOutbox.upsert({
+    return db.smsRelayOutbox.upsert({
         where: { idempotencyKey },
         create: {
             locationId: args.locationId,
@@ -88,12 +71,8 @@ export async function enqueueSmsRelayOutbox(args: {
             scheduledAt: args.scheduledAt ?? new Date(),
             idempotencyKey,
         },
-        update: {
-            // Idempotent re-enqueue: reset to pending for a retry
-            status: "pending",
-            scheduledAt: args.scheduledAt ?? new Date(),
-            lastError: null,
-        },
+        // A replay of enqueue must never reopen a handed-off job.
+        update: {},
     });
 }
 
@@ -102,7 +81,7 @@ export async function enqueueSmsRelayOutbox(args: {
 // ---------------------------------------------------------------------------
 
 export async function listDueSmsRelayOutboxIds(limit = 200): Promise<string[]> {
-    const rows = await (db as any).smsRelayOutbox.findMany({
+    const rows = await db.smsRelayOutbox.findMany({
         where: {
             status: { in: ["pending", "failed"] },
             scheduledAt: { lte: new Date() },
@@ -111,7 +90,7 @@ export async function listDueSmsRelayOutboxIds(limit = 200): Promise<string[]> {
         take: Math.max(1, Math.min(Number(limit), 500)),
         select: { id: true },
     });
-    return rows.map((r: any) => String(r.id));
+    return rows.map(r => r.id);
 }
 
 // ---------------------------------------------------------------------------
@@ -120,20 +99,30 @@ export async function listDueSmsRelayOutboxIds(limit = 200): Promise<string[]> {
 
 export async function recoverStaleSmsRelayOutboxLocks(): Promise<number> {
     const staleBefore = new Date(Date.now() - STALE_LOCK_MS);
-    // A lost phone acknowledgement is not proof of failure. Never re-send it.
+    const stale = { status: "dispatch_accepted", lockedAt: { lt: staleBefore } };
     const uncertain = await db.smsRelayOutbox.findMany({
-        where: { status: "dispatch_accepted", lockedAt: { lt: staleBefore } },
-        select: { id: true, messageId: true },
+        where: stale, select: { id: true, messageId: true, conversationId: true, locationId: true },
     });
     for (const row of uncertain) {
-        const updated = await db.smsRelayOutbox.updateMany({
-            where: { id: row.id, status: "dispatch_accepted", lockedAt: { lt: staleBefore } },
-            data: { status: "delivery_unconfirmed", lockedAt: null, lockedBy: null,
-                lastError: "Phone did not confirm delivery. Check the phone before retrying." },
+        const changed = await db.$transaction(async tx => {
+            const updated = await tx.smsRelayOutbox.updateMany({
+                where: { ...row, ...stale },
+                // Keep the attempt for a delayed ACK. Only an explicit result sets processedAt.
+                data: { status: "delivery_unconfirmed", lastError: UNCONFIRMED },
+            });
+            if (!updated.count) return false;
+            const message = await tx.message.updateMany({
+                where: { id: row.messageId, conversationId: row.conversationId, status: "pending",
+                    conversation: { locationId: row.locationId } },
+                data: { status: "delivery_unconfirmed" },
+            });
+            return message.count === 1;
         });
-        if (updated.count) await db.message.updateMany({
-            where: { id: row.messageId, status: "pending" }, data: { status: "delivery_unconfirmed" },
-        });
+        if (changed) await publishConversationRealtimeEvent({
+            locationId: row.locationId, conversationId: row.conversationId, type: "message.status",
+            payload: { messageId: row.messageId, channel: "sms_relay", status: "delivery_unconfirmed",
+                outboxStatus: "delivery_unconfirmed" },
+        }).catch(() => console.warn("[SmsRelay] Unconfirmed status event unavailable"));
     }
     const result = await db.smsRelayOutbox.updateMany({
         where: { status: "processing", lockedAt: { lt: staleBefore } },
@@ -145,44 +134,56 @@ export async function recoverStaleSmsRelayOutboxLocks(): Promise<number> {
 
 export const smsOutreachRelations = {
     conversation: { select: { contactId: true } },
-    message: { select: { conversationId: true, direction: true, userId: true, clientMessageId: true, source: true } },
+    message: { select: { createdAt: true, conversationId: true, direction: true, userId: true, clientMessageId: true, source: true } },
 } as const;
 
 // Check both when the worker claims a retry and when the paired phone asks
 // for the payload. A processing row can wait in the database between the two.
-export async function checkSmsRelayClaim(row: {
-    id: string; locationId: string; conversationId: string; toNumber: string; body: string;
-    lockedAt: Date | null; lockedBy: string | null; messageId: string;
-    conversation: { contactId: string };
-    message: { conversationId: string; direction: string; userId: string | null; clientMessageId: string | null; source: string | null };
-}) {
+type RelayClaim = Prisma.SmsRelayOutboxGetPayload<{ include: typeof smsOutreachRelations }>;
+
+async function relayHold(row: RelayClaim) {
     const { message } = row;
     const scheduled = message.clientMessageId?.startsWith("scheduled_");
     const fallback = message.clientMessageId?.startsWith("smsfallback_") || message.source === "sms_relay_whatsapp_fallback";
+    const manualApproval = !scheduled && !fallback && message.source === "sms_relay" &&
+        /^cmid_[a-zA-Z0-9_-]{1,100}$/.test(message.clientMessageId ?? "") && row.idempotencyKey.startsWith("iphone:");
     const context = {
+        ...(manualApproval && message.userId ? { substoApprovalDeviceId: row.deviceId } : {}),
         locationId: row.locationId, conversationId: row.conversationId, contactId: row.conversation.contactId,
         expectedPhone: row.toNumber, body: row.body, delivery: true, automated: scheduled,
-        actorUserId: scheduled || fallback ? message.userId : message.userId ?? undefined,
+        actorUserId: scheduled || fallback || message.source === CARRIER_SOURCE ? message.userId : message.userId ?? undefined,
     };
     let hold = message.conversationId !== row.conversationId || message.direction !== "outbound"
         ? "SMS recipient changed." : await outreachHoldReason({ ...context, channel: "sms" });
     if (!hold && fallback) {
         hold = await outreachHoldReason({ ...context, channel: "whatsapp" });
     }
-    if (!hold) return null;
-    const updated = await db.smsRelayOutbox.updateMany({
-        where: { id: row.id, status: "processing", lockedAt: row.lockedAt, lockedBy: row.lockedBy },
-        data: { status: "cancelled", lastError: hold, processedAt: new Date(), lockedAt: null, lockedBy: null },
-    });
-    if (updated.count) await db.message.updateMany({
-        where: { id: row.messageId, status: "pending" }, data: { status: "failed" },
-    });
     return hold;
+}
+
+export async function checkSmsRelayClaim(row: RelayClaim) {
+    const hold = await relayHold(row);
+    if (!hold) return null;
+    await cancelProcessing(row, hold);
+    return hold;
+}
+
+async function cancelProcessing(row: RelayClaim, reason: string) {
+    await db.$transaction(async tx => {
+        const updated = await tx.smsRelayOutbox.updateMany({
+            where: { id: row.id, locationId: row.locationId, status: "processing", lockedAt: row.lockedAt, lockedBy: row.lockedBy },
+            data: { status: "cancelled", lastError: reason, processedAt: new Date(), lockedAt: null, lockedBy: null },
+        });
+        if (updated.count) await tx.message.updateMany({
+            where: { id: row.messageId, conversationId: row.conversationId, conversation: { locationId: row.locationId }, status: "pending" },
+            data: { status: "failed" },
+        });
+    });
 }
 
 // ---------------------------------------------------------------------------
 // Process a single outbox job
-// (called by BullMQ worker; device already ACKed via job-result route)
+// (called by BullMQ before the device polls)
 // This function is responsible for locking the row and marking it as
 // "processing" so the gateway /jobs endpoint can pick it up.
 // ---------------------------------------------------------------------------
@@ -198,7 +199,7 @@ export async function processSmsRelayOutboxJob(args: {
     const workerId = args.workerId || `sms-relay:${randomUUID()}`;
 
     // Atomic lock claim
-    const lockClaim = await (db as any).smsRelayOutbox.updateMany({
+    const lockClaim = await db.smsRelayOutbox.updateMany({
         where: {
             id: outboxId,
             status: { in: ["pending", "failed"] },
@@ -211,11 +212,11 @@ export async function processSmsRelayOutboxJob(args: {
         },
     });
 
-    if (!Number(lockClaim?.count || 0)) {
+    if (!lockClaim.count) {
         return { outcome: "skipped" };
     }
 
-    const row = await (db as any).smsRelayOutbox.findUnique({
+    const row = await db.smsRelayOutbox.findUnique({
         where: { id: outboxId },
         include: { device: true, ...smsOutreachRelations },
     });
@@ -226,128 +227,205 @@ export async function processSmsRelayOutboxJob(args: {
     const hold = await checkSmsRelayClaim(row);
     if (hold) return { outcome: "cancelled", error: hold };
 
-    // Validate device exists and is paired — if device gone, cancel the job
-    if (!row.device || !row.device.paired) {
-        await (db as any).smsRelayOutbox.update({
-            where: { id: outboxId },
-            data: {
-                status: "cancelled",
-                processedAt: new Date(),
-                lockedAt: null,
-                lockedBy: null,
-                lastError: "Device is not paired or was removed.",
-            },
-        });
-        return { outcome: "cancelled", error: "Device not paired." };
+    const expired = row.message.source === CARRIER_SOURCE &&
+        (row.attemptCount !== 0 || row.message.createdAt.getTime() + CARRIER_MAX_AGE_MS <= Date.now());
+    if (!row.device.paired || row.device.locationId !== row.locationId || expired) {
+        const error = expired ? "Carrier job expired." : "Device not paired.";
+        await cancelProcessing(row, error);
+        return { outcome: "cancelled", error };
     }
 
-    // The row is now "processing" — the Android app polls /jobs and picks it up.
-    // The actual status transition (processing → sent | failed) happens in the
-    // job-result route when the device ACKs the result.
-    // This function's job is done — return success so BullMQ removes the job.
     return { outcome: "success" };
 }
 
-// ---------------------------------------------------------------------------
-// Mark job result (called by the job-result API route after device ACK)
-// ---------------------------------------------------------------------------
+export async function gatewayDevice(request: Request) {
+    const header = request.headers.get("authorization");
+    const payload = extractDeviceFromAuthHeader(header);
+    if (!payload || !header) return null;
+    const where = {
+        id: payload.deviceId, locationId: payload.locationId, paired: true,
+        deviceApiTokenHash: hashDeviceToken(header.replace(/^Bearer\s+/i, "")),
+    };
+    const device = await db.smsRelayDevice.findFirst({
+        where,
+        select: { id: true, locationId: true, platform: true, capabilities: true, phoneNumber: true,
+            location: { select: { authRealm: true, smsRelayEnabled: true } } },
+    });
+    if (!device || !allowedRelayDevice(device.location.authRealm, device) || !acceptsRelayHost(request, device.platform, device.location.authRealm)) return null;
+    return {
+        ...device, where: {
+            ...where, platform: device.platform, capabilities: { equals: device.capabilities }, phoneNumber: device.phoneNumber,
+        },
+    };
+}
+
+type GatewayDevice = NonNullable<Awaited<ReturnType<typeof gatewayDevice>>>;
+
+// Apply the same restrictions at selection and at the final conditional write.
+// SmsRelayOutbox has no createdAt. The original CRM message owns the deadline.
+function dispatchWhere(device: GatewayDevice, carrier: boolean): Prisma.SmsRelayOutboxWhereInput | null {
+    if (carrier !== isCarrierDevice(device)) return null;
+    const scope = { locationId: device.locationId, deviceId: device.id, device: device.where };
+    if (!carrier) return {
+        ...scope,
+        message: { OR: [{ source: null }, { source: { not: CARRIER_SOURCE } }] },
+    };
+    const grant = carrierPilot(device);
+    if (!grant) return null;
+    const now = new Date();
+    return {
+        ...scope, location: { smsRelayEnabled: true, authRealm: "estio" },
+        toNumber: grant.peer, attemptCount: 0, processedAt: null, scheduledAt: { lte: now },
+        message: {
+            source: CARRIER_SOURCE, direction: "outbound", type: "TYPE_SMS", status: "pending",
+            userId: { not: null }, createdAt: { gt: new Date(+now - CARRIER_MAX_AGE_MS), lte: now },
+            clientMessageId: { not: "" },
+            NOT: [
+                { clientMessageId: { startsWith: "scheduled_" } }, { clientMessageId: { startsWith: "smsfallback_" } },
+            ],
+        },
+    };
+}
+
+function unchangedClaim(job: RelayClaim, carrier: boolean) {
+    return {
+        id: job.id, status: job.status, lockedBy: job.lockedBy, lockedAt: job.lockedAt,
+        toNumber: job.toNumber, body: job.body, messageId: job.messageId, conversationId: job.conversationId,
+        conversation: { locationId: job.locationId, contactId: job.conversation.contactId, deletedAt: null, archivedAt: null },
+        message: {
+            conversationId: job.conversationId, status: "pending", direction: "outbound",
+            userId: job.message.userId, source: job.message.source, clientMessageId: job.message.clientMessageId,
+            ...(carrier ? { body: job.body, createdAt: job.message.createdAt } : {}),
+        },
+    };
+}
+
+export async function pollRelayJobs(device: GatewayDevice, carrier: boolean, limit: number) {
+    const filter = dispatchWhere(device, carrier);
+    if (!filter) return [];
+    const heartbeat = await db.smsRelayDevice.updateMany({
+        where: { ...device.where, ...(carrier ? { location: { smsRelayEnabled: true, authRealm: "estio" } } : {}) },
+        data: { lastSeenAt: new Date(), status: "online" },
+    });
+    if (!heartbeat.count) return [];
+    const jobs = await db.smsRelayOutbox.findMany({
+        where: { ...filter, status: "processing" },
+        include: smsOutreachRelations, take: carrier ? 1 : limit, orderBy: { scheduledAt: "asc" },
+    });
+    const results = [];
+    for (const job of jobs) {
+        if (await checkSmsRelayClaim(job)) continue;
+        const current = dispatchWhere(device, carrier);
+        if (!current) break;
+        const attempt = carrier ? randomUUID() : null;
+        const claim = await db.smsRelayOutbox.updateMany({
+            where: { AND: [current, unchangedClaim(job, carrier), { status: "processing" }] },
+            data: { status: "dispatch_accepted", lockedAt: new Date(), lockedBy: attempt },
+        });
+        if (claim.count) results.push({
+            job_id: job.id, to: job.toNumber, body: job.body, conversation_id: job.conversationId, message_id: job.messageId,
+            ...(attempt ? { attempt_id: attempt, expires_at_ms: +job.message.createdAt + CARRIER_MAX_AGE_MS } : {}),
+        });
+    }
+    return results;
+}
+
+export async function checkInteractiveApproval(device: GatewayDevice, jobId: string) {
+    if (device.platform !== "ios" || !device.capabilities.includes("interactive_sms") || isCarrierDevice(device)) return false;
+    const job = await db.smsRelayOutbox.findFirst({
+        where: {
+            id: jobId, deviceId: device.id, device: device.where, locationId: device.locationId,
+            location: { smsRelayEnabled: true, authRealm: device.location.authRealm }, status: "dispatch_accepted",
+            message: { status: "pending", source: { not: CARRIER_SOURCE } },
+        },
+        include: smsOutreachRelations,
+    });
+    return Boolean(job && !await relayHold(job));
+}
+
+export async function confirmCarrierSubmission(device: GatewayDevice, jobId: string, attempt: string) {
+    const filter = dispatchWhere(device, true);
+    if (!filter) return false;
+    const job = await db.smsRelayOutbox.findFirst({
+        where: { ...filter, id: jobId, status: "dispatch_accepted", lockedBy: attempt },
+        include: smsOutreachRelations,
+    });
+    if (!job || await relayHold(job)) return false;
+    const current = dispatchWhere(device, true);
+    if (!current) return false;
+    // 0 -> 1 consumes the only submission. A lost HTTP response cannot reopen it.
+    const claim = await db.smsRelayOutbox.updateMany({
+        where: { AND: [current, unchangedClaim(job, true)] },
+        data: { attemptCount: 1, lockedAt: new Date() },
+    });
+    return claim.count === 1;
+}
+
+export type RelayResult = "sent" | "failed" | "cancelled" | "unknown";
 
 export async function markSmsRelayOutboxResult(args: {
     outboxId: string;
     deviceId: string;
-    result: "sent" | "failed" | "cancelled";
+    // The gateway always supplies its verified device. The internal legacy
+    // helper can settle a paired non-carrier job without HTTP credentials.
+    device?: GatewayDevice;
+    attemptId?: string;
+    result: RelayResult;
     errorMessage?: string | null;
-}): Promise<{ status: string } | null> {
-    const row = await (db as any).smsRelayOutbox.findFirst({
-        where: {
-            id: args.outboxId,
-            deviceId: args.deviceId,
-        },
+}) {
+    return db.$transaction(async tx => {
+        // Serialize competing results and stale recovery. The loser reads the
+        // committed status and must not broadcast its own version of events.
+        const locked = await tx.$queryRaw<{ locationId: string }[]>`
+            SELECT "locationId" FROM "SmsRelayOutbox"
+            WHERE id = ${args.outboxId} AND "deviceId" = ${args.deviceId} FOR UPDATE`;
+        const locationId = locked[0]?.locationId;
+        if (!locationId || (args.device && args.device.locationId !== locationId)) return null;
+        const scope = {
+            id: args.outboxId, deviceId: args.deviceId, locationId, conversation: { locationId },
+            device: args.device?.where ?? { id: args.deviceId, paired: true, locationId },
+        };
+        const row = await tx.smsRelayOutbox.findFirst({
+            where: scope,
+            include: { device: { select: { capabilities: true } }, message: { select: { source: true, conversationId: true } } },
+        });
+        if (!row || row.message.conversationId !== row.conversationId) return null;
+        const carrier = row.message.source === CARRIER_SOURCE;
+        if (isCarrierDevice(row.device) !== carrier) return null;
+        if (carrier) {
+            if (!args.device || !args.attemptId || args.attemptId !== row.lockedBy ||
+                carrierPilot(args.device)?.peer !== row.toNumber || args.device.location.authRealm !== "estio" ||
+                !args.device.location.smsRelayEnabled) return null;
+        } else if (args.attemptId !== undefined || args.result === "unknown") return null;
+
+        if (row.processedAt || ["sent", "cancelled", "dead"].includes(row.status)) return { status: row.status };
+        if (row.status !== "dispatch_accepted" && row.status !== "delivery_unconfirmed") return null;
+        if (carrier && args.result === "sent" && row.attemptCount !== 1) return null;
+        const status = args.result === "failed" ? "dead"
+            : args.result === "unknown" ? "delivery_unconfirmed" : args.result;
+        const messageStatus = status === "dead" || status === "cancelled" ? "failed" : status;
+        const lastError = status === "sent" ? null : status === "delivery_unconfirmed" ? UNCONFIRMED
+            : args.errorMessage || (status === "cancelled" ? "Cancelled by device." : "Send failed on device.");
+
+        const updated = await tx.smsRelayOutbox.updateMany({
+            where: { ...scope, status: row.status, lockedBy: row.lockedBy, message: { source: row.message.source } },
+            data: {
+                // A fast reply can precede this ACK. For a confirmed carrier send,
+                // use the server time when the one-shot submission was authorized.
+                status, lastError, processedAt: carrier && status === "sent" && row.lockedAt ? row.lockedAt : new Date(),
+                lockedAt: null, lockedBy: carrier ? row.lockedBy : null,
+                attemptCount: carrier ? row.attemptCount : row.attemptCount + 1,
+            },
+        });
+        if (!updated.count) return null;
+        const { conversationId, messageId } = row;
+        await tx.message.update({
+            where: {
+                id: messageId, conversationId, conversation: { locationId }, direction: "outbound", source: row.message.source,
+                status: { in: ["pending", "delivery_unconfirmed"] },
+            },
+            data: { status: messageStatus },
+        });
+        return { status, event: { conversationId, messageId, messageStatus } };
     });
-
-    if (!row) return null;
-    if (!["dispatch_accepted", "delivery_unconfirmed", "processing"].includes(row.status)) {
-        return { status: row.status };
-    }
-
-    const attemptCount = Number(row.attemptCount || 0) + 1;
-
-    if (args.result === "sent") {
-        await (db as any).smsRelayOutbox.update({
-            where: { id: row.id },
-            data: {
-                status: "sent",
-                processedAt: new Date(),
-                attemptCount,
-                lastError: null,
-                lockedAt: null,
-                lockedBy: null,
-            },
-        });
-
-        // Update the linked Message status
-        await db.message.update({
-            where: { id: row.messageId },
-            data: { status: "sent", updatedAt: new Date() },
-        }).catch((err: any) =>
-            console.error("[SmsRelayOutbox] Failed to update message status to sent:", err)
-        );
-
-        return { status: "sent" };
-    }
-
-    if (args.result === "cancelled") {
-        await (db as any).smsRelayOutbox.update({
-            where: { id: row.id },
-            data: {
-                status: "cancelled",
-                processedAt: new Date(),
-                attemptCount,
-                lastError: args.errorMessage || "Cancelled by device.",
-                lockedAt: null,
-                lockedBy: null,
-            },
-        });
-        await db.message.update({
-            where: { id: row.messageId },
-            data: { status: "failed", updatedAt: new Date() },
-        }).catch(() => {});
-        return { status: "cancelled" };
-    }
-
-    // result === "failed"
-    const canRetry = attemptCount < MAX_SMS_RELAY_OUTBOX_ATTEMPTS;
-    if (canRetry) {
-        const backoffMs = computeBackoffMs(attemptCount);
-        await (db as any).smsRelayOutbox.update({
-            where: { id: row.id },
-            data: {
-                status: "failed",
-                attemptCount,
-                lastError: args.errorMessage || "Send failed on device.",
-                scheduledAt: new Date(Date.now() + backoffMs),
-                lockedAt: null,
-                lockedBy: null,
-            },
-        });
-        return { status: "failed_retrying" };
-    }
-
-    // Dead
-    await (db as any).smsRelayOutbox.update({
-        where: { id: row.id },
-        data: {
-            status: "dead",
-            processedAt: new Date(),
-            attemptCount,
-            lastError: args.errorMessage || "Send failed — max attempts reached.",
-            lockedAt: null,
-            lockedBy: null,
-        },
-    });
-    await db.message.update({
-        where: { id: row.messageId },
-        data: { status: "failed", updatedAt: new Date() },
-    }).catch(() => {});
-    return { status: "dead" };
 }

@@ -3,7 +3,7 @@
 /**
  * app/(main)/settings/connections/sms-relay/page.tsx
  *
- * SIM Relay settings page — connect an Android phone's SMS line as a
+ * SIM Relay settings page — connect a phone's SMS line as a
  * messaging channel in Estio conversations.
  */
 
@@ -27,6 +27,8 @@ import {
     DialogTitle,
 } from "@/components/ui/dialog";
 import QRCode from "qrcode";
+import type { PairingMode } from "@/lib/sms-relay/device-capabilities";
+import type { PilotConsent } from "@/app/api/sms-relay/devices/initiate-pairing/issue";
 import {
     getSmsRelayDevices,
     getSmsRelayStats,
@@ -80,6 +82,7 @@ function formatBrowserStatus(value: string | null | undefined): string {
 type WhatsAppEgressStatus = {
     egressMode: "server" | "device_tunnel";
     browserStatus: string;
+    gatewayUnavailable: boolean;
     tunnelStatus: "online" | "offline" | "unbound";
     binding: null | {
         device: {
@@ -141,14 +144,31 @@ function StatusPill({ status, paired, isServiceActive }: { status: string; paire
 // ---------------------------------------------------------------------------
 
 function PairingModal({
+    substo,
+    restoreFocus,
+    pilot,
+    enabled,
+    devices,
     onClose,
     onPaired,
 }: {
+    substo: boolean;
+    restoreFocus: () => void;
+    pilot: PilotConsent | null;
+    enabled: boolean;
+    devices: SmsRelayDevice[];
     onClose: () => void;
     onPaired: () => void;
 }) {
-    const [deviceKind, setDeviceKind] = useState<"android" | "ios">("android");
-    const [label, setLabel] = useState("Android Device");
+    const [mode, setMode] = useState<PairingMode>(substo ? "interactive_sms" : "sms_relay");
+    const [iphoneEgress, setIphoneEgress] = useState(false);
+    const isIPhone = mode !== "sms_relay";
+    const isPilot = mode === "ios_carrier_sms";
+    const conflict = devices.some(device => device.paired && (isPilot || device.capabilities.includes("ios_carrier_sms")));
+    const blocked = conflict ? "Unlink the paired phone before switching to or from the carrier pilot."
+        : isPilot && !pilot ? "The carrier pilot is unavailable."
+        : isPilot && !enabled ? "Enable SMS Relay first." : null;
+    const [label, setLabel] = useState(substo ? "iPhone" : "Android Device");
     const [step, setStep] = useState<"form" | "scanning" | "phone">("form");
     const [phoneNumber, setPhoneNumber] = useState("");
     const [pairData, setPairData] = useState<{
@@ -167,10 +187,16 @@ function PairingModal({
         setError(null);
         startTransition(async () => {
             try {
-                const data = await initiatePairing(label);
+                const result = await initiatePairing(label, mode, isPilot && pilot ? pilot : undefined, isIPhone && iphoneEgress);
+                if (!result.data) {
+                    setError(result.error);
+                    return;
+                }
+                const data = result.data;
                 setPairData(data);
                 setCountdown(data.expiresInSeconds);
                 setStep("scanning");
+                if (isIPhone) return;
                 // Generate QR code
                 const url = await QRCode.toDataURL(data.qrPayload, {
                     width: 240,
@@ -234,11 +260,14 @@ function PairingModal({
 
     return (
         <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
-            <DialogContent className="max-h-[calc(100dvh-1.5rem)] w-[calc(100vw-1.5rem)] max-w-[640px] gap-0 overflow-x-hidden overflow-y-auto rounded-2xl p-0 sm:w-full">
+            <DialogContent
+                onCloseAutoFocus={event => { event.preventDefault(); restoreFocus(); }}
+                className="max-h-[calc(100dvh-1.5rem)] w-[calc(100vw-1.5rem)] max-w-[640px] gap-0 overflow-x-hidden overflow-y-auto rounded-2xl p-0 sm:w-full">
                 <DialogHeader className="border-b border-form-line px-5 pb-4 pr-14 pt-5 text-left sm:px-7 sm:pt-6">
                     <DialogTitle className="text-xl font-bold text-form-ink">Pair mobile device</DialogTitle>
                     <DialogDescription className="text-sm text-form-muted">
-                        Android can relay unattended SMS and STO traffic. iPhone requires approval for every SMS and cannot provide STO network relay.
+                        {isPilot ? "Use a dedicated iPhone. Keep the app open to send SMS and receive replies."
+                            : isIPhone ? "Approve each message on your iPhone." : "Android can relay SMS and STO traffic automatically."}
                     </DialogDescription>
                 </DialogHeader>
 
@@ -247,52 +276,81 @@ function PairingModal({
                         className="px-5 py-5 sm:px-7 sm:pb-7"
                         onSubmit={(event) => {
                             event.preventDefault();
-                            if (!isPending && label.trim()) handleInitiate();
+                            if (!isPending && !blocked && label.trim()) handleInitiate();
                         }}
                     >
                         <div style={styles.field}>
-                            <label style={styles.label}>Phone type</label>
+                            <label htmlFor="pairing-mode" style={styles.label}>Phone type</label>
                             <select
+                                id="pairing-mode"
                                 style={styles.input}
-                                value={deviceKind}
+                                value={mode}
+                                disabled={isPending}
                                 onChange={(event) => {
-                                    const next = event.target.value === "ios" ? "ios" : "android";
-                                    setDeviceKind(next);
-                                    setLabel(next === "ios" ? "iPhone" : "Android Device");
+                                    const next = event.target.value as PairingMode;
+                                    setMode(next);
+                                    setIphoneEgress(false);
+                                    setError(null);
+                                    setLabel(next === "sms_relay" ? "Android Device" : "iPhone");
                                 }}
                             >
-                                <option value="android">Android (automatic relay)</option>
-                                <option value="ios">iPhone (user-approved SMS)</option>
+                                {!substo && <option value="sms_relay">Android (automatic relay)</option>}
+                                <option value="interactive_sms">iPhone (user-approved SMS)</option>
+                                {!substo && (pilot || isPilot) && <option value="ios_carrier_sms">iPhone (carrier SMS pilot)</option>}
                             </select>
                         </div>
+                        {isPilot && pilot && !blocked && (
+                            <label key={pilot.line + pilot.peer} className="mb-4 flex items-start gap-2 text-sm text-form-ink">
+                                <input type="checkbox" required disabled={isPending} className="mt-1" />
+                                <span>
+                                    I authorize automatic SMS from <strong>{pilot.line}</strong> to <strong>{pilot.peer}</strong> only.
+                                    Estio will save replies from this number. Carrier charges may apply.
+                                </span>
+                            </label>
+                        )}
+                        {isIPhone && !blocked && (
+                            <label className="mb-4 flex items-start gap-2 text-sm text-form-ink">
+                                <input type="checkbox" className="mt-1" checked={iphoneEgress} disabled={isPending}
+                                    onChange={event => setIphoneEgress(event.target.checked)} />
+                                <span>
+                                    Allow WhatsApp Web traffic through this iPhone for this pairing.
+                                    <span className="mt-1 block text-xs text-form-muted">
+                                        Keep the app open in the foreground. Mobile data charges may apply.
+                                        Select the phone under STO Secure Delivery after pairing.
+                                    </span>
+                                </span>
+                            </label>
+                        )}
                         <div style={styles.field}>
-                            <label style={styles.label}>Device Label</label>
+                            <label htmlFor="pairing-label" style={styles.label}>Device label</label>
                             <input
+                                id="pairing-label"
                                 style={styles.input}
                                 value={label}
+                                disabled={isPending}
                                 onChange={(e) => setLabel(e.target.value)}
-                                placeholder={deviceKind === "ios" ? "e.g. Limassol Office iPhone" : "e.g. Limassol Office Android"}
+                                placeholder={isIPhone ? "e.g. Limassol Office iPhone" : "e.g. Limassol Office Android"}
                                 autoFocus
                             />
                             <p style={styles.hint}>
-                                A friendly name to identify this phone in Estio.
+                                Choose a name to identify this phone.
                             </p>
                         </div>
-                        {error && <p style={styles.errorText}>{error}</p>}
+                        {(blocked || error) && <p role="alert" style={styles.errorText}>{blocked || error}</p>}
                         <button
                             type="submit"
                             style={isPending ? styles.btnPrimary.loading : styles.btnPrimary.default}
-                            disabled={isPending || !label.trim()}
+                            disabled={isPending || !!blocked || !label.trim()}
                         >
-                            {isPending ? "Generating…" : "Generate QR Code →"}
+                            {isPending ? "Generating…" : isIPhone ? "Generate pairing code" : "Generate QR Code →"}
                         </button>
                     </form>
                 )}
 
                 {step === "scanning" && pairData && (
                     <div className="px-5 py-5 sm:px-7 sm:pb-7">
-                        <div className="mb-5 grid min-w-0 items-center justify-items-center gap-5 md:grid-cols-[180px_minmax(0,1fr)] md:justify-items-stretch">
-                            {qrDataUrl ? (
+                        <div className={isIPhone ? "mb-5" : "mb-5 grid min-w-0 items-center justify-items-center gap-5 md:grid-cols-[180px_minmax(0,1fr)] md:justify-items-stretch"}>
+                            {isIPhone ? null : qrDataUrl ? (
                                 <img
                                     src={qrDataUrl}
                                     alt="Scan this QR code with the Estio SIM Relay app"
@@ -304,7 +362,7 @@ function PairingModal({
                                 </div>
                             )}
                             <div className="min-w-0 w-full text-center">
-                                <p className="mb-2.5 text-xs text-form-muted">or enter code manually</p>
+                                <p className="mb-2.5 text-xs text-form-muted">{isIPhone ? "Pairing code" : "or enter code manually"}</p>
                                 <div
                                     className="mx-auto grid w-full max-w-[246px] grid-cols-6 gap-1.5"
                                     aria-label={`Pairing code ${pairData.pairCode.split("").join(" ")}`}
@@ -327,12 +385,25 @@ function PairingModal({
                             </div>
                         </div>
                         <div style={styles.stepsList}>
-                            <p style={styles.stepsTitle}>Steps on the {deviceKind === "ios" ? "iPhone" : "Android device"}:</p>
+                            <p style={styles.stepsTitle}>Steps on the {isIPhone ? "iPhone" : "Android device"}:</p>
                             <ol style={styles.olList}>
-                                <li>{deviceKind === "ios" ? "Install Estio Relay through TestFlight or the App Store" : "Install the SIM Relay app (APK)"}</li>
-                                <li>Open the app and choose <strong>Pair with Estio</strong></li>
-                                <li>{deviceKind === "ios" ? "Type the code shown above" : "Scan the QR code or type the code above"}</li>
-                                <li>{deviceKind === "ios" ? "Keep the app available when messages need approval" : "Grant the requested SMS and phone-number permissions"}</li>
+                                {isIPhone ? (
+                                    <>
+                                        <li>Open {substo ? "Substo" : "Estio"} on the iPhone.</li>
+                                        <li>{isPilot ? "Choose Carrier pilot and enter the code above." : "Enter the code above. Review each SMS in Messages."}</li>
+                                        <li>{iphoneEgress ? "Turn on WhatsApp Web for this pairing." : "Leave WhatsApp Web off for this SMS-only code."}</li>
+                                        {isPilot && <li>Check the dedicated line.</li>}
+                                        <li>{isPilot || iphoneEgress ? "Keep the app open in the foreground." : "Open the app when messages need approval."}</li>
+                                        {iphoneEgress && <li>Select this iPhone under STO Secure Delivery after pairing.</li>}
+                                    </>
+                                ) : (
+                                    <>
+                                        <li>Install the SIM Relay app (APK).</li>
+                                        <li>Open the app and choose <strong>Pair with Estio</strong>.</li>
+                                        <li>Scan the QR code or type the code above.</li>
+                                        <li>Grant the requested SMS and phone-number permissions.</li>
+                                    </>
+                                )}
                             </ol>
                         </div>
                         <div className="flex items-center justify-center gap-2.5 text-center">
@@ -353,7 +424,7 @@ function PairingModal({
                         <div className="mb-5 rounded-xl border border-form-line bg-form-notice-bg p-4">
                             <p className="m-0 text-sm font-semibold text-form-notice">Phone connected — one detail is missing</p>
                             <p className="mb-0 mt-1.5 text-sm leading-5 text-form-notice">
-                                {deviceKind === "ios"
+                                {isIPhone
                                     ? "Apple does not expose the SIM phone number to this app, so enter it manually."
                                     : "Android could not read the number from the SIM. Some carriers do not store it on the SIM, even when phone permissions are granted."}
                             </p>
@@ -373,7 +444,7 @@ function PairingModal({
                                 autoFocus
                             />
                             <p id="paired-device-phone-help" style={styles.hint}>
-                                Use international format. Estio needs this to identify the SIM line and route SMS
+                                Use international format. The app needs this to identify the SIM line and route SMS
                                 conversations to the correct phone. It does not change your WhatsApp account number.
                             </p>
                         </div>
@@ -409,6 +480,7 @@ function DeviceCard({
     onUnlink: (id: string) => void;
     onUpdated: () => void;
 }) {
+    const carrier = device.capabilities.includes("ios_carrier_sms");
     const [editing, setEditing] = useState(false);
     const [label, setLabel] = useState(device.label);
     const [phone, setPhone] = useState(device.phoneNumber || "");
@@ -421,14 +493,14 @@ function DeviceCard({
     const isUnreachable = isOnline && lastSeenMs >= 600_000; // > 10 mins
     let serviceState = "Offline";
     if (isOnline) {
-        if (isServiceActive) serviceState = "Foreground Service Active";
+        if (isServiceActive) serviceState = device.platform === "ios" ? "Recent iPhone check-in" : "Foreground Service Active";
         else if (isUnreachable) serviceState = "Unreachable";
         else serviceState = "Service Idle";
     }
 
     const save = () => {
         startTransition(async () => {
-            await updateDevice(device.id, { label, phoneNumber: phone });
+            await updateDevice(device.id, carrier ? { label } : { label, phoneNumber: phone });
             setEditing(false);
             onUpdated();
         });
@@ -469,6 +541,8 @@ function DeviceCard({
                                 />
                                 <input
                                     style={{ ...styles.input, fontSize: 13, padding: "6px 10px" }}
+                                    readOnly={carrier}
+                                    aria-label={carrier ? "Dedicated pilot line" : "Mobile phone number"}
                                     value={phone}
                                     onChange={(e) => setPhone(e.target.value)}
                                     placeholder="e.g. +35799123456"
@@ -482,7 +556,7 @@ function DeviceCard({
                                         {device.platform === "ios" ? null : <svg style={{ width: 12, height: 12 }} viewBox="0 0 24 24" fill="currentColor">
                                             <path d="M17.523 15.3414C17.523 15.3414 17.523 15.3414 17.523 15.3414C17.0673 15.3414 16.6974 14.9723 16.6974 14.5173C16.6974 14.0623 17.0673 13.6932 17.523 13.6932C17.9787 13.6932 18.3486 14.0623 18.3486 14.5173C18.3486 14.9723 17.9787 15.3414 17.523 15.3414ZM6.47701 15.3414C6.02127 15.3414 5.65139 14.9723 5.65139 14.5173C5.65139 14.0623 6.02127 13.6932 6.47701 13.6932C6.93275 13.6932 7.30263 14.0623 7.30263 14.5173C7.30263 14.9723 6.93275 15.3414 6.47701 15.3414ZM24 13.0645V14.6749C24 16.7165 22.345 18.3715 20.3033 18.3715H3.69666C1.655 18.3715 0 16.7165 0 14.6749V13.0645C0 11.2382 1.32833 9.72124 3.08415 9.42065L4.85177 6.13098C4.94589 5.95585 5.1668 5.88764 5.34193 5.98176C5.51706 6.07588 5.58527 6.29679 5.49115 6.47192L3.84439 9.53754C7.03926 10.3344 10.6033 10.767 14.3643 10.767C15.823 10.767 17.2415 10.7107 18.6127 10.6038L18.4907 10.3768L17.2023 7.97746C17.1082 7.80234 17.1764 7.58142 17.3515 7.4873C17.5266 7.39318 17.7476 7.46139 17.8417 7.63652L19.2625 10.2825C21.7203 10.9882 23.6337 12.8711 23.9515 15.2894H24V13.0645Z" />
                                         </svg>}
-                                        {device.platform === "ios" ? "iPhone" : "Android"}
+                                        {carrier ? "iPhone pilot" : device.platform === "ios" ? "iPhone" : "Android"}
                                     </span>
                                 </div>
                                 <div style={styles.phoneBadgeContainer} onClick={copyPhone} title="Copy phone number">
@@ -553,7 +627,8 @@ function DeviceCard({
                                     <AlertDialogHeader>
                                         <AlertDialogTitle>Unlink this device?</AlertDialogTitle>
                                         <AlertDialogDescription>
-                                            All pending SMS jobs will be cancelled. You will need to pair it again to resume sending SMS.
+                                            This cancels pending SMS jobs and disconnects any linked WhatsApp Web session.
+                                            Pair the phone again to resume service.
                                         </AlertDialogDescription>
                                     </AlertDialogHeader>
                                     <AlertDialogFooter>
@@ -665,6 +740,14 @@ export default function SmsRelaySettingsPage() {
     const [stats, setStats] = useState<SmsRelayStats | null>(null);
     const [loading, setLoading] = useState(true);
     const [showPairing, setShowPairing] = useState(false);
+    const pairingTrigger = useRef<HTMLButtonElement>(null);
+    const headerPairButton = useRef<HTMLButtonElement>(null);
+    const openPairing = (event: React.MouseEvent<HTMLButtonElement>) => {
+        pairingTrigger.current = event.currentTarget;
+        setShowPairing(true);
+    };
+    const [substo, setSubsto] = useState(false);
+    const [pilot, setPilot] = useState<PilotConsent | null>(null);
     const [enabled, setEnabled] = useState(false);
     const [togglingEnabled, setTogglingEnabled] = useState(false);
     const [, startTransition] = useTransition();
@@ -675,17 +758,27 @@ export default function SmsRelaySettingsPage() {
     const [unlinkFeedback, setUnlinkFeedback] = useState<{ tone: "success" | "error"; message: string } | null>(null);
     const headerStatus = getDeviceHeaderStatus(devices, loading);
 
+    const iphoneBound = egressStatus?.binding?.device.platform === "ios";
+    const eligiblePhones = devices.filter(device => device.canBindWhatsApp);
+    const switchRequiresDisable = egressStatus?.binding && eligiblePhones.some(phone =>
+        phone.platform === "ios" && phone.id !== egressStatus.binding?.device.id);
+    const refreshId = useRef(0);
     const reload = useCallback(() => {
+        const generation = ++refreshId.current;
         startTransition(async () => {
-            const [devs, st, isEnabled, egressResponse] = await Promise.all([
+            const [devs, st, settings, egressResponse] = await Promise.all([
                 getSmsRelayDevices(),
                 getSmsRelayStats(),
                 getSmsRelayToggle(),
-                fetch("/api/admin/whatsapp-egress/status", { cache: "no-store" }).then((response) => response.ok ? response.json() : null),
+                fetch("/api/admin/whatsapp-egress/status", { cache: "no-store" })
+                    .then((response) => response.ok ? response.json() : null).catch(() => null),
             ]);
+            if (generation !== refreshId.current) return;
             setDevices(devs);
             setStats(st);
-            setEnabled(isEnabled);
+            setEnabled(settings.enabled);
+            setSubsto(settings.substo);
+            setPilot(settings.pilot);
             setEgressStatus(egressResponse);
             setLoading(false);
             setTick((t) => t + 1);
@@ -737,6 +830,7 @@ export default function SmsRelaySettingsPage() {
 
     const bindWhatsAppEgress = async (deviceId: string) => {
         setEgressBusy(true);
+        setReconnectFeedback(null);
         try {
             const response = await fetch("/api/admin/whatsapp-egress/bind", {
                 method: "POST",
@@ -745,20 +839,26 @@ export default function SmsRelaySettingsPage() {
             });
             const result = await response.json().catch(() => ({}));
             if (!response.ok) throw new Error(result?.error || "Failed to configure STO Secure Delivery");
-            reload();
         } catch (error: any) {
             setReconnectFeedback(error?.message || "Failed to configure STO Secure Delivery");
         } finally {
+            reload();
             setEgressBusy(false);
         }
     };
 
     const unbindWhatsAppEgress = async () => {
         setEgressBusy(true);
+        setReconnectFeedback(null);
         try {
-            await fetch("/api/admin/whatsapp-egress/bind", { method: "DELETE" });
-            reload();
+            const response = await fetch("/api/admin/whatsapp-egress/bind", { method: "DELETE" });
+            const result = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(result?.error || "Could not disable WhatsApp routing.");
+            setReconnectFeedback(result.warning || "WhatsApp routing disabled.");
+        } catch (error: any) {
+            setReconnectFeedback(error?.message || "Could not disable WhatsApp routing.");
         } finally {
+            reload();
             setEgressBusy(false);
         }
     };
@@ -775,7 +875,8 @@ export default function SmsRelaySettingsPage() {
             const result = await response.json().catch(() => ({}));
             if (!response.ok) throw new Error(result?.error || "Unable to request an STO reconnect.");
             setReconnectFeedback(
-                egressStatus?.binding?.lastSeenAt
+                iphoneBound ? "Reconnect requested. Keep the app open on the iPhone."
+                : egressStatus?.binding?.lastSeenAt
                     && Date.now() - new Date(egressStatus.binding.lastSeenAt).getTime() < 120_000
                     ? "Reconnect requested. The phone should receive it within a few seconds."
                     : "Reconnect queued. The phone will apply it when its Estio control service checks in."
@@ -828,7 +929,7 @@ export default function SmsRelaySettingsPage() {
                             </span>
                         </h1>
                         <p style={styles.pageSubtitle}>
-                            Manage devices used for native SMS and STO Secure Delivery.
+                            Manage phones for SMS and optional WhatsApp Web routing.
                         </p>
                     </div>
                 </div>
@@ -842,7 +943,7 @@ export default function SmsRelaySettingsPage() {
                             role="switch"
                             aria-checked={enabled}
                             onClick={handleToggle}
-                            disabled={togglingEnabled}
+                            disabled={loading || togglingEnabled}
                             style={{
                                 ...styles.toggleTrack,
                                 background: enabled
@@ -860,7 +961,7 @@ export default function SmsRelaySettingsPage() {
                             />
                         </button>
                     </div>
-                    <button style={styles.btnPrimary.default} onClick={() => setShowPairing(true)}>
+                    <button disabled={loading} ref={headerPairButton} style={styles.btnPrimary.default} onClick={openPairing}>
                         + Pair Device
                     </button>
                 </div>
@@ -871,17 +972,17 @@ export default function SmsRelaySettingsPage() {
                 <div style={styles.infoCardInner}>
                     <div style={styles.infoStep}>
                         <span style={styles.infoNum}>1</span>
-                        <p style={styles.infoText}>Pair an Android phone or iPhone</p>
+                        <p style={styles.infoText}>{loading ? "Pair a phone" : substo ? "Pair an iPhone" : "Pair an Android phone or iPhone"}</p>
                     </div>
                     <div style={styles.infoArrow}>→</div>
                     <div style={styles.infoStep}>
                         <span style={styles.infoNum}>2</span>
-                        <p style={styles.infoText}>Android relays automatically; iPhone asks before each send</p>
+                        <p style={styles.infoText}>{substo || loading ? "Approve each SMS on iPhone" : "Choose automatic relay or approve each SMS on iPhone"}</p>
                     </div>
                     <div style={styles.infoArrow}>→</div>
                     <div style={styles.infoStep}>
                         <span style={styles.infoNum}>3</span>
-                        <p style={styles.infoText}>All SMS appear as conversations in Estio</p>
+                        <p style={styles.infoText}>{substo ? "Incoming texts stay on the iPhone" : "View relayed SMS in Conversations"}</p>
                     </div>
                 </div>
             </div>
@@ -892,21 +993,28 @@ export default function SmsRelaySettingsPage() {
                         <span style={styles.egressIcon}>🔐</span>
                         <div>
                             <p style={{ margin: 0, fontWeight: 700, color: "var(--form-ink)" }}>STO Secure Delivery</p>
-                            <p style={{ margin: "4px 0 0", fontSize: 13, color: "var(--form-muted)" }}>
-                                {egressStatus?.egressMode === "device_tunnel"
-                                    ? `Connected to ${egressStatus.binding?.device.label || "your STO device"}`
-                                    : "Connect a device to protect and route this WhatsApp session through STO."}
+                            <p style={{ margin: "4px 0 0", fontSize: 13, color: "var(--form-muted)", overflowWrap: "anywhere" }}>
+                                {loading ? "Checking WhatsApp Web routing…"
+                                    : !egressStatus ? "WhatsApp Web routing status unavailable."
+                                    : !egressStatus.binding ? "No phone assigned for WhatsApp Web."
+                                    : `Assigned to ${egressStatus.binding.device.label}.`}
+                                {egressStatus?.gatewayUnavailable
+                                    ? " WhatsApp Web is unavailable. This iPhone needs an active gateway assignment."
+                                    : iphoneBound && " Keep the app open in the foreground on the iPhone."}
+                                {switchRequiresDisable && " Disable the current route before selecting another iPhone."}
+                                {!loading && egressStatus && !egressStatus.binding && !eligiblePhones.length &&
+                                    " Pair a phone with WhatsApp Web enabled first."}
                             </p>
                         </div>
                     </div>
-                    <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end" }}>
-                        {egressStatus?.egressMode === "device_tunnel" && (
+                    <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end", maxWidth: "100%" }}>
+                        {egressStatus?.binding && (
                             <span style={egressStatus.tunnelStatus === "online" ? styles.badge.online : styles.badge.offline}>
                                 <span style={egressStatus.tunnelStatus === "online" ? styles.dot.online : styles.dot.offline} />
                                 {egressStatus.tunnelStatus === "online" ? "STO relay online" : "STO relay offline"}
                             </span>
                         )}
-                        {egressStatus?.egressMode === "device_tunnel" && (
+                        {egressStatus?.binding && (
                             <span style={egressStatus.browserStatus === "ready" ? styles.badge.online : styles.badge.pending}>
                                 <span style={egressStatus.browserStatus === "ready" ? styles.dot.online : styles.dot.pending} />
                                 {formatBrowserStatus(egressStatus.browserStatus)}
@@ -914,17 +1022,20 @@ export default function SmsRelaySettingsPage() {
                         )}
                         <select
                             aria-label="STO Secure Delivery device"
-                            disabled={egressBusy}
+                            disabled={egressBusy || !egressStatus || !eligiblePhones.length}
                             value={egressStatus?.binding?.device?.id || ""}
                             onChange={(event) => event.target.value && void bindWhatsAppEgress(event.target.value)}
-                            style={{ ...styles.input, margin: 0, width: 230 }}
+                            style={{ ...styles.input, margin: 0, width: 230, maxWidth: "100%" }}
                         >
-                            <option value="">Select connected device…</option>
-                            {devices.filter((device) => device.capabilities.includes("whatsapp_egress")).map((device) => (
-                                <option key={device.id} value={device.id}>{device.label}</option>
+                            <option value="">Select a paired phone…</option>
+                            {eligiblePhones.map((device) => (
+                                <option key={device.id} value={device.id} disabled={Boolean(egressStatus?.binding &&
+                                    device.platform === "ios" && device.id !== egressStatus.binding.device.id)}>
+                                    {device.label}{device.platform === "ios" ? " (iPhone, foreground only)" : ""}
+                                </option>
                             ))}
                         </select>
-                        {egressStatus?.egressMode === "device_tunnel" && (
+                        {egressStatus?.binding && (!iphoneBound || egressStatus.tunnelStatus === "online") && (
                             <button
                                 style={styles.btnSm.primary}
                                 disabled={egressBusy}
@@ -933,14 +1044,17 @@ export default function SmsRelaySettingsPage() {
                                 {egressBusy ? "Requesting…" : "Reconnect STO"}
                             </button>
                         )}
-                        {egressStatus?.egressMode === "device_tunnel" && (
+                        {egressStatus?.binding && (
                             <button style={styles.btnSm.ghost} disabled={egressBusy} onClick={() => void unbindWhatsAppEgress()}>
                                 Disable
                             </button>
                         )}
                     </div>
                 </div>
-                {egressStatus?.egressMode === "device_tunnel" && (
+                {reconnectFeedback && (
+                    <p role="status" className="px-4 pb-3 text-sm text-form-muted">{reconnectFeedback}</p>
+                )}
+                {egressStatus?.binding && (
                     <div style={styles.egressBody}>
                         <div style={{
                             ...styles.routeBanner,
@@ -964,16 +1078,14 @@ export default function SmsRelaySettingsPage() {
                                     : "STO not ready"}
                             </span>
                             <span style={{ color: "var(--form-muted)" }}>
-                                {egressStatus.tunnelStatus === "online"
-                                    ? "Messages use your connected STO device's network and protected WhatsApp session. There is no server-internet fallback."
-                                    : `Estio cannot currently reach the STO relay. The phone may still be powered on. Last relay heartbeat: ${formatLastSeen(egressStatus.binding?.lastSeenAt || null)}.`}
+                                {egressStatus.gatewayUnavailable ? "The gateway has not authorized this route."
+                                    : egressStatus.tunnelStatus !== "online"
+                                    ? `The app cannot reach the relay. Last relay heartbeat: ${formatLastSeen(egressStatus.binding.lastSeenAt || null)}.`
+                                    : egressStatus.browserStatus === "ready" && egressStatus.protectedSession.ready
+                                        ? "Messages use the phone’s network and protected WhatsApp session. There is no server fallback."
+                                        : "The phone is online. The protected WhatsApp Web session is unavailable."}
                             </span>
                         </div>
-                        {reconnectFeedback && (
-                            <div role="status" style={{ fontSize: 13, color: "var(--form-muted)" }}>
-                                {reconnectFeedback}
-                            </div>
-                        )}
                         <div style={styles.proofGrid}>
                             <div style={styles.proofItem}>
                                 <span style={styles.proofLabel}>STO device</span>
@@ -1007,18 +1119,26 @@ export default function SmsRelaySettingsPage() {
                                 </span>
                                 <span style={styles.proofHint}>Confirmed traffic through the connected device</span>
                             </div>
-                            <div style={styles.proofItem}>
-                                <span style={styles.proofLabel}>Android background access</span>
-                                <span style={{
-                                    ...styles.proofValue,
-                                    color: egressStatus.binding?.batteryOptimizationIgnored ? "var(--form-added-text)" : "var(--form-notice)",
-                                }}>
-                                    {egressStatus.binding?.batteryOptimizationIgnored ? "Unrestricted" : "Not confirmed"}
-                                </span>
-                                <span style={styles.proofHint}>
-                                    Unrestricted battery access helps the STO relay recover while the phone is unattended
-                                </span>
-                            </div>
+                            {iphoneBound ? (
+                                <div style={styles.proofItem}>
+                                    <span style={styles.proofLabel}>iPhone access</span>
+                                    <span style={styles.proofValue}>Foreground only</span>
+                                    <span style={styles.proofHint}>Open {substo ? "Substo" : "Estio"} on the iPhone to connect. Keep the screen unlocked.</span>
+                                </div>
+                            ) : (
+                                <div style={styles.proofItem}>
+                                    <span style={styles.proofLabel}>Android background access</span>
+                                    <span style={{
+                                        ...styles.proofValue,
+                                        color: egressStatus.binding.batteryOptimizationIgnored ? "var(--form-added-text)" : "var(--form-notice)",
+                                    }}>
+                                        {egressStatus.binding.batteryOptimizationIgnored ? "Unrestricted" : "Not confirmed"}
+                                    </span>
+                                    <span style={styles.proofHint}>
+                                        Unrestricted battery access helps the STO relay recover while the phone is unattended
+                                    </span>
+                                </div>
+                            )}
                         </div>
                     </div>
                 )}
@@ -1053,7 +1173,7 @@ export default function SmsRelaySettingsPage() {
                         </p>
                         <button
                             style={styles.btnPrimary.default}
-                            onClick={() => setShowPairing(true)}
+                            onClick={openPairing}
                         >
                             Pair your first device
                         </button>
@@ -1081,6 +1201,14 @@ export default function SmsRelaySettingsPage() {
             {/* Pairing modal */}
             {showPairing && (
                 <PairingModal
+                    substo={substo}
+                    restoreFocus={() => {
+                        const trigger = pairingTrigger.current;
+                        (trigger?.isConnected ? trigger : headerPairButton.current)?.focus();
+                    }}
+                    enabled={enabled}
+                    pilot={pilot}
+                    devices={devices}
                     onClose={() => { setShowPairing(false); reload(); }}
                     onPaired={() => { setShowPairing(false); reload(); }}
                 />
@@ -1102,6 +1230,7 @@ const styles = {
     },
     pageHeader: {
         display: "flex",
+        flexWrap: "wrap",
         alignItems: "flex-start",
         justifyContent: "space-between",
         marginBottom: 24,
@@ -1215,7 +1344,7 @@ const styles = {
 
     statsGrid: {
         display: "grid",
-        gridTemplateColumns: "repeat(4, 1fr)",
+        gridTemplateColumns: "repeat(auto-fit, minmax(min(158px, 100%), 1fr))",
         gap: 16,
         marginBottom: 32,
     } as React.CSSProperties,
@@ -1257,6 +1386,7 @@ const styles = {
     } as React.CSSProperties,
     deviceCardTop: {
         display: "flex",
+        flexWrap: "wrap",
         padding: "20px",
         gap: 24,
         alignItems: "flex-start",
@@ -1264,7 +1394,7 @@ const styles = {
     deviceIdentity: {
         display: "flex",
         gap: 16,
-        flex: "1 1 0%",
+        flex: "1 1 240px",
         minWidth: 0,
     } as React.CSSProperties,
     deviceIconLg: {
@@ -1317,7 +1447,7 @@ const styles = {
         flexDirection: "column",
         gap: 12,
         width: 240,
-        flexShrink: 0,
+        maxWidth: "100%",
     } as React.CSSProperties,
     healthStats: {
         display: "flex",
@@ -1343,6 +1473,7 @@ const styles = {
     } as React.CSSProperties,
 
     deviceCardBottom: {
+        flexWrap: "wrap",
         background: "var(--form-soft)",
         borderTop: "1px solid var(--form-line)",
         padding: "10px 20px",

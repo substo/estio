@@ -12,7 +12,7 @@ test("unknown and omitted platforms remain Android for existing clients", () => 
     assert.equal(normalizeSmsRelayPlatform("ios"), "ios");
 });
 
-test("iOS is limited to user-approved interactive SMS", () => {
+test("a client alone cannot grant iOS carrier access", () => {
     assert.deepEqual(acceptedSmsRelayCapabilities({
         platform: "ios",
         requestedCapabilities: ["sms_relay", "whatsapp_egress"],

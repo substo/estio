@@ -88,7 +88,7 @@ test("enabled but unverified WhatsApp capability is never cached", () => {
     assert.equal(getConversationChannelCapabilityCacheMaxAge(capabilities), 0);
 });
 
-test("provisional channel state allows Android SMS from local evidence", () => {
+test("device SMS waits for the server to identify the relay line", () => {
     const capabilities = deriveProvisionalConversationChannelCapabilities({
         id: "conv_1",
         contactPhone: "+35797428827",
@@ -98,7 +98,8 @@ test("provisional channel state allows Android SMS from local evidence", () => {
         lastMessageId: null,
     } as unknown as Conversation, { smsRelayEnabled: true });
 
-    assert.equal(capabilities.SMS_RELAY.available, true);
+    assert.equal(capabilities.SMS_RELAY.available, false);
+    assert.equal(capabilities.SMS_RELAY.status, "checking");
     assert.equal(capabilities.WhatsApp.available, false);
 });
 
@@ -188,4 +189,27 @@ test("capability update preserves manual SMS selection when still available", ()
         capabilities,
         userSelectedChannel: true,
     }), "SMS");
+});
+
+test("iPhone replies stay on the relay when WhatsApp and GHL are also available", () => {
+    const capabilities = {
+        WhatsApp: availableChannel(), SMS: availableChannel(), Email: availableChannel(),
+        SMS_RELAY: { ...availableChannel("iPhone SMS"), carrierDeviceId: "phone" },
+    };
+    assert.equal(selectComposerChannelAfterCapabilityUpdate({
+        previousChannel: "SMS_RELAY", capabilities, userSelectedChannel: false,
+    }), "SMS_RELAY");
+    assert.equal(selectComposerChannelAfterCapabilityUpdate({
+        previousChannel: "SMS_RELAY", userSelectedChannel: true,
+        capabilities: { ...capabilities, SMS_RELAY: unavailableChannel("sms_relay_offline") },
+    }), "SMS_RELAY");
+});
+
+test("iPhone labels expire promptly even when WhatsApp is available", () => {
+    assert.equal(getConversationChannelCapabilityCacheMaxAge({
+        WhatsApp: availableChannel(), SMS: availableChannel(), Email: availableChannel(),
+        SMS_RELAY: { ...availableChannel(), carrierDeviceId: "old-phone" },
+    }), 10_000);
+    assert.equal(isConversationChannelCapabilityCacheFresh(1000, 11001, 10000), false);
+    assert.equal(isConversationChannelCapabilityCacheFresh(1000, 999, 10000), false);
 });

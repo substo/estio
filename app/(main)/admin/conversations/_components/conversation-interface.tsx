@@ -13,6 +13,7 @@ import {
     getConversationWorkspaceSidebar,
     refreshConversationOnDemand,
     sendReply,
+    sendIPhoneApprovalSms,
     createWhatsAppMediaUploadUrl,
     sendWhatsAppMediaReply,
     generateComposerAIDraft,
@@ -122,6 +123,7 @@ import {
     normalizeSendError,
     requestWhatsAppMediaRefetch,
 } from './conversation-message-actions';
+import { findSavedIphoneSms, IPHONE_SMS_SOURCE, reconcileIphoneSnapshot, recoverIphoneSms } from './conversation-iphone-sms';
 import { applyRealtimeMessagePatchToMessages } from './conversation-realtime-message-actions';
 import {
     getWhatsAppHistorySyncResultMessage,
@@ -800,6 +802,13 @@ export function ConversationInterface({ locationId, accountId, scope, canViewAll
         if (!normalizedConversationId) return;
 
         const nextMap = collectPendingMessagesForConversation(normalizedConversationId, list);
+        // Keep a locally uncertain send visible until a snapshot links its server row.
+        for (const message of list) {
+            if (message.conversationId === normalizedConversationId && message.source === IPHONE_SMS_SOURCE
+                && message.status === "delivery_unconfirmed" && message.id.startsWith("opt-") && message.clientMessageId) {
+                nextMap.set(`client:${message.clientMessageId}`, message);
+            }
+        }
 
         if (nextMap.size > 0) {
             pendingOutboundByConversationRef.current.set(normalizedConversationId, nextMap);
@@ -811,7 +820,10 @@ export function ConversationInterface({ locationId, accountId, scope, canViewAll
     const mergeSnapshotPreservingPending = useCallback((conversationId: string, snapshotMessages: Message[]) => {
         const pendingMap = pendingOutboundByConversationRef.current.get(String(conversationId || "").trim());
         const pendingMessages = pendingMap ? Array.from(pendingMap.values()) : [];
-        const mergedMessages = mergeSnapshotPreservingPendingMessages(snapshotMessages, pendingMessages);
+        const mergedMessages = reconcileIphoneSnapshot(
+            messagesRef.current,
+            mergeSnapshotPreservingPendingMessages(snapshotMessages, pendingMessages),
+        );
         syncPendingMessagesForConversation(conversationId, mergedMessages);
         return mergedMessages;
     }, [syncPendingMessagesForConversation]);
@@ -1920,12 +1932,17 @@ export function ConversationInterface({ locationId, accountId, scope, canViewAll
         options?: {
             translationSourceText?: string | null;
             translationTargetLanguage?: string | null;
+            carrierDeviceId?: string;
+            approvalDeviceId?: string;
             translationDetectedSourceLanguage?: string | null;
             agentFeedback?: ComposerAiDraftFeedback & { humanOutput: string };
         },
         targetConversation?: Conversation
     ) => {
-        if (realm !== "estio") throw new Error("Sending is unavailable for this brand.");
+        if (realm === "substo" && (type !== "SMS_RELAY" || !featureFlags.smsRelayEnabled ||
+            !options?.approvalDeviceId || options.carrierDeviceId)) {
+            throw new Error("Select an iPhone for SMS approval.");
+        }
         const conversationTarget = targetConversation || activeConversation;
         if (!conversationTarget) return;
 
@@ -1980,13 +1997,20 @@ export function ConversationInterface({ locationId, accountId, scope, canViewAll
 
         let sendFailureToastShown = false;
         try {
-            const res = type === "SMS_RELAY"
+            const res = realm === "substo"
+                ? await sendIPhoneApprovalSms({
+                    conversationId: capturedConversationId, contactId: capturedContactId,
+                    approvalDeviceId: options!.approvalDeviceId!, messageBody: text,
+                    clientMessageId: optimisticClientMessageId,
+                })
+                : type === "SMS_RELAY"
                 ? await fetch("/api/sms-relay/send", {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({
                         conversationId: capturedConversationId,
                         contactId: capturedContactId,
+                        carrierDeviceId: options?.carrierDeviceId,
                         messageBody: text,
                         clientMessageId: optimisticClientMessageId,
                         translationSourceText: options?.translationSourceText || null,
@@ -1996,6 +2020,11 @@ export function ConversationInterface({ locationId, accountId, scope, canViewAll
                     }),
                 }).then(async (response) => {
                     const payload = await response.json().catch(() => ({}));
+                    if (optimisticMessage.source === IPHONE_SMS_SOURCE &&
+                        (response.status >= 500 || typeof payload?.success !== "boolean" ||
+                            (payload.success && (!response.ok || !payload.messageId)))) {
+                        throw new Error("Missing iPhone SMS receipt");
+                    }
                     if (!response.ok) {
                         return {
                             success: false,
@@ -2024,6 +2053,10 @@ export function ConversationInterface({ locationId, accountId, scope, canViewAll
                 });
                 sendFailureToastShown = true;
                 throw new Error(description);
+            }
+
+            if (realm === "substo") {
+                toast({ title: "SMS queued for approval", description: "Open Substo on the paired iPhone to review the message." });
             }
 
             // Deal mode: refresh deal workspace in background
@@ -2058,7 +2091,9 @@ export function ConversationInterface({ locationId, accountId, scope, canViewAll
                     return next;
                 });
 
-                if (ackState.warning) {
+                if (optimisticMessage.source === IPHONE_SMS_SOURCE && (ackState.warning || ackState.degradedDelivery)) {
+                    toast({ title: "SMS saved", description: "The iPhone has not confirmed the send. Check it before composing another message." });
+                } else if (ackState.warning) {
                     toast({
                         title: type === "SMS_RELAY" ? 'SIM Relay delivery queued' : 'WhatsApp delivery degraded',
                         description: ackState.warning,
@@ -2071,6 +2106,22 @@ export function ConversationInterface({ locationId, accountId, scope, canViewAll
                 }
             }
         } catch (e: any) {
+            if (!sendFailureToastShown && optimisticMessage.source === IPHONE_SMS_SOURCE) {
+                // A failed HTTP exchange can follow a committed, one-shot phone job.
+                // Read the original client ID. Never submit the draft a second time.
+                const snapshot = await fetchMessages(capturedConversationId, THREAD_REFRESH_MESSAGES_OPTIONS).catch(() => []);
+                const saved = findSavedIphoneSms(snapshot, optimisticMessage);
+                if (viewMode === "chats" && activeIdRef.current === capturedConversationId) {
+                    setMessages(prev => recoverIphoneSms(prev, optimisticMessage, saved));
+                } else if (viewMode === "deals" && activeDealIdRef.current) {
+                    void refreshActiveDealWorkspace(activeDealIdRef.current, { reason: "send_message", refreshSidebar: false });
+                }
+                if (!saved) {
+                    toast({ title: "SMS delivery unknown", description: "Check the iPhone before composing another message." });
+                }
+                // Clear the submitted draft even if the lookup was inconclusive.
+                return;
+            }
             markOptimisticMessageFailed();
             if (!sendFailureToastShown) {
                 toast({
@@ -2497,6 +2548,10 @@ export function ConversationInterface({ locationId, accountId, scope, canViewAll
             ? originalMsg.status
             : originalMsg.outboxState?.status;
         if (!canManuallyResendOutboundMessageStatus(manualResendStatus)) return;
+        if (originalMsg.source === IPHONE_SMS_SOURCE) {
+            toast({ title: "Check the iPhone before sending again", description: "Review the original SMS. Compose a new message only if needed." });
+            return;
+        }
         if (manualResendStatus === 'delivery_unconfirmed' && !unconfirmedRetryApproved) {
             setPendingUnconfirmedResendId(messageId);
             return;
@@ -3230,7 +3285,7 @@ export function ConversationInterface({ locationId, accountId, scope, canViewAll
             translationReadEnabled={featureFlags.conversationTranslationRead}
             translationWriteEnabled={featureFlags.conversationTranslationWrite}
             translationBannerEnabled={featureFlags.conversationTranslationBanner}
-            smsRelayEnabled={realm === "estio" && featureFlags.smsRelayEnabled}
+            smsRelayEnabled={featureFlags.smsRelayEnabled}
             onResendMessage={realm === "estio" ? handleResendMessage : undefined}
             onSendSmsFallback={realm === "estio" ? handleSendSmsFallback : undefined}
             onSendMedia={realm === "estio" ? handleSendMedia : undefined}
@@ -3289,7 +3344,7 @@ export function ConversationInterface({ locationId, accountId, scope, canViewAll
             onComposerDraftClear={() => clearComposerDraftForConversation(selectedDealConversation?.id)}
             onResendMessage={realm === "estio" ? handleResendMessage : undefined}
             onSendSmsFallback={realm === "estio" ? handleSendSmsFallback : undefined}
-            smsRelayEnabled={realm === "estio" && featureFlags.smsRelayEnabled}
+            smsRelayEnabled={featureFlags.smsRelayEnabled}
             onSendMedia={realm === "estio" ? (file, caption) => handleSendMedia(file, caption, selectedDealConversation || undefined) : undefined}
             onPreviewTranslatedReply={handleDealPreviewTranslatedReply}
             onGenerateDraft={handleDealGenerateDraft}

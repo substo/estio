@@ -29,6 +29,7 @@ export async function POST(req: NextRequest) {
     try {
         const result = await sendSmsRelayMessage({
             actorUserId: access.internalUserId,
+            carrierDeviceId: typeof body?.carrierDeviceId === "string" ? body.carrierDeviceId : undefined,
             locationId: location.id,
             conversationId: String(body?.conversationId || ""),
             contactId: String(body?.contactId || ""),

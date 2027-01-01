@@ -16,6 +16,11 @@ export const SUBSTO_CRM_PAGE_PATTERNS = [
 
 export const SUBSTO_CRM_API_PATTERNS = [
   /^\/api\/admin\/public-site-domains(?:\/[^/]+(?:\/(?:promote|retry|verify))?)?$/,
+  // Native iPhone credentials and signed-in device administration have separate handler guards.
+  /^\/api\/sms-relay\/gateway\/(?:pair|confirm|jobs|job-result|unpair)$/,
+  /^\/api\/device-relay\/v1\/tunnel-token$/,
+  /^\/api\/sms-relay\/devices\/(?:initiate-pairing|c[a-z0-9]{24})$/,
+  /^\/api\/admin\/whatsapp-egress\/(?:status|bind|reconnect)$/,
   /^\/api\/app-update$/,
   /^\/api\/active-location$/,
   /^\/api\/admin\/location-session-activity$/,

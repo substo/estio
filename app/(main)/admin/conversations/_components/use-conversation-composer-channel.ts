@@ -43,6 +43,11 @@ export function selectComposerChannelAfterCapabilityUpdate(args: {
     capabilities: ConversationChannelCapabilities;
     userSelectedChannel: boolean;
 }): ComposerChannel {
+    // Keep the intended iPhone line, even when another transport is available.
+    const relay = args.capabilities.SMS_RELAY;
+    if (args.previousChannel === "SMS_RELAY" && (args.userSelectedChannel || relay.status === "checking" || relay.reason === "sms_relay_offline" || relay.carrierDeviceId)) {
+        return "SMS_RELAY";
+    }
     if (args.userSelectedChannel) {
         return getFirstAvailableChannel(args.previousChannel, args.capabilities) || args.previousChannel;
     }
@@ -58,6 +63,10 @@ type CachedConversationChannelCapabilities = {
 };
 
 export function getConversationChannelCapabilityCacheMaxAge(capabilities: ConversationChannelCapabilities) {
+    // The label may be shown briefly while the new check runs. Sending
+    // always verifies the displayed device and its last poll on the server.
+    if (capabilities.SMS_RELAY.carrierDeviceId) return 10_000;
+    if (capabilities.SMS_RELAY.reason === "sms_relay_offline") return 0;
     const whatsApp = capabilities.WhatsApp;
     if (whatsApp.reason === "unknown" || whatsApp.status === "unknown" || whatsApp.status === "checking") return 0;
     if (whatsApp.available) return CHANNEL_CAPABILITY_CACHE_MAX_AGE_MS;
@@ -86,8 +95,9 @@ export function deriveProvisionalConversationChannelCapabilities(
         capabilities.Email = availableChannel();
     }
 
-    if (identity.hasPhone && options.smsRelayEnabled) {
-        capabilities.SMS_RELAY = availableChannel();
+    // A phone number alone cannot identify the device or its carrier line.
+    if (!options.smsRelayEnabled) {
+        capabilities.SMS_RELAY = unavailableChannel("sms_relay_disabled");
     }
 
     const hasActualLatestWhatsAppMessage = !!conversation?.lastMessageId
@@ -143,7 +153,7 @@ export function isConversationChannelCapabilityCacheFresh(
     now = Date.now(),
     maxAgeMs = CHANNEL_CAPABILITY_CACHE_MAX_AGE_MS
 ): boolean {
-    return Number.isFinite(savedAt) && savedAt > 0 && now - savedAt <= maxAgeMs;
+    return Number.isFinite(savedAt) && savedAt > 0 && savedAt <= now && now - savedAt <= maxAgeMs;
 }
 
 function getSessionStorage(): Storage | null {
@@ -286,6 +296,10 @@ export function useConversationComposerChannel({
                 if (cancelled) return;
                 console.error("Failed to check channel eligibility:", err);
                 if (cachedCapabilities) return;
+                setCapabilities(previous => ({
+                    ...previous,
+                    SMS_RELAY: unavailableChannel("unknown", "Could not verify the SMS device. Reload to check again."),
+                }));
                 if (getFirstAvailableChannel("SMS", provisionalCapabilities)) return;
                 setSmsEligibility({ status: "unknown", reason: "Could not verify SMS availability." });
                 setWhatsAppEligibility({ status: "unknown", reason: "Could not verify WhatsApp availability." });

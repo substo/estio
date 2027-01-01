@@ -452,9 +452,12 @@ export async function restartWhatsAppWebBridgeSession(locationId: string) {
     return startWhatsAppWebBridgeSession(locationId);
 }
 
-export async function clearWhatsAppWebBridgeSession(locationId: string) {
-    const session = await (db as any).whatsAppWebBridgeSession.findUnique({
-        where: { locationId },
+export async function clearWhatsAppWebBridgeSession(locationId: string, unlinkedDeviceId?: string) {
+    const session = await db.whatsAppWebBridgeSession.findUnique({
+        where: {
+            locationId,
+            ...(unlinkedDeviceId ? { tunnelBinding: { is: { deviceId: unlinkedDeviceId, desiredState: "disabled" } } } : {}),
+        },
         include: { tunnelBinding: { select: { id: true } } },
     });
     if (!session) return { success: true, skipped: true, workerCleared: true };
@@ -471,6 +474,9 @@ export async function clearWhatsAppWebBridgeSession(locationId: string) {
         });
     });
 
+    // Unlink already fenced the placement and cleared the local session in
+    // its transaction. A later selection must survive delayed worker cleanup.
+    if (unlinkedDeviceId) return { success: true, skipped: false, workerCleared };
     await db.$transaction(async (tx: any) => {
         if (session.tunnelBinding?.id) {
             await tx.whatsAppSessionAuthPlacement.updateMany({
@@ -481,6 +487,10 @@ export async function clearWhatsAppWebBridgeSession(locationId: string) {
                     lastErrorCode: "SESSION_CLEARED",
                     gatewayNodeId: null,
                     ownerInstanceId: null,
+                    leaseEpoch: 0,
+                    authEpoch: { increment: 1 },
+                    currentGeneration: 0,
+                    lastKnownGoodGeneration: 0,
                     operationId: null,
                     operationStartedAt: null,
                     operationDeadlineAt: null,
@@ -491,7 +501,6 @@ export async function clearWhatsAppWebBridgeSession(locationId: string) {
             where: { id: session.id },
             data: {
                 status: "disconnected",
-                egressMode: "server",
                 phone: null,
                 qrCode: null,
                 lastReadyAt: null,

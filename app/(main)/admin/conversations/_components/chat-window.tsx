@@ -58,6 +58,8 @@ interface ChatWindowProps {
         text: string,
         type: ComposerChannel,
         options?: {
+            carrierDeviceId?: string;
+            approvalDeviceId?: string;
             translationSourceText?: string | null;
             translationTargetLanguage?: string | null;
             translationDetectedSourceLanguage?: string | null;
@@ -1236,7 +1238,7 @@ export function ChatWindow({
                 onModelChange={setSelectedModel}
                 insertDraftSeed={composerInsertSeed}
                 viewingLanguageLabel={resolvedTranslationTargetLanguage}
-                smsRelayEnabled={canDeliver && smsRelayEnabled}
+                smsRelayEnabled={smsRelayEnabled}
                 surfaceTheme={surfaceTheme}
                 onSelectedChannelChange={(channel) => setActiveSurfaceChannel(channel)}
                 onAddActivityEntry={onAddActivityEntry}

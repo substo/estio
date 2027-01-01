@@ -1,6 +1,10 @@
 /** Reviewed Server Actions for the generic CRM. Unknown modules/exports fail closed.
  * Providers, property workflows, GHL, public sites and legacy team writes stay Estio-only. */
 const ALLOWED: Record<string, readonly string[]> = {
+  "settings/connections/sms-relay/actions.ts": [
+    "getSmsRelayDevices", "getSmsRelayStats", "getSmsRelayToggle", "getDeviceActivityStats",
+    "initiatePairing", "updateDevice", "toggleSmsRelay",
+  ],
   "access/opened.ts": ["openedBusiness"],
   "settings/conversations/mac-permission-actions.ts": ["readMacPermission", "changeMacPermission"],
   "conversations/mac-reply-actions.ts": ["getMacReplyOffer", "startMacReply", "readMacReply"],
@@ -145,6 +149,7 @@ const ALLOWED: Record<string, readonly string[]> = {
     "getAiDraftModelPickerStateAction",
     "getAiModelPickerDefaultsAction",
     "getConversationChannelCapabilities",
+    "sendIPhoneApprovalSms",
     "getSmsChannelEligibility",
     "getAgentPlan",
     "getAgentExecutionHistoryPage",

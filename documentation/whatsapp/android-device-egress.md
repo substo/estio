@@ -1,5 +1,7 @@
 # Android device egress for WhatsApp Web
 
+For the iPhone pilot, see [WhatsApp Web on iPhone](../sim-relay-ios-release-runbook.md). The iPhone requires foreground operation and separate pairing consent.
+
 This subsystem routes an explicitly bound WhatsApp Web browser session through the paired Android device's active network. It does not make the browser a mobile WhatsApp client, associate an IP address with a SIM number, or modify browser fingerprints.
 
 ## Delivery progress

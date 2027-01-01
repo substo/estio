@@ -48,6 +48,8 @@ interface UnifiedTimelineProps {
         text: string,
         type: ComposerChannel,
         options?: {
+            carrierDeviceId?: string;
+            approvalDeviceId?: string;
             translationSourceText?: string | null;
             translationTargetLanguage?: string | null;
             translationDetectedSourceLanguage?: string | null;
@@ -337,7 +339,7 @@ export function UnifiedTimeline({
                 replyingToLabel={replyingToLabel}
                 onModelChange={setSelectedModel}
                 insertDraftSeed={composerInsertSeed}
-                smsRelayEnabled={canDeliver && smsRelayEnabled}
+                smsRelayEnabled={smsRelayEnabled}
                 surfaceTheme={surfaceTheme}
                 onSelectedChannelChange={(channel) => setActiveSurfaceChannel(channel)}
                 suggestedResponseCount={pendingSuggestedResponseCount}

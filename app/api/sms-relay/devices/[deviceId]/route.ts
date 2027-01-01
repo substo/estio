@@ -1,3 +1,4 @@
+import { isCarrierDevice } from "@/lib/sms-relay/carrier-pilot";
 /**
  * /api/sms-relay/devices/[deviceId]
  *
@@ -20,12 +21,20 @@ import { clearWhatsAppWebBridgeSession } from "@/lib/whatsapp/web-bridge";
 
 export const dynamic = "force-dynamic";
 
-type RouteParams = { params: { deviceId: string } };
+function approvalScope(realm: string) {
+    return realm === "substo" ? {
+        platform: "ios", capabilities: { has: "interactive_sms" },
+        NOT: { capabilities: { has: "ios_carrier_sms" } },
+    } : {};
+}
+
+type RouteParams = { params: Promise<{ deviceId: string }> };
 
 // ---------------------------------------------------------------------------
 // GET /api/sms-relay/devices/[deviceId]
 // ---------------------------------------------------------------------------
-export async function GET(_req: NextRequest, { params }: RouteParams) {
+export async function GET(_req: NextRequest, { params: routeParams }: RouteParams) {
+    const params = await routeParams;
     try {
         const { userId } = await auth();
         if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -37,7 +46,7 @@ export async function GET(_req: NextRequest, { params }: RouteParams) {
         }
 
         const device = await (db as any).smsRelayDevice.findFirst({
-            where: { id: params.deviceId, locationId: location.id },
+            where: { id: params.deviceId, locationId: location.id, ...approvalScope(location.authRealm) },
             select: {
                 id: true,
                 label: true,
@@ -87,7 +96,8 @@ export async function GET(_req: NextRequest, { params }: RouteParams) {
 // ---------------------------------------------------------------------------
 // PATCH /api/sms-relay/devices/[deviceId]
 // ---------------------------------------------------------------------------
-export async function PATCH(req: NextRequest, { params }: RouteParams) {
+export async function PATCH(req: NextRequest, { params: routeParams }: RouteParams) {
+    const params = await routeParams;
     try {
         const { userId } = await auth();
         if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -95,9 +105,12 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
         const location = await getLocationContext();
         if (!location) return NextResponse.json({ error: "No location" }, { status: 404 });
 
+        if (!await verifyUserIsLocationAdmin(userId, location.id)) {
+            return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+        }
         const existing = await (db as any).smsRelayDevice.findFirst({
-            where: { id: params.deviceId, locationId: location.id },
-            select: { id: true },
+            where: { id: params.deviceId, locationId: location.id, ...approvalScope(location.authRealm) },
+            select: { id: true, capabilities: true },
         });
         if (!existing) return NextResponse.json({ error: "Device not found" }, { status: 404 });
 
@@ -107,6 +120,9 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
             updateData.label = body.label.trim();
         }
         if (typeof body.phoneNumber === "string") {
+            if (isCarrierDevice(existing)) {
+                return NextResponse.json({ error: "Unpair the iPhone before changing the line." }, { status: 409 });
+            }
             try {
                 updateData.phoneNumber = body.phoneNumber.trim()
                     ? requireSmsRelayPhoneNumber(body.phoneNumber)
@@ -117,7 +133,7 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
         }
 
         const updated = await (db as any).smsRelayDevice.update({
-            where: { id: params.deviceId },
+            where: { id: params.deviceId, locationId: location.id, capabilities: { equals: existing.capabilities } },
             data: updateData,
             select: { id: true, label: true, phoneNumber: true },
         });
@@ -132,7 +148,8 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
 // ---------------------------------------------------------------------------
 // DELETE /api/sms-relay/devices/[deviceId]
 // ---------------------------------------------------------------------------
-export async function DELETE(_req: NextRequest, { params }: RouteParams) {
+export async function DELETE(_req: NextRequest, { params: routeParams }: RouteParams) {
+    const params = await routeParams;
     try {
         const { userId } = await auth();
         if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -143,6 +160,9 @@ export async function DELETE(_req: NextRequest, { params }: RouteParams) {
             return NextResponse.json({ error: "Forbidden" }, { status: 403 });
         }
 
+        if (location.authRealm === "substo" && !await db.smsRelayDevice.findFirst({
+            where: { id: params.deviceId, locationId: location.id, ...approvalScope(location.authRealm) }, select: { id: true },
+        })) return NextResponse.json({ error: "Device not found" }, { status: 404 });
         const result = await db.$transaction((tx) => unlinkSmsRelayDevice(tx as any, {
             deviceId: params.deviceId,
             locationId: location.id,
@@ -160,7 +180,7 @@ export async function DELETE(_req: NextRequest, { params }: RouteParams) {
         let externalWarning: string | null = null;
         if (result.retainedForAudit) {
             try {
-                const cleanup = await clearWhatsAppWebBridgeSession(location.id);
+                const cleanup = await clearWhatsAppWebBridgeSession(location.id, params.deviceId);
                 if (!cleanup.workerCleared) {
                     externalWarning = "The device is deactivated locally; WhatsApp worker cleanup will need attention if the worker returns.";
                 }
