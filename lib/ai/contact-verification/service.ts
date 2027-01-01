@@ -1,3 +1,4 @@
+import { CRM_THINKING_BUDGET } from "@/lib/ai/model-policy";
 import db from "@/lib/db";
 import { calculateRunCost } from "@/lib/ai/pricing";
 import { securelyRecordAiUsage } from "@/lib/ai/usage-metering";
@@ -563,7 +564,7 @@ async function buildModelBackedContactVerificationAssessment(args: {
     jsonMode: true,
     temperature: 0.1,
     maxOutputTokens: 900,
-    thinkingBudget: 0,
+    thinkingBudget: CRM_THINKING_BUDGET.short,
     operation: "crm_extraction", locationId: args.locationId,
   });
   const parsed = extractJsonObject(result.text);

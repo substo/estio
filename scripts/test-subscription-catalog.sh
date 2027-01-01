@@ -16,6 +16,8 @@ cat > "$tmp/cli" <<'JS'
 const fs=require("node:fs"),args=process.argv.slice(2);
 const account=JSON.parse(fs.readFileSync(process.env.CODEX_HOME+"/auth.json")).tokens.account_id;
 if(args.includes("exec")){
+    fs.appendFileSync(__dirname+"/arguments",JSON.stringify({account,model:args.includes("-m")?args[args.indexOf("-m")+1]:null,
+      effort:args.find(a=>a.startsWith("model_reasoning_effort="))??null})+"\n");
     fs.appendFileSync(__dirname+"/attempts",(args.includes("-m")?args[args.indexOf("-m")+1]:"native-default")+"\n");
     fs.writeFileSync(args.at(-2),"Fixture only");
 } else {
@@ -23,7 +25,8 @@ if(args.includes("exec")){
         const {id,method}=JSON.parse(line);
         if(!id) return;
         const names=JSON.parse(fs.readFileSync(__dirname+"/report"));
-        const data=names.map((name,i)=>({id:account+"-"+name,displayName:name,isDefault:i===names.length-1,hidden:false}));
+        const data=names.map((name,i)=>({id:account+"-"+name,displayName:name,isDefault:i===names.length-1,hidden:false,
+          inputModalities:["text"],supportedReasoningEfforts:[{reasoningEffort:"medium"},{reasoningEffort:"invalid"}]}));
         const result=method==="model/list"?{data}:method==="account/read"?{account:{type:"chatgpt"}}:{};
         console.log(JSON.stringify({id,result}));
     });

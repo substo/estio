@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+    generateEnhancedImage,
+    generateEnhancedImageWithOpenAi,
     buildAnalysisPrompt,
     buildGenerationPrompt,
     buildReusablePromptContext,
@@ -289,7 +291,7 @@ test("model capability registry keeps text providers out of audio and image task
 
     assert.deepEqual(
         filterModelsForTask(models, "conversation.draft").map((model) => model.value),
-        ["openai:gpt-4o-mini", "chatgpt_subscription:gpt-5.4-mini", "gemini-2.5-flash"]
+        ["openai:gpt-4o-mini", "gemini-2.5-flash"]
     );
     assert.deepEqual(
         filterModelsForTask(models, "audio.transcription").map((model) => model.value),
@@ -306,8 +308,8 @@ test("model capability registry keeps text providers out of audio and image task
 });
 
 test("model capability registry describes provider capabilities", () => {
-    assert.deepEqual(getModelCapabilities({ value: "openai:gpt-4o-mini" }), ["text", "json", "streaming"]);
-    assert.deepEqual(getModelCapabilities({ value: "chatgpt_subscription:gpt-5.4-mini" }), ["text", "json", "streaming"]);
+    assert.deepEqual(getModelCapabilities({ value: "openai:gpt-4o-mini" }), ["text", "json", "vision", "streaming"]);
+    assert.deepEqual(getModelCapabilities({ value: "chatgpt_subscription:gpt-5.4-mini" }), [], "a bare subscription id has no account evidence");
     assert.equal(getModelCapabilities({ value: "openai:gpt-image-2" }).includes("imageGeneration"), true);
     assert.equal(getModelCapabilities({ value: "chatgpt_subscription:gpt-image-2" }).includes("imageGeneration"), false);
     assert.equal(getModelCapabilities({ value: "gemini-2.5-flash" }).includes("audioInput"), true);
@@ -331,10 +333,10 @@ test("parseJsonObjectFromModelText extracts JSON from fenced output", () => {
     assert.equal(parsed?.sceneSummary, "ok");
 });
 
-test("resolvePreferredPropertyImageEnhancementModel prefers persisted model when current is invalid", () => {
+test("resolvePreferredPropertyImageEnhancementModel uses the saved model when the user has made no new choice", () => {
     const resolved = resolvePreferredPropertyImageEnhancementModel({
         allowedValues: ["gemini-2.5-flash-image", "gemini-3-pro-image-preview"],
-        currentValue: "gemini-2.5-pro",
+        currentValue: "",
         persistedValue: "gemini-2.5-flash-image",
         defaultValue: "gemini-3-pro-image-preview",
         fallbackValue: "gemini-3-pro-image-preview",
@@ -343,16 +345,16 @@ test("resolvePreferredPropertyImageEnhancementModel prefers persisted model when
     assert.equal(resolved, "gemini-2.5-flash-image");
 });
 
-test("resolvePreferredPropertyImageEnhancementModel falls back to first compatible when needed", () => {
+test("resolvePreferredPropertyImageEnhancementModel blocks a retired choice even if a different paid model is listed", () => {
     const resolved = resolvePreferredPropertyImageEnhancementModel({
         allowedValues: ["gemini-2.5-flash-image"],
-        currentValue: "gemini-2.5-pro",
+        currentValue: "",
         persistedValue: "gemini-3-pro-image-preview",
         defaultValue: "gemini-2.5-flash",
         fallbackValue: "gemini-2.5-flash-image",
     });
 
-    assert.equal(resolved, "gemini-2.5-flash-image");
+    assert.equal(resolved, "");
 });
 
 test("resolvePropertyImageRoomType normalizes preset and custom room types", () => {
@@ -440,4 +442,33 @@ test("parsePropertyImagePromptProfileUpsertsJson rejects malformed rows and keep
 
     assert.equal(parsed.length, 1);
     assert.equal(parsed[0]?.roomTypeKey, "garage");
+});
+
+test("image edit requests send the admitted model and image to the matching adapter", async t => {
+    const input = {
+        apiKey: "fixture", sourceImageBase64: "YQ==", sourceImageMimeType: "image/png",
+        analysis: normalizeImageEnhancementAnalysis({}), selectedFixIds: [], aggression: "balanced" as const,
+    };
+    const requests: string[] = [];
+    t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+        requests.push(url);
+        if (init.body instanceof FormData) {
+            assert.equal(init.body.get("model"), "gpt-image-2");
+            assert.equal(init.body.has("image"), true);
+            assert.equal(init.body.has("reasoning"), false);
+            return Response.json({ data: [{ b64_json: "YQ==" }] });
+        }
+        const body = JSON.parse(String(init.body));
+        assert.equal(body.contents[0].parts[1].inline_data.data, "YQ==");
+        assert.ok(body.generationConfig.responseModalities.includes("IMAGE"));
+        assert.equal(body.generationConfig.thinkingConfig, undefined);
+        return Response.json({ candidates: [{ content: { parts: [{ inlineData: { mimeType: "image/png", data: "YQ==" } }] } }] });
+    });
+    await generateEnhancedImage({ ...input, model: "gemini-2.5-flash-image" });
+    await generateEnhancedImageWithOpenAi({ ...input, model: "openai:gpt-image-2" });
+    await assert.rejects(generateEnhancedImage({ ...input, model: "gemini-2.5-pro" }), /compatible/);
+    await assert.rejects(generateEnhancedImageWithOpenAi({ ...input, model: "openai:gpt-4o-mini" }), /compatible/);
+    assert.equal(requests.length, 2);
+    assert.match(requests[0], /models\/gemini-2.5-flash-image:generateContent/);
+    assert.match(requests[1], /images\/edits$/);
 });

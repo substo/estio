@@ -1,3 +1,4 @@
+import { supportsIO } from "./model-policy";
 import { z } from "zod";
 import type {
     ImageOutputIntent,
@@ -259,9 +260,10 @@ function buildFallbackFixes(
     return Array.from(unique.values()).slice(0, 8);
 }
 
-function requireSelectedModel(model: string, step: "analysis" | "generation"): string {
+function requireSelectedModel(model: string, step: "analysis" | "generation", openai = false): string {
     const normalized = String(model || "").trim();
-    if (!normalized) {
+    const id = openai ? "openai:" + normalized : normalized;
+    if (normalized.includes(":") || !supportsIO(id, ["text", "image"], step === "analysis" ? "text" : "image")) {
         throw new Error(`A compatible ${step} model is required.`);
     }
     return normalized;
@@ -611,7 +613,7 @@ export async function generateEnhancedImageWithOpenAi(input: GenerateEnhancedIma
         throw new Error("OpenAI API key is missing.");
     }
 
-    const model = requireSelectedModel(stripOpenAiModelPrefix(input.model), "generation");
+    const model = requireSelectedModel(stripOpenAiModelPrefix(input.model), "generation", true);
     const prompt = buildGenerationPrompt({
         analysis: input.analysis,
         selectedFixIds: input.selectedFixIds,

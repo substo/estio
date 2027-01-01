@@ -10,12 +10,10 @@ import {
     GEMINI_IMAGE_FAST_DEFAULT,
     GEMINI_IMAGE_GENERAL_DEFAULT,
     GEMINI_IMAGE_LEGACY_FALLBACK,
-    GOOGLE_AI_MODELS as FALLBACK_MODELS,
+    GOOGLE_AI_MODELS,
 } from "./models";
-import { buildPropertyImageModelCatalog } from "./model-capabilities";
+import { buildPropertyImageModelCatalog, modelSupportsTask } from "./model-capabilities";
 import { getStoredProviderModelOptions } from "@/lib/ai/provider-model-catalog";
-import { unstable_cache } from "next/cache";
-import { resolveEstioGlobalGoogleAiApiKey, resolveLocationGoogleAiApiKey } from "@/lib/ai/location-google-key";
 
 export interface ModelOption {
     value: string;
@@ -48,14 +46,8 @@ export interface ModelsApiResponse {
 
 export type ApiModel = NonNullable<ModelsApiResponse["models"]>[number];
 
-async function getGoogleAiApiKey(locationId?: string): Promise<string | undefined> {
-    return (locationId
-        ? await resolveLocationGoogleAiApiKey(locationId)
-        : resolveEstioGlobalGoogleAiApiKey()) || undefined;
-}
-
 function mapCuratedLabel(modelId: string): string | undefined {
-    return FALLBACK_MODELS.find((m) => m.value === modelId)?.label;
+    return GOOGLE_AI_MODELS.find((m) => m.value === modelId)?.label;
 }
 
 export function normalizeGoogleModelId(model: ApiModel): string | null {
@@ -66,14 +58,6 @@ export function normalizeGoogleModelId(model: ApiModel): string | null {
     if (!name) return null;
 
     return name.replace(/^models\//, "") || null;
-}
-
-function isGeminiGenerateContentModel(model: ApiModel): boolean {
-    const modelId = normalizeGoogleModelId(model);
-    if (!modelId) return false;
-    if (!modelId.toLowerCase().includes("gemini")) return false;
-    return Array.isArray(model.supportedGenerationMethods)
-        && model.supportedGenerationMethods.includes("generateContent");
 }
 
 function dedupeModelOptions(models: ModelOption[]): ModelOption[] {
@@ -102,7 +86,7 @@ function sortModels(models: ModelOption[]): ModelOption[] {
 }
 
 export function buildAvailableModelOptions(models: ModelOption[]): ModelOption[] {
-    return sortModels(dedupeModelOptions([...models, ...FALLBACK_MODELS]));
+    return sortModels(dedupeModelOptions(models));
 }
 
 export async function fetchGoogleModels(apiKey: string): Promise<NonNullable<ModelsApiResponse["models"]> | null> {
@@ -133,45 +117,14 @@ export async function fetchGoogleModels(apiKey: string): Promise<NonNullable<Mod
     return collected;
 }
 
-function buildModelOptions(apiModels: NonNullable<ModelsApiResponse["models"]>): ModelOption[] {
-    const discovered = apiModels
-        .filter(isGeminiGenerateContentModel)
-        .map((m) => {
-            const id = normalizeGoogleModelId(m)!;
-            const curatedLabel = mapCuratedLabel(id);
-            const displayName = (typeof m.displayName === "string" && m.displayName.trim()) || "";
-            return {
-                value: id,
-                // Prefer curated labels so the UI uses stable product naming.
-                label: curatedLabel || displayName || id,
-                description: m.description
-            } satisfies ModelOption;
-        });
-
-    // Merge curated models/aliases so alias-based defaults like `gemini-flash-latest`
-    // remain selectable even if the list endpoint omits aliases.
-    return dedupeModelOptions([...discovered, ...FALLBACK_MODELS]);
-}
-
-function isDeprecatedDraftModelId(value: string): boolean {
-    const id = String(value || "").trim().toLowerCase();
-    if (!id) return false;
-    return id.startsWith("gemini-2.0-");
-}
-
 function isDraftPickerModel(model: ModelOption): boolean {
-    const id = model.value.toLowerCase();
-    if (!id.includes("gemini")) return false;
-    if (id.includes("embedding")) return false;
-    if (id.includes("robotics")) return false;
-    if (isDeprecatedDraftModelId(id)) return false;
-    return true;
+    return !model.value.includes(":") && modelSupportsTask(model, "conversation.draft");
 }
 
 function ensureModelOption(models: ModelOption[], modelId: string): ModelOption[] {
     if (!modelId || models.some((m) => m.value === modelId)) return models;
     const curatedLabel = mapCuratedLabel(modelId);
-    return [{ value: modelId, label: curatedLabel || modelId }, ...models];
+    return [{ value: modelId, label: (curatedLabel || modelId) + " (unavailable)", unavailable: true }, ...models];
 }
 
 async function getConfiguredAiModelFields(locationId?: string): Promise<ConfiguredAiModelFields | null> {
@@ -242,58 +195,11 @@ function getConfiguredDefaultForKind(fields: ConfiguredAiModelFields | null, kin
     return fields.googleAiModel || null;
 }
 
-// Cache the fetch for 1 hour to avoid continuous API calls
-export const getAvailableModels = unstable_cache(
-    async (locationId?: string): Promise<ModelOption[]> => {
-        try {
-            const storedModels = locationId
-                ? [
-                    ...(await getStoredProviderModelOptions({
-                        provider: "google_gemini",
-                        scopeType: "LOCATION",
-                        scopeId: locationId,
-                    })),
-                    ...(await getStoredProviderModelOptions({
-                        provider: "google_gemini",
-                        scopeType: "GLOBAL",
-                        scopeId: "global",
-                    })),
-                ]
-                : await getStoredProviderModelOptions({
-                    provider: "google_gemini",
-                    scopeType: "GLOBAL",
-                    scopeId: "global",
-                });
-            if (storedModels.length > 0) {
-                return buildAvailableModelOptions(storedModels);
-            }
-
-            // 1. Resolve API Key
-            const apiKey = await getGoogleAiApiKey(locationId);
-
-            if (!apiKey) {
-                console.warn("[Model Fetch] No API Key found. Returning fallback list.");
-                return buildAvailableModelOptions([]);
-            }
-
-            // 2. Fetch from Google API Response
-            // Using direct fetch and pagination because the list endpoint is paginated.
-            const apiModels = await fetchGoogleModels(apiKey);
-            if (!apiModels) {
-                return buildAvailableModelOptions([]);
-            }
-
-            // 3. Transform, merge curated aliases, and sort for UI
-            return sortModels(buildModelOptions(apiModels));
-
-        } catch (error) {
-            console.error("[Model Fetch] Error:", error);
-            return FALLBACK_MODELS;
-        }
-    },
-    ['available-ai-models'], // Cache Key
-    { revalidate: 3600 } // 1 Hour TTL
-);
+export async function getAvailableModels(locationId?: string): Promise<ModelOption[]> {
+    const models = await getStoredProviderModelOptions({ provider: "google_gemini",
+        scopeType: locationId ? "LOCATION" : "GLOBAL", scopeId: locationId || "global" });
+    return sortModels(models);
+}
 
 export async function resolveAiDraftDefaultModel(locationId?: string, models?: ModelOption[]): Promise<string> {
     return resolveAiModelDefault(locationId, "draft", models);
@@ -306,138 +212,35 @@ export async function resolveAiModelDefault(
 ): Promise<string> {
     const configuredFields = await getConfiguredAiModelFields(locationId);
     const configured = getConfiguredDefaultForKind(configuredFields, kind);
-    if (configured && !(kind === "draft" && isDeprecatedDraftModelId(configured))) {
-        return configured;
-    }
-
-    const available = models && models.length > 0 ? models : await getAvailableModels(locationId);
-    const values = new Set(available.map((m) => m.value));
-
-    if (kind === "draft") {
-        if (values.has(GEMINI_DRAFT_FAST_DEFAULT)) {
-            return GEMINI_DRAFT_FAST_DEFAULT;
-        }
-
-        if (values.has(GEMINI_FLASH_STABLE_FALLBACK)) {
-            return GEMINI_FLASH_STABLE_FALLBACK;
-        }
-
-        const firstFastDraft = available.find((m) => {
-            const id = m.value.toLowerCase();
-            if (!id.includes("flash")) return false;
-            if (isDeprecatedDraftModelId(id)) return false;
-            return true;
-        });
-        if (firstFastDraft) return firstFastDraft.value;
-
-        return GEMINI_FLASH_STABLE_FALLBACK;
-    }
-
-    if (kind === "transcription") {
-        if (values.has(GEMINI_FLASH_STABLE_FALLBACK)) {
-            return GEMINI_FLASH_STABLE_FALLBACK;
-        }
-
-        if (values.has(GEMINI_DRAFT_FAST_DEFAULT)) {
-            return GEMINI_DRAFT_FAST_DEFAULT;
-        }
-
-        const firstFlash = available.find((m) => m.value.toLowerCase().includes("flash"));
-        if (firstFlash) return firstFlash.value;
-
-        return GEMINI_FLASH_STABLE_FALLBACK;
-    }
-
-    if (kind === "translation") {
-        if (values.has(GEMINI_FLASH_LITE_LATEST_ALIAS)) {
-            return GEMINI_FLASH_LITE_LATEST_ALIAS;
-        }
-
-        if (values.has(GEMINI_DRAFT_FAST_DEFAULT)) {
-            return GEMINI_DRAFT_FAST_DEFAULT;
-        }
-
-        if (values.has(GEMINI_FLASH_LATEST_ALIAS)) {
-            return GEMINI_FLASH_LATEST_ALIAS;
-        }
-
-        if (values.has(GEMINI_FLASH_STABLE_FALLBACK)) {
-            return GEMINI_FLASH_STABLE_FALLBACK;
-        }
-
-        const firstFlashLite = available.find((m) => m.value.toLowerCase().includes("flash-lite"));
-        if (firstFlashLite) return firstFlashLite.value;
-
-        const firstFlash = available.find((m) => m.value.toLowerCase().includes("flash"));
-        if (firstFlash) return firstFlash.value;
-
-        return GEMINI_DRAFT_FAST_DEFAULT;
-    }
-
-    if (kind === "imageGeneration") {
-        if (values.has(GEMINI_IMAGE_FAST_DEFAULT)) {
-            return GEMINI_IMAGE_FAST_DEFAULT;
-        }
-
-        if (values.has(GEMINI_IMAGE_GENERAL_DEFAULT)) {
-            return GEMINI_IMAGE_GENERAL_DEFAULT;
-        }
-
-        if (values.has(GEMINI_IMAGE_LEGACY_FALLBACK)) {
-            return GEMINI_IMAGE_LEGACY_FALLBACK;
-        }
-
-        const firstImageFlashLite = available.find((m) => {
-            const id = m.value.toLowerCase();
-            return id.includes("image") && id.includes("flash-lite");
-        });
-        if (firstImageFlashLite) return firstImageFlashLite.value;
-
-        const firstImageFlash = available.find((m) => {
-            const id = m.value.toLowerCase();
-            return id.includes("image") && id.includes("flash");
-        });
-        if (firstImageFlash) return firstImageFlash.value;
-
-        const firstImage = available.find((m) => m.value.toLowerCase().includes("image"));
-        if (firstImage) return firstImage.value;
-
-        return GEMINI_IMAGE_LEGACY_FALLBACK;
-    }
-
-    if (values.has(GEMINI_FLASH_LATEST_ALIAS)) {
-        return GEMINI_FLASH_LATEST_ALIAS;
-    }
-
-    if (values.has(GEMINI_FLASH_STABLE_FALLBACK)) {
-        return GEMINI_FLASH_STABLE_FALLBACK;
-    }
-
-    const firstFlash = available.find((m) => m.value.toLowerCase().includes("flash"));
-    if (firstFlash) return firstFlash.value;
-
-    return GEMINI_FLASH_STABLE_FALLBACK;
+    // Keep an invalid saved choice visible. Dispatch must reject it against the current account.
+    if (configured) return configured;
+    const available = models ?? await getAvailableModels(locationId);
+    const task = kind === "imageGeneration" ? "property.image.generation"
+        : kind === "transcription" ? "audio.transcription" : "general.text";
+    const eligible = new Set(available.filter(m => !m.unavailable && modelSupportsTask(m, task)).map(m => m.value));
+    const order = kind === "imageGeneration" ? [GEMINI_IMAGE_FAST_DEFAULT, GEMINI_IMAGE_GENERAL_DEFAULT, GEMINI_IMAGE_LEGACY_FALLBACK]
+        : kind === "translation" ? [GEMINI_FLASH_LITE_LATEST_ALIAS, GEMINI_DRAFT_FAST_DEFAULT, GEMINI_FLASH_LATEST_ALIAS, GEMINI_FLASH_STABLE_FALLBACK]
+        : kind === "draft" || kind === "transcription" ? [GEMINI_DRAFT_FAST_DEFAULT, GEMINI_FLASH_STABLE_FALLBACK]
+        : [GEMINI_FLASH_LATEST_ALIAS, GEMINI_FLASH_STABLE_FALLBACK, GEMINI_DRAFT_FAST_DEFAULT];
+    return order.find(id => eligible.has(id)) ?? "";
 }
 
 export async function getAiDraftModelPickerState(locationId?: string, userId?: string): Promise<{ models: ModelOption[]; defaultModel: string }> {
-    const googleState = await getAiModelPickerState(locationId, "draft");
-    const { getOpenAiTextModelPickerState, hasOpenAiApiKey } = await import("@/lib/ai/openai-models");
+    if (!locationId) return { models: [], defaultModel: "" };
     const { getChatGptSubscriptionModelPickerState } = await import("@/lib/ai/chatgpt-subscription");
-    const openAiAvailable = await hasOpenAiApiKey(locationId);
-
-    const [openAiState, chatGptSubscriptionState] = await Promise.all([
-        openAiAvailable
-            ? getOpenAiTextModelPickerState(locationId)
-            : Promise.resolve({ models: [] as ModelOption[], defaultModel: "" }),
-        getChatGptSubscriptionModelPickerState(locationId, userId),
+    const { readLocationAiRouting } = await import("./routing-store");
+    const [google, openAI, subscription, routing] = await Promise.all([
+        getStoredProviderModelOptions({ provider: "google_gemini", scopeType: "LOCATION", scopeId: locationId, taskId: "conversation.draft" }),
+        getStoredProviderModelOptions({ provider: "openai_api", scopeType: "LOCATION", scopeId: locationId, taskId: "conversation.draft" }),
+        getChatGptSubscriptionModelPickerState(locationId, userId), readLocationAiRouting(locationId),
     ]);
-
-    return buildAiDraftModelPickerStateResult(
-        googleState.models,
-        [...openAiState.models, ...chatGptSubscriptionState.models],
-        googleState.defaultModel,
-        openAiState.defaultModel
-    );
+    const kinds = new Set(routing.settings.chain.map(step => step.kind));
+    const models = dedupeModelOptions([
+        ...(kinds.has("gemini_key") ? google : []),
+        ...(kinds.has("openai_key") ? openAI : []),
+        ...(kinds.has("chatgpt_subscription") || kinds.has("device_codex") ? subscription.models : []),
+    ]);
+    return { models, defaultModel: "" }; // The composer supplies the Location order option.
 }
 
 export function buildAiDraftModelPickerStateResult(
@@ -486,7 +289,7 @@ export function buildAiModelPickerDefaultsResult(
 } {
     const textDefaultModel = String(options.textDefaultModel || "").trim();
     const textDefaultAvailable = !!textDefaultModel
-        && [...pickerModels, ...openAiModels].some((model) => model.value === textDefaultModel);
+        && [...pickerModels, ...openAiModels].some((model) => !model.unavailable && model.value === textDefaultModel);
     const resolvedDefaults = textDefaultAvailable
         ? {
             ...defaults,
@@ -495,7 +298,7 @@ export function buildAiModelPickerDefaultsResult(
         }
         : defaults;
 
-    const availableValues = new Set([...pickerModels, ...openAiModels].map((model) => model.value));
+    const availableValues = new Set([...pickerModels, ...openAiModels].filter(m => !m.unavailable).map((model) => model.value));
     const configuredOption = (value: string) => {
         const available = availableValues.has(value);
         const baseLabel = mapCuratedLabel(value) || value;
@@ -571,9 +374,13 @@ export async function getAiModelPickerDefaults(locationId?: string, userId?: str
 }
 
 export async function getPropertyImageEnhancementModelCatalog(locationId?: string) {
-    const { models, defaults } = await getAiModelPickerDefaults(locationId);
-    // Stored provider catalogs can be partial (for example, only image-generation
-    // models). Merge curated Gemini fallbacks so analysis does not disappear when
-    // the database catalog is stale or incomplete.
-    return buildPropertyImageModelCatalog(dedupeModelOptions([...models, ...FALLBACK_MODELS]), defaults);
+    if (!locationId) return buildPropertyImageModelCatalog<ModelOption>([]);
+    const [google, openai, configured] = await Promise.all([
+        getStoredProviderModelOptions({ provider: "google_gemini", scopeType: "LOCATION", scopeId: locationId }),
+        getStoredProviderModelOptions({ provider: "openai_api", scopeType: "LOCATION", scopeId: locationId, taskId: "property.image.generation" }),
+        getConfiguredAiModelFields(locationId),
+    ]);
+    return buildPropertyImageModelCatalog(dedupeModelOptions([...google, ...openai]), {
+        general: configured?.googleAiModel, extraction: configured?.googleAiModelExtraction, design: configured?.googleAiModelDesign,
+    });
 }

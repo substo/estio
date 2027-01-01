@@ -1,3 +1,4 @@
+import { SEARCH_EMBEDDING_MODEL } from "./model-policy";
 
 import { GoogleGenerativeAI } from "@google/generative-ai";
 
@@ -19,7 +20,7 @@ export async function generateEmbedding(text: string, apiKey?: string): Promise<
     try {
         const genAI = new GoogleGenerativeAI(key);
         // Using gemini-embedding-001 (3072 dimensions) since text-embedding-004 is unavailable
-        const model = genAI.getGenerativeModel({ model: "gemini-embedding-001" });
+        const model = genAI.getGenerativeModel({ model: SEARCH_EMBEDDING_MODEL });
 
         const result = await model.embedContent(text);
         return result.embedding.values;

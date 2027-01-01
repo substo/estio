@@ -408,7 +408,7 @@ test("cascade steps send the sequential update-or-unchanged instructions and sch
  assert.match(aiWorkflowInstructions("knowledge_reading_levels"), /sequential cascade/);
 });
 
-test("takeaway cascade runs once at low effort with only the saved levels and current text", async () => {
+test("takeaway cascade runs once with native reasoning with only the saved levels and current text", async () => {
  const tone = "The orchard records temperature and humidity. Growers can mute frost alerts for 24 hours.";
  const levels = { headline: "Orchard readings and frost alerts", bullets: ["Record temperature.", "Record humidity.", "Mute frost alerts for 24 hours."] };
  const output = { decision: "unchanged", reason: "The reading levels cover both measurements and the mute period.", levels: null, parent: null, fullText: null };
@@ -418,7 +418,7 @@ test("takeaway cascade runs once at low effort with only the saved levels and cu
  const run = handler(() => adapter(async request => {
    calls++;
    assert.equal(request.model, config.textModel);
-   assert.equal(request.quickDerivation, true);
+   assert.equal("quickDerivation" in request, false);
    assert.equal(request.knowledgeAgent, undefined);
    assert.equal(request.webSearch, undefined);
    assert.ok(request.prompt.includes(tone));

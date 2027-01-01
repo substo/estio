@@ -1,3 +1,4 @@
+import { modelFacts, supportsIO } from "./model-policy";
 export interface AiModelDescriptor {
     value: string;
     label?: string;
@@ -57,122 +58,27 @@ function normalizeModelValue(value: string | null | undefined): string {
     return String(value || "").trim();
 }
 
-function buildModelHaystack(model: AiModelDescriptor): string {
-    return [
-        model.value,
-        model.label,
-        model.description,
-    ]
-        .map((value) => String(value || "").trim().toLowerCase())
-        .filter(Boolean)
-        .join(" ");
-}
-
-function isGeminiFamilyModel(model: AiModelDescriptor): boolean {
-    const value = normalizeModelValue(model.value).toLowerCase();
-    return value.includes("gemini");
-}
-
-function isOpenAiTextModel(model: AiModelDescriptor): boolean {
-    const value = normalizeModelValue(model.value).toLowerCase();
-    return value.startsWith("openai:") && !value.includes("image");
-}
-
-function isChatGptSubscriptionTextModel(model: AiModelDescriptor): boolean {
-    const value = normalizeModelValue(model.value).toLowerCase();
-    return value.startsWith("chatgpt_subscription:") && !value.includes("image");
-}
-
-function isOpenAiImageModel(model: AiModelDescriptor): boolean {
-    const value = normalizeModelValue(model.value).toLowerCase();
-    return value.startsWith("openai:") && (value.includes("image") || value.includes("dall-e"));
-}
-
-function isChatGptSubscriptionImageModel(model: AiModelDescriptor): boolean {
-    return false;
-}
-
-function isExcludedUtilityModel(model: AiModelDescriptor): boolean {
-    const value = normalizeModelValue(model.value).toLowerCase();
-    return value.includes("embedding")
-        || value.includes("robotics")
-        || value.includes("tts")
-        || value.includes("aqa");
-}
-
 export function isLikelyPropertyImageGenerationModel(model: AiModelDescriptor): boolean {
-    if (isOpenAiImageModel(model) || isChatGptSubscriptionImageModel(model)) return true;
-    if (!isGeminiFamilyModel(model) || isExcludedUtilityModel(model)) return false;
-
-    const value = normalizeModelValue(model.value).toLowerCase();
-    const haystack = buildModelHaystack(model);
-
-    if (value.includes("-image")) return true;
-    if (value.includes("image-preview")) return true;
-
-    return /\bimage preview\b/.test(haystack)
-        || /\bimage generation\b/.test(haystack)
-        || /\bimage editing\b/.test(haystack)
-        || /\bedit images?\b/.test(haystack)
-        || /\bgenerate images?\b/.test(haystack)
-        || /\bnano banana\b/.test(haystack);
+    return supportsIO(model.value, ["text", "image"], "image");
 }
 
 export function isLikelyPropertyImageAnalysisModel(model: AiModelDescriptor): boolean {
-    // The CRM subscription adapter is text-only; the image executor rejects it.
-    if (isChatGptSubscriptionTextModel(model)) return false;
-    if (!isGeminiFamilyModel(model) || isExcludedUtilityModel(model)) return false;
-    const value = normalizeModelValue(model.value).toLowerCase();
-    if (value.includes("-live") || value.includes("native-audio") || value.includes("transcribe")) return false;
-    return !isLikelyPropertyImageGenerationModel(model);
+    return !model.value.includes(":") && supportsIO(model.value, ["text", "image"], "text");
 }
 
 export function getModelCapabilities(model: AiModelDescriptor): AiModelCapability[] {
-    const value = normalizeModelValue(model.value).toLowerCase();
-    const capabilities = new Set<AiModelCapability>();
-
-    if (value === "gemini-3.5-live-translate-preview" || value === "openai:gpt-realtime-translate" || value === "gpt-realtime-translate") {
-        return ["audioInput", "streaming", "liveSpeechTranslation"];
-    }
-    if (value.includes("-live") || value.includes("native-audio") || value.includes("realtime") || value.includes("transcribe")) {
-        return ["audioInput", "streaming"];
-    }
-
-    if (isOpenAiTextModel(model) || isChatGptSubscriptionTextModel(model)) {
-        capabilities.add("text");
-        capabilities.add("json");
-        capabilities.add("streaming");
-        return [...capabilities];
-    }
-
-    if (isOpenAiImageModel(model) || isChatGptSubscriptionImageModel(model)) {
-        capabilities.add("imageGeneration");
-        capabilities.add("imageEdit");
-        return [...capabilities];
-    }
-
-    if (isGeminiFamilyModel(model) && !isExcludedUtilityModel(model)) {
-        if (isLikelyPropertyImageGenerationModel(model)) {
-            capabilities.add("imageGeneration");
-            capabilities.add("imageEdit");
-            return [...capabilities];
-        }
-
-        capabilities.add("text");
-        capabilities.add("json");
-        capabilities.add("vision");
-
-        if (value.includes("flash")) {
-            capabilities.add("audioInput");
-        }
-
-    }
-
-    if (value.includes("embedding")) {
-        capabilities.add("embedding");
-    }
-
-    return [...capabilities];
+    const facts = modelFacts(model.value);
+    if (!facts) return [];
+    const result: AiModelCapability[] = [];
+    if (supportsIO(model.value, ["text"], "text")) result.push("text");
+    if (facts.structured) result.push("json");
+    if (supportsIO(model.value, ["image"], "text")) result.push("vision");
+    if (facts.input.includes("audio")) result.push("audioInput");
+    if (facts.output.includes("image")) result.push("imageGeneration");
+    if (supportsIO(model.value, ["image"], "image")) result.push("imageEdit");
+    if (facts.streaming) result.push("streaming");
+    if (facts.interpreter) result.push("liveSpeechTranslation");
+    return result;
 }
 
 export const AI_TASK_DEFINITIONS: Record<AiTaskId, AiTaskDefinition> = {
@@ -265,7 +171,9 @@ export const AI_TASK_DEFINITIONS: Record<AiTaskId, AiTaskDefinition> = {
 
 export function modelSupportsTask(model: AiModelDescriptor, taskId: AiTaskId): boolean {
     const task = AI_TASK_DEFINITIONS[taskId];
-    if (!task) return true;
+    if (!task) return false;
+    if (taskId === "audio.transcription") return supportsIO(model.value, ["audio"], "text");
+    if (taskId === "property.image.analysis") return isLikelyPropertyImageAnalysisModel(model);
 
     const capabilities = new Set(getModelCapabilities(model));
     return task.requiredCapabilities.every((capability) => capabilities.has(capability));
@@ -294,18 +202,6 @@ function resolvePreferredModel<T extends AiModelDescriptor>(
         if (normalized && allowed.has(normalized)) {
             return normalized;
         }
-    }
-
-    if (allowed.has("gemini-3.1-flash-lite-image")) {
-        return "gemini-3.1-flash-lite-image";
-    }
-
-    if (allowed.has("gemini-3.1-flash-image")) {
-        return "gemini-3.1-flash-image";
-    }
-
-    if (allowed.has("gemini-2.5-flash-image")) {
-        return "gemini-2.5-flash-image";
     }
 
     return normalizeModelValue(models[0]?.value);

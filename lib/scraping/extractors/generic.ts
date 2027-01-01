@@ -1,23 +1,8 @@
 import { RawListing } from '../listing-scraper';
-import { GoogleGenerativeAI } from '@google/generative-ai';
-import { resolveLocationGoogleAiApiKey } from '@/lib/ai/location-google-key';
-import { resolveAiModelDefault } from '@/lib/ai/fetch-models';
+import { callLLM } from '@/lib/ai/llm';
 
-/**
- * Generic AI Extractor Strategy
- * Falls back to sending raw HTML/Text to Gemini to extract JSON matching RawListing.
- * We fetch the default site config for the model.
- */
 export async function extractGenericAI(content: string, url: string, customInstructions: string, locationId: string): Promise<RawListing[]> {
     console.log(`[GenericAIExtractor] Processing with AI extraction...`);
-
-    const apiKey = await resolveLocationGoogleAiApiKey(locationId);
-    if (!apiKey) {
-        throw new Error('Google AI API Key not configured in Site Settings.');
-    }
-
-    const genAI = new GoogleGenerativeAI(apiKey);
-    const model = genAI.getGenerativeModel({ model: await resolveAiModelDefault(locationId, 'extraction') || 'gemini-1.5-flash' });
 
     // Strip HTML to reduce token footprint massively
     // Simple regex strip (cheerio is better but regex is faster for AI text prep)
@@ -32,8 +17,8 @@ You are a Real Estate Data Extraction System.
 I will provide you with the raw text of a property listing webpage.
 Your job is to identify property listings on this page. If it is a search results page, there may be multiple. If it's a detail page, there is one.
 
-Return ONLY a strictly formatted JSON array of listing objects matching this exact schema:
-[
+Return ONLY a JSON object with a listings array matching this exact schema:
+{ "listings": [
   {
     "externalId": "String (Unique ID from the page if visible, otherwise generate one)",
     "title": "String",
@@ -47,7 +32,7 @@ Return ONLY a strictly formatted JSON array of listing objects matching this exa
     "ownerPhone": "String (if found)",
     "ownerEmail": "String (if found)"
   }
-]
+] }
 
 Custom instructions from the user to help locate elements:
 ${customInstructions}
@@ -57,15 +42,15 @@ ${strippedContent}
 `;
 
     try {
-        const result = await model.generateContent(systemPrompt);
-        let textResult = result.response.text();
+        let textResult = await callLLM(null, systemPrompt, undefined, { locationId, operation: "crm_extraction", jsonMode: true });
         
         // Strip markdown blocks if the AI returned them
         if (textResult.includes('```json')) {
             textResult = textResult.replace(/```json/g, '').replace(/```/g, '');
         }
 
-        const parsedJson: RawListing[] = JSON.parse(textResult);
+        const parsedJson: RawListing[] = JSON.parse(textResult).listings;
+        if (!Array.isArray(parsedJson)) throw new Error("Missing listing array.");
         
         // Embellish the array with the known base source URL 
         return parsedJson.map(listing => ({

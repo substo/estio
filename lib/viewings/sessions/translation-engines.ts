@@ -1,8 +1,10 @@
+import { createHash } from "node:crypto";
+import { LIVE_TRANSLATION } from "@/lib/ai/model-policy";
 import { resolveLocationGoogleAiApiKey } from "@/lib/ai/location-google-key";
 import { resolveLocationOpenAiApiKey } from "@/lib/ai/location-openai-key";
 
-export const GOOGLE_TRANSLATE_MODEL = "gemini-3.5-live-translate-preview";
-export const OPENAI_TRANSLATE_MODEL = "gpt-realtime-translate";
+export const GOOGLE_TRANSLATE_MODEL = LIVE_TRANSLATION.google;
+export const OPENAI_TRANSLATE_MODEL = LIVE_TRANSLATION.openai;
 
 export type TranslationEngine = {
     provider: "google_gemini_live" | "openai_realtime_translation";
@@ -13,7 +15,7 @@ export type TranslationEngine = {
     error: string | null;
 };
 
-const cache = new Map<string, { expiresAt: number; engines: TranslationEngine[] }>();
+const cache = new Map<string, { binding: string; expiresAt: number; engines: TranslationEngine[] }>();
 
 async function listedModels(url: string, headers: HeadersInit, extract: (body: any) => string[]): Promise<string[]> {
     const response = await fetch(url, { headers, signal: AbortSignal.timeout(8_000), cache: "no-store" });
@@ -40,11 +42,12 @@ async function listedGoogleModels(apiKey: string): Promise<string[]> {
 
 export async function getLocationTranslationEngines(locationId: string, refresh = false): Promise<TranslationEngine[]> {
     const cached = cache.get(locationId);
-    if (!refresh && cached && cached.expiresAt > Date.now()) return cached.engines;
     const [googleKey, openaiKey] = await Promise.all([
         resolveLocationGoogleAiApiKey(locationId),
         resolveLocationOpenAiApiKey(locationId),
     ]);
+    const binding = createHash("sha256").update(JSON.stringify([googleKey, openaiKey])).digest("hex");
+    if (!refresh && cached?.binding === binding && cached.expiresAt > Date.now()) return cached.engines;
     const checkedAt = new Date().toISOString();
     const engines = await Promise.all([
         (async (): Promise<TranslationEngine> => {
@@ -69,7 +72,7 @@ export async function getLocationTranslationEngines(locationId: string, refresh 
             }
         })(),
     ]);
-    cache.set(locationId, { expiresAt: Date.now() + 5 * 60_000, engines });
+    cache.set(locationId, { binding, expiresAt: Date.now() + 5 * 60_000, engines });
     return engines;
 }
 

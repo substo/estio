@@ -32,7 +32,7 @@ export const summaryProvider=createLocalTextAdapter("codex",request=>runNativePr
   ...request,env:{...process.env,PATH:join(homedir(),".local","bin")+":"+(process.env.PATH??"/usr/bin:/bin")}
 }));
 async function summarize(prompt:string,signal:AbortSignal){
-  return summaryProvider.generate({model,quickDerivation:true,prompt,signal,
+  return summaryProvider.generate({model,prompt,signal,
     timeoutMs:75000,maxResultBytes:64000,jsonSchema:schema,validate:value=>response.parse(value)});
 }
 

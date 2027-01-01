@@ -94,7 +94,7 @@ export async function probeKnowledgeCli(provider: LocalProvider, version: string
     return { error: "unavailable" };
   }, connection => adapter.generate({
     prompt: "Run the synthetic Knowledge contract check described in the system instructions.",
-    model, signal, timeoutMs: 65_000, maxResultBytes: 512, quickDerivation: true, jsonSchema: {},
+    model, signal, timeoutMs: 65_000, maxResultBytes: 512, jsonSchema: {},
     onUsage: usage => { reportedUsage = usage.input > 0 && usage.output > 0 && (usage.cached === null || usage.cached <= usage.input); },
     validate: value => {
       if (!completed || !reportedUsage) throw new Error("knowledge_cli_contract_incomplete");

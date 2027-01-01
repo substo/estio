@@ -1,3 +1,4 @@
+import { CRM_THINKING_BUDGET } from "@/lib/ai/model-policy";
 import { GEMINI_FLASH_LITE_LATEST_ALIAS } from "@/lib/ai/models";
 import { callLLMWithMetadata } from "@/lib/ai/llm";
 import { securelyRecordAiUsage } from "@/lib/ai/usage-metering";
@@ -104,7 +105,7 @@ Rules:
       jsonMode: true,
       temperature: 0,
       maxOutputTokens: 120,
-      thinkingBudget: 0,
+      thinkingBudget: CRM_THINKING_BUDGET.short,
       locationId: args.locationId,
     });
     const normalized = normalizeAiPropertyFeedback(parseJsonObject(result.text));

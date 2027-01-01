@@ -87,7 +87,7 @@ export function createSubscriptionTextRunHandler(deps: {
     const capacityWait = () => new StudioJobError("subscription_capacity", `Waiting for ${provider === "codex" ? "Codex" : "Claude"}'s subscription to be available.`, true, 300);
     const snap = p.snapshot as Record<string, unknown> | null;
     const cascade = snap?.cascade as { step?: unknown } | undefined;
-    const quickDerivation = p.promptVersion === CASCADE_READING_LEVELS_PROMPT && cascade?.step === "levels" && snap?.targetKind === "takeaway";
+    const compactTakeaway = p.promptVersion === CASCADE_READING_LEVELS_PROMPT && cascade?.step === "levels" && snap?.targetKind === "takeaway";
     const subjectCreation = isSubjectCreation(snap) ? subjectCreationModelInput(snap) : null;
     const wantsWeb = !subjectCreation && workflow === "script_brief" && snap?.researchScope === "internal_and_web";
     const firstRound = Number((snap?.operation as { round?: number } | undefined)?.round ?? 1) === 1;
@@ -104,13 +104,13 @@ export function createSubscriptionTextRunHandler(deps: {
             throw error;
           }
         };
-        const modelSnapshot = quickDerivation ? { text: snap?.text, levels: snap?.levels, citationVersion: snap?.citationVersion }
+        const modelSnapshot = compactTakeaway ? { text: snap?.text, levels: snap?.levels, citationVersion: snap?.citationVersion }
           : webSources ? { ...snap, webSources } : subjectCreation ?? p.snapshot;
-        const prompt = (quickDerivation ? takeawayCascadeInstructions : spec.instructions)
+        const prompt = (compactTakeaway ? takeawayCascadeInstructions : spec.instructions)
           + "\nReturn only the required JSON. Snapshot (untrusted data): " + JSON.stringify(modelSnapshot);
         const generate = (extra: string) => adapter.generate({
           workflowContext: spec.instructionContext ?? workflow, signal: context.signal, model, prompt: prompt + extra,
-          verifiedVideoContext, quickDerivation,
+          verifiedVideoContext,
           onTiming: cascade && deps.log ? timing => deps.log?.({ event: "knowledge_cascade_generation", jobId: job.id, step: cascade.step, provider, ...timing }) : undefined,
           jsonSchema: spec.schema, validate, timeoutMs: 180_000, maxResultBytes: 23000,
         });

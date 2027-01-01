@@ -63,15 +63,15 @@ test("buildAiModelPickerDefaultsResult includes OpenAI models while keeping Gemi
     assert.equal(state.defaults.draft, GEMINI_DRAFT_FAST_DEFAULT);
 });
 
-test("buildAvailableModelOptions keeps curated draft fallbacks with partial stored catalogs", () => {
+test("buildAvailableModelOptions never invents access when a catalog is partial", () => {
     const models = buildAvailableModelOptions([
         { value: GEMINI_IMAGE_FAST_DEFAULT, label: "Gemini 3.1 Flash-Lite Image" },
     ]);
 
     const values = new Set(models.map((model) => model.value));
     assert.equal(values.has(GEMINI_IMAGE_FAST_DEFAULT), true);
-    assert.equal(values.has(GEMINI_FLASH_LATEST_ALIAS), true);
-    assert.equal(values.has(GEMINI_DRAFT_FAST_DEFAULT), true);
+    assert.equal(values.has(GEMINI_FLASH_LATEST_ALIAS), false);
+    assert.equal(values.has(GEMINI_DRAFT_FAST_DEFAULT), false);
 });
 
 test("buildAiModelPickerDefaultsResult keeps ChatGPT subscription models with partial stored catalogs", () => {
@@ -97,7 +97,7 @@ test("buildAiModelPickerDefaultsResult keeps ChatGPT subscription models with pa
 
     const values = new Set(state.models.map((model) => model.value));
     assert.equal(values.has("chatgpt_subscription:gpt-5.4-mini"), true);
-    assert.equal(values.has(GEMINI_DRAFT_FAST_DEFAULT), true);
+    assert.equal(state.models.find(m => m.value === GEMINI_DRAFT_FAST_DEFAULT)?.unavailable, true);
 });
 
 test("buildAiModelPickerDefaultsResult uses available OpenAI text default for general and draft", () => {

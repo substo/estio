@@ -1,5 +1,3 @@
-import { getLocationConfig } from "@/lib/location-config/service";
-import { resolveLocationGoogleAiApiKey } from "@/lib/ai/location-google-key";
 import { auth } from '@clerk/nextjs/server';
 import { NextResponse } from 'next/server';
 
@@ -49,12 +47,6 @@ export async function POST(request: Request) {
             return NextResponse.json({ success: false, error: 'Company not found or access denied.' }, { status: 404 });
         }
 
-        const apiKey = await resolveLocationGoogleAiApiKey(location.id);
-        const modelName = (await getLocationConfig(location.id)).googleAiModel || undefined;
-        if (!apiKey) {
-            return NextResponse.json({ success: false, error: 'Google AI API key is not configured.' }, { status: 400 });
-        }
-
         const result = await runFeedAnalysisGuarded({
             locationId: location.id,
             companyId: validated.data.companyId,
@@ -62,7 +54,7 @@ export async function POST(request: Request) {
             execute: async () => {
                 const text = await fetchSafeFeedText(validated.data.url);
                 const snippet = text.slice(0, 50_000);
-                const mapping = await AiFeedMapper.analyzeFeedStructure(snippet, apiKey, modelName);
+                const mapping = await AiFeedMapper.analyzeFeedStructure(snippet, location.id);
 
                 let discoverySnippet = text.slice(0, 500_000);
                 const lastTagClose = discoverySnippet.lastIndexOf('>');

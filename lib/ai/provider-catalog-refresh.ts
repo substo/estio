@@ -93,7 +93,6 @@ function toGoogleDiscoveredModels(input: {
             label,
             description,
         });
-        if (!capabilities.length) continue;
 
         discovered.push({
             provider: "google_gemini",
@@ -127,7 +126,6 @@ function toOpenAiDiscoveredModels(input: {
             modelId,
             label: modelId,
         });
-        if (!capabilities.length) continue;
 
         discovered.push({
             provider: "openai_api",
@@ -225,7 +223,7 @@ export async function runAiProviderCatalogRefresh(): Promise<AiProviderCatalogRe
         });
     }
 
-    async function refreshGoogleScope(scopeType: AiProviderModelScopeType, scopeId: string, apiKey: string) {
+    async function refreshGoogleScope(scopeType: AiProviderModelScopeType, scopeId: string, apiKey: string, checkedAt = new Date()) {
         const models = await fetchGoogleModels(apiKey);
         if (!models) {
             throw new Error("Google model discovery returned no models.");
@@ -233,7 +231,7 @@ export async function runAiProviderCatalogRefresh(): Promise<AiProviderCatalogRe
         const result = await refreshProviderModelCatalog({
             provider: "google_gemini",
             scopeType,
-            scopeId,
+            scopeId, checkedAt,
             models: toGoogleDiscoveredModels({ scopeType, scopeId, models, pricingByModel: googlePricingByModel }),
         });
         stats.providerCatalogRefreshes.push(result);
@@ -256,9 +254,10 @@ export async function runAiProviderCatalogRefresh(): Promise<AiProviderCatalogRe
 
     for (const locationId of googleLocationIds) {
         try {
+            const checkedAt = new Date();
             const apiKey = await resolveLocationGoogleAiApiKey(locationId);
             if (!apiKey) continue;
-            await refreshGoogleScope("LOCATION", locationId, apiKey);
+            await refreshGoogleScope("LOCATION", locationId, apiKey, checkedAt);
             stats.googleLocationsRefreshed += 1;
         } catch (error: any) {
             stats.googleFailures += 1;
@@ -270,7 +269,7 @@ export async function runAiProviderCatalogRefresh(): Promise<AiProviderCatalogRe
         }
     }
 
-    async function refreshOpenAiScope(scopeType: AiProviderModelScopeType, scopeId: string, apiKey: string) {
+    async function refreshOpenAiScope(scopeType: AiProviderModelScopeType, scopeId: string, apiKey: string, checkedAt = new Date()) {
         const models = await fetchOpenAiModels(apiKey);
         if (!models) {
             throw new Error("OpenAI model discovery returned no models.");
@@ -278,7 +277,7 @@ export async function runAiProviderCatalogRefresh(): Promise<AiProviderCatalogRe
         const result = await refreshProviderModelCatalog({
             provider: "openai_api",
             scopeType,
-            scopeId,
+            scopeId, checkedAt,
             models: toOpenAiDiscoveredModels({ scopeType, scopeId, models, pricingByModel: openAiPricingByModel }),
         });
         stats.providerCatalogRefreshes.push(result);
@@ -301,6 +300,7 @@ export async function runAiProviderCatalogRefresh(): Promise<AiProviderCatalogRe
 
     for (const secret of openAiSecrets) {
         try {
+            const checkedAt = new Date();
             const apiKey = await settingsService.getSecret({
                 scopeType: "LOCATION",
                 scopeId: secret.scopeId,
@@ -308,7 +308,7 @@ export async function runAiProviderCatalogRefresh(): Promise<AiProviderCatalogRe
                 secretKey: SETTINGS_SECRET_KEYS.OPENAI_API_KEY,
             });
             if (apiKey) {
-                await refreshOpenAiScope("LOCATION", secret.scopeId, apiKey);
+                await refreshOpenAiScope("LOCATION", secret.scopeId, apiKey, checkedAt);
             }
             await getAvailableOpenAiTextModels(secret.scopeId);
             stats.openAiLocationsRefreshed += 1;

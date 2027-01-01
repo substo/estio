@@ -1,3 +1,4 @@
+import { getStoredProviderModelOptions } from "@/lib/ai/provider-model-catalog";
 import db from "@/lib/db";
 import { getChatGptSubscriptionModelPickerState } from "@/lib/ai/chatgpt-subscription";
 import { resolveLocationGoogleAiApiKey } from "@/lib/ai/location-google-key";
@@ -20,6 +21,16 @@ export async function quickAssistCatalog(context: ViewingSessionRequestContext) 
         getChatGptSubscriptionModelPickerState(locationId, user?.id),
     ]);
     const providers = { google: !!googleKey, openai: !!openaiKey, codex: codex.models.length > 0 };
-    const modelOptions = quickAssistModelOptions({ ...providers, codex });
+    const modelOptions = await scopedQuickAssistOptions(locationId, googleKey, openaiKey, codex);
     return { providers, modelOptions, userId: user?.id, googleKey };
+}
+
+export async function scopedQuickAssistOptions(locationId: string, googleKey: string | null | undefined,
+    openaiKey: string | null | undefined, codex: Parameters<typeof quickAssistModelOptions>[0]["codex"]) {
+    const models = async (provider: "google_gemini" | "openai_api") => {
+        const rows = await getStoredProviderModelOptions({ provider, scopeType: "LOCATION", scopeId: locationId });
+        return rows.map(({ value }) => provider === "openai_api" && !value.startsWith("openai:") ? "openai:" + value : value);
+    };
+    const [google, openai] = await Promise.all([googleKey ? models("google_gemini") : [], openaiKey ? models("openai_api") : []]);
+    return quickAssistModelOptions({ google, openai, codex });
 }

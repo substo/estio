@@ -1,10 +1,9 @@
 import { readReplyRules } from "@/lib/conversations/reply-guidance";
 import { outreachHoldReason } from "@/lib/conversations/outreach-guard";
-import { getLocationConfig } from "@/lib/location-config/service";
 import { securelyRecordAiUsage } from "./usage-metering";
 import db from "@/lib/db";
 import { assembleTimelineEvents, formatTimelineEventForPrompt } from "@/lib/conversations/timeline-events";
-import { DEFAULT_MODEL, calculateRunCost } from "@/lib/ai/pricing";
+import { calculateRunCost } from "@/lib/ai/pricing";
 import { callLLMWithMetadata, routeUsageMetadata } from "@/lib/ai/llm";
 import { resolveAiModelDefault } from "@/lib/ai/fetch-models";
 import { getScheduledMessageAiContext } from "@/lib/conversations/scheduled-messages";
@@ -46,11 +45,7 @@ export async function generateSmartReplies(conversationId: string) {
         };
         if (conversation.location.authRealm !== "estio" || await held()) return;
         // 2. Setup AI
-        const siteConfig = await getLocationConfig(conversation.locationId);
-        // Match coordinator.ts default (assuming 2.5 exists in 2026)
-        const modelName = await resolveAiModelDefault(conversation.locationId, "draft")
-            || siteConfig?.googleAiModel
-            || DEFAULT_MODEL;
+        const modelName = await resolveAiModelDefault(conversation.locationId, "draft");
 
         // 3. Prepare Context
         const timelineResult = await assembleTimelineEvents({
@@ -147,7 +142,7 @@ export async function generateSmartReplies(conversationId: string) {
         const completionTokens = result.usage.completionTokens || Math.ceil(text.length / 4);
         const totalTokens = result.usage.totalTokens || (promptTokens + completionTokens);
         
-        const cost = calculateRunCost(modelName, promptTokens, completionTokens);
+        const cost = calculateRunCost(result.model, promptTokens, completionTokens);
 
         if (await held()) return;
         // 6. Save to DB
@@ -169,13 +164,13 @@ export async function generateSmartReplies(conversationId: string) {
                 taskId: "smart-reply-gen",
                 taskTitle: "Background Smart Replies Generation",
                 taskStatus: "done",
-                thoughtSummary: `Generated ${suggestions.length} suggestions using ${modelName}.`,
+                thoughtSummary: `Generated ${suggestions.length} suggestions using ${result.model}.`,
                 latencyMs: 0, 
                 status: "done",
                 promptTokens,
                 completionTokens,
                 totalTokens,
-                model: modelName,
+                model: result.model,
                 cost,
                 draftReply: JSON.stringify(suggestions)
             }

@@ -46,7 +46,7 @@ export function createTranscribeUploadHandler(deps: TranscribeDeps): StudioJobHa
 
     let loaded: string | null;
     try { loaded = await deps.loadKey(locationId); }
-    catch { throw new StudioJobError("openai_key_unreadable", "The saved OpenAI key could not be read. Save it again in Settings → Connections → OpenAI API, then retry.", false); }
+    catch (error) { if (error instanceof StudioJobError) throw error; throw new StudioJobError("openai_key_unreadable", "The saved OpenAI key could not be read. Save it again in Settings → Connections → OpenAI API, then retry.", false); }
     if (!loaded) throw new StudioJobError("openai_key_missing", "Add an OpenAI key in Settings → Connections → OpenAI API, then retry this job.", false);
     const apiKey: string = loaded;
 
@@ -118,5 +118,5 @@ function uncertainOutcome() {
 /** Production wiring: service REST, private R2 reads, ffmpeg, and OpenAI. */
 export function productionTranscribeDeps(input: { db: TranscribeDeps["db"]; presignWorkerRead: TranscribeDeps["presignWorkerRead"] }): TranscribeDeps {
   return { ...input, probe: probeMedia, extractChunks: extractAudioChunks, transcribe: (file, key, signal) => transcribeChunk(file, key, signal),
-    loadKey: loadLocationOpenAiKey };
+    loadKey: locationId => loadLocationOpenAiKey(locationId, TRANSCRIBE_MODEL) };
 }

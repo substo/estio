@@ -13,8 +13,8 @@ import {
 test("isLikelyOpenAiTextGenerationModel keeps text models and excludes specialized models", () => {
     assert.equal(isLikelyOpenAiTextGenerationModel("gpt-4.1"), true);
     assert.equal(isLikelyOpenAiTextGenerationModel("gpt-4o-mini"), true);
-    assert.equal(isLikelyOpenAiTextGenerationModel("chatgpt-4o-latest"), true);
-    assert.equal(isLikelyOpenAiTextGenerationModel("o3"), true);
+    assert.equal(isLikelyOpenAiTextGenerationModel("chatgpt-4o-latest"), false);
+    assert.equal(isLikelyOpenAiTextGenerationModel("o3"), false);
     assert.equal(isLikelyOpenAiTextGenerationModel("gpt-4o-transcribe"), false);
     assert.equal(isLikelyOpenAiTextGenerationModel("gpt-4o-audio-preview"), false);
     assert.equal(isLikelyOpenAiTextGenerationModel("gpt-4o-realtime-preview"), false);
@@ -24,7 +24,7 @@ test("isLikelyOpenAiTextGenerationModel keeps text models and excludes specializ
 
 test("isLikelyOpenAiImageGenerationModel recognizes image models", () => {
     assert.equal(isLikelyOpenAiImageGenerationModel("gpt-image-2"), true);
-    assert.equal(isLikelyOpenAiImageGenerationModel("dall-e-3"), true);
+    assert.equal(isLikelyOpenAiImageGenerationModel("dall-e-3"), false);
     assert.equal(isLikelyOpenAiImageGenerationModel("gpt-4o-mini"), false);
 });
 
@@ -44,7 +44,7 @@ test("resolveOpenAiDefaultModelFromOptions prefers configured available model", 
     ];
 
     assert.equal(resolveOpenAiDefaultModelFromOptions(models, "gpt-test"), "openai:gpt-test");
-    assert.equal(resolveOpenAiDefaultModelFromOptions(models, "openai:gpt-missing"), "openai:gpt-4o-mini");
+    assert.equal(resolveOpenAiDefaultModelFromOptions(models, "openai:gpt-missing"), "openai:gpt-missing");
 });
 
 test("ensureOpenAiModelOption preserves saved model not returned by provider list", () => {
@@ -54,7 +54,7 @@ test("ensureOpenAiModelOption preserves saved model not returned by provider lis
 
     const withSaved = ensureOpenAiModelOption(models, "gpt-saved-preview");
     assert.equal(withSaved[0].value, "openai:gpt-saved-preview");
-    assert.equal(withSaved[0].label, "OpenAI GPT Saved Preview");
+    assert.equal(withSaved[0].label, "OpenAI GPT Saved Preview (currently unavailable)");
     assert.equal(withSaved.length, 2);
     assert.equal(ensureOpenAiModelOption(models, "openai:gpt-4o-mini"), models);
 });

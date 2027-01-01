@@ -94,7 +94,28 @@ export async function saveLocationAiRouting(locationId: string, input: { chain: 
   const current = await settingsService.getDocument<Record<string, unknown>>(routingDoc(access.locationId));
   // A new document needs the AI domain's one required field; 90 days is the CRM settings default.
   const base = current?.payload ?? { whatsappTranscriptRetentionDays: 90 };
-  const embeddingOrder = parsed.data.knowledgeEmbeddingOrder ?? aiRoutingSettingsSchema.safeParse(base.aiRouting).data?.knowledgeEmbeddingOrder;
+  const previous = aiRoutingSettingsSchema.safeParse(base.aiRouting).data;
+  // Check only changed pins. A stale preference must remain editable during an outage.
+  const changed = parsed.data.chain.filter(step => {
+    const old = previous?.chain.find(c => c.kind === step.kind);
+    return step.model && (step.model !== old?.model || (step.reasoning && step.reasoning !== old?.reasoning));
+  });
+  const tasks = Object.entries(parsed.data.taskDefaults).flatMap(([family, defaults]) =>
+    Object.entries(defaults).filter(([kind, model]) =>
+      model !== previous?.taskDefaults[family as keyof AiRoutingSettings["taskDefaults"]]?.[kind as keyof typeof defaults])
+      .map(([kind, model]) => ({ kind, model, reasoning: undefined })));
+  if (changed.length || tasks.length) {
+    const connections = (await getAiConnections(access.locationId)).connections ?? [];
+    for (const step of [...changed, ...tasks]) {
+      const current = connections.filter(c => c.kind === step.kind && c.status === "ready"
+        && (c.scope !== "device" || c.ownerUserId === access.userId)).flatMap(c => c.models);
+      const choice = current.find(m => m.id === step.model);
+      if (!choice) throw new AiRoutingError("This model is unavailable. Refresh the model list or choose another model.", 409);
+      if (step.reasoning && !choice.efforts?.includes(step.reasoning))
+        throw new AiRoutingError("This login no longer reports that reasoning level. Reload AI settings and choose a current option.", 409);
+    }
+  }
+  const embeddingOrder = parsed.data.knowledgeEmbeddingOrder ?? previous?.knowledgeEmbeddingOrder;
   const aiRouting = { version: parsed.data.version, chain: parsed.data.chain, taskDefaults: parsed.data.taskDefaults,
     ...(embeddingOrder !== undefined ? { knowledgeEmbeddingOrder: embeddingOrder } : {}) };
   await settingsService.upsertDocument({ ...routingDoc(access.locationId), payload: { ...base, aiRouting }, actorUserId, expectedVersion: input.expectedVersion, schemaVersion: 1 });

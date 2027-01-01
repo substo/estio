@@ -12,7 +12,7 @@ export type { AiConnectionKind };
 export type AiConnectionSource = { kind: AiConnectionKind; label: string; scope: "location" | "member" | "device"; ready: boolean; detail?: string };
 /** `unavailable` = connected but unusable right now for a reason other than its limit (paused, processing off, no usage reading). */
 export type AiConnectionStatus = "ready" | "limit_reached" | "unavailable" | "not_connected" | "offline";
-export type AiModelOption = { id: string; label: string; isDefault?: boolean };
+export type AiModelOption = { id: string; label: string; isDefault?: boolean; efforts?: import("./model-policy").CodexEffort[] };
 export type AiConnection = {
   /** Stable per Location: the kind, plus the device id for a Mac subscription. */
   id: string;
@@ -108,8 +108,10 @@ export function assembleLocationAiConnections(input: AiConnectionInputs, now = D
   const catalog = (kind: "chatgpt_subscription" | "openai_key" | "gemini_key") => input.catalogs?.[kind] ?? [];
   const location = (kind: "openai_key" | "gemini_key" | "chatgpt_subscription", label: string, status: AiConnectionStatus, reason?: string): AiConnection => ({
     id: kind, kind, scope: "location", label, status, ...(reason ? { reason } : {}), paid: PAID_CONNECTION_KINDS.includes(kind),
+    ...(status === "ready" && input.catalogs && kind !== "chatgpt_subscription" && !catalog(kind).length
+      ? { status: "unavailable" as const, reason: "Refresh the model list for this API key. No compatible text model is available." } : {}),
     models: catalog(kind), modelsSource: "catalog", defaultModel: kind === "chatgpt_subscription"
-      ? catalog(kind).find(m => m.isDefault)?.id ?? null : catalog(kind)[0]?.id ?? null,
+      ? catalog(kind).find(m => m.isDefault)?.id ?? null : null,
   });
   const chatGptReady = input.chatGpt.enabled && input.chatGpt.health === "connected" && input.chatGpt.hasCredential;
   const connections: AiConnection[] = [

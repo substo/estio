@@ -1,3 +1,5 @@
+import { requireCurrentTextModel } from "./provider-model-catalog";
+import { geminiThinkingBudget, modelFacts, supportsIO } from "./model-policy";
 import { withAiWorkflowInstructions } from "./workflow-capabilities";
 import { GoogleGenerativeAI, type Schema } from "@google/generative-ai";
 import {
@@ -19,6 +21,8 @@ import { AiProviderRejectedError, AiRouteUnavailableError } from "@/lib/ai/route
 import { GEMINI_FLASH_LATEST_ALIAS } from "@/lib/ai/models";
 
 interface CallLLMOptions {
+    /** Property import only. Do not send an image to a text-only route. */
+    screenshotJpeg?: string;
     jsonMode?: boolean;
     signal?: AbortSignal;
     store?: boolean;
@@ -64,7 +68,7 @@ type LLMResultWithMetadata = {
 
 export type { LLMResultWithMetadata };
 
-export function buildGenerationConfig(options: CallLLMOptions): Record<string, unknown> {
+export function buildGenerationConfig(options: CallLLMOptions, modelId = ""): Record<string, unknown> {
     const generationConfig: Record<string, unknown> = {
         responseMimeType: options.jsonMode ? "application/json" : "text/plain",
     };
@@ -81,15 +85,8 @@ export function buildGenerationConfig(options: CallLLMOptions): Record<string, u
         generationConfig.maxOutputTokens = Math.floor(options.maxOutputTokens);
     }
 
-    if (
-        typeof options.thinkingBudget === "number"
-        && Number.isFinite(options.thinkingBudget)
-        && options.thinkingBudget >= 0
-    ) {
-        generationConfig.thinkingConfig = {
-            thinkingBudget: Math.floor(options.thinkingBudget),
-        };
-    }
+    const thinkingBudget = geminiThinkingBudget(modelId, options.thinkingBudget);
+    if (thinkingBudget !== undefined) generationConfig.thinkingConfig = { thinkingBudget };
 
     return generationConfig;
 }
@@ -138,7 +135,7 @@ function buildOpenAiRequestBody(modelId: string, systemPrompt: string, userConte
     };
 
     if (typeof options.temperature === "number" && Number.isFinite(options.temperature)) {
-        body.temperature = options.temperature;
+        if (modelFacts(modelId)?.temperature) body.temperature = options.temperature;
     }
 
     if (
@@ -178,6 +175,7 @@ async function callOpenAIWithMetadata(
         throw new AiRouteUnavailableError("No authorized OpenAI API connection is configured for this location.");
     }
 
+    if (options.locationId) await requireCurrentTextModel(options.locationId, modelId);
     const requestBody = buildOpenAiRequestBody(modelId, systemPrompt, userContent, options);
     const response = await fetch("https://api.openai.com/v1/responses", {
         method: "POST",
@@ -244,17 +242,19 @@ async function callGeminiWithMetadata(modelId: string, systemPrompt: string, use
             : null;
     if (!apiKey) throw new AiRouteUnavailableError("No AI API Key found");
 
+    if (options.locationId) await requireCurrentTextModel(options.locationId, modelId);
     const genAI = new GoogleGenerativeAI(apiKey);
     const model = genAI.getGenerativeModel({
         model: modelId,
         generationConfig: {
-            ...buildGenerationConfig(options),
+            ...buildGenerationConfig(options, modelId),
             ...(options.jsonSchema ? { responseSchema: options.jsonSchema as unknown as Schema } : {}),
         },
     });
 
     const prompt = userContent ? [systemPrompt, userContent] : [systemPrompt];
-    const result = await model.generateContent(prompt);
+    const result = await model.generateContent(options.screenshotJpeg
+        ? [...prompt, { inlineData: { mimeType: "image/jpeg", data: options.screenshotJpeg } }] : prompt);
 
     // Safety check for usageMetadata (it might be undefined in some cases)
     const usageMeta = (result.response.usageMetadata || {}) as Record<string, unknown>;
@@ -294,6 +294,10 @@ export async function executeCrmRouteStep(
     options: CallLLMOptions & { locationId: string },
     requesterDbUserId?: string,
 ): Promise<LLMResultWithMetadata> {
+    if (options.screenshotJpeg && (options.operation !== "crm_extraction" || step.kind !== "gemini_key"
+        || !step.model || !supportsIO(step.model, ["text", "image"], "text"))) {
+        throw new AiRouteUnavailableError("Choose a Gemini model with image input for screenshot extraction.");
+    }
     const executionMode = options.executionMode || "background";
     if (step.kind === "device_codex") {
         const personal = executionMode === "interactive" && requesterDbUserId
@@ -309,16 +313,18 @@ export async function executeCrmRouteStep(
     if (step.kind === "chatgpt_subscription") {
         const result = await callChatGptSubscriptionWithMetadata(withChatGptSubscriptionModelPrefix(step.model || ""), systemPrompt, userContent, {
             jsonSchema: options.jsonSchema,
+            reasoning: step.reasoning,
             // Location credential only: the background context never selects a personal login.
             executionContext: { executionMode: "background", locationId: options.locationId, userId: null },
         });
         return fromChatGpt(result, executionMode);
     }
+    if (step.paid && !step.model) throw new Error("Choose an available API model in AI settings.");
     if (step.kind === "openai_key") {
         return callOpenAIWithMetadata(`${OPENAI_MODEL_VALUE_PREFIX}${stripOpenAiModelPrefix(step.model || "")}`, systemPrompt, userContent, { ...options, allowEstioGlobal: false });
     }
     if (step.kind === "gemini_key") {
-        return callGeminiWithMetadata(step.model || GEMINI_FLASH_LATEST_ALIAS, systemPrompt, userContent, { ...options, allowEstioGlobal: false });
+        return callGeminiWithMetadata(step.model!, systemPrompt, userContent, { ...options, allowEstioGlobal: false });
     }
     throw new AiRouteUnavailableError(`${step.label} can't run CRM requests`);
 }
@@ -351,25 +357,29 @@ export async function callLLMWithMetadata(
     systemPrompt = withAiWorkflowInstructions(systemPrompt, "crm_shared_text");
     const model = String(modelId || "").trim();
     const locationId = String(options.locationId || "").trim();
-    if (!locationId && options.allowedKinds) throw new Error("A Location is required for a restricted AI request.");
+    if (!locationId && (options.allowedKinds || options.screenshotJpeg)) throw new Error("A Location is required for a restricted AI request.");
     if (!locationId) return callUnroutedWithMetadata(model, systemPrompt, userContent, options);
 
     const interactive = options.executionMode === "interactive";
     const requesterDbUserId = interactive ? await resolveAuthenticatedDbUserId() || undefined : undefined;
     const locationPlan = await loadCrmRoutePlan({
-        locationId, operation: options.operation, interactive: interactive && !!requesterDbUserId,
+        locationId, operation: options.operation, interactive: interactive && !!requesterDbUserId, requesterDbUserId,
         hintModel: model || null, explicitModel: options.modelSelection === "explicit",
     });
-    const allowed = options.allowedKinds;
-    const steps = allowed ? locationPlan.steps.filter(step => allowed.includes(step.kind)) : locationPlan.steps;
-    if (allowed && !steps.length) throw new AiRouteUnavailableError("The chosen provider is unavailable for this request. Check AI settings.");
+    if (options.screenshotJpeg && (options.operation !== "crm_extraction" || (model && model.includes(":")))) {
+        throw new AiRouteUnavailableError("This screenshot requires a compatible Gemini extraction model.");
+    }
+    const steps = locationPlan.steps.filter(step => (!options.allowedKinds || options.allowedKinds.includes(step.kind))
+        && (!options.screenshotJpeg || (step.kind === "gemini_key" && step.model && supportsIO(step.model, ["text", "image"], "text"))));
+    if (options.screenshotJpeg && !steps.length) throw new AiRouteUnavailableError("Select an available Gemini extraction model with image input in AI settings.");
+    if (options.allowedKinds && !steps.length) throw new AiRouteUnavailableError("The chosen provider is unavailable for this request. Check AI settings.");
     const plan = steps[0] === locationPlan.steps[0] ? { ...locationPlan, steps } : {
         ...locationPlan, steps, switchReason: `Selected provider for this request: ${steps[0].label}`,
     };
     const maxOutputTokens = Number.isFinite(options.maxOutputTokens) && options.maxOutputTokens! > 0
         ? Math.max(1, Math.floor(options.maxOutputTokens!)) : CRM_DEFAULT_OUTPUT_TOKENS;
     const routed = await runLocationCrmRoute(plan, locationId,
-        { inputChars: systemPrompt.length + (userContent?.length ?? 0) + JSON.stringify(options.jsonSchema ?? "").length, outputTokens: maxOutputTokens + (options.thinkingBudget ?? 0) },
+        { inputChars: systemPrompt.length + (options.screenshotJpeg?.length ?? 0) + (userContent?.length ?? 0) + JSON.stringify(options.jsonSchema ?? "").length, outputTokens: maxOutputTokens + (options.thinkingBudget ?? 0) },
         step => executeCrmRouteStep(step, systemPrompt, userContent, { ...options, locationId, maxOutputTokens }, requesterDbUserId),
         value => ({
             model: value.model,

@@ -1,17 +1,17 @@
-import { unstable_cache } from "next/cache";
+import { DEFAULT_API_IMAGE_MODEL, DEFAULT_API_TEXT_MODEL, supportsIO } from "./model-policy";
 import { settingsService } from "@/lib/settings/service";
 import { SETTINGS_DOMAINS, SETTINGS_SECRET_KEYS } from "@/lib/settings/constants";
-import { AI_PROVIDER_CATALOG_CACHE_TAG } from "@/lib/ai/provider-cache";
 import { getStoredProviderModelOptions } from "@/lib/ai/provider-model-catalog";
 
 export const OPENAI_MODEL_VALUE_PREFIX = "openai:";
-export const OPENAI_DEFAULT_TEXT_MODEL = "gpt-4o-mini";
-export const OPENAI_DEFAULT_IMAGE_MODEL = "gpt-image-2";
+export const OPENAI_DEFAULT_TEXT_MODEL = DEFAULT_API_TEXT_MODEL;
+export const OPENAI_DEFAULT_IMAGE_MODEL = DEFAULT_API_IMAGE_MODEL;
 
 export type OpenAiModelOption = {
     value: string;
     label: string;
     description?: string;
+    unavailable?: boolean;
 };
 
 type OpenAiModelsResponse = {
@@ -22,31 +22,6 @@ type OpenAiModelsResponse = {
         owned_by?: string;
     }>;
 };
-
-const FALLBACK_OPENAI_TEXT_MODELS: OpenAiModelOption[] = [
-    { value: `${OPENAI_MODEL_VALUE_PREFIX}gpt-4o-mini`, label: "OpenAI GPT-4o Mini" },
-    { value: `${OPENAI_MODEL_VALUE_PREFIX}gpt-4o`, label: "OpenAI GPT-4o" },
-    { value: `${OPENAI_MODEL_VALUE_PREFIX}gpt-4.1-mini`, label: "OpenAI GPT-4.1 Mini" },
-    { value: `${OPENAI_MODEL_VALUE_PREFIX}gpt-4.1`, label: "OpenAI GPT-4.1" },
-];
-
-const FALLBACK_OPENAI_IMAGE_MODELS: OpenAiModelOption[] = [
-    {
-        value: `${OPENAI_MODEL_VALUE_PREFIX}${OPENAI_DEFAULT_IMAGE_MODEL}`,
-        label: "OpenAI GPT Image 2",
-        description: "OpenAI image generation and editing model",
-    },
-    {
-        value: `${OPENAI_MODEL_VALUE_PREFIX}gpt-image-1.5`,
-        label: "OpenAI GPT Image 1.5",
-        description: "OpenAI image generation and editing model",
-    },
-    {
-        value: `${OPENAI_MODEL_VALUE_PREFIX}gpt-image-1`,
-        label: "OpenAI GPT Image 1",
-        description: "OpenAI image generation and editing model",
-    },
-];
 
 export function normalizeOpenAiModelValue(modelId: string): string {
     const trimmed = String(modelId || "").trim();
@@ -64,19 +39,11 @@ export function stripOpenAiModelPrefix(modelId: string): string {
 }
 
 export function isLikelyOpenAiTextGenerationModel(modelId: string): boolean {
-    const id = modelId.toLowerCase();
-    if (!id) return false;
-    if (id.includes("transcribe") || id.includes("tts") || id.includes("whisper")) return false;
-    if (id.includes("audio") || id.includes("realtime")) return false;
-    if (id.includes("embedding") || id.includes("moderation")) return false;
-    if (id.includes("image") || id.includes("sora") || id.includes("dall-e")) return false;
-    return id.startsWith("gpt-") || id.startsWith("chatgpt-") || id.startsWith("o");
+    return supportsIO(normalizeOpenAiModelValue(modelId), ["text"], "text");
 }
 
 export function isLikelyOpenAiImageGenerationModel(modelId: string): boolean {
-    const id = modelId.toLowerCase();
-    if (!id) return false;
-    return id.includes("image") || id.includes("dall-e");
+    return supportsIO(normalizeOpenAiModelValue(modelId), ["image"], "image");
 }
 
 export function labelOpenAiModel(modelId: string): string {
@@ -142,14 +109,9 @@ export function resolveOpenAiDefaultModelFromOptions(
     preferredModel?: string | null
 ): string {
     const preferred = normalizeOpenAiModelValue(String(preferredModel || "").trim());
-    if (preferred && models.some((model) => model.value === preferred)) {
-        return preferred;
-    }
-
-    const fallbackDefault = `${OPENAI_MODEL_VALUE_PREFIX}${OPENAI_DEFAULT_TEXT_MODEL}`;
-    return models.find((model) => model.value === fallbackDefault)?.value
-        || models[0]?.value
-        || fallbackDefault;
+    if (preferred) return preferred;
+    const standard = normalizeOpenAiModelValue(OPENAI_DEFAULT_TEXT_MODEL);
+    return models.some(model => model.value === standard) ? standard : "";
 }
 
 export function ensureOpenAiModelOption(
@@ -162,6 +124,7 @@ export function ensureOpenAiModelOption(
         {
             value,
             label: `${labelOpenAiModel(stripOpenAiModelPrefix(value))} (currently unavailable)`,
+            unavailable: true,
             description: "Saved selection preserved; reconnect OpenAI or choose another compatible model.",
         },
         ...models,
@@ -187,19 +150,9 @@ export async function resolveOpenAiApiKey(
         : null;
 }
 
-async function resolveUserOpenAiApiKey(userId: string): Promise<string | null> {
-    const scopeId = userId.trim();
-    if (!scopeId) return null;
-    const scope = { scopeType: "USER" as const, scopeId, domain: SETTINGS_DOMAINS.USER_OPENAI_INTEGRATIONS };
-    const settings = await settingsService.getDocument<{ enabled?: boolean }>(scope).catch(() => null);
-    if (settings?.payload?.enabled !== true) return null;
-    return settingsService.getSecret({ ...scope, secretKey: SETTINGS_SECRET_KEYS.OPENAI_API_KEY }).catch(() => null);
-}
-
 export async function hasOpenAiApiKey(locationId?: string): Promise<boolean> {
     return Boolean(await resolveOpenAiApiKey(locationId));
 }
-
 
 export async function fetchOpenAiModels(apiKey: string): Promise<OpenAiModelsResponse["data"] | null> {
     const response = await fetch("https://api.openai.com/v1/models", {
@@ -217,148 +170,18 @@ export async function fetchOpenAiModels(apiKey: string): Promise<OpenAiModelsRes
     return Array.isArray(data.data) ? data.data : [];
 }
 
-function buildOpenAiModelOptions(apiModels: NonNullable<OpenAiModelsResponse["data"]>): OpenAiModelOption[] {
-    const discovered = apiModels
-        .map((model) => String(model.id || "").trim())
-        .filter(isLikelyOpenAiTextGenerationModel)
-        .map((id) => ({
-            value: normalizeOpenAiModelValue(id),
-            label: labelOpenAiModel(id),
-            description: "OpenAI text generation model",
-        }));
-
-    return sortOpenAiModels(dedupeModelOptions([...discovered, ...FALLBACK_OPENAI_TEXT_MODELS]));
+async function catalogOptions(scopeType: "LOCATION" | "USER" | "GLOBAL", scopeId: string,
+    taskId: "general.text" | "property.image.generation") {
+    const models = await getStoredProviderModelOptions({ provider: "openai_api", scopeType, scopeId, taskId });
+    return sortOpenAiModels(dedupeModelOptions(models));
 }
 
-function buildOpenAiImageModelOptions(apiModels: NonNullable<OpenAiModelsResponse["data"]>): OpenAiModelOption[] {
-    const discovered = apiModels
-        .map((model) => String(model.id || "").trim())
-        .filter(isLikelyOpenAiImageGenerationModel)
-        .map((id) => ({
-            value: normalizeOpenAiModelValue(id),
-            label: labelOpenAiModel(id),
-            description: "OpenAI image generation and editing model",
-        }));
-
-    return sortOpenAiModels(dedupeModelOptions([...discovered, ...FALLBACK_OPENAI_IMAGE_MODELS]));
-}
-
-export const getAvailableOpenAiTextModels = unstable_cache(
-    async (locationId?: string): Promise<OpenAiModelOption[]> => {
-        try {
-            const storedModels = locationId
-                ? [
-                    ...(await getStoredProviderModelOptions({
-                        provider: "openai_api",
-                        scopeType: "LOCATION",
-                        scopeId: locationId,
-                        taskId: "general.text",
-                    })),
-                    ...(await getStoredProviderModelOptions({
-                        provider: "openai_api",
-                        scopeType: "GLOBAL",
-                        scopeId: "global",
-                        taskId: "general.text",
-                    })),
-                ]
-                : await getStoredProviderModelOptions({
-                    provider: "openai_api",
-                    scopeType: "GLOBAL",
-                    scopeId: "global",
-                    taskId: "general.text",
-                });
-            if (storedModels.length > 0) {
-                return sortOpenAiModels(dedupeModelOptions(storedModels));
-            }
-
-            const apiKey = await resolveOpenAiApiKey(locationId);
-            if (!apiKey) return FALLBACK_OPENAI_TEXT_MODELS;
-
-            const models = await fetchOpenAiModels(apiKey);
-            if (!models) return FALLBACK_OPENAI_TEXT_MODELS;
-
-            return buildOpenAiModelOptions(models);
-        } catch (error) {
-            console.error("[OpenAI Model Fetch] Error:", error);
-            return FALLBACK_OPENAI_TEXT_MODELS;
-        }
-    },
-    ["available-openai-text-models"],
-    { revalidate: 60 * 60 * 24, tags: [AI_PROVIDER_CATALOG_CACHE_TAG] }
-);
-
-export const getAvailableOpenAiTextModelsForUser = unstable_cache(
-    async (userId: string): Promise<OpenAiModelOption[]> => {
-        try {
-            const storedModels = await getStoredProviderModelOptions({
-                provider: "openai_api",
-                scopeType: "USER",
-                scopeId: userId,
-                taskId: "general.text",
-            });
-            if (storedModels.length > 0) {
-                return sortOpenAiModels(dedupeModelOptions(storedModels));
-            }
-
-            const apiKey = await resolveUserOpenAiApiKey(userId);
-            if (!apiKey) return FALLBACK_OPENAI_TEXT_MODELS;
-
-            const models = await fetchOpenAiModels(apiKey);
-            if (!models) return FALLBACK_OPENAI_TEXT_MODELS;
-
-            return buildOpenAiModelOptions(models);
-        } catch (error) {
-            console.error("[OpenAI User Model Fetch] Error:", error);
-            return FALLBACK_OPENAI_TEXT_MODELS;
-        }
-    },
-    ["available-openai-user-text-models"],
-    { revalidate: 60 * 60 * 24, tags: [AI_PROVIDER_CATALOG_CACHE_TAG] }
-);
-
-export const getAvailableOpenAiImageModels = unstable_cache(
-    async (locationId?: string): Promise<OpenAiModelOption[]> => {
-        try {
-            const storedModels = locationId
-                ? [
-                    ...(await getStoredProviderModelOptions({
-                        provider: "openai_api",
-                        scopeType: "LOCATION",
-                        scopeId: locationId,
-                        taskId: "property.image.generation",
-                    })),
-                    ...(await getStoredProviderModelOptions({
-                        provider: "openai_api",
-                        scopeType: "GLOBAL",
-                        scopeId: "global",
-                        taskId: "property.image.generation",
-                    })),
-                ]
-                : await getStoredProviderModelOptions({
-                    provider: "openai_api",
-                    scopeType: "GLOBAL",
-                    scopeId: "global",
-                    taskId: "property.image.generation",
-                });
-            if (storedModels.length > 0) {
-                return sortOpenAiModels(dedupeModelOptions(storedModels));
-            }
-
-            const apiKey = await resolveOpenAiApiKey(locationId);
-            if (!apiKey) return [];
-
-            const models = await fetchOpenAiModels(apiKey);
-            if (!models) return FALLBACK_OPENAI_IMAGE_MODELS;
-
-            return buildOpenAiImageModelOptions(models);
-        } catch (error) {
-            console.error("[OpenAI Image Model Fetch] Error:", error);
-            return FALLBACK_OPENAI_IMAGE_MODELS;
-        }
-    },
-    ["available-openai-image-models"],
-    { revalidate: 60 * 60 * 24, tags: [AI_PROVIDER_CATALOG_CACHE_TAG] }
-);
+export const getAvailableOpenAiTextModels = (locationId?: string) =>
+    catalogOptions(locationId ? "LOCATION" : "GLOBAL", locationId || "global", "general.text");
+export const getAvailableOpenAiTextModelsForUser = (userId: string) =>
+    catalogOptions("USER", userId, "general.text");
+export const getAvailableOpenAiImageModels = (locationId?: string) =>
+    catalogOptions(locationId ? "LOCATION" : "GLOBAL", locationId || "global", "property.image.generation");
 
 export async function getOpenAiTextModelPickerState(
     locationId?: string

@@ -48,7 +48,9 @@ export function createKnowledgeSynthesisHandler(db: StudioDb): StudioJobHandler 
     // Recheck admission immediately before execution. Preserve the job's resolved summary models and order.
     plan.steps = (admitted?.candidates ?? []).flatMap(candidate => {
       const step = plan.steps.find(step => step.kind === candidate.kind);
-      return step ? [{ ...step, model: candidate.model ?? step.model }] : [];
+      if (candidate.model && (!step || candidate.model.replace(/^openai:/, "") !== step.model))
+        throw new StudioJobError("ai_route_unavailable", "The selected summary model changed. Review AI settings and start a new run.", false);
+      return step ? [step] : [];
     });
     plan.requested = admitted?.requested ?? plan.requested;
     plan.switchReason = admitted?.reason ?? plan.switchReason;

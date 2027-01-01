@@ -1,3 +1,4 @@
+import { DEFAULT_API_IMAGE_MODEL, type CodexEffort } from "./model-policy";
 import { withAiWorkflowInstructions } from "./workflow-capabilities";
 import { AiRouteUnavailableError } from "./route-errors";
 import { execFile } from "node:child_process";
@@ -12,7 +13,7 @@ import { buildIsolatedCodexEnvironment } from "@/lib/ai/codex-environment";
 import { getSubscriptionPicker, subscriptionChoices, subscriptionIdentity, subscriptionSettings, isEligibleLocationChatGptConnection, prefix, type SubscriptionScope } from "./subscription-catalog";
 export { isEligibleLocationChatGptConnection };
 export const CHATGPT_SUBSCRIPTION_MODEL_VALUE_PREFIX = prefix;
-export const CHATGPT_SUBSCRIPTION_IMAGE_MODEL = "gpt-image-2";
+export const CHATGPT_SUBSCRIPTION_IMAGE_MODEL = DEFAULT_API_IMAGE_MODEL;
 
 export type ChatGptSubscriptionModelOption = {
     value: string;
@@ -318,6 +319,7 @@ export function buildCodexTextPrompt(systemPrompt: string, userContent?: string)
 }
 
 export function buildCodexCliCommand(args: {
+    reasoning?: CodexEffort;
     model: string;
     prompt: string;
     outputFile: string;
@@ -350,6 +352,7 @@ export function buildCodexCliCommand(args: {
         "-C",
         cwd,
         ...(model ? ["-m", model] : []),
+        ...(args.reasoning ? ["-c", "model_reasoning_effort=" + JSON.stringify(args.reasoning)] : []),
     ];
     if (args.outputSchemaFile) {
         commandArgs.push("--output-schema", args.outputSchemaFile);
@@ -377,6 +380,7 @@ export async function callChatGptSubscriptionWithMetadata(
         authCache?: string | null;
         executionContext?: ChatGptExecutionContext;
         personalBinding?: string;
+        reasoning?: CodexEffort;
         executionKey?: string | null;
         persistAuthCache?: (authCache: string) => Promise<void>;
         markUnhealthy?: () => Promise<void>;
@@ -407,6 +411,7 @@ export async function callChatGptSubscriptionWithMetadata(
     }
     const execute = async (credential: ResolvedChatGptCredential): Promise<ChatGptSubscriptionResult> => {
         if (options.personalBinding && (credential.fundingScope !== "user_chatgpt" || credential.binding !== options.personalBinding)) throw new Error("Personal ChatGPT access changed.");
+        if (options.reasoning && credential.scope?.scopeType !== "LOCATION") throw new Error("Reasoning requires a verified Location ChatGPT login.");
         let model = stripChatGptSubscriptionModelPrefix(modelId);
         if (credential.scope) {
             const account = await subscriptionIdentity(credential.scope);
@@ -416,6 +421,8 @@ export async function callChatGptSubscriptionWithMetadata(
                 // A stale selection must never silently switch to a different account or paid API.
                 throw new Error("This model is no longer listed for your ChatGPT connection. Choose automatic or another model.");
             }
+            if (options.reasoning && !choices.find(item => item.id === model)?.efforts.includes(options.reasoning))
+                throw new Error("The selected reasoning level is unavailable. Check the model in AI settings.");
             if (!model) model = choices.find(item => item.isDefault)?.id ?? "";
         }
         const accessToken = String(credential.accessToken || "").trim();
@@ -433,7 +440,7 @@ export async function callChatGptSubscriptionWithMetadata(
                 await writeFile(outputSchemaFile, JSON.stringify(options.jsonSchema), "utf8");
             }
             const command = buildCodexCliCommand({
-                model,
+                model, reasoning: options.reasoning,
                 prompt,
                 outputFile,
                 outputSchemaFile,

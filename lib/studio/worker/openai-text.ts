@@ -1,3 +1,4 @@
+import { STUDIO_STRUCTURED } from "../../ai/model-policy";
 import { snapshotByteLimit } from "../knowledge-conversations-policy";
 import { withAiWorkflowInstructions } from "../../ai/workflow-capabilities";
 import type { IdeaSnapshot } from "../idea-review-policy";
@@ -11,12 +12,13 @@ export interface TextProviderResult<T> { result: T; providerResponseId: string; 
  * no cache reads/writes. Rates: $0.10 input / $0.50 output per million tokens.
  * Verified official docs 2026-10-23; persist the rate version with each result. */
 export async function requestStructuredText<T, S = IdeaSnapshot>(spec: TextRunSpec<T, S>, snapshot: S, key: string, signal: AbortSignal, fetcher: typeof fetch = fetch) {
+  if (spec.model !== STUDIO_STRUCTURED.model) throw new StudioJobError("unsupported_model", "This model has no matching Studio billing rate.", false);
   const input = JSON.stringify(snapshot);
   if (Buffer.byteLength(input, "utf8") > snapshotByteLimit(snapshot)) throw new Error("Idea snapshot exceeds the reviewed bound");
   const response = await fetcher("https://api.openai.com/v1/responses", { method: "POST", cache: "no-store",
     headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
     signal: AbortSignal.any([signal, AbortSignal.timeout(120_000)]), body: JSON.stringify({ model: spec.model,
-      instructions: withAiWorkflowInstructions(spec.instructions, spec.instructionContext ?? spec.workflow), input, store: false, stream: false, tools: [], reasoning: { effort: "none" },
+      instructions: withAiWorkflowInstructions(spec.instructions, spec.instructionContext ?? spec.workflow), input, store: false, stream: false, tools: [],
       service_tier: "default", prompt_cache_options: { mode: "explicit" }, max_output_tokens: spec.maxOutputTokens,
       text: { format: { type: "json_schema", name: `studio_${spec.workflow}`, strict: true, schema: spec.schema } } }) });
   if ([400, 401, 403, 404, 422, 429].includes(response.status)) throw new StudioProviderRejectedError("text_provider_rejected", "OpenAI rejected this review request. Check the workspace key, model access and provider limits before retrying.", response.status === 429, 300);
@@ -39,5 +41,5 @@ export async function requestStructuredText<T, S = IdeaSnapshot>(spec: TextRunSp
   const text = content.filter((x: any) => x?.type === "output_text").map((x: any) => x.text).join("");
   const result = spec.validate(JSON.parse(text), snapshot);
   return { result, providerResponseId: body.id, inputTokens, outputTokens, costMicros: Math.ceil((inputTokens + 5 * outputTokens) / 10),
-    rateVersion: "gpt-6-luna-standard-2026-10-23" };
+    rateVersion: STUDIO_STRUCTURED.rateVersion };
 }

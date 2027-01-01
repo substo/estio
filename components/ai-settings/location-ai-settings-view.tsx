@@ -12,6 +12,7 @@ import { SubscriptionUsageDetails } from "@/components/ai-usage/subscriptions";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import type { AiConnectionStatus } from "@/lib/ai/connections-model";
+import { STUDIO_STRUCTURED } from "@/lib/ai/model-policy";
 import type { AiRouteStep } from "@/lib/ai/routing";
 import type { LocationAiRoutingView } from "@/lib/ai/routing-service";
 import type { AiConnectionKind, AiTaskFamily } from "@/lib/ai/workflow-capabilities";
@@ -220,7 +221,7 @@ function ModelsSection({ chain, taskDefaults, kinds, canManage, onChange }: {
 }) {
   const id = useId();
   return <Section id="ai-models" title="Models per task" description="Which model each connection uses for a kind of work. Default uses the order's model, then the connection's own default.">
-    <p className="text-xs text-muted-foreground">Structured Studio tasks using the OpenAI API run on the metered gpt-6-luna model. OpenAI model selections apply to compatible CRM and onboarding tasks.</p>
+    <p className="text-xs text-muted-foreground">Structured Studio tasks require {STUDIO_STRUCTURED.model} on the paid OpenAI API. A different selection skips that step. Reasoning uses the provider default unless you select a reported level for the same model.</p>
     <ul className="space-y-4">
       {TASK_FAMILIES.map((family: AiTaskFamily) => {
         const eligible = kindsForFamily(family);
@@ -276,6 +277,8 @@ function OrderSection({ links, chain, saved, kinds, canManage, capMicros, paidFa
     {chain.length ? <ol className="space-y-2" aria-describedby={canManage ? `${id}-keys` : undefined}>
       {chain.map((step, index) => {
         const summary = kinds[step.kind];
+        const selected = summary.models.find(m => m.id === step.model);
+        const invalid = (step.model && !selected) || (step.reasoning && !selected?.efforts?.includes(step.reasoning));
         const device = summary.connections.find(c => c.scope === "device" && c.status === summary.status);
         const destination = step.kind === "openai_key" ? links.openai
           : step.kind === "gemini_key" ? links.gemini
@@ -288,7 +291,9 @@ function OrderSection({ links, chain, saved, kinds, canManage, capMicros, paidFa
               : <span className="font-medium">{summary.label}</span>}
             {!device && (summary.personal || step.kind === "device_ollama") ? <span className="text-xs text-muted-foreground">your Mac</span> : null}
             {summary.paid ? <PaidBadge /> : null}
-            <StatusBadge status={summary.status} resetsAt={summary.resetsAt} />
+            {invalid && summary.status === "ready"
+              ? <span className="fm-meta">Unavailable. Refresh the model list or change the selection in Advanced.</span>
+              : <StatusBadge status={summary.status} resetsAt={summary.resetsAt} />}
             {summary.status !== "ready" && summary.reason && <span className="fm-meta">{summary.reason}</span>}
             {step.model ? <span className="text-xs text-muted-foreground">{providerModelLabel(step.kind, step.model)}</span> : null}
           </div>
@@ -329,6 +334,8 @@ function OrderSection({ links, chain, saved, kinds, canManage, capMicros, paidFa
           <Label htmlFor={`${id}-step-${step.kind}`} className="sm:w-36">{AI_KIND_LABELS[step.kind]}</Label>
           <ModelSelect id={`${id}-step-${step.kind}`} kind={step.kind} summary={kinds[step.kind]} value={step.model} disabled={false} defaultLabel="connection default"
             onChange={model => onChange(setStepModel(chain, index, model))} />
+          {step.kind === "chatgpt_subscription" && step.model && <ReasoningSelect step={step} summary={kinds[step.kind]}
+            change={reasoning => onChange(chain.map((s, i) => i === index ? { ...s, reasoning } : s))} />}
         </div>)}
       </CollapsibleContent>
     </Collapsible> : null}
@@ -365,4 +372,23 @@ function SpendingLimits({ budget, children }: { budget: NonNullable<LocationAiRo
     </div> : null}
     {children}
   </>;
+}
+
+function ReasoningSelect({ step, summary, change }: {
+  step: AiRouteStep; summary: KindSummary; change: (value: AiRouteStep["reasoning"]) => void;
+}) {
+  const id = useId();
+  const levels = summary.models.find(m => m.id === step.model)?.efforts ?? [];
+  if (!levels.length && !step.reasoning) return <span className="text-xs">Reasoning options unknown. Uses the provider default.</span>;
+  return <div className="flex flex-wrap items-center gap-2">
+    <Label htmlFor={id}>Reasoning</Label>
+    <Select value={step.reasoning ?? "auto"} onValueChange={value => change(levels.find(level => level === value))}>
+      <SelectTrigger id={id} className="w-full sm:w-44"><SelectValue /></SelectTrigger>
+      <SelectContent>
+        <SelectItem value="auto">Provider default</SelectItem>
+        {levels.map(level => <SelectItem key={level} value={level}>{level}</SelectItem>)}
+        {step.reasoning && !levels.includes(step.reasoning) && <SelectItem value={step.reasoning} disabled>{step.reasoning} (unavailable)</SelectItem>}
+      </SelectContent>
+    </Select>
+  </div>;
 }

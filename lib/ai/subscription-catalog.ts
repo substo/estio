@@ -1,3 +1,4 @@
+import { CATALOG_TTL_MS, CODEX_EFFORTS, type CodexEffort } from "./model-policy";
 import type { Prisma } from "@prisma/client";
 import db from "@/lib/db";
 import { SETTINGS_DOMAINS, SETTINGS_SECRET_KEYS } from "@/lib/settings/constants";
@@ -6,7 +7,7 @@ export type SubscriptionScope = { scopeType: "LOCATION" | "USER"; scopeId: strin
 export const prefix = "chatgpt_subscription:";
 export const catalogProvider = "chatgpt_subscription";
 // A failed daily run may retain the last complete report for one more cycle.
-const MAX_AGE = 48 * 60 * 60 * 1000;
+const MAX_AGE = CATALOG_TTL_MS;
 
 export function isEligibleLocationChatGptConnection(connection: any): boolean {
     const credentialKind = String(connection?.credentialKind || "");
@@ -56,19 +57,21 @@ export async function subscriptionIdentity(scope: SubscriptionScope, client: Pri
 export async function subscriptionChoices(scope: SubscriptionScope, identity: { binding: string }) {
     const rows = await db.aiProviderModel.findMany({
         where: { ...scope, provider: catalogProvider, status: "active", source: "codex_model_list",
-            lastSeenAt: { gte: new Date(Date.now() - MAX_AGE) } },
+            lastSeenAt: { gt: new Date(Date.now() - MAX_AGE), lte: new Date() } },
         select: { modelId: true, displayName: true, rawMetadata: true }, orderBy: { modelId: "asc" },
     });
     return rows.flatMap(row => {
         const meta = row.rawMetadata as Record<string, unknown> | null;
         if (meta?.binding !== identity.binding || !row.modelId.startsWith(prefix)) return [];
         const id = row.modelId.slice(prefix.length);
-        return [{ id, label: row.displayName || id, isDefault: meta.isDefault === true }];
+        const reported = meta.efforts;
+        const efforts = CODEX_EFFORTS.filter(value => Array.isArray(reported) && reported.includes(value));
+        return [{ id, label: row.displayName || id, isDefault: meta.isDefault === true, efforts }];
     }).sort((a,b) => Number(b.isDefault) - Number(a.isDefault));
 }
 
 export async function getSubscriptionPicker(locationId?: string, userId?: string) {
-    const empty = { models: [] as { value: string; label: string }[], defaultModel: "" };
+    const empty = { models: [] as { value: string; label: string; efforts?: CodexEffort[] }[], defaultModel: "" };
     if (!locationId || process.env.CHATGPT_SUBSCRIPTION_TRANSPORT?.trim().toLowerCase() !== "codex_cli") return empty;
     let scope: SubscriptionScope = { scopeType: "LOCATION", scopeId: locationId };
     if (userId) {
@@ -82,7 +85,7 @@ export async function getSubscriptionPicker(locationId?: string, userId?: string
     const choices = await subscriptionChoices(scope, identity);
     const preferred = choices.find(model => model.isDefault);
     return {
-        models: choices.map(m => ({ value: prefix + m.id, label: "ChatGPT Subscription " + m.label })),
+        models: choices.map(m => ({ value: prefix + m.id, label: "ChatGPT Subscription " + m.label, ...(m.efforts.length ? { efforts: m.efforts } : {}) })),
         defaultModel: preferred ? prefix + preferred.id : "",
     };
 }

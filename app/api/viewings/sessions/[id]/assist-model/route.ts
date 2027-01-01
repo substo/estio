@@ -1,3 +1,4 @@
+import { LIVE_TRANSLATION } from "@/lib/ai/model-policy";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import db from "@/lib/db";
@@ -11,7 +12,7 @@ const bodySchema = z.object({
     model: z.string().min(1).max(120),
 });
 
-const translationModels = new Set(["gemini-3.5-live-translate-preview", "gpt-realtime-translate"]);
+const translationModels = new Set<string>(Object.values(LIVE_TRANSLATION));
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
     const sessionId = (await params).id;

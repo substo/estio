@@ -76,13 +76,13 @@ Everywhere the app uses AI models, local or cloud, **the user's ordered preferen
 
 **Current behaviour** (`lib/ai/workflow-capabilities.ts`, `lib/ai/routing.ts`, `/settings/ai`): each Location saves one ordered chain of Codex subscription, Claude subscription, hosted ChatGPT, OpenAI key and Gemini key. The first eligible step runs, and only before generation starts. The default before an admin saves an order is Codex, Claude, hosted ChatGPT, with no paid step. Studio text operations, Library summaries, onboarding research and CRM server text follow it.
 
-**Gaps (not implemented):**
+**Operation constraints and remaining gaps**
 - **No OpenRouter or user-added model step.** The only connection kinds are `device_codex`, `device_claude`, `chatgpt_subscription`, `openai_key` and `gemini_key`.
 - **Local models are not in the order.** Parakeet transcription, OCR and the Mac's other local tools run on the paired Mac with no fallback step and no "local only" setting. The offline Mac simply makes the job wait.
 - **Audio, realtime, image and vision use fixed adapters.** Upload transcription, viewing sessions, image enhancement and room-type work call OpenAI or Google directly, and embeddings call Gemini.
 - **Library summaries are Mac-only.** A paid key in the order does not enable them.
 - **CRM text has no paired-Mac executor.** The device Claude step is skipped, and the Gemini coordinator keeps its native adapter.
-- **Scraping and feed mapping call OpenAI or Gemini directly** (`lib/scraping`, `lib/feed/ai-mapper.ts`, property import extraction) without the Location order.
+- **Generic scraping and feed mapping** use CRM extraction through the authorized Location order. See [model selection](2026-12-31-ai-selection/audit.md) for adapter limits.
 
 ## AI capabilities and instructions
 

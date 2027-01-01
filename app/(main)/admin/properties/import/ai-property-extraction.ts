@@ -1,6 +1,5 @@
 "use server";
 
-import { getLocationConfig } from "@/lib/location-config/service";
 import { recordPropertyImportUsage } from "@/lib/ai/import-usage";
 
 import { assertCrmActionAllowed } from "@/lib/auth/crm-action-guard";
@@ -10,11 +9,9 @@ import fs from "fs";
 import path from "path";
 import { FEATURE_CATEGORIES } from "@/lib/properties/filter-constants";
 import { PROPERTY_TYPES, RENTAL_PERIODS } from "@/lib/properties/constants";
-import { DEFAULT_MODEL } from "@/lib/ai/pricing";
 import { callLLMWithMetadata } from "@/lib/ai/llm";
 import { resolveAiModelDefault } from "@/lib/ai/fetch-models";
 import { requireAuthenticatedLocationContext } from "@/lib/properties/active-location-access";
-import { resolveLocationGoogleAiApiKey } from "@/lib/ai/location-google-key";
 
 
 // --- INTERFACES ---
@@ -113,19 +110,14 @@ export async function extractPropertyDataWithAI(
     // is always resolved from the authenticated server context.
     const { locationId: targetLocationId } = await requireAuthenticatedLocationContext(locationId);
 
-    // 1. Get API Key & Config
-    const siteConfig = await getLocationConfig(targetLocationId);
-    const configAny = siteConfig as any;
-
-    const apiKey = await resolveLocationGoogleAiApiKey(targetLocationId) || "";
-    const model = modelOverride || await resolveAiModelDefault(targetLocationId, "extraction") || DEFAULT_MODEL;
+    const model = modelOverride || await resolveAiModelDefault(targetLocationId, "extraction");
 
     // --- STAGE 1: VISION (The "Eyes") ---
     console.log("[IMPORT][AI] --- STAGE 1: VISION EXTRACTION ---");
     let rawVisionData: any = {};
 
     if (screenshotBase64) {
-        const visionResult = await runVisionExtraction(targetLocationId, apiKey, model, screenshotBase64);
+        const visionResult = await runVisionExtraction(targetLocationId, model, screenshotBase64);
         if (visionResult.success) {
             rawVisionData = visionResult.data;
             console.log(`[IMPORT][AI] Vision extracted values.`);
@@ -153,12 +145,12 @@ export async function extractPropertyDataWithAI(
     // Publish depends slightly on Details/Location for meta-generation, but we can pass the raw context.
 
     const results = await Promise.allSettled([
-        runDetailsExtraction(targetLocationId, apiKey, model, commonContext),
-        runPricingExtraction(targetLocationId, apiKey, model, commonContext),
-        runLocationExtraction(targetLocationId, apiKey, model, commonContext, scrapedMapUrl),
-        runSpecsExtraction(targetLocationId, apiKey, model, commonContext),
-        runPublishExtraction(targetLocationId, apiKey, model, commonContext),
-        runCategoryExtraction(targetLocationId, apiKey, model, commonContext)
+        runDetailsExtraction(targetLocationId, model, commonContext),
+        runPricingExtraction(targetLocationId, model, commonContext),
+        runLocationExtraction(targetLocationId, model, commonContext, scrapedMapUrl),
+        runSpecsExtraction(targetLocationId, model, commonContext),
+        runPublishExtraction(targetLocationId, model, commonContext),
+        runCategoryExtraction(targetLocationId, model, commonContext)
     ]);
 
     const detailsParams = results[0].status === 'fulfilled' ? results[0].value : {};
@@ -210,17 +202,17 @@ export async function extractPropertyDataWithAI(
 
 // --- SUB-ROUTINES ---
 
-async function runVisionExtraction(locationId: string, apiKey: string, model: string, base64Image: string) {
+async function runVisionExtraction(locationId: string, model: string, base64Image: string) {
     const prompt = `
     You are an Optical Character Recognition (OCR) engine. 
     Extract ALL text from this real estate listing screenshot.
     Return a flat JSON object with key-value pairs of every label and value you see.
     Do not summarize. Extract raw text exactly as it appears.
     `;
-    return callAiJSON(locationId, apiKey, model, prompt, "VISION", base64Image);
+    return callAiJSON(locationId, model, prompt, "VISION", base64Image);
 }
 
-async function runDetailsExtraction(locationId: string, apiKey: string, model: string, context: any) {
+async function runDetailsExtraction(locationId: string, model: string, context: any) {
     const prompt = `
     ROLE: Senior Real Estate Copywriter & Data Analyst.
     TASK: Extract structured details AND write a high-converting marketing description.
@@ -288,11 +280,11 @@ async function runDetailsExtraction(locationId: string, apiKey: string, model: s
         "buildYear": "Number"
     }
     `;
-    const res = await callAiJSON(locationId, apiKey, model, prompt, "DETAILS");
+    const res = await callAiJSON(locationId, model, prompt, "DETAILS");
     return res.success ? res.data : {};
 }
 
-async function runCategoryExtraction(locationId: string, apiKey: string, model: string, context: any) {
+async function runCategoryExtraction(locationId: string, model: string, context: any) {
     // Generate reference list
     const typeReference = PROPERTY_TYPES.map(cat =>
         `CATEGORY: "${cat.category_label}" (Key: "${cat.category_key}")\n` +
@@ -328,11 +320,11 @@ async function runCategoryExtraction(locationId: string, apiKey: string, model: 
         "type": "String (subtype_key)"
     }
     `;
-    const res = await callAiJSON(locationId, apiKey, model, prompt, "CATEGORY");
+    const res = await callAiJSON(locationId, model, prompt, "CATEGORY");
     return res.success ? res.data : { category: "house", type: "detached_villa" };
 }
 
-async function runPricingExtraction(locationId: string, apiKey: string, model: string, context: any) {
+async function runPricingExtraction(locationId: string, model: string, context: any) {
     const prompt = `
     ROLE: Real Estate Data Entry Clerk - "Pricing" Tab.
     TASK: Extract "Pricing" tab information.
@@ -379,11 +371,11 @@ async function runPricingExtraction(locationId: string, apiKey: string, model: s
         "viewingNotes": "String"
     }
     `;
-    const res = await callAiJSON(locationId, apiKey, model, prompt, "PRICING");
+    const res = await callAiJSON(locationId, model, prompt, "PRICING");
     return res.success ? res.data : {};
 }
 
-async function runLocationExtraction(locationId: string, apiKey: string, model: string, context: any, mapUrl?: string) {
+async function runLocationExtraction(locationId: string, model: string, context: any, mapUrl?: string) {
     const prompt = `
     ROLE: Real Estate Data Entry Clerk - "Location" Tab.
     TASK: Extract Address and Location Hierarchy.
@@ -415,11 +407,11 @@ async function runLocationExtraction(locationId: string, apiKey: string, model: 
         "longitude": "Number"
     }
     `;
-    const res = await callAiJSON(locationId, apiKey, model, prompt, "LOCATION");
+    const res = await callAiJSON(locationId, model, prompt, "LOCATION");
     return res.success ? res.data : {};
 }
 
-async function runSpecsExtraction(locationId: string, apiKey: string, model: string, context: any) {
+async function runSpecsExtraction(locationId: string, model: string, context: any) {
     // Generate a reference list of valid features
     const featureReference = FEATURE_CATEGORIES.map(cat =>
         `CATEGORY: ${cat.label}\n` +
@@ -452,12 +444,12 @@ async function runSpecsExtraction(locationId: string, apiKey: string, model: str
         "features": ["String (key1)", "String (key2)"]
     }
     `;
-    const res = await callAiJSON(locationId, apiKey, model, prompt, "SPECS");
+    const res = await callAiJSON(locationId, model, prompt, "SPECS");
     return res.success ? res.data : { features: [] };
 }
 
 
-async function runPublishExtraction(locationId: string, apiKey: string, model: string, context: any) {
+async function runPublishExtraction(locationId: string, model: string, context: any) {
     const prompt = `
     ROLE: Marketing Manager - "Publish" Tab.
     TASK: Determine Goal and SEO Metadata.
@@ -490,87 +482,24 @@ async function runPublishExtraction(locationId: string, apiKey: string, model: s
         "metaKeywords": "String"
     }
     `;
-    const res = await callAiJSON(locationId, apiKey, model, prompt, "PUBLISH");
+    const res = await callAiJSON(locationId, model, prompt, "PUBLISH");
     return res.success ? res.data : { goal: "SALE" };
 }
 
 
 // --- HELPERS ---
 
-function isGeminiModelId(model: string): boolean {
-    return String(model || "").toLowerCase().includes("gemini");
-}
-
-async function callAiJSON(locationId: string, apiKey: string, model: string, promptText: string, stage: string, imageBase664?: string): Promise<{ success: boolean; data?: any; error?: string }> {
-    console.log(`[AI][${stage}] >>> SENDING PROMPT (${promptText.length} chars)`);
-    // Debug: Log first 500 chars of prompt to see context
-    console.log(`[AI][${stage}] PROMPT SNIPPET: ${promptText.substring(0, 500)}...`);
-
+async function callAiJSON(locationId: string, model: string, promptText: string, stage: string, screenshotJpeg?: string): Promise<{ success: boolean; data?: any; error?: string }> {
     try {
-        if (!imageBase664) {
-            const result = await callLLMWithMetadata(model, promptText, undefined, {
-                jsonMode: true,
-                temperature: 0.1,
-                locationId,
-            });
-            await recordPropertyImportUsage({ locationId, stage, provider: result.provider, model: result.model,
-                inputTokens: result.usage.promptTokens, outputTokens: result.usage.completionTokens + result.usage.thoughtsTokens,
-                fundingScope: result.fundingScope, executionMode: result.executionMode });
-            console.log(`[AI][${stage}] <<< RECEIVED RESPONSE:`);
-            console.log(result.text);
-            console.log(`[AI][${stage}] ----------------------`);
-            return { success: true, data: parseAIJson(result.text) };
-        }
-
-        if (!apiKey) {
-            return { success: false, error: "Google AI API key is required for screenshot vision extraction." };
-        }
-
-        const visionModel = isGeminiModelId(model) ? model : DEFAULT_MODEL;
-        const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${visionModel}:generateContent?key=${apiKey}`;
-        const parts: any[] = [
-            { text: promptText },
-            {
-                inline_data: {
-                    mime_type: "image/jpeg",
-                    data: imageBase664
-                }
-            },
-        ];
-
-        const response = await fetch(geminiUrl, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ contents: [{ parts }] })
+        const result = await callLLMWithMetadata(model, promptText, undefined, {
+            jsonMode: true, temperature: 0.1, locationId, operation: "crm_extraction", screenshotJpeg,
         });
-
-        if (!response.ok) {
-            const errorText = await response.text();
-            console.error(`[AI][${stage}] ERROR: ${errorText}`);
-            return { success: false, error: errorText };
-        }
-
-        const data = await response.json();
-        await recordPropertyImportUsage({ locationId, stage, provider: 'google_gemini', model: visionModel,
-            inputTokens: data.usageMetadata?.promptTokenCount,
-            outputTokens: data.usageMetadata ? (data.usageMetadata.candidatesTokenCount || 0) + (data.usageMetadata.thoughtsTokenCount || 0) : undefined });
-        const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
-
-        if (!text) {
-            console.error(`[AI][${stage}] NO TEXT RETURNED`);
-            return { success: false, error: "No text returned" };
-        }
-
-        console.log(`[AI][${stage}] <<< RECEIVED RESPONSE:`);
-        console.log(text); // Log full response for debugging
-        console.log(`[AI][${stage}] ----------------------`);
-
-        const parsed = parseAIJson(text);
-        return { success: true, data: parsed };
-
-    } catch (e: any) {
-        console.error(`[AI][${stage}] EXCEPTION: ${e.message}`);
-        return { success: false, error: e.message };
+        await recordPropertyImportUsage({ locationId, stage, provider: result.provider, model: result.model,
+            inputTokens: result.usage.promptTokens, outputTokens: result.usage.completionTokens + result.usage.thoughtsTokens,
+            fundingScope: result.fundingScope, executionMode: result.executionMode });
+        return { success: true, data: parseAIJson(result.text) };
+    } catch (error) {
+        return { success: false, error: error instanceof Error ? error.message : "Property extraction failed." };
     }
 }
 

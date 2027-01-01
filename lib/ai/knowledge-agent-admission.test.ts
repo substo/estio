@@ -12,7 +12,7 @@ const mac = (id: string, createdBy: string, capacity: { codex?: boolean; claude?
   capabilities: { codex: signedIn("chatgpt"), claude: signedIn("claudeai"), capacity, ...extra },
 });
 const base: AiConnectionInputs = { geminiKey: true, openAiKey: true, chatGpt: { enabled: true, health: "connected", hasCredential: true }, devices: [],
-  catalogs: { openai_key: [{ id: "gpt-5.4", label: "GPT-5.4" }], gemini_key: [{ id: "gemini-flash-latest", label: "Gemini Flash" }] } };
+  catalogs: { openai_key: ["gpt-4o-mini", "gpt-6-luna", "whisper-1"].map(id => ({id, label: id})), gemini_key: [{ id: "gemini-flash-latest", label: "Gemini Flash" }] } };
 const chain = (...kinds: AiRoutingSettings["chain"][number]["kind"][]): AiRoutingSettings => ({ version: 1, chain: kinds.map(kind => ({ kind, model: null })), taskDefaults: {} });
 const budget = { capMicros: 25_000_000, usedMicros: 0, estimateMicros: 10_000 };
 const connections = (devices: AiConnectionInputs["devices"]) => assembleLocationAiConnections({ ...base, devices }, now);

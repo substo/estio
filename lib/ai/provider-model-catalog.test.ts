@@ -47,7 +47,7 @@ test("classifyProviderModelCapabilities separates OpenAI text and image models",
     assert.deepEqual(
         classifyProviderModelCapabilities({
             provider: "openai_api",
-            modelId: "openai:gpt-5.5-mini",
+            modelId: "openai:gpt-5.4",
         }),
         ["text", "json", "vision", "streaming"]
     );

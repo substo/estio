@@ -1,8 +1,9 @@
+import { UPLOAD_TRANSCRIPTION_MODEL } from "../../ai/model-policy";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { StudioJobError, StudioProviderRejectedError } from "./handlers";
 
-export const TRANSCRIBE_MODEL = "whisper-1";
+export const TRANSCRIBE_MODEL = UPLOAD_TRANSCRIPTION_MODEL;
 export interface TranscribedChunk { text: string; language: string | null; segments: Array<{ start: number; end: number; text: string }> }
 
 /** One chunk through OpenAI's transcription API, with failures classified for retry. */

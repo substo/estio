@@ -1,8 +1,9 @@
+import { modelFacts } from "@/lib/ai/model-policy";
+import { requireCurrentTextModel } from "@/lib/ai/provider-model-catalog";
 import { withAiWorkflowInstructions } from "../ai/workflow-capabilities";
 import { callChatGptSubscriptionWithMetadata, resolveChatGptSubscriptionDefaultModel } from "@/lib/ai/chatgpt-subscription";
-import { resolveOpenAiApiKey, OPENAI_DEFAULT_TEXT_MODEL, stripOpenAiModelPrefix } from "@/lib/ai/openai-models";
+import { resolveOpenAiApiKey, stripOpenAiModelPrefix } from "@/lib/ai/openai-models";
 import { executeCrmRouteStep, routeUsageMetadata } from "@/lib/ai/llm";
-import { GEMINI_FLASH_LATEST_ALIAS } from "@/lib/ai/models";
 import { CRM_DEFAULT_OUTPUT_TOKENS, loadCrmRoutePlan, runLocationCrmRoute } from "@/lib/ai/crm-route-loader";
 import type { CrmRoutePlan, CrmRouteRecord } from "@/lib/ai/crm-routing";
 import { AiProviderRejectedError, AiRouteUnavailableError } from "@/lib/ai/route-errors";
@@ -13,7 +14,7 @@ import { researchOutputJsonSchema } from "./research-contract";
  * Which of the Location's own AI connections runs onboarding research, and how. The Location's ordered chain decides
  * (lib/ai/crm-routing.ts).
  * - ChatGPT subscription (server Codex, live web search on for research only)
- * - OpenAI API key (Responses API with the web_search tool)
+ * - OpenAI API key (Responses API with web_search on supported models)
  * - Gemini API key: reads the fetched pages only, no Google Search grounding.
  * The server path skips personal credentials.
  * Worker-safe: no "server-only" imports. Every call is recorded against the Location.
@@ -46,8 +47,8 @@ export async function runOnboardingRoute(input: { locationId: string; userId: st
     outputTokens: CRM_DEFAULT_OUTPUT_TOKENS,
   }, step => {
     const provider = step.kind as ResearchProvider;
-    const webSearch = research && providerSearchesWeb(provider);
-    return runProvider({ provider, model: step.model, locationId: input.locationId, webSearch,
+    const webSearch = research && providerSearchesWeb(provider, step.model);
+    return runProvider({ provider, model: step.model, reasoning: step.reasoning, locationId: input.locationId, webSearch,
       system: webSearch ? searchPrompt : readPrompt, user: input.user, signal: input.signal, operation: input.operation });
   }, value => value);
   const value = routed.value;
@@ -57,11 +58,13 @@ export async function runOnboardingRoute(input: { locationId: string; userId: st
     featureArea: "business_onboarding", action: input.action, provider: value.usageProvider, model: value.model,
     inputTokens: value.inputTokens, outputTokens: value.outputTokens, fundingScope: value.fundingScope,
     executionMode: input.operation === "onboarding_answer" ? "interactive" : "background",
-    metadata: { webSearch: research && providerSearchesWeb(value.provider), ...routeUsageMetadata({ route }) },
+    metadata: { webSearch: research && providerSearchesWeb(value.provider, routed.step.model), ...routeUsageMetadata({ route }) },
   });
   return { text: value.text, provider: value.provider, model: value.model, route };
 }
-export const providerSearchesWeb = (provider: ResearchProvider) => provider !== "gemini_key";
+// Codex search is a CLI tool. Native Responses search needs a model-specific contract.
+export const providerSearchesWeb = (provider: ResearchProvider, model: string | null) =>
+  provider === "chatgpt_subscription" || (provider === "openai_key" && !!model && modelFacts("openai:" + stripOpenAiModelPrefix(model))?.webSearch === true);
 
 function outputText(payload: any): string {
   if (typeof payload?.output_text === "string" && payload.output_text.trim()) return payload.output_text.trim();
@@ -72,19 +75,21 @@ function outputText(payload: any): string {
 
 type MeteredReply = ProviderReply & { usageProvider: string; inputTokens: number; outputTokens: number; fundingScope: AiFundingScope };
 
-async function runProvider(input: { provider: ResearchProvider; model: string | null; operation: OnboardingOperation; locationId: string; system: string; user: string; webSearch: boolean; signal?: AbortSignal }): Promise<MeteredReply> {
+async function runProvider(input: { reasoning?: import("../ai/model-policy").CodexEffort; provider: ResearchProvider; model: string | null; operation: OnboardingOperation; locationId: string; system: string; user: string; webSearch: boolean; signal?: AbortSignal }): Promise<MeteredReply> {
   input = { ...input, system: withAiWorkflowInstructions(input.system, input.operation) };
   if (input.provider === "chatgpt_subscription") {
     const model = resolveChatGptSubscriptionDefaultModel(input.model ?? null);
     const result = await callChatGptSubscriptionWithMetadata(model, input.system, input.user, {
-      executionContext: { executionMode: "background", locationId: input.locationId, userId: null }, jsonSchema: researchOutputJsonSchema as unknown as Record<string, unknown>, webSearch: input.webSearch });
+      reasoning: input.reasoning, executionContext: { executionMode: "background", locationId: input.locationId, userId: null }, jsonSchema: researchOutputJsonSchema as unknown as Record<string, unknown>, webSearch: input.webSearch });
     return { text: result.text, provider: input.provider, model: result.model, usageProvider: "chatgpt_subscription",
       inputTokens: result.usage.promptTokens, outputTokens: result.usage.completionTokens, fundingScope: result.fundingScope };
   }
+  if (!input.model) throw new Error("Choose an available API model in AI settings.");
   if (input.provider === "openai_key") {
     const apiKey = await resolveOpenAiApiKey(input.locationId);
     if (!apiKey) throw new AiRouteUnavailableError("The OpenAI key is no longer available.");
-    const model = stripOpenAiModelPrefix(input.model || OPENAI_DEFAULT_TEXT_MODEL);
+    const model = stripOpenAiModelPrefix(input.model);
+    await requireCurrentTextModel(input.locationId, "openai:" + model);
     const response = await fetch("https://api.openai.com/v1/responses", {
       method: "POST", signal: input.signal, headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
       body: JSON.stringify({ model, instructions: input.system, input: input.user, max_output_tokens: CRM_DEFAULT_OUTPUT_TOKENS, ...(input.webSearch ? { tools: [{ type: "web_search" }] } : {}),
@@ -98,7 +103,7 @@ async function runProvider(input: { provider: ResearchProvider; model: string | 
     return { text, provider: input.provider, model, usageProvider: "openai", inputTokens: Number(usage.input_tokens) || 0,
       outputTokens: Number(usage.output_tokens) || 0, fundingScope: "location_openai" };
   }
-  const model = input.model || GEMINI_FLASH_LATEST_ALIAS;
+  const model = input.model;
   // The system prompt already carries the onboarding contract; run the Gemini step directly (no re-routing).
   const result = await executeCrmRouteStep({ kind: "gemini_key", model, label: "Gemini API", personal: false, paid: true }, input.system, input.user,
     { jsonMode: true, locationId: input.locationId, executionMode: "background", maxOutputTokens: CRM_DEFAULT_OUTPUT_TOKENS });

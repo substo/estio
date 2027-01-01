@@ -1,7 +1,6 @@
 
 import { getLocationConfig } from "@/lib/location-config/service";
 import db from "@/lib/db";
-import { DEFAULT_MODEL } from "@/lib/ai/pricing";
 import { callLLMWithMetadata } from "@/lib/ai/llm";
 import { resolveAiModelDefault } from "@/lib/ai/fetch-models";
 
@@ -45,9 +44,7 @@ export async function analyzeContactRequirements(
             return null;
         }
 
-        const modelName = await resolveAiModelDefault(locationId, "extraction")
-            || siteConfig?.googleAiModel
-            || DEFAULT_MODEL;
+        const modelName = await resolveAiModelDefault(locationId, "extraction");
 
         // 2. Fetch Contact Details
         const contact = await db.contact.findUnique({

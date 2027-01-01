@@ -579,8 +579,8 @@ export function PropertyImageEnhanceDialog({
         if (!analysisModelTouchedRef.current && !generationModelTouchedRef.current) return;
 
         const next = writePropertyImageEnhancementModelPreference(locationId, {
-            analysis: selectedAnalysisModel,
-            generation: selectedGenerationModel,
+            analysis: selectedAnalysisModel || persistedModelPreference.analysis,
+            generation: selectedGenerationModel || persistedModelPreference.generation,
         });
         setPersistedModelPreference(next);
     }, [open, locationId, selectedAnalysisModel, selectedGenerationModel]);
@@ -1294,12 +1294,12 @@ export function PropertyImageEnhanceDialog({
                     models={generationModels}
                     onValueChange={handleGenerationModelChange}
                     disabled={isBusy || modelCatalogLoading}
-                    placeholder={modelCatalogLoading ? "Loading models..." : "Select generation model"}
+                    placeholder={modelCatalogLoading ? "Loading models..." : persistedModelPreference.generation && !selectedGenerationModel ? "Saved model unavailable. Choose a generation model." : "Select generation model"}
                 />
                 <p className="text-xs text-muted-foreground">{help}</p>
                 {generationModels.length === 0 && !modelCatalogLoading ? (
                     <p className="text-xs text-form-notice">
-                        No compatible image-generation models are available for this location&apos;s Google AI key.
+                        No compatible image-generation models are available for the connected API keys.
                     </p>
                 ) : null}
             </div>
@@ -1526,7 +1526,7 @@ export function PropertyImageEnhanceDialog({
                                             models={analysisModels}
                                             onValueChange={handleAnalysisModelChange}
                                             disabled={isBusy || modelCatalogLoading}
-                                            placeholder={modelCatalogLoading ? "Loading models..." : "Select analysis model"}
+                                            placeholder={modelCatalogLoading ? "Loading models..." : persistedModelPreference.analysis && !selectedAnalysisModel ? "Saved model unavailable. Choose an analysis model." : "Select analysis model"}
                                         />
                                         <p className="text-xs text-muted-foreground">
                                             Only models compatible with structured image analysis are shown here.
@@ -1711,7 +1711,7 @@ export function PropertyImageEnhanceDialog({
                                     models={generationModels}
                                     onValueChange={handleGenerationModelChange}
                                     disabled={isBusy || modelCatalogLoading}
-                                    placeholder={modelCatalogLoading ? "Loading models..." : "Select generation model"}
+                                    placeholder={modelCatalogLoading ? "Loading models..." : persistedModelPreference.generation && !selectedGenerationModel ? "Saved model unavailable. Choose a generation model." : "Select generation model"}
                                 />
                                 <p className="text-xs text-muted-foreground">
                                     Only models that look capable of returning edited images are shown here.
@@ -1722,7 +1722,7 @@ export function PropertyImageEnhanceDialog({
 
                             {generationModels.length === 0 && !modelCatalogLoading ? (
                                 <p className="text-xs text-form-notice">
-                                    No compatible image-generation models are available for this location&apos;s Google AI key.
+                                    No compatible image-generation models are available for the connected API keys.
                                 </p>
                             ) : null}
 

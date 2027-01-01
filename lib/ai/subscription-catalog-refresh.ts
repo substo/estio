@@ -27,10 +27,10 @@ export async function refreshSubscriptionScope(scope: SubscriptionScope) {
             if (latest) return false;
             await refreshProviderModelCatalog({
                 ...scope, provider: catalogProvider, tx, checkedAt,
-                models: models.map(({ id, label, isDefault }) => ({
+                models: models.map(({ id, label, isDefault, efforts }) => ({
                     ...scope, provider: catalogProvider, modelId: prefix + id, displayName: label,
                     capabilities: ["text", "json"], source: "codex_model_list",
-                    rawMetadata: { binding: previous.binding, isDefault },
+                    rawMetadata: { binding: previous.binding, isDefault, efforts: efforts ?? [] },
                 })),
             });
             return true;
