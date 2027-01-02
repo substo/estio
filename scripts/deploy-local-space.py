@@ -66,6 +66,7 @@ def inventory(checkout):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--quick", action="store_true", help="skip the full inventory when space is sufficient")
     parser.add_argument("--limit", type=int, default=12, help="maximum rows to display")
     parser.add_argument("--min-free-bytes", type=int, default=DEFAULT_MAC_HEADROOM,
                         help="below this advisory threshold also report recorded closeout decisions")
@@ -77,6 +78,8 @@ def main():
     checkout = Path.cwd().resolve()
     free = shutil.disk_usage(checkout).free
     print(f"Local release volume has {free} bytes ({free / GIB:.2f} GiB) free", flush=True)
+    if args.quick and free >= args.min_free_bytes:
+        return
     rows, unreadable = inventory(checkout)
     print(f"Measured {sum(size for size, _, _ in rows) / GIB:.2f} GiB of local build output and dependencies "
           f"across {len(rows)} directories. Volumes with shared blocks may reclaim less.")

@@ -56,7 +56,11 @@ If the script fails, preserve the failure output and gather read-only evidence. 
 
 For a settings KMS key change or recovery, follow [settings KMS credential and verification](../../../documentation/release-workflow.md#settings-kms-credential-and-verification). Set `DEPLOY_VERIFY_SAVED_SETTINGS=1` to verify existing production envelopes before cutover without exposing their values.
 
+For an approved standalone prebuild, use `ESTIO_RELEASE_BUILD=1 npm run build` after the normal preflight. Leave `.next` and the temporary environment overlay to the gated builder. Preserve the compiler cache when disk headroom permits. Follow [incremental deployment and recovery](../../../documentation/release-workflow.md#incremental-deployment-and-recovery).
+
 ## Verify and report
+
+Report the matching `PUBLIC_BUILD_VERIFIED` event promptly with both sites and the build ID. State that service and retirement checks remain pending. Continue the owned deployment through exit. Record build, transfer, publication, public verification and acceptance times separately.
 
 After a successful script exit, verify proportionately:
 

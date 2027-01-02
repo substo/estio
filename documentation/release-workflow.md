@@ -115,6 +115,23 @@ The authorized retry published the same verified build to blue. A temporary dire
 
 On December 10, two deployments of the verified `808b977e` prebuild reached the soak, then the local `git rev-parse HEAD` probe timed out after two seconds. The guard restored blue traffic and retained the applied forward migration. A retry used macOS Git (`/usr/bin/git`) on the deployment process's PATH and `caffeinate -is`. The same artifact passed the full soak and published to green through the owned workflow.
 
+### Incremental deployment and recovery
+
+Use the canonical branch and the normal queue. An embedded build automatically uses the release compiler cache. For a separate prebuild, run the usual disk, Companion and quiet-Mac checks first. Run `ESTIO_RELEASE_BUILD=1 npm run build` inside the clean canonical checkout. The gated builder owns the temporary production overlay, output cleanup and fingerprint. Leave `.next` in place before this command. Pass the successful build ID as `DEPLOY_PREBUILT_BUILD_ID` through the usual migrate-only command. The first run populates the webpack cache. Reserve the usual disk headroom before **each** phase.
+
+The keeper records queue, build start, `RELEASE_TIMING` events, rsync totals, cache decisions and acceptance separately. At `PUBLIC_BUILD_VERIFIED`, report availability to the requester with service and retirement checks pending. This signal requires publication after soak, public Estio health, the exact Estio version and the same build on Substo sign-in. If the check cannot confirm both sites, withhold the availability message and verify directly. Continue all service checks, the normal lease release, retirement and both samples before final acceptance. Never mark the queue accepted from the early signal.
+
+| Condition | Response |
+| --- | --- |
+| Missing cache, interrupted compile or changed toolchain, environment or build configuration | The release builder starts cold. It retains only compatible webpack packs. A source change during the build stops publication. Inspect a leftover overlay before another build. |
+| Low disk or damaged compiler packs | Review eligible caches and both volume readings. Use `ESTIO_SKIP_WEBPACK_CACHE=1` for a constrained build if there is sufficient headroom. Never delete an artifact needed for recovery. |
+| Server memory pressure | Admission waits at most 60 seconds for temporary pressure, then checks the original threshold and the previous handoff. If blocked, inspect service memory and active jobs. Defer the release until the host recovers. |
+| Slow or interrupted transfer | Keep the proven 160 KiB/s limit when the link needs it. Compare content against the inactive slot. The fresh incoming directory receives only the current file set. No running tree is a hard-link source. An incomplete transfer cannot promote. A later authorized attempt clears only a matching recorded incoming directory. Preserve unrecognized paths for inspection. |
+| Changed lockfile, package metadata, Prisma schema, toolchain or installed tree | Run a fresh production install. The first use of each color needs one. Every deploy generates the Prisma client and runs migration checks. A failed install or generation leaves no reusable certificate. |
+| Stale or suspect reuse | For a separately approved cold recovery use `ESTIO_COLD_RELEASE=1` for both prebuild and deploy. This disables compiler reuse, transfer comparison and dependency reuse. Keep all lease and readiness checks. |
+| Lost lease, branch movement, schema error or failed cutover | Stop. Preserve logs. Reconcile the manifest, live version, worker ownership and migrations with the keeper. The existing switch trap handles pre-publication rollback. Never retry a forward migration blindly. |
+| Public mismatch or service failure after publication | Report the actual serving identity and hold acceptance. Check both domains, Caddy, worker status and the rollout record. Use an approved corrective release when required. Never replay a deploy to fix a missing notification. |
+
 ### Settings KMS credential and verification
 
 Set `GCP_KMS_KEY_PATH` and `GCP_KMS_CREDENTIALS_FILE` in the canonical checkout's ignored `.env.prod`. The deploy checks that both settings survive the server overlay merge. The separate credential setting keeps settings KMS independent of the WhatsApp session-auth overlay's `GOOGLE_APPLICATION_CREDENTIALS`. See [production KMS environment](site-settings-platform.md#production-kms-environment-variables).
