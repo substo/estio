@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
 
-const pageUrl = new URL("./page.tsx", import.meta.url);
+const pageUrl = new URL("./mobile-devices.tsx", import.meta.url);
 const actionsUrl = new URL("./actions.ts", import.meta.url);
 const routeUrl = new URL("../../../../api/sms-relay/devices/[deviceId]/route.ts", import.meta.url);
 

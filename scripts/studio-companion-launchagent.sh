@@ -74,7 +74,7 @@ PLIST
   launchctl bootstrap "$domain" "$plist"
   launchctl kickstart -k "$domain/$label" >/dev/null 2>&1 || true
   echo "Studio companion installed and started ($label). Logs: $logs/studio-companion$suffix.log"
-  echo "Check the Mac shows as Online on Studio → Settings → Connected computer within a minute."
+  echo "Check the Mac shows as Online on Studio → Settings → Devices → Computer within a minute."
 }
 case "${1:-}" in
   install) install ;;

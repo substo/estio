@@ -5,7 +5,7 @@ import { canAuthorizeKnowledgePaste, canResumeKnowledgePaste, knowledgeJobState,
 
 test("Knowledge Jobs distinguish recovery, Mac, provider, authority and budget", () => {
   const job = { kind: "studio.knowledge_agent", status: "queued", last_error_code: null };
-  assert.equal(knowledgeJobState({ ...job, pasteWait: "mac" })?.href, "/settings/computer");
+  assert.equal(knowledgeJobState({ ...job, pasteWait: "mac" })?.href, "/settings/devices/computer");
   assert.equal(knowledgeJobState({ ...job, pasteWait: "provider" })?.href, "/settings/ai");
   assert.equal(knowledgeJobState({ ...job, pasteWait: "authority" })?.label, "Needs attention");
   assert.equal(knowledgeJobState({ ...job, status: "running", leaseExpired: true })?.label, "Waiting to resume");

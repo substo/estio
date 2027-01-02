@@ -100,8 +100,8 @@ const modules: Record<string, string> = {
     return { run() { throw new Error("Unrequested device action"); }, reset() {} };
   }`,
   "./trends-device-settings": `export function TrendsDeviceSettings() { return null; }`,
-  "./mobile-devices": `export function MobileDevices() { return null; }`,
 };
+modules["../../_components/context"] = modules["../_components/context"];
 
 const assets = async () => {
   const bundle = await build({
@@ -109,7 +109,7 @@ const assets = async () => {
       import { createRoot } from "react-dom/client";
       import { FormScope } from "./components/form/scope";
       import AutomationPage from "./app/(main)/settings/automation/page";
-      import DevicesPage from "./app/(main)/settings/computer/page";
+      import DevicesPage from "./app/(main)/settings/devices/computer/page";
       const root = createRoot(document.querySelector("#root"));
       import { GET } from "./app/api/studio/automation/route";
       window.refreshes = 0;
@@ -122,7 +122,7 @@ const assets = async () => {
       };
       window.saves = [];
       window.draw = async () => {
-        const render = location.pathname === "/settings/computer" ? DevicesPage : AutomationPage;
+        const render = location.pathname === "/settings/devices/computer" ? DevicesPage : AutomationPage;
         const searchParams = Promise.resolve(Object.fromEntries(new URLSearchParams(location.search)));
         // Use the real theme bridge, Settings gutters and desktop sidebar width.
         const content = await render({ searchParams });
@@ -170,14 +170,14 @@ async function setup(browser: Browser, data: typeof fixture & { jobs?: object[];
     const url = new URL(route.request().url());
     if (url.origin === origin && url.pathname === "/fixture.js") return route.fulfill({ contentType: "text/javascript", body: js });
     if (url.origin === origin && url.pathname === "/fixture.css") return route.fulfill({ contentType: "text/css", body: css });
-    if (url.origin === origin && (url.pathname === "/settings/automation" || url.pathname === "/settings/computer")) {
+    if (url.origin === origin && (url.pathname === "/settings/automation" || url.pathname === "/settings/devices/computer")) {
       return route.fulfill({ contentType: "text/html", body: '<!doctype html><html lang="en"><title>Automation fixture</title><link rel="stylesheet" href="/fixture.css"><div id="root"></div><script src="/fixture.js"></script></html>' });
     }
     errors.push(`Unexpected request to ${url.href}`);
     return route.abort();
   });
   await page.goto(origin + path);
-  await page.getByRole("heading", { name: path.startsWith("/settings/computer") ? "Devices" : "Automation", exact: true }).waitFor();
+  await page.getByRole("heading", { name: path.startsWith("/settings/devices/computer") ? "Computer" : "Automation", exact: true }).waitFor();
   return { page, errors };
 }
 
@@ -389,14 +389,14 @@ test("members see saved limits; working-hours links open and focus the correct M
   assert.equal(await blank.page.getByRole("button", { name: /Save limits|Refresh status/ }).count(), 0);
   assert.equal(await blank.page.getByRole("spinbutton").count(), 0);
   assert.equal(await blank.page.getByRole("link", { name: /Studio Trends|Meta connection/ }).count(), 0);
-  assert.equal(await blank.page.getByRole("link", { name: "Devices", exact: true }).getAttribute("href"), "/settings/computer");
+  assert.equal(await blank.page.getByRole("link", { name: "Computer settings", exact: true }).getAttribute("href"), "/settings/devices/computer");
   await assertFits(blank.page, 390);
   await shot(blank.page, "mobile-member-empty");
 
   const { page, errors } = await setup(browser, { ...member, devices: fixture.devices }, "/settings/automation");
   await page.getByRole("link", { name: "Working hours for Edit Mac" }).focus();
   await page.keyboard.press("Enter");
-  await page.waitForURL("**/settings/computer#setup-mac-two");
+  await page.waitForURL("**/settings/devices/computer#setup-mac-two");
   await page.waitForFunction(() => document.activeElement?.id === "setup-mac-two");
   assert.equal(await page.locator("#setup-mac-two").locator("..").getAttribute("open"), "");
   assert.equal(await page.locator("#setup-mac-one").locator("..").getAttribute("open"), null);

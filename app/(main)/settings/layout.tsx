@@ -5,7 +5,7 @@ import { StudioTenantProvider } from "@/app/(main)/studio/_components/studio-ten
 import { requireSettingsContext } from "./_components/context";
 import { visibleSettingsSections } from "./_components/sections";
 import { getStudioShellData } from "@/app/(main)/studio/_components/studio-shell-data";
-import { SettingsShell } from "./_components/settings-nav";
+import { SettingsPathProvider, SettingsShell } from "./_components/settings-nav";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Settings" };
@@ -22,7 +22,7 @@ export default async function SettingsLayout({ children }: { children: ReactNode
         {shell && !tenantHost && !shell.impersonating && <FormButtonLink variant="ghost" href="/settings/connections/social">Social accounts</FormButtonLink>}
       </EmptyState>
     </FormPage>;
-  if (!shell) return <div className="p-4">{content}</div>;
+  if (!shell) return <SettingsPathProvider><div className="p-4">{content}</div></SettingsPathProvider>;
   return <Suspense>
     <SettingsShell shell={shell} tenantHost={tenantHost} sections={visibleSettingsSections(app, access?.role ?? null, tenantHost, shell.impersonating)}>
       {content}

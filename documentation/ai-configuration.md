@@ -26,7 +26,7 @@ The Skill Runtime section manages per-skill policies, decision simulation, manua
 | Goal | Page | What to check |
 | --- | --- | --- |
 | Choose the order, task models and paid limits | `/settings/ai` | Select a current option or use the provider default. A saved name can remain visible after removal. |
-| Connect a Mac | `/settings/computer` | Pair each app account separately. Keep the companion online and check processing permissions. |
+| Connect a Mac | `/settings/devices/computer` | Pair each app account separately. Keep the companion online and check processing permissions. |
 | Connect hosted ChatGPT in Estio | `/settings/connections/chatgpt-subscription` | Sign in to your personal account and enable the interactive preference, or ask a Location administrator to connect a dedicated account. |
 | Check a reply | `/settings/conversations` | Check the selected audience and style. Mac setup and rehearsal have separate permission from live inbox generation. |
 

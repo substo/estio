@@ -3,9 +3,9 @@
 import { assertCrmActionAllowed } from "@/lib/auth/crm-action-guard";
 
 /**
- * app/(main)/settings/connections/sms-relay/actions.ts
+ * app/(main)/settings/devices/mobile/actions.ts
  *
- * Server actions for the SIM Relay settings page.
+ * Phone pairing, SMS controls and usage for Mobile settings.
  */
 
 import { auth } from "@clerk/nextjs/server";
@@ -82,7 +82,7 @@ function deviceScope(location: Awaited<ReturnType<typeof getSmsRelayLocation>>) 
 // ---------------------------------------------------------------------------
 
 export async function getSmsRelayDevices(): Promise<SmsRelayDevice[]> {
-    await assertCrmActionAllowed("settings/connections/sms-relay/actions.ts", "getSmsRelayDevices");
+    await assertCrmActionAllowed("settings/devices/mobile/actions.ts", "getSmsRelayDevices");
     const location = await getSmsRelayLocation();
 
     const devices = await db.smsRelayDevice.findMany({
@@ -129,7 +129,7 @@ export async function getSmsRelayDevices(): Promise<SmsRelayDevice[]> {
 // ---------------------------------------------------------------------------
 
 export async function initiatePairing(label: string, mode: PairingMode = "sms_relay", pilot?: PilotConsent, iphoneEgress = false) {
-    await assertCrmActionAllowed("settings/connections/sms-relay/actions.ts", "initiatePairing");
+    await assertCrmActionAllowed("settings/devices/mobile/actions.ts", "initiatePairing");
     const location = await getSmsRelayLocation();
     if (location.authRealm === "substo" && mode !== "interactive_sms") throw new Error("Pair an iPhone for user-approved SMS.");
     return issuePairingCode(location.id, {
@@ -148,7 +148,7 @@ export async function updateDevice(
     deviceId: string,
     data: { label?: string; phoneNumber?: string }
 ): Promise<void> {
-    await assertCrmActionAllowed("settings/connections/sms-relay/actions.ts", "updateDevice");
+    await assertCrmActionAllowed("settings/devices/mobile/actions.ts", "updateDevice");
     const location = await getSmsRelayLocation();
     if (typeof deviceId !== "string" || !deviceId) throw new Error("Invalid device.");
     const normalizedPhoneNumber = typeof data.phoneNumber === "string" && data.phoneNumber.trim()
@@ -176,7 +176,7 @@ export async function updateDevice(
 // ---------------------------------------------------------------------------
 
 export async function unlinkDevice(deviceId: string): Promise<{ success: boolean; error?: string }> {
-    await assertCrmActionAllowed("settings/connections/sms-relay/actions.ts", "unlinkDevice");
+    await assertCrmActionAllowed("settings/devices/mobile/actions.ts", "unlinkDevice");
     try {
         const location = await getSmsRelayLocation();
         const result = await db.$transaction((tx) => unlinkSmsRelayDevice(tx as any, {
@@ -198,7 +198,7 @@ export async function unlinkDevice(deviceId: string): Promise<{ success: boolean
 // ---------------------------------------------------------------------------
 
 export async function getSmsRelayStats(): Promise<SmsRelayStats> {
-    await assertCrmActionAllowed("settings/connections/sms-relay/actions.ts", "getSmsRelayStats");
+    await assertCrmActionAllowed("settings/devices/mobile/actions.ts", "getSmsRelayStats");
     const location = await getSmsRelayLocation();
 
     const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
@@ -238,7 +238,7 @@ export async function getSmsRelayStats(): Promise<SmsRelayStats> {
 // ---------------------------------------------------------------------------
 
 export async function getSmsRelayToggle() {
-    await assertCrmActionAllowed("settings/connections/sms-relay/actions.ts", "getSmsRelayToggle");
+    await assertCrmActionAllowed("settings/devices/mobile/actions.ts", "getSmsRelayToggle");
     const location = await getSmsRelayLocation();
 
     const substo = location.authRealm === "substo";
@@ -246,7 +246,7 @@ export async function getSmsRelayToggle() {
 }
 
 export async function toggleSmsRelay(enabled: boolean): Promise<boolean> {
-    await assertCrmActionAllowed("settings/connections/sms-relay/actions.ts", "toggleSmsRelay");
+    await assertCrmActionAllowed("settings/devices/mobile/actions.ts", "toggleSmsRelay");
     const location = await getSmsRelayLocation();
 
     if (typeof enabled !== "boolean") throw new Error("Invalid relay setting.");
@@ -264,7 +264,7 @@ export async function toggleSmsRelay(enabled: boolean): Promise<boolean> {
 // ---------------------------------------------------------------------------
 
 export async function getDeviceActivityStats(deviceId: string): Promise<DeviceActivityStats> {
-    await assertCrmActionAllowed("settings/connections/sms-relay/actions.ts", "getDeviceActivityStats");
+    await assertCrmActionAllowed("settings/devices/mobile/actions.ts", "getDeviceActivityStats");
     const location = await getSmsRelayLocation();
 
     if (typeof deviceId !== "string" || !deviceId) throw new Error("Invalid device.");

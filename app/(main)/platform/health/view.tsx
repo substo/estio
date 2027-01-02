@@ -1,3 +1,4 @@
+import { DEVICE_ROUTES } from "@/lib/settings/device-routes";
 import { stages, type AgentReceipt } from "@/lib/platform-health/agent";
 import type { z } from "zod";
 import { Activity, Gauge, Database, HardDrive, Server, ShieldCheck, Bell, RefreshCw } from "lucide-react";
@@ -579,7 +580,7 @@ function Alerts({ report, ownerState: o, watcher, gmail, now, change, result }: 
             inbox receipt.
           </p>
           <p>
-            Estio workspaces · {o.sms} linked SMS devices online · {o.whatsapp} WhatsApp sessions ready.{" "}
+            Estio workspaces · {o.sms} linked Mobile devices online · {o.whatsapp} WhatsApp sessions ready.{" "}
             {!o.phone ? "Phone delivery is off." : "Phone reminders require a pinned owner and workspace."}
           </p>
           {o.phone &&
@@ -592,8 +593,8 @@ function Alerts({ report, ownerState: o, watcher, gmail, now, change, result }: 
               ) : null,
             )}
           <div className={styles.row}>
-            <FormButtonLink size="sm" href="/settings/connections/sms-relay">
-              SMS devices
+            <FormButtonLink size="sm" href={DEVICE_ROUTES.mobile}>
+              Mobile devices
             </FormButtonLink>
             <FormButtonLink size="sm" href="/settings/connections/whatsapp">
               WhatsApp settings

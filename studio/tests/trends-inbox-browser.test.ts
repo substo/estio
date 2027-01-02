@@ -64,21 +64,20 @@ function assets() {
       "./library-add-dialog": `export function LibraryAddDialog() { return null; }`,
       "./library-item-menu": `export function LibraryItemActions() { return null; }`,
       "@clerk/nextjs/server": `export async function auth() { return {}; }`,
-      "../_components/context": `export async function requireSettingsContext() {
+      "../../_components/context": `export async function requireSettingsContext() {
         const cfg = window.__CFG__;
         return { ...cfg.access.access, access: cfg.access.access };
       }`,
       "@/lib/platform/profile": `export async function getPlatformProfile() { return null; }`,
       "@/lib/studio/devices": `export async function getStudioDevices() { return window.__CFG__.computers; }`,
       "./companion-settings": `export function CompanionSettings() { return "Existing companion settings"; }`,
-      "./mobile-devices": `export function MobileDevices() { return "Existing mobile settings"; }`,
     } as Record<string, string>;
     const bundle = await build({
       stdin: { resolveDir: process.cwd(), loader: "tsx", contents: `
         import { createRoot } from "react-dom/client";
         import StudioLibraryPage from "./app/(main)/studio/(tenant)/library/page";
         import { TrendsView } from "./app/(main)/studio/_components/trends-view";
-        import DevicesPage from "./app/(main)/settings/computer/page";
+        import DevicesPage from "./app/(main)/settings/devices/computer/page";
         import { StudioUploadTranscripts } from "./app/(main)/studio/_components/studio-uploads";
         const cfg = window.__CFG__;
         const root = createRoot(document.querySelector("#root"));
@@ -86,7 +85,7 @@ function assets() {
         if (location.pathname === "/studio/content") {
           root.render(<StudioUploadTranscripts uploads={cfg.footage ?? []} />);
         } else {
-          const read = location.pathname === "/settings/computer" ? DevicesPage : StudioLibraryPage;
+          const read = location.pathname === "/settings/devices/computer" ? DevicesPage : StudioLibraryPage;
           read({ params: Promise.resolve({}), searchParams: Promise.resolve(searchParams) })
             .then(async element => root.render(element.type === TrendsView ? await TrendsView(element.props) : element));
         }
@@ -195,7 +194,7 @@ class FakeApi {
     if (url.origin !== origin) { this.stray.push(request.url()); return route.abort(); }
     if (url.pathname === "/fixture.js") return route.fulfill({ contentType: "application/javascript", body: (await assets()).js });
     if (url.pathname === "/fixture.css") return route.fulfill({ contentType: "text/css", body: (await assets()).css });
-    if (url.pathname === "/studio/library" || url.pathname === "/settings/computer" || url.pathname === "/studio/content") {
+    if (url.pathname === "/studio/library" || url.pathname === "/settings/devices/computer" || url.pathname === "/studio/content") {
       return route.fulfill({ contentType: "text/html", body: '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/fixture.css"><div id="root"></div><script src="/fixture.js"></script>' });
     }
     if (!url.pathname.startsWith("/api/studio/trends/")) { this.stray.push(request.url()); return route.abort(); }
@@ -1638,7 +1637,7 @@ test("Phase 5 T6 shows scoped permissions and keeps remote execution disabled in
       const fixture = phase5Fixture(edition, api, { historicalLease: true });
       const { page, context } = await open(browser, width, fixture.config, api);
       const entry = page.getByRole("link", { name: "Trends device settings" });
-      assert.equal(await entry.getAttribute("href"), "/settings/computer?trends=1#trends-devices");
+      assert.equal(await entry.getAttribute("href"), "/settings/devices/computer?trends=1#trends-devices");
       await entry.focus();
       await page.keyboard.press("Enter");
       const panel = page.locator("#trends-devices");
@@ -1689,9 +1688,7 @@ test("Phase 5 T6 shows scoped permissions and keeps remote execution disabled in
       await panel.getByText("Trends session stopped.").waitFor();
       assert.equal(await panel.getByRole("button", { name: "Stop session" }).count(), 0);
       assert.deepEqual(api.calls("POST", /^devices$/).map(call => call.body.action), ["create", "revoke", "stop_lease"]);
-      await page.getByRole("link", { name: "Mobile" }).click();
-      await page.getByText("Existing mobile settings").waitFor();
-      assert.equal(await page.locator("#trends-devices").count(), 0);
+      assert.equal(await page.getByRole("link", { name: "Mobile", exact: true }).getAttribute("href"), "/settings/devices/mobile");
       api.assertTenantHeader();
       await context.close();
 
@@ -1699,7 +1696,7 @@ test("Phase 5 T6 shows scoped permissions and keeps remote execution disabled in
         const closedApi = new FakeApi([]);
         const closed = phase5Fixture(edition, closedApi, { devicesOff: true, denied });
         const closedPage = await open(browser, width, closed.config, closedApi);
-        await closedPage.page.goto(`${origin}/settings/computer`);
+        await closedPage.page.goto(`${origin}/settings/devices/computer`);
         const disclosure = closedPage.page.locator("#trends-devices summary");
         await disclosure.waitFor();
         assert.equal(closedApi.calls("GET", /^devices$/).length, 0);
@@ -1732,7 +1729,7 @@ test("owner cloud display uses explicit consent, controls, link confirmation and
         return canvas.toDataURL("image/jpeg").split(",")[1];
       });
       ownerBrowser.frame = Buffer.from(data, "base64");
-      await page.goto(`${origin}/settings/computer?trends=1`);
+      await page.goto(`${origin}/settings/devices/computer?trends=1`);
       const panel = page.locator("#trends-devices");
       const opener = panel.getByRole("button", { name: "Open cloud browser" });
       await opener.waitFor();

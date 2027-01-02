@@ -1,3 +1,4 @@
+import { DEVICE_ROUTES } from "@/lib/settings/device-routes";
 import { automationHoldMessage, automationRetryLabel, type AutomationHold } from "./automation-policy";
 /** Pure: the exact steps of a Library import of a video (Mac transcription and Knowledge intake), each with its state, how long it took and the tool in use. */
 import type { VideoWaiting } from "./video-state-text";
@@ -42,11 +43,11 @@ export function formatSeconds(seconds: number | null): string {
 }
 const ago = (iso: string | null, now: number) => { const s = secondsBetween(iso, now); return s === null ? "a while ago" : s < 90 ? `${s}s ago` : s < 5400 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} h ago`; };
 
-const FIX_MAC = { label: "Open Mac Setup", href: "/settings/computer" };
+const FIX_MAC = { label: "Open Mac Setup", href: DEVICE_ROUTES.computer };
 const FIX_AI = { label: "Open AI settings", href: "/settings/ai" };
 const KNOWLEDGE_ISSUES: Record<string, { text: string; fix?: ImportStep["fix"] }> = {
   knowledge_route_wait: { text: "No AI connection in this Location's order is ready. Re-enter or connect one in Settings › AI.", fix: FIX_AI },
-  knowledge_mac_wait: { text: "Your paired Mac's subscription is not ready. Check it in Settings › Computer.", fix: FIX_MAC },
+  knowledge_mac_wait: { text: "Your paired Mac's subscription is not ready. Check it in Settings › Devices › Computer.", fix: FIX_MAC },
   knowledge_no_evidence: { text: "There is no transcript or description to learn from." },
 };
 

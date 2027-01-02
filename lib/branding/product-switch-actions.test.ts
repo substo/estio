@@ -174,7 +174,7 @@ test("CRM and Studio put one shared Settings entry in the sidebar footer", () =>
       for (const [path, label] of [
         ["/settings/connections/social", "Connections"], ["/settings/connections/openai", "Connections"],
         ["/settings/website/domains", "Website"], ["/studio/schedules", "Automation"],
-        ["/settings/connections/whatsapp/meta", "Connections"], ["/settings/connections/sms-relay", "Connections"],
+        ["/settings/connections/whatsapp/meta", "Connections"], ["/settings/devices/mobile", "Devices"], ["/settings/devices/computer", "Devices"],
       ]) {
         assert.deepEqual(Array.from(settings.items.filter((item: any) => item.activePath(path)), (item: any) => item.label), [label]);
       }

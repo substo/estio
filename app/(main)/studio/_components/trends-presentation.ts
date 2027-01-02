@@ -1,3 +1,4 @@
+import { DEVICE_ROUTES } from "@/lib/settings/device-routes";
 /**
  * Studio Trends inbox: wording and small formatters shared by the client components. Pure; no network.
  * Scoring and evidence authorization stay on the server.
@@ -5,7 +6,7 @@
 import { LINK_MESSAGES } from "@/lib/studio/trends/inbox-policy";
 import type { ContenderItem, ContenderState } from "@/lib/studio/trends/inbox-service";
 
-export const trendsDevicesHref = "/settings/computer?trends=1#trends-devices";
+export const trendsDevicesHref = `${DEVICE_ROUTES.computer}?trends=1#trends-devices`;
 
 export const PLATFORM_LABELS: Record<string, string> = { instagram: "Instagram", tiktok: "TikTok", facebook: "Facebook", youtube: "YouTube" };
 export const FORMAT_LABELS: Record<string, string> = {

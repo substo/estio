@@ -236,7 +236,7 @@ export async function changeKnowledgeCheckout(locationId: string, change: { allo
   const access = await requireOwnStudioCommandLocation(locationId);
   if (!canManageStudioAi(access) || (await auth()).actor) throw new StudioCommandError("A Location owner or admin is required.", 403);
   const device = await ownDevice(access.locationId, access);
-  if (!device) throw new StudioCommandError("Pair your Mac first in Settings → Computer.", 409);
+  if (!device) throw new StudioCommandError("Pair your Mac first in Settings → Devices → Computer.", 409);
   const caps = safeDeviceCapabilities(device.report);
   if (!deviceOnline(device.seen_at, device.report)) throw new StudioCommandError("Your Mac is offline. Open the Studio companion on it, then try again.", 409);
   if (caps.knowledgeRepositoryManageVersion !== 1) throw new StudioCommandError("Update the Studio companion on your Mac to choose projects here.", 409);

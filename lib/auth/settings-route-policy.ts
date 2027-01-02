@@ -1,3 +1,4 @@
+import { DEVICE_ROUTES } from "@/lib/settings/device-routes";
 import { providerHref, providerIds } from "@/lib/settings/connection-pages";
 
 /** Reviewed settings pages available on both Estio and Substo. */
@@ -11,8 +12,7 @@ const SUBSTO_SETTINGS_PAGES = new Set([
   "/settings/ai/audio",
   "/settings/ai/images",
   "/settings/ai/character",
-  "/settings/computer",
-  "/settings/connections/sms-relay",
+  ...Object.values(DEVICE_ROUTES),
   "/settings/automation",
   "/settings/conversations",
   "/settings/voices",

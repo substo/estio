@@ -172,7 +172,7 @@ Source quote: “${quote}”` : ""}`;
         patchAi(entryId, { run });
         if (run.status === "done" || run.status === "failed") return;
         if (Date.now() - started > 20_000) patchAi(entryId, { waited: true });
-        if (Date.now() - started > 3 * 60_000) { patchAi(entryId, { error: "Your Mac did not answer yet. It keeps the request; check Connected computer, then ask again if needed." }); return; }
+        if (Date.now() - started > 3 * 60_000) { patchAi(entryId, { error: "Your Mac did not answer yet. It keeps the request; check Settings → Devices → Computer, then ask again if needed." }); return; }
       } catch (error) { if (!signal.aborted) patchAi(entryId, { error: error instanceof Error ? error.message : "Could not read the answer." }); return; }
     }
   }

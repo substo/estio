@@ -53,3 +53,11 @@ test("the bell and realtime toast share the action that records the click", () =
   assert.match(bell, /await markNotificationReadAction\(notificationId, true\)[\s\S]+router.push\(result.href\)/);
   assert.match(server, /readAt: now, .*clickedAt: now/);
 });
+
+test("Mac notices open the current Computer page without changing model recovery links", () => {
+  const type = "studio_knowledge_cli";
+  assert.equal(notificationTarget({ type, deepLinkUrl: "/settings/computer#knowledge-cli-mac-a" }),
+    "/settings/devices/computer#knowledge-cli-mac-a");
+  assert.equal(notificationTarget({ type, deepLinkUrl: "/settings/ai#ai-task-research" }), "/settings/ai#ai-task-research");
+  assert.equal(notificationTarget({ type, deepLinkUrl: "//evil.test/#knowledge-cli-mac-a" }), "/settings/notifications");
+});

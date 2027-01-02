@@ -55,7 +55,7 @@ within 90 s, not draining), processing is On and not paused, `studio.onboarding_
 companion advertises the research handler (release `studio-companion-3`+), its local gate is open (power/disk/working
 hours from Setup), and Codex or Claude is signed in with a subscription that is natively ready and has no current confirmed limit. The same rule
 gates the onboarding screen (`lib/onboarding/service.ts`), picks the Mac (`lib/onboarding/device-route.ts`) and shows
-"Business research: Ready / Not available: reason" on Studio → Settings → Connected computer.
+"Business research: Ready / Not available: reason" on Studio → Settings → Devices → Computer.
 
 **How Mac research runs.** `studio.onboarding_fetch` stays hosted (it reads the website, no AI). If a Mac is ready it
 queues each topic with `studio_enqueue_device_onboarding_research` as a device job carrying the page excerpts; the run

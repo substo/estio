@@ -17,7 +17,7 @@ Compared the tree before `cb5cc77c` with `502a6853`. The earlier `4408b7b7` comm
 | `/brand/settings` and the Business profile card | `/settings/general` | Substo’s rename form moved to General. General links to the existing business-profile flow in the relevant app. |
 | `/admin/site-settings` and `/admin/site-settings/navigation` | CRM → Website → Appearance and Menus | First moved under `/settings/website` in `cb5cc77c`, then to `/admin/content/website/appearance` and `/admin/content/website/navigation` in `502a6853`. Estio’s domain management and Substo’s public address/publish controls are under Publishing. Substo Menus now explicitly requires admin; its save actions already required admin. |
 | CRM and Studio AI | `/settings/ai` and the feature settings listed below | The shared page replaced the provider summary and global text model controls with ordered provider fallback, per-task choices, connection state and paid usage. |
-| Studio Connected computer | Settings → Devices | Existing `/settings/computer` pairing URL remains in the Mac companion protocol. Devices separates Computers from Mobile, using Estio’s existing SIM Relay inventory for Android and approval-based iPhone SMS. |
+| Studio Connected computer | Settings → Devices | Use `/settings/devices/computer` for Mac pairing and `/settings/devices/mobile` for SMS and network controls. |
 | Studio and profile-menu My connections | Settings → Account → My connections | The page and Google OAuth routes stayed at `/account/connections`. This change puts that account-owned page in the shared Settings shell. Both CRM and Studio can reach it without moving OAuth callbacks or coupling credential ownership to a Location. |
 
 ## Controls that need attention

@@ -1,4 +1,5 @@
 "use client";
+import { DEVICE_ROUTES } from "@/lib/settings/device-routes";
 import { useEffect, useId, useState } from "react";
 import type { StudioTextProvider } from "@/lib/studio/text-provider";
 import { useStudioTenantHeaders } from "./studio-tenant-context";
@@ -33,11 +34,11 @@ export function StudioTextProviderChoice({ provider, onChange, fullSource = fals
     <p className="fm-meta">{provider === "location_order"
       ? "Follows the order set by a Location admin. A paid step uses the Location budget."
       : provider === "subscription"
-        ? "Uses your Codex or Claude subscription on this Mac, never a paid API. If the first one is at its limit, the other runs instead and this page says so. The preferred one and its model are set in Devices."
+        ? "Uses your Codex or Claude subscription on this Mac, never a paid API. If the first one is at its limit, the other runs instead and this page says so. The preferred one and its model are set in Computer settings."
         : fullSource
           ? "Each batch reserves $0.01 and settles metered usage. A full extraction can use up to 48 batches."
           : "Reserves $0.01 and settles metered usage. An uncertain outcome retains the hold for review."}</p>
-    {provider === "subscription" ? <a className="fm-link" href="/settings/computer">Devices</a>
+    {provider === "subscription" ? <a className="fm-link" href={DEVICE_ROUTES.computer}>Computer settings</a>
       : provider === "openai" ? <a className="fm-link" href="/settings/connections/openai">OpenAI API</a>
       : <a className="fm-link" href="/settings/ai">AI settings</a>}
   </div>;

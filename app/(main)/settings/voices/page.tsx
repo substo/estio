@@ -1,3 +1,4 @@
+import { DEVICE_ROUTES } from "@/lib/settings/device-routes";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getVoiceKeySummary } from "@/lib/studio/voices/keys";
@@ -24,6 +25,6 @@ export default async function VoicesPage() {
     actions={<FormButtonLink href="/settings/connections#api-keys" variant="secondary">Connections</FormButtonLink>}>
     <VoiceLibrary locationId={locationId} voices={voices} availability={availability} canManage={canManage} connected={[...connected]} />
     {canManage ? <CreateVoice locationId={locationId} providers={[...connected]} local={availability.local} /> : null}
-    <p className="fm-meta">Hosted voices are billed to your own provider account. Choose where to generate audio in <Link className="fm-link" href="/settings/ai/voice">AI → Voice generation</Link>. Your photos for storyboards are under <Link className="fm-link" href="/settings/ai/character">AI → Character</Link>. The on-device model is in <Link className="fm-link" href="/settings/computer">Devices</Link>.</p>
+    <p className="fm-meta">Hosted voices are billed to your own provider account. Choose where to generate audio in <Link className="fm-link" href="/settings/ai/voice">AI → Voice generation</Link>. Your photos for storyboards are under <Link className="fm-link" href="/settings/ai/character">AI → Character</Link>. The on-device model is in <Link className="fm-link" href={DEVICE_ROUTES.computer}>Computer settings</Link>.</p>
   </SettingsPage>;
 }

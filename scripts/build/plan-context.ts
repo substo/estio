@@ -16,7 +16,7 @@ const topics: [RegExp, string[]][] = [
     "lib/build/release-evidence.test.ts", "lib/build/release-ancestry.test.ts"]],
   [/\bt3\b|mac relay|command approval/i, [factory, "scripts/build/owner-chat-bridge.ts", "scripts/build/chat-task-bridge.ts",
     "scripts/build/t3-mcp.ts", "scripts/build/chat-task-bridge.test.ts", "scripts/build/t3-mcp.test.ts"]],
-  [/companion|connected computer/i, ["app/(main)/settings/computer/companion-settings.tsx", "scripts/studio-companion.ts"]],
+  [/companion|connected computer/i, ["app/(main)/settings/devices/computer/companion-settings.tsx", "scripts/studio-companion.ts"]],
 ];
 const signals = ["getPlatformAdminContext(", "db.location.findMany(", "authRealm", "role=\"search\"", "<table", "overflow-x-auto",
   "DeleteLocationDialog", "pageHref", "StudioLibrary", "OwnerChat", "OwnerPanels", "DeviceCard", "pairDevice(", "runStudioWorker(",

@@ -34,7 +34,7 @@ export function AnalysisRouteNote({ route }: { route?: AnalysisRouteSummary | nu
 }
 
 const availabilityMessage = {
-  no_mac: "No paired Mac found. Pair one in Settings → Computer, then choose a project here.",
+  no_mac: "No paired Mac found. Pair one in Settings → Devices → Computer, then choose a project here.",
   offline: "Your paired Mac is offline. Open the Studio companion on it, then choose a project.",
   update_needed: "Update the Studio companion on your Mac to choose projects here.",
   ready: "",

@@ -20,6 +20,9 @@ async function assets() {
       import { FormScope } from "./components/form/scope";
       import { SettingsShell } from "./app/(main)/settings/_components/settings-nav";
       import { visibleSettingsSections } from "./app/(main)/settings/_components/sections";
+      import DevicesIndex from "./app/(main)/settings/devices/page";
+      import MobilePage from "./app/(main)/settings/devices/mobile/page";
+      import ComputerPage from "./app/(main)/settings/devices/computer/page";
       import SettingsIndex from "./app/(main)/settings/page";
       import Connections from "./app/(main)/settings/connections/page";
       import BusinessProfile from "./app/(main)/settings/general/profile/page";
@@ -46,7 +49,10 @@ async function assets() {
         locationName: "Example Location",
         role: query.member ? "MEMBER" : "ADMIN",
       };
-      const settings = { "/settings": SettingsIndex, "/settings/connections": Connections, "/settings/general": General, "/settings/general/profile": BusinessProfile,
+      const settings = {
+        "/settings/devices": DevicesIndex, "/settings/devices/mobile": MobilePage,
+        "/settings/devices/computer": query.shell ? undefined : ComputerPage,
+        "/settings": SettingsIndex, "/settings/connections": Connections, "/settings/general": General, "/settings/general/profile": BusinessProfile,
         "/settings/connections/social": SocialAccounts, "/settings/connections/openai": () => ProviderPage({params: Promise.resolve({ provider: "openai" })}),
         "/settings/connections/gemini": () => ProviderPage({params: Promise.resolve({ provider: "gemini" })}) };
       const settingsPage = settings[location.pathname];
@@ -116,6 +122,11 @@ async function assets() {
           "@/app/(main)/studio/_components/studio-pages.css": "",
           "./_components/context": "export const requireSettingsContext = async () => ({ app: window.fixture.app, access: window.fixture, tenantHost: false });",
           "../_components/context": "export const requireSettingsContext = async () => ({ app: window.fixture.app, access: window.fixture, tenantHost: false });",
+          "./mobile-devices": "export const MobileDevices = () => null;",
+          "./companion-settings": "export const CompanionSettings = () => null;",
+          "./trends-device-settings": "export const TrendsDeviceSettings = () => null;",
+          "@/lib/platform/profile": "export const getPlatformProfile = async () => null;",
+          "@/lib/studio/devices": "export const getStudioDevices = async () => ({devices: [], ownedDeviceIds: [], canManage: true});",
           "./brand-draft": "export const BrandDraftLink = () => null, BrandDraftPage = () => null;",
           "@/components/onboarding/onboarding-page": 'import {createElement} from "react"; export const OnboardingPage = ({ homeHref }) => createElement("a", { href: homeHref }, "Back to General");',
           "../../_components/context": "export const requireSettingsContext = async () => ({locationId: window.fixture.locationId, access: window.fixture, app: window.fixture.app, tenantHost: false});",
@@ -188,8 +199,7 @@ async function setup(context: BrowserContext, fixture: Awaited<ReturnType<typeof
       return read(route);
     }
     if (path === "/api/studio/product-switch" || path === "/api/studio/tenant-switch") return route.fulfill({ status: 204 });
-    if (path === "/settings/computer" && !new URL(route.request().url()).searchParams.has("shell")) return route.fulfill({ contentType: "text/html", body: "<h1>Devices</h1>" });
-    if (!["/admin", "/admin/conversations", "/studio", "/studio/library", "/settings/computer", "/settings", "/settings/general", "/settings/general/profile", "/settings/connections", "/settings/connections/social", "/settings/connections/openai", "/settings/connections/gemini"].includes(path)) throw new Error(`Unexpected fixture request ${path}`);
+    if (!["/admin", "/admin/conversations", "/studio", "/studio/library", "/settings/devices", "/settings/devices/mobile", "/settings/devices/computer", "/settings", "/settings/general", "/settings/general/profile", "/settings/connections", "/settings/connections/social", "/settings/connections/openai", "/settings/connections/gemini"].includes(path)) throw new Error(`Unexpected fixture request ${path}`);
     return route.fulfill({ contentType: "text/html", body: '<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/fixture.css"><div id="root"></div><script type="module" src="/fixture.js"></script>' });
   });
   return { calls, setRead: (fn: typeof read) => { read = fn; } };
@@ -206,7 +216,7 @@ async function keyboardOpen(page: Page, name: string) {
   await page.keyboard.press("Enter");
   const dialog = page.getByRole("dialog", { name: "Mac status" });
   await dialog.waitFor();
-  return { button, dialog, recheck: dialog.getByRole("button", { name: "Recheck" }), devices: dialog.getByRole("link", { name: "Open Devices" }) };
+  return { button, dialog, recheck: dialog.getByRole("button", { name: "Recheck" }), devices: dialog.getByRole("link", { name: "Open Computer settings" }) };
 }
 
 async function openPage(context: BrowserContext) {
@@ -251,8 +261,8 @@ test("the header shows the initial connection in both editions and products on d
               const { button, dialog, recheck, devices } = await keyboardOpen(page, connected);
               await page.waitForFunction(() => document.activeElement?.textContent === "Recheck");
               await recheck.press("Tab");
-              await page.waitForFunction(() => document.activeElement?.textContent === "Open Devices");
-              assert.equal(await devices.getAttribute("href"), "/settings/computer");
+              await page.waitForFunction(() => document.activeElement?.textContent === "Open Computer settings");
+              assert.equal(await devices.getAttribute("href"), "/settings/devices/computer");
               await devices.press("Shift+Tab");
               await page.waitForFunction(() => document.activeElement?.textContent === "Recheck");
               await page.keyboard.press("Escape");
@@ -280,10 +290,10 @@ test("expiry, resume, errors and scope changes clear or revalidate the header re
     await page.getByRole("heading", { name: "Research library" }).waitFor();
     const loading = await keyboardOpen(page, checking);
     assert.equal(await loading.recheck.getAttribute("aria-disabled"), "true");
-    assert.equal(await loading.devices.getAttribute("href"), "/settings/computer");
+    assert.equal(await loading.devices.getAttribute("href"), "/settings/devices/computer");
     await page.evaluate("window.fixture.finish()");
     await loading.dialog.getByText(connected, { exact: true }).waitFor();
-    assert.equal(await loading.devices.getAttribute("href"), "/settings/computer");
+    assert.equal(await loading.devices.getAttribute("href"), "/settings/devices/computer");
     await loading.dialog.press("Escape");
     await page.getByRole("button", { name: connected }).waitFor();
     assert.equal(calls.length, 0);
@@ -301,7 +311,7 @@ test("expiry, resume, errors and scope changes clear or revalidate the header re
     const current = await keyboardOpen(page, connected);
     await current.recheck.press("Enter");
     await current.dialog.getByText("The selection changed.", { exact: false }).waitFor();
-    assert.equal(await current.devices.getAttribute("href"), "/settings/computer");
+    assert.equal(await current.devices.getAttribute("href"), "/settings/devices/computer");
     assert.equal(calls.length, 3);
 
     let release!: () => void;
@@ -314,7 +324,7 @@ test("expiry, resume, errors and scope changes clear or revalidate the header re
     await current.recheck.press("Enter");
     await request;
     await current.dialog.getByText(checking, { exact: true }).waitFor();
-    assert.equal(await current.devices.getAttribute("href"), "/settings/computer");
+    assert.equal(await current.devices.getAttribute("href"), "/settings/devices/computer");
     await page.evaluate("window.fixture.select()");
     await page.getByRole("button", { name: "No Mac paired" }).waitFor();
     release();
@@ -326,7 +336,7 @@ test("expiry, resume, errors and scope changes clear or revalidate the header re
     await next.dialog.getByText(unavailable, { exact: true }).waitFor();
     assert.deepEqual(calls.at(-1), { tenant: "location-b", session: "session-owner" });
     await next.devices.press("Enter");
-    await page.getByRole("heading", { name: "Devices" }).waitFor();
+    await page.getByRole("heading", { name: "Computer", exact: true }).waitFor();
     assert.equal(new URL(page.url()).search, "");
 
     await page.goto("https://substo.fixture.invalid/admin");
@@ -376,7 +386,7 @@ test("the shared sidebar stays clickable and Settings opens only on activation",
     await checkWidth(68);
     await page.goto("https://estio.fixture.invalid/studio?shell=1");
     await checkWidth(68);
-    await page.goto("https://estio.fixture.invalid/settings/computer?shell=1");
+    await page.goto("https://estio.fixture.invalid/settings/devices/computer?shell=1");
     await checkWidth(68);
     await trigger.hover();
     await trigger.focus();
@@ -408,7 +418,7 @@ test("the shared sidebar stays clickable and Settings opens only on activation",
     const mobileContext = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     await setup(mobileContext, fixture);
     const mobilePage = await openPage(mobileContext);
-    await mobilePage.goto("https://estio.fixture.invalid/settings/computer?shell=1");
+    await mobilePage.goto("https://estio.fixture.invalid/settings/devices/computer?shell=1");
     assert.equal(await mobilePage.evaluate(() => document.documentElement.scrollWidth), 390);
     await mobilePage.getByRole("button", { name: "Open menu" }).click();
     const sheet = mobilePage.getByRole("dialog");
@@ -518,6 +528,20 @@ test("Settings keeps the same menu, ownership and return path from either produc
       assert.equal(await page.locator('a[href*="from="]').count(), 0);
       assert.equal(await page.getByRole("button", { name: "Settings", exact: true }).count(), 0);
       if (width === 390) await menu.getByRole("link", { name: "Overview" }).press("Escape");
+      await page.locator('main .fm-row[href="/settings/devices"]').press("Enter");
+      await check("/settings/devices", "Devices");
+      const tabs = page.getByRole("navigation", { name: "Device type" });
+      for (const label of ["Mobile", "Computer"]) {
+        await tabs.getByRole("link", { name: label, exact: true }).press("Enter");
+        const path = "/settings/devices/" + label.toLowerCase();
+        await check(path, label);
+        assert.equal(await tabs.locator('[aria-current="page"]').getAttribute("href"), path);
+        assert.equal(await page.locator("main h1").innerText(), label);
+        assert.equal(await crumbs.getByRole("link", { name: "Devices" }).getAttribute("href"), "/settings/devices");
+      }
+      await page.goBack();
+      await check("/settings/devices/mobile", "Mobile");
+      await crumbs.getByRole("link", { name: "Settings" }).press("Enter");
       await directory.filter({ hasText: "Connections" }).press("Enter");
       await check("/settings/connections", "Connections");
       assert.equal(await directory.filter({ hasText: "Google Workspace" }).count(), app === "estio" ? 1 : 0);

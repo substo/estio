@@ -1,43 +1,26 @@
 import assert from "node:assert/strict";
 import { crmVocabulary } from "@/lib/branding/crm-vocabulary";
-import { readFileSync } from "node:fs";
 import test from "node:test";
-import { runInNewContext } from "node:vm";
-import Link from "next/link";
+import { DevicePage } from "../device-page";
+import { loadRoute } from "../route-test-helper";
+import { SettingsPath } from "../../_components/settings-breadcrumb";
+import { DEVICE_ROUTES } from "@/lib/settings/device-routes";
 import { AppRouterContext, type AppRouterInstance } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import React, { Fragment, Suspense, createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import * as jsx from "react/jsx-runtime";
-import ts from "typescript";
 import { StudioTenantProvider, useStudioTenantHeaders } from "@/app/(main)/studio/_components/studio-tenant-context";
 import type { StudioDeviceSummary } from "@/lib/studio/devices";
-import { normalizeSmsRelayPlatform } from "@/lib/sms-relay/device-capabilities";
 import { defaultDeviceConfig } from "@/lib/studio/devices-policy";
-import { visibleSettingsSections } from "../_components/sections";
+import { visibleSettingsSections } from "../../_components/sections";
 import { CompanionSettings } from "./companion-settings";
-
-function loadRoute<Props>(url: URL, dependencies: Record<string, unknown>, exportName = "default") {
-  const module: { exports: Record<string, (props: Props) => Promise<ReactNode>> } = { exports: {} };
-  const source = ts.transpileModule(readFileSync(url, "utf8"), {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true },
-  }).outputText;
-  runInNewContext(source, {
-    exports: module.exports,
-    require(name: string) {
-      assert.ok(Object.hasOwn(dependencies, name), `Unexpected route dependency: ${name}`);
-      return dependencies[name];
-    },
-  });
-  assert.ok(module.exports[exportName]);
-  return module.exports[exportName];
-}
 
 type Case = {
   app: "estio" | "substo";
   role: "ADMIN" | "MEMBER";
   devices: StudioDeviceSummary[];
   code?: string;
-  type?: "mobile";
+  trends?: string;
   impersonating?: boolean;
 };
 const offline: StudioDeviceSummary = {
@@ -53,13 +36,13 @@ function TenantProbe() {
   return createElement("output", {}, useStudioTenantHeaders()["X-Studio-Tenant"]);
 }
 
-async function renderSettings({ app, role, devices, code, type, impersonating }: Case) {
+async function renderSettings({ app, role, devices, code, trends, impersonating }: Case) {
   const locationId = `${app}-fixture-location`;
   const requireSettingsContext = async () => ({
     app, locationId, tenantHost: false, access: { locationId, locationName: "Fixture location", role },
   });
   const shared = { "react/jsx-runtime": jsx, "./_components/context": { requireSettingsContext } };
-  const layout = loadRoute<{ children: ReactNode }>(new URL("../layout.tsx", import.meta.url), {
+  const layout = loadRoute<{ children: ReactNode }>(new URL("../../layout.tsx", import.meta.url), {
     ...shared,
     react: { Suspense },
     "@/components/form/button": { FormButtonLink: () => null },
@@ -67,54 +50,27 @@ async function renderSettings({ app, role, devices, code, type, impersonating }:
     "@/app/(main)/studio/_components/studio-tenant-context": { StudioTenantProvider },
     "@/app/(main)/studio/_components/studio-shell-data": { getStudioShellData: async () => ({ app }) },
     "./_components/sections": { visibleSettingsSections },
-    "./_components/settings-nav": { SettingsShell: ({ children }: { children: ReactNode }) => children },
+    "./_components/settings-nav": { SettingsShell: ({ children }: { children: ReactNode }) => createElement(SettingsPath.Provider, { value: DEVICE_ROUTES.computer }, children) },
   });
-  let mobileReads = 0;
-  const MobileDevices = loadRoute<{ app: Case["app"]; role: Case["role"]; impersonating: boolean }>(new URL("./mobile-devices.tsx", import.meta.url), {
-    "react/jsx-runtime": jsx,
-    "next/link": Link,
-    "@/lib/sms-relay/device-capabilities": { normalizeSmsRelayPlatform },
-    "@/components/form/button": { FormButtonLink: ({ children }: { children: ReactNode }) => children },
-    "./device-status": { DeviceStatus: ({ state }: { state: string }) => state },
-    "../connections/sms-relay/actions": { getSmsRelayDevices: async () => {
-      mobileReads++;
-      return [
-        { id: "android_fixture", label: "Fixture Android", platform: "android", paired: true, status: "online", lastSeenAt: new Date().toISOString() },
-        { id: "stale_fixture", label: "Old Android", platform: "android", paired: true, status: "online", lastSeenAt: "2020-01-01T00:00:00Z" },
-        { id: "ios_fixture", label: "Fixture iPhone", platform: "ios", paired: true, status: "online" },
-        { id: "ios_pilot", label: "Pilot", platform: "ios", paired: true, status: "online", lastSeenAt: new Date().toISOString(),
-          capabilities: ["ios_carrier_sms", "whatsapp_egress"], canBindWhatsApp: true },
-      ];
-    } },
-  }, "MobileDevices");
-  const page = loadRoute<{ searchParams: Promise<{ code?: string; type?: "mobile" }> }>(new URL("./page.tsx", import.meta.url), {
+  const page = loadRoute<{ searchParams: Promise<{ code?: string; trends?: string }> }>(new URL("./page.tsx", import.meta.url), {
     "react/jsx-runtime": jsx,
     "next/navigation": { notFound: () => assert.fail("Unexpected notFound") },
-    "next/link": Link,
-    "@clerk/nextjs/server": { auth: async () => ({ actor: impersonating ? {} : undefined }) },
-    "../_components/settings-ui": { SettingsPage: ({ title, children }: { title: string; children: ReactNode }) => createElement(Fragment, null, createElement("h1", null, title), children) },
-    "./mobile-devices": { MobileDevices },
-    "./trends-device-settings": { TrendsDeviceSettings: () => null },
+    "../device-page": { DevicePage },
+    "./trends-device-settings": { TrendsDeviceSettings: ({ initiallyOpen }: { initiallyOpen: boolean }) =>
+      createElement("details", { id: "trends-devices", open: initiallyOpen }) },
     "@/lib/branding/crm-vocabulary": { crmVocabulary },
     "@/lib/studio/trends/devices/companion": { companionAllows: () => false },
     "@/lib/platform/profile": { getPlatformProfile: async () => impersonating ? null : ({ brand: app, origin: app === "estio" ? "https://estio.co" : "https://substo.com" }) },
     "@/lib/studio/devices": {
       getStudioDevices: async (id: string) => {
-        assert.ok(type !== "mobile" || code, "mobile view skips Mac inventory");
         assert.equal(id, locationId);
         return { canManage: role === "ADMIN", ownedDeviceIds: devices.map(device => device.id), devices };
       },
     },
-    "../_components/context": { requireSettingsContext },
+    "../../_components/context": { requireSettingsContext },
     "./companion-settings": { CompanionSettings },
   });
-  const route = await page({ searchParams: Promise.resolve({ code, type }) });
-  assert.ok(React.isValidElement<{ children: ReactNode[] }>(route));
-  // Resolve the nested server component before rendering through React's synchronous SSR test runtime.
-  const children = await Promise.all(route.props.children.map(child => React.isValidElement<Parameters<typeof MobileDevices>[0]>(child)
-    && child.type === MobileDevices ? MobileDevices(child.props) : child));
-  assert.equal(mobileReads, type === "mobile" && !code && role === "ADMIN" && !impersonating ? 1 : 0);
-  const content = React.cloneElement(route, { children });
+  const content = await page({ searchParams: Promise.resolve({ code, trends }) });
   const shell = await layout({ children: createElement(Fragment, null, content, createElement(TenantProbe)) });
   // tsx follows the repository's JSX preserve option for imported client components.
   const previous = Object.getOwnPropertyDescriptor(globalThis, "React");
@@ -131,7 +87,8 @@ async function renderSettings({ app, role, devices, code, type, impersonating }:
 
 test("Devices renders an empty Location and a pairing link through Settings", async () => {
   const empty = await renderSettings({ app: "substo", role: "ADMIN", devices: [] });
-  assert.match(empty, />Devices<\/h1>/);
+  assert.match(empty, /href="\/settings\/devices">Devices<.*aria-current="page">Computer</);
+  assert.match(empty, />Computer<\/h1>/);
   assert.match(empty, /No computers connected yet/);
   assert.match(empty, /Pairing code/);
   const pairing = await renderSettings({ app: "substo", role: "ADMIN", devices: [], code: "TEST-1234" });
@@ -208,28 +165,14 @@ test("Devices shows bounded recent Mac work, throughput, memory pressure and a s
 });
 
 
-test("The mobile filter limits the relay inventory to direct admins in both apps", async () => {
-  const admin = await renderSettings({ app: "estio", role: "ADMIN", devices: [], type: "mobile" });
-  assert.match(admin, /Fixture Android<\/span>Online/);
-  assert.match(admin, /Old Android<\/span>Offline/);
-  assert.match(admin, /Fixture iPhone<\/span>Approval required/);
-  assert.match(admin, /Pilot<\/span>Online/);
-  assert.match(admin, /iPhone carrier pilot · WhatsApp Web allowed while Estio is open/);
-  assert.match(admin, /Manage mobile devices/);
-  assert.match(admin, /aria-current="page" href="\/settings\/computer\?type=mobile"/);
-  const substo = await renderSettings({ app: "substo", role: "ADMIN", devices: [], type: "mobile" });
-  assert.match(substo, /Fixture iPhone<\/span>Approval required/);
-  assert.match(substo, /Manage mobile devices/);
-  for (const [app, role, impersonating] of [["estio", "MEMBER", false], ["estio", "ADMIN", true], ["substo", "ADMIN", true], ["substo", "MEMBER", false]] as const) {
-    const html = await renderSettings({ app, role, impersonating, devices: [], type: "mobile" });
-    assert.doesNotMatch(html, /Fixture Android|Manage mobile devices/);
-  }
-});
-
-test("A Mac pairing code opens Computers when the mobile filter is also present", async () => {
-  const html = await renderSettings({ app: "substo", role: "ADMIN", devices: [], type: "mobile", code: "TEST-1234" });
+test("A pairing code takes priority over the Trends deep link", async () => {
+  const request: Case = { app: "substo", role: "ADMIN", devices: [], trends: "1" };
+  const trends = await renderSettings(request);
+  assert.match(trends, /id="trends-devices" open/);
+  const html = await renderSettings({ ...request, code: "TEST-1234" });
   assert.match(html, /TEST-1234/);
-  assert.match(html, /aria-current="page" href="\/settings\/computer"/);
+  assert.doesNotMatch(html, /id="trends-devices" open/);
+  assert.match(html, /aria-current="page" href="\/settings\/devices\/computer"/);
 });
 
 test("subscription-only Mac shows the independent start command and hides global device controls", async () => {

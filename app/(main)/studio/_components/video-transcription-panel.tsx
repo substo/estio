@@ -1,4 +1,5 @@
 "use client";
+import { DEVICE_ROUTES } from "@/lib/settings/device-routes";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -118,7 +119,7 @@ export function VideoTranscriptionPanel({ locationId, recordId, status, hasTrans
     {!busy || computerSetup || (!videoBusy && redo === "slides") ? <div className="flex flex-wrap items-center gap-2">
       {!videoBusy && redo === "slides" ? <Button type="button" size="sm" className="min-h-10" onClick={() => void request("slides")}>Redo slides only</Button> : null}
       {!busy ? <Button type="button" size="sm" variant={ready ? "outline" : "default"} className="min-h-10" onClick={() => void request()}>{failure || recovery || ready ? "Retry transcription" : "Transcribe on my Mac"}</Button> : null}
-      {computerSetup ? <Button size="sm" variant="outline" className="min-h-10" asChild><Link href="/settings/computer">Open Mac Setup</Link></Button> : null}
+      {computerSetup ? <Button size="sm" variant="outline" className="min-h-10" asChild><Link href={DEVICE_ROUTES.computer}>Open Mac Setup</Link></Button> : null}
       {!busy && hasTranscript ? <Button type="button" size="sm" variant="ghost" className="min-h-10" onClick={() => openTranscript()}>Read transcript</Button> : null}
       {!busy && !hasTranscript ? <Button type="button" size="sm" variant="ghost" className="min-h-10" onClick={() => openTranscript(true)}>Paste a transcript</Button> : null}
     </div> : null}

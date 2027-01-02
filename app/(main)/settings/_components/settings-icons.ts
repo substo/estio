@@ -1,3 +1,4 @@
+import { DEVICE_ROUTES } from "@/lib/settings/device-routes";
 import {
   Bell, BookOpenText, CalendarClock, ContactRound, Database, Globe, Images, Laptop,
   LayoutDashboard, Mail, MessageCircle, MessagesSquare, Mic, PlugZap, Radar, Radio, RefreshCw,
@@ -12,7 +13,9 @@ export const settingsIcons: Record<string, typeof Settings> = {
   "/settings/ai": Sparkles,
   "/settings/knowledge": BookOpenText,
   "/settings/automation": CalendarClock,
-  "/settings/computer": Laptop,
+  [DEVICE_ROUTES.overview]: Laptop,
+  [DEVICE_ROUTES.computer]: Laptop,
+  [DEVICE_ROUTES.mobile]: Smartphone,
   "/settings/voices": Mic,
   "/settings/team": UsersRound,
   "/settings/notifications": Bell,
@@ -27,7 +30,6 @@ export const settingsIcons: Record<string, typeof Settings> = {
   "/settings/connections/google": Mail,
   "/settings/connections/microsoft": Mail,
   "/settings/connections/whatsapp": MessageCircle,
-  "/settings/connections/sms-relay": Smartphone,
   "/settings/connections/old-crm": Database,
   "/settings/connections/provider-sync": RefreshCw,
   "/settings/connections/chatgpt-subscription": Sparkles,

@@ -1,3 +1,4 @@
+import { MOBILE_TUNNEL_HREF } from "@/lib/settings/device-routes";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
@@ -14,5 +15,6 @@ test("STO indicator provides progressive disclosure and a connected-device actio
     assert.match(source, /If the device disconnects, messages wait safely/);
     assert.match(source, /Last relay heartbeat/);
     assert.match(source, /View STO settings and device/);
-    assert.match(source, /\"\/settings\/connections\/sms-relay#sto-secure-delivery\"/);
+    assert.ok(source.includes("href={MOBILE_TUNNEL_HREF}"));
+    assert.equal(MOBILE_TUNNEL_HREF, "/settings/devices/mobile#sto-secure-delivery");
 });

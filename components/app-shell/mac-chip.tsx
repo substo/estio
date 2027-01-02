@@ -1,5 +1,6 @@
 "use client";
 
+import { DEVICE_ROUTES } from "@/lib/settings/device-routes";
 import { useAuth } from "@clerk/nextjs";
 import { Close as PopoverClose } from "@radix-ui/react-popover";
 import { Monitor, X } from "lucide-react";
@@ -149,7 +150,7 @@ function MacChip({ initial, locationId, sessionId }: ChipScope & { initial: MacS
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <FormButton type="button" size="sm" aria-disabled={pending} onClick={recheck}>Recheck</FormButton>
-          <a href="/settings/computer" className="fm-link">Open Devices</a>
+          <a href={DEVICE_ROUTES.computer} className="fm-link">Open Computer settings</a>
           <PopoverClose asChild>
             <FormButton type="button" variant="ghost" size="icon-sm" className="ml-auto" aria-label="Close Mac status"><X aria-hidden /></FormButton>
           </PopoverClose>

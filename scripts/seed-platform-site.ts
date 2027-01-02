@@ -183,7 +183,7 @@ ${effective}
         metaDescription: "Send and receive CRM SMS through your own Android SIM card instead of paying per-message gateway fees.",
         html: `<h1>SIM Relay</h1>
 <p>Use a real Android phone and SIM card as your Estio SMS channel. Send and receive texts from your CRM without per-message gateway fees.</p>
-<p><a href="/settings/connections/sms-relay">Set up SIM Relay</a></p>
+<p><a href="/settings/devices/mobile">Set up mobile devices</a></p>
 <h2>Why teams use it</h2>
 <h3>Lower gateway costs</h3>
 <p>Your carrier or SIM plan sends the SMS, instead of a gateway that charges for every message.</p>
@@ -199,10 +199,10 @@ ${effective}
 <p>Gateway prices differ by country, carrier and number type. SIM Relay fits teams with steady local SMS volume, where a carrier bundle or unlimited SMS plan costs less than gateway billing. Compare the prices that apply to you.</p>
 <p>A text can look like one message to a client but count as several billable parts. In Android SMS mode Estio previews the part count before sending, such as 1 SMS part or 2 SMS parts. Long messages still send as normal, and the full text stays as one message in the conversation.</p>
 <h2>How to set it up</h2>
-<p><a href="/settings/connections/sms-relay">Open the settings page</a></p>
+<p><a href="/settings/devices/mobile">Open the settings page</a></p>
 <ol>
 <li><strong>Sign in to Estio.</strong> Open Estio and choose your Location.</li>
-<li><strong>Open SIM Relay settings.</strong> Go to Settings, then Connections, then SMS Relay.</li>
+<li><strong>Open Mobile.</strong> Go to Settings, then Devices, then Mobile.</li>
 <li><strong>Download the Android app.</strong> Download the Estio SIM Relay app from that settings page. It is only available after you sign in.</li>
 <li><strong>Prepare the phone.</strong> Use a physical Android phone with an active SIM, an SMS allowance, mobile signal and an internet connection.</li>
 <li><strong>Pair the phone.</strong> Choose Pair device. Scan the QR code, or type the pairing code in the Android app.</li>

@@ -1,3 +1,4 @@
+import { DEVICE_ROUTES } from "@/lib/settings/device-routes";
 import { providerHref, providerIds, providerPages, tenantProvider } from "@/lib/settings/connection-pages";
 import type { ConnectionId } from "@/lib/studio/ai/connections";
 import { isSubstoSettingsPage } from "@/lib/auth/settings-route-policy";
@@ -16,7 +17,7 @@ const sections: SettingsSection[] = [
   { group: "Essentials", href: "/settings/billing", label: "Billing sandbox", description: "Test plans and trials without payments.", adminOnly: true, firstPartyOnly: true },
   { group: "Essentials", href: "/settings/team", label: "Team", description: "Members, roles and invitations.", adminOnlyIn: "estio" },
   { group: "Essentials", href: "/settings/notifications", label: "Notifications", description: "Your reminders, quiet hours and browser alerts." },
-  { group: "Essentials", href: "/settings/computer", label: "Devices", description: "Paired computers and mobile devices.", firstPartyOnly: true },
+  { group: "Essentials", href: DEVICE_ROUTES.overview, label: "Devices", description: "Pair computers and phones. Manage SMS and network access." },
   { group: "Content and AI", href: "/settings/website", label: "Website", description: "Publishing, domains and redirects." },
   { group: "Content and AI", href: "/settings/ai", label: "AI", description: "Models, provider order and usage limits.", firstPartyOnly: true },
   { group: "Content and AI", href: "/settings/knowledge", label: "Knowledge", description: "Review preferences, search and AI controls.", firstPartyOnly: true },
@@ -36,6 +37,7 @@ export function visibleSettingsSections(app: App, role: Role, tenantHost: boolea
   if (!role) return tenantHost || impersonating ? [] : [social];
   return sections.filter(section =>
     (!tenantHost || !section.firstPartyOnly)
+    && (!tenantHost || section.href !== DEVICE_ROUTES.overview || (app === "estio" && role === "ADMIN" && !impersonating))
     && (!impersonating || !["/settings/conversations", "/settings/billing"].includes(section.href))
     && (app !== "substo" || isSubstoSettingsPage(section.href))
     && (!(section.adminOnly || section.adminOnlyIn === app) || role === "ADMIN")
@@ -52,14 +54,9 @@ export function connectionItems(app: App, role: Role, tenantHost: boolean, imper
     { group: "Your account", href: "/settings/connections/google", label: "Google Workspace", description: "Sync your Gmail, contacts, calendar and tasks." },
     { group: "Your account", href: "/settings/connections/microsoft", label: "Microsoft Outlook", description: "Sync your email and contacts." },
   );
-  if (!estio && admin && !impersonating) items.push({
-    group: "Shared with this Brand", href: "/settings/connections/sms-relay", label: "SMS Relay",
-    description: "Approve SMS on your iPhone and optionally route WhatsApp Web through it.",
-  });
   if (estio && admin) {
     const group = "Shared with this Location";
     items.push({ group, href: "/settings/connections/whatsapp", label: "WhatsApp", description: "Link a phone or use WhatsApp Business." });
-    if (!impersonating) items.push({ group, href: "/settings/connections/sms-relay", label: "SMS Relay", description: "Manage phones for SMS and secure delivery." });
     items.push({ group, href: "/settings/connections/old-crm", label: "Old CRM", description: "Listing imports and lead detection." });
     if (ghl) items.push({ group, href: "/settings/connections/ghl", label: "GoHighLevel", description: "Location connection and sync preferences." });
     items.push({ group, href: "/settings/connections/provider-sync", label: "Provider sync", description: "Check updates and retry failed jobs." });

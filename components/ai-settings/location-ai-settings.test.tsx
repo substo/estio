@@ -40,7 +40,7 @@ const usageContext: AiUsageContextValue = {
 const render = (props: Partial<LocationAiSettingsProps> = {}, context = usageContext) => renderToStaticMarkup(
   createElement(AiUsageContext.Provider, { value: context }, createElement(LocationAiSettings, {
     locationId: "loc_1", routing: view(),
-    links: { computer: "/settings/computer", openai: "/settings/connections/openai", gemini: "/settings/connections/gemini" },
+    links: { computer: "/settings/devices/computer", openai: "/settings/connections/openai", gemini: "/settings/connections/gemini" },
     budgetForm: createElement("p", null, "Save cap"), ...props,
   })),
 );
@@ -88,8 +88,8 @@ test("populated admin view shows model settings, statuses, paid marks and the te
   assert.match(html, /aria-label="Move Codex down"/);
   assert.match(html, /aria-label="Move Codex up"[^>]*disabled/);
   assert.match(html, /Alt \+ Up or Down arrow/);
-  assert.match(html, /href="\/settings\/computer"/);
-  assert.match(html, /href="\/settings\/computer#computer-d1"/);
+  assert.match(html, /href="\/settings\/devices\/computer"/);
+  assert.match(html, /href="\/settings\/devices\/computer#computer-d1"/);
   assert.match(html, /\$5\.00<\/span> spent/);
   assert.match(html, /7-day window/);
   assert.match(html, /40% used · 60% left/);
@@ -114,7 +114,7 @@ test("read-only view for non-admins has no editing controls", () => {
 test("empty Location: nothing connected, no cap, empty order", () => {
   const html = render({
     routing: view({ connections: [], chain: [], saved: true, budget: { capMicros: 0, spentMicros: 0, heldMicros: 0, month: "2026-11-01" } }) }, { ...usageContext, data: { ...usageContext.data!, subscriptions: [] } });
-  assert.match(html, /href="\/settings\/computer"/);
+  assert.match(html, /href="\/settings\/devices\/computer"/);
   assert.match(html, /href="\/settings\/connections"/);
   assert.match(html, /The order is empty/);
   assert.match(html, /No cap set\. Paid steps are skipped/);

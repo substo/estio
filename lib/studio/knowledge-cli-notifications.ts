@@ -1,3 +1,4 @@
+import { DEVICE_ROUTES } from "@/lib/settings/device-routes";
 import "server-only";
 import { Prisma } from "@prisma/client";
 import db from "@/lib/db";
@@ -146,7 +147,7 @@ async function deliverCheck(check: CliCheck) {
         : failed
           ? `${label} ${version} did not pass the restricted Knowledge check. Open Computer settings to check the connection. Knowledge uses the next eligible Research connection or waits.`
           : `${label} ${version} passed the restricted tool check and can run Knowledge jobs when selected in AI settings.`,
-      deepLinkUrl: modelFailed ? ANALYSIS_SETTINGS_HREF : `/settings/computer#knowledge-cli-${id}`,
+      deepLinkUrl: modelFailed ? ANALYSIS_SETTINGS_HREF : `${DEVICE_ROUTES.computer}#knowledge-cli-${id}`,
       payload: { key, provider, version, result, ...(model ? { model } : {}), ...(checkedAt !== null ? { checkedAt } : {}) },
       deliveries: { create: { channel: "in_app", status: "delivered", attemptCount: 1, deliveredAt: now, lastAttemptAt: now } },
     } });

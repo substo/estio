@@ -8,9 +8,9 @@ export function deviceTextReadiness(input: TextDeviceInput, now = Date.now()) {
   if (!input.allowedKinds.includes("studio.text_run")) return no("Update the server and companion for text workflows.");
   const handlers = Array.isArray(input.capabilities.handlers) ? input.capabilities.handlers : [];
   if (!handlers.includes("studio.text_run")) return no("Update the Studio companion on your Mac.");
-  if (!input.config.features.text) return no("Turn on Text work in Connected computer → Setup.");
+  if (!input.config.features.text) return no("Turn on Text work in Settings → Devices → Computer → Setup.");
   const provider = input.config.textProvider;
-  if (!provider) return no("Choose Codex or Claude in Connected computer → Setup.");
+  if (!provider) return no("Choose Codex or Claude in Settings → Devices → Computer → Setup.");
   if (input.configVersion !== input.appliedVersion || input.configStatus !== "applied") return no("Waiting for the Mac to apply Setup.");
   const readiness = deviceResearchReadiness({ ...input, allowedKinds: [...input.allowedKinds, "studio.onboarding_research"],
     capabilities: { ...input.capabilities, [provider === "codex" ? "claude" : "codex"]: undefined, handlers: [...handlers, "studio.onboarding_research"] } }, now);
