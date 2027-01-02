@@ -109,7 +109,7 @@ function CloneForm({ locationId, providers, mode, local }: { locationId: string;
   }
   return <form onSubmit={submit} className="space-y-3">
     <label className="block space-y-1"><span>Where to clone it</span><select name="provider" value={provider} onChange={e => setProvider(e.target.value as CloneTarget)} className={field}>{targets.map(p => <option key={p} value={p}>{p === "local" ? "On this Mac (free, private)" : providerLabels[p]}</option>)}</select>
-      {provider === "local" ? <span className="block fm-meta">The recording stays on your Mac and in your private storage; nothing is sent to a voice provider.{local === "not_installed" ? " Install Qwen3-TTS Base (voice cloning) under Devices to use the voice." : ""}</span> : null}</label>
+      {provider === "local" ? <span className="block fm-meta">The recording stays on your Mac and in your private storage; nothing is sent to a voice provider.{local === "not_installed" ? " Install Qwen3-TTS Base (voice cloning) in Computer settings to use the voice." : ""}</span> : null}</label>
     <label className="block space-y-1"><span>Voice name</span><input name="name" required maxLength={80} value={name} onChange={e => setName(e.target.value)} className={field} /></label>
     <label className="block space-y-1"><span>Persona (optional)</span><input name="persona" maxLength={80} placeholder="Host, narrator, support agent…" className={field} /></label>
     {mode === "record" ? <div className="fm-panel">

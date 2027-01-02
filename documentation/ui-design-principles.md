@@ -18,6 +18,12 @@ Use `StudioPageHeader` or `StudioBreadcrumb` inside the existing toolbar. The pa
 
 DearBuild records this as shared project guidance in Playbook. Ask AI receives the same preference. This rule does not grant execution permission or approve a Product proposal.
 
+## Settings navigation
+
+The owner confirmed this rule on 2 January 2027 for Estio and Substo. Match the menu, URL, breadcrumb and active tab. Give a distinct destination its own path. Keep filters and temporary state in the query string. Use the shared Settings header. Start at Settings and link each accessible parent page. Show the current page once without a link. Keep descriptive names for records and services.
+
+Use [device routes](../lib/settings/device-routes.ts) for links from CRM, Studio and the companion. Add new parent pages to [the Settings trail](../app/(main)/settings/_components/settings-trail.ts). Check direct links, keyboard navigation and browser history in both editions.
+
 ## Accessible disclosure
 
 Use the app’s Dialog and AlertDialog for interaction prompts. Destructive confirmations use AlertDialog and name the action and its consequence. Report failures inline or in the dialog. Avoid native browser prompts (`window.alert`, `window.confirm`, and `window.prompt`).

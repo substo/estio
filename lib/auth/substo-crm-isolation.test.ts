@@ -34,7 +34,7 @@ const pages = [
   "/admin/companies", "/admin/companies/estio-company/view", "/admin/projects", "/admin/conversations",
   "/admin/content/pages/page-id/preview", "/admin/content/website/appearance", "/admin/content/website/navigation", "/admin/content/home",
   "/admin/content/pages", "/admin/content/pages/estio-page", "/admin/content/posts", "/admin/content/posts/estio-post",
-  "/settings/connections/sms-relay", "/settings", "/settings/website", "/settings/website/domains", "/settings/website/redirects", "/settings/notifications", "/settings/team", "/admin/user-profile", "/select-location",
+  "/settings/devices/mobile", "/settings", "/settings/website", "/settings/website/domains", "/settings/website/redirects", "/settings/notifications", "/settings/team", "/admin/user-profile", "/select-location",
 ];
 const apis = [
   ...["pair", "confirm", "jobs", "job-result", "unpair"].map(name => "/api/sms-relay/gateway/" + name),
@@ -105,7 +105,7 @@ test("hidden pages and API suffix/lookalike/extra segment bypasses stay closed",
   for (const route of [
     "/api/sms-relay/send", "/api/sms-relay/gateway/inbound", "/api/sms-relay/gateway/manual-outbound",
     "/api/sms-relay/gateway/heartbeat", "/api/sms-relay/devices/debug", "/api/device-relay/v1/admin",
-    "/api/admin/whatsapp-egress/debug", "/settings/connections/whatsapp", "/settings/connections/sms-relay/settings",
+    "/api/admin/whatsapp-egress/debug", "/settings/connections/whatsapp", "/settings/devices/mobile/settings",
     "/admin/properties", "/admin/prospecting", "/admin/viewings/sessions", "/admin/live-assist", "/admin/platform", "/platform", "/platform/access/settings",
     "/settings/connections/ghl", "/settings/prospecting", "/settings/location-data", "/admin/content/website", "/admin/content/website/appearance/domains",
     "/admin/conversations/import", "/admin/content/home/extra", "/admin/contacts-x", "/admin/contacts/x/view/extra",
@@ -169,10 +169,10 @@ test("server actions use the correct boundary for their route and service", () =
       // Safe read used by existing contact pages: Substo reports no Outlook connection.
       if (statement.name?.text === "getOutlookStatusAction") assert.match(first, /getRequestAuthRealm.*substo.*connected: false/);
       else if (file.endsWith("/substo-location-actions.ts")) assert.equal(first, "const actor = await requireActor(formData);");
-      else if (file.startsWith("app/(main)/settings/connections/")) {
+      else if (file.startsWith("app/(main)/settings/connections/") || file.startsWith("app/(main)/settings/devices/")) {
         const module = file.slice("app/(main)/".length);
         assert.equal(first, `await assertCrmActionAllowed("${module}", "${statement.name!.text}");`);
-        const approved = module === "settings/connections/sms-relay/actions.ts" && [
+        const approved = module === "settings/devices/mobile/actions.ts" && [
           "getSmsRelayDevices", "getSmsRelayStats", "getSmsRelayToggle", "getDeviceActivityStats",
           "initiatePairing", "updateDevice", "toggleSmsRelay",
         ].includes(statement.name!.text);
@@ -293,7 +293,7 @@ test("Substo pairing and device activity require a direct same-realm administrat
   let actor = false;
   const reads: any[] = [];
   const record = async ({ where }: any) => { reads.push(where); return null; };
-  const settings = load("app/(main)/settings/connections/sms-relay/actions.ts", {
+  const settings = load("app/(main)/settings/devices/mobile/actions.ts", {
     "@/lib/auth/crm-action-guard": { assertCrmActionAllowed: (module: string, name: string) => assert.ok(actionPolicy.isSubstoCrmAction(module, name)) },
     "@clerk/nextjs/server": { auth: async () => ({ userId: "caller", actor }) },
     "@/lib/auth/active-location": { resolveActiveLocation: async () => active },

@@ -1,7 +1,7 @@
 import { knowledgeEmbedding } from "../ai/knowledge-embedding";
 
 /**
- * Reviewed catalog of models a paired Mac may install and run itself (Settings -> Connected computer -> Local models).
+ * Reviewed catalog of models a paired Mac may install and run itself (Settings -> Devices -> Computer -> Local models).
  * Shared by the server (validation, UI) and the companion (detection, install). Everything here is fixed code: the server only
  * ever names catalog ids, never repos, commands or paths. Bump MODEL_CATALOG_VERSION when an entry's repo/revision changes.
  */

@@ -11,7 +11,7 @@ Keep the paired app open. The app reconnects when it returns to the foreground o
 ### Live acceptance procedure
 
 1. Release the matching API, Settings, gateway and WhatsApp bridge together through the [release workflow](release-workflow.md). Use a separate Location and test WhatsApp account. Keep the existing Android route in service.
-2. Enable Device SMS. Open **Settings → Connections → SIM Relay** as a Location admin. Choose **iPhone (user-approved SMS)** for the installed build. Select **Allow WhatsApp Web traffic through this iPhone for this pairing**. Generate a pairing code.
+2. Enable Device SMS. Open **Settings → Devices → Mobile** as a Location admin. Choose **iPhone (user-approved SMS)** for the installed build. Select **Allow WhatsApp Web traffic through this iPhone for this pairing**. Generate a pairing code.
 3. Enter the code on the phone first. Turn on **WhatsApp Web** and tap **Pair this iPhone**. The phone stores a signing key in its Keychain. An SMS-only code cannot enable routing.
 4. Select the phone under **STO Secure Delivery**. An existing assigned phone must be disabled before switching to an iPhone. Never disable a live route for this test.
 5. Check the [gateway configuration](whatsapp/multi-node-device-egress-runbook.md). With distributed routing enabled, authorize the exact Location, session, binding and gateway. A saved assignment can remain unavailable until this step succeeds.
@@ -43,7 +43,7 @@ Pilot two-way SMS on a dedicated business iPhone in Cyprus. Start with one activ
 | `SIMRELAY_IOS_LINE` | Business SIM number in E.164 format |
 | `SIMRELAY_IOS_PEER` | Different E.164 test number with an existing contact and conversation |
 
-4. Enable Device SMS in the Location. Open **Settings → Connections → SIM Relay** as its admin. Select **iPhone (carrier SMS pilot)**. Check both numbers, accept the sharing disclosure and create a code.
+4. Enable Device SMS in the Location. Open **Settings → Devices → Mobile** as its admin. Select **iPhone (carrier SMS pilot)**. Check both numbers, accept the sharing disclosure and create a code.
 5. Sign the [iPhone project](../SIMRelay/simrelay-ios/SIMRelay/SIMRelay/SIMRelay.xcodeproj/project.pbxproj) with the carrier entitlement. Install it on an eligible iPhone with exactly one active line. Select SIMRelay as the default carrier app. Send a local test SMS from **Inbox** and verify its number on the second phone. iOS service identifiers do not verify the phone number.
 6. Enter the code in **Relay**. Choose **Carrier pilot** and confirm the selected SIM. Tap **Start relay**. Check the displayed sender and recipient before accepting. A cold start requires another explicit start.
 7. Keep SIMRelay in the foreground. Open the approved conversation and select **iPhone SMS** with the correct number. A poll expires after 30 seconds. A queued send expires after five minutes. Scheduled sends and automatic fallback are disabled for this line.

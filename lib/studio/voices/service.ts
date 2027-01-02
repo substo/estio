@@ -214,8 +214,8 @@ export async function requestLocalPreview(locationId: string, voiceId: string): 
 }
 export const previewMessages: Record<string, string> = {
   VP001: "This voice no longer exists.", VP002: "Only on-device voices are previewed on the Mac.",
-  VP011: "Pair a Mac under Settings → Devices to preview on-device voices.", VP012: "Turn processing on for your Mac under Settings → Devices.",
-  VP013: "Your Mac is not ready: install the on-device voice model under Settings → Devices and keep the companion running.", VP014: "Update the Mac companion to preview voices.",
+  VP011: "Pair a Mac under Settings → Devices → Computer to preview on-device voices.", VP012: "Turn processing on for your Mac under Settings → Devices → Computer.",
+  VP013: "Your Mac is not ready: install the on-device voice model under Settings → Devices → Computer and keep the companion running.", VP014: "Update the Mac companion to preview voices.",
 };
 /** A finished on-device preview is kept in private storage so Preview plays at once after the first time. Derived from the voice id, never from user input. */
 export const voicePreviewKey = (locationId: string, voiceId: string) => `${locationId}/voice-previews/${voiceId}.json`;

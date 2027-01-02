@@ -1,5 +1,6 @@
 "use client";
 
+import { DEVICE_ROUTES } from "@/lib/settings/device-routes";
 import { useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -57,7 +58,7 @@ export function LearnProjectControl({ checkoutState, initiallyOpen = false, save
     panel.send("Learn the project overview", trigger.current ?? undefined, { deviceId, policy: settings.data });
   }
 
-  if (!checkouts.length) return <Link href="/settings/computer" className="studio-action">Allow a project folder to learn</Link>;
+  if (!checkouts.length) return <Link href={DEVICE_ROUTES.computer} className="studio-action">Allow a project folder to learn</Link>;
   return <Dialog open={open} onOpenChange={setOpen}>
     <DialogTrigger asChild><Button ref={trigger} variant={null} size={null} className="studio-action studio-action-primary"
       disabled={!panel}>Learn project overview</Button></DialogTrigger>

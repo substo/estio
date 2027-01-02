@@ -53,7 +53,7 @@ export async function getAiConnections(locationId: string, operation?: AiRoutedO
       const text = adapter.handler === "studio.text_run" || adapter.handler === "studio.reply_setup" || adapter.handler === "studio.reply_draft";
       const permission = text || adapter.knowledgeRuntime ? "studio.text_run" : "studio.onboarding_research";
       if (!device?.allowed_kinds.includes(permission)) {
-        return { ...connection, status: "unavailable", reason: "Allow this type of work in Connected computer settings." };
+        return { ...connection, status: "unavailable", reason: "Allow this type of work in Settings → Devices → Computer." };
       }
       if (text && (config?.features?.text !== true || device.config_status !== "applied" ||
         device.config_version !== device.applied_config_version)) {

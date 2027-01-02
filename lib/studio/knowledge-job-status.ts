@@ -1,3 +1,4 @@
+import { DEVICE_ROUTES } from "@/lib/settings/device-routes";
 export const knowledgeBudgetStop = (code: string | null) =>
   code === "knowledge_budget_exhausted" || code === "knowledge_time_limit" ||
   code === "knowledge_token_limit" || code === "knowledge_context_limit";
@@ -53,7 +54,7 @@ export function knowledgeJobState(job: {
   if (job.pasteWait === "authority") return { label: "Needs attention", detail: "The requester needs Location access." };
   if (job.pasteWait === "local_model") return { label: "Waiting for Ollama", detail: "Open Ollama with cloud features disabled. Choose an installed Research model that fits this Mac.", href: "/settings/ai#ai-task-research", action: "Check Research settings" };
   if (job.pasteWait === "provider") return { label: "Waiting for provider", href: "/settings/ai", action: "Check Research settings" };
-  if (job.pasteWait === "mac") return { label: "Waiting for Mac", href: "/settings/computer", action: "Check Computer settings" };
+  if (job.pasteWait === "mac") return { label: "Waiting for Mac", href: DEVICE_ROUTES.computer, action: "Check Computer settings" };
   if (job.leaseExpired) return { label: "Waiting to resume" };
   if (job.pasteWait === "ready") return { label: "Ready to continue" };
   return null;

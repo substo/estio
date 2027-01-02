@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { DEVICE_ROUTES } from "@/lib/settings/device-routes";
 import { Fragment, useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useStudioCommand } from "@/app/(main)/studio/_components/use-studio-command";
@@ -9,7 +10,7 @@ import {
   AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter,
   AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
-import { DeviceStatus } from "./device-status";
+import { DeviceStatus } from "../device-status";
 import type { StudioDeviceCommandSummary, StudioDeviceSummary } from "@/lib/studio/devices";
 import { DeviceSetupForm } from "./device-setup-form";
 import { LocalModels } from "./local-models";
@@ -459,7 +460,7 @@ function CodeEntry({ computersHref }: { computersHref: string }) {
   </form>;
 }
 
-export function CompanionSettings({ canManage, devices, origin, businessName, code, computersHref = "/settings/computer" }: {
+export function CompanionSettings({ canManage, devices, origin, businessName, code, computersHref = DEVICE_ROUTES.computer }: {
   canManage: boolean; devices: StudioDeviceSummary[]; origin: string; businessName: string; code: string | null; computersHref?: string;
 }) {
   const router = useRouter();

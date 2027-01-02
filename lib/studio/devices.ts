@@ -1,3 +1,4 @@
+import { DEVICE_ROUTES } from "@/lib/settings/device-routes";
 import { macEnabled } from "./mac-reply-access";
 import { claimMacReply, finishMacReply } from "./mac-reply-queue";
 import { replySetupRollout } from "./reply-device";
@@ -256,7 +257,7 @@ export async function startStudioDevicePairing(brand: "estio" | "substo", origin
       const result = await studioDb.call<{ pairingId: string; userCode: string; expiresAt: string }>("studio_device_pair_start", {
         p_app: brand, p_name: input.name, p_platform: input.platform, p_device_code_hash: hashStudioDeviceToken(deviceCode), p_user_code: userCode });
       const display = formatPairingCode(result.userCode);
-      return { pairingId: result.pairingId, deviceCode, userCode: display, verificationUrl: `${origin}/settings/computer?code=${display}`,
+      return { pairingId: result.pairingId, deviceCode, userCode: display, verificationUrl: `${origin}${DEVICE_ROUTES.computer}?code=${display}`,
         expiresAt: result.expiresAt, intervalSeconds: PAIRING_POLL_SECONDS };
     } catch (error) {
       // A user-code collision with another open pairing: draw again.

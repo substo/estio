@@ -1,7 +1,7 @@
 /** Reviewed Server Actions for the generic CRM. Unknown modules/exports fail closed.
  * Providers, property workflows, GHL, public sites and legacy team writes stay Estio-only. */
 const ALLOWED: Record<string, readonly string[]> = {
-  "settings/connections/sms-relay/actions.ts": [
+  "settings/devices/mobile/actions.ts": [
     "getSmsRelayDevices", "getSmsRelayStats", "getSmsRelayToggle", "getDeviceActivityStats",
     "initiatePairing", "updateDevice", "toggleSmsRelay",
   ],

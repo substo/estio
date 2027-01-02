@@ -203,9 +203,9 @@
       "Devices",
       "Mac companion"
     ],
-    "purpose": "Show paired computers and their readiness for device work.",
-    "observed": "Settings groups paired Macs by connectivity. Estio administrator SIM Relay controls are edition-specific.",
-    "source": "app/(main)/settings/computer/page.tsx",
+    "purpose": "Manage paired computers and mobile devices.",
+    "observed": "Devices groups Computer and Mobile. SMS and network routing belong to Mobile. WhatsApp account linking stays in Connections.",
+    "source": "app/(main)/settings/devices/page.tsx",
     "docs": "documentation/how-the-app-works.md#data-and-hosting"
   },
   {

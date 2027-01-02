@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import test from "node:test";
 import { providerIds, providerForSlug, providerHref } from "@/lib/settings/connection-pages";
 import { CONNECTION_IDS } from "@/lib/studio/ai/connections";
@@ -7,7 +9,7 @@ import { AI_TYPES } from "./settings-tabs";
 import { classifySubstoRoute } from "@/lib/auth/host-routing-policy";
 import { connectionItems, visibleSettingsSections } from "./sections";
 
-const locationRoutesInBothApps = ["general", "connections", "conversations", "automation", "voices", "ai", "computer", "team", "notifications", "knowledge", "website"];
+const locationRoutesInBothApps = ["general", "connections", "conversations", "automation", "voices", "ai", "devices", "team", "notifications", "knowledge", "website"];
 const estioSections = ["contacts", "live-assist", "property-media", "prospecting", "media", "location-data"];
 const connectionPages = [
   "google", "microsoft", "provider-sync", "ghl", "old-crm",
@@ -101,7 +103,7 @@ test("Connections lists each owner and editor once and does not expose restricte
         assert.equal(routes.includes("/settings/connections/social"), !impersonating);
         assert.equal(routes.includes("/settings/connections/google"), app === "estio" && !impersonating);
         assert.equal(routes.includes("/settings/connections/chatgpt-subscription"), app === "estio" && !impersonating);
-        assert.equal(routes.includes("/settings/connections/sms-relay"), role === "ADMIN" && !impersonating);
+        assert.ok(!routes.some(route => route.startsWith("/settings/devices")));
         assert.equal(routes.includes("/settings/connections/whatsapp"), app === "estio" && role === "ADMIN");
         assert.ok(!routes.includes("/settings/connections/ghl"));
         for (const id of providerIds) assert.ok(routes.includes(providerHref(id)));
@@ -145,4 +147,41 @@ test("billing is limited to direct first-party administrators of either app", ()
       }
     }
   }
+});
+
+test("Devices and its two child pages keep the same access boundaries in both editions", () => {
+  for (const path of ["/settings/devices", "/settings/devices/mobile", "/settings/devices/computer"]) {
+    assert.ok(pageExists(path), path);
+    assert.equal(classifySubstoRoute(path), "settings");
+  }
+  for (const path of ["/settings/computer", "/settings/connections/sms-relay"]) {
+    assert.ok(!pageExists(path));
+    assert.equal(classifySubstoRoute(path), "blocked");
+  }
+  for (const app of ["estio", "substo"] as const) {
+    for (const role of ["ADMIN", "MEMBER", null] as const) {
+      for (const actor of [true, false]) {
+        assert.equal(menu(app, role, false, actor).includes("/settings/devices"), !!role);
+        assert.equal(menu(app, role, true, actor).includes("/settings/devices"), app === "estio" && role === "ADMIN" && !actor);
+      }
+    }
+  }
+});
+
+test("literal Settings links across the app point to real pages, including seed content and companion links", () => {
+  const root = fileURLToPath(new URL("../../../../", import.meta.url));
+  const checked = new Set<string>();
+  for (const dir of ["app", "components", "lib", "scripts"]) {
+    const base = join(root, dir);
+    for (const file of readdirSync(base, { recursive: true, encoding: "utf8" })) {
+      if (!/\.[jt]sx?$/.test(file) || file.includes(".test.")) continue;
+      const source = readFileSync(join(base, file), "utf8");
+      for (const [, path] of source.matchAll(/["'`](\/settings\/[\w/-]+)(?=["'`?#])/g)) {
+        if (checked.has(path)) continue;
+        assert.ok(pageExists(path), `${dir}/${file} links to missing page ${path}`);
+        checked.add(path);
+      }
+    }
+  }
+  assert.ok(checked.has("/settings/devices/mobile") && checked.has("/settings/devices/computer"));
 });

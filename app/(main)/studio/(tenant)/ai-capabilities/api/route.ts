@@ -34,7 +34,7 @@ export const GET = withStudioRoute(async (request, { params }) => {
     try { return deviceTextReadiness({ revoked: false, paused: d.paused, processingEnabled: d.processing_enabled, allowedKinds: d.allowed_kinds,
       seenAt: d.seen_at, capabilities: safeDeviceCapabilities(d.report), config: readDeviceConfig(d.desired_config),
       configVersion: d.config_version, appliedVersion: d.applied_config_version, configStatus: d.config_status }); }
-    catch { return { ready: false, reason: "Save Text work and a subscription provider in Connected computer → Setup." }; }
+    catch { return { ready: false, reason: "Save Text work and a subscription provider in Settings → Devices → Computer → Setup." }; }
   });
   const operation = workflow === "staged_creation" || workflow === "studio_agent" ? "script_brief"
     : workflow === "video_template" ? "video_template"
@@ -47,7 +47,7 @@ export const GET = withStudioRoute(async (request, { params }) => {
   ]);
   // Companion-version gates stay per workflow; the Setup provider's own limit never blocks the other subscription.
   const gate = devices.find(d => !d.ready && /Update and restart|Update the Studio companion|Turn on Text work/.test(d.reason ?? ""));
-  const mac = !devices.length ? { ready: false, reason: "Pair your own Mac in Connected computer settings." }
+  const mac = !devices.length ? { ready: false, reason: "Pair your own Mac in Settings → Devices → Computer." }
     : gate && !devices.some(d => d.ready) ? gate
       : macRoute.candidates[0] ? { ready: true, reason: `${describeTextRoute(macRoute)} Readiness is checked when queued.` }
         : { ready: false, reason: macRoute.stopReason ?? devices[0].reason };

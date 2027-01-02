@@ -1,5 +1,6 @@
 "use client";
 
+import { DEVICE_ROUTES } from "@/lib/settings/device-routes";
 import { CalendarClock, ListTodo, MonitorCog, RefreshCw } from "lucide-react";
 import { FormPage } from "@/components/form/content";
 import { FormButton, FormButtonLink } from "@/components/form/button";
@@ -31,12 +32,12 @@ export function AutomationSettingsView({ locationId, locationName, tenantTitle, 
   const { snapshot, now, stale } = live;
   const { macs, moreMacs } = snapshot;
   const config = canEdit ? live.formConfig : snapshot.config;
-  const devicesHref = "/settings/computer";
+  const devicesHref = DEVICE_ROUTES.computer;
   return <SettingsPage width="page" title="Automation" lead={<span className="[overflow-wrap:anywhere]">Mac protection and activity limits for <bdi>{locationName}</bdi>.</span>}
     actions={<>
       <FormButtonLink size="sm" href={studioSchedulesHref} icon={<CalendarClock className="hidden size-4 sm:inline" aria-hidden="true" />}>Studio Schedules</FormButtonLink>
       <FormButtonLink size="sm" href="/studio/jobs" icon={<ListTodo className="hidden size-4 sm:inline" aria-hidden="true" />}>Jobs</FormButtonLink>
-      <FormButtonLink size="sm" href={devicesHref} icon={<MonitorCog className="hidden size-4 sm:inline" aria-hidden="true" />}>Devices</FormButtonLink>
+      <FormButtonLink size="sm" href={devicesHref} icon={<MonitorCog className="hidden size-4 sm:inline" aria-hidden="true" />}>Computer settings</FormButtonLink>
     </>}>
     <AutomationQueue live={live} />
     <SettingsCard id="pacing-macs" title="Paired Mac protection" help={macs.length ? "Check holds and confirm which Macs have applied the saved limits." : undefined}
@@ -44,7 +45,7 @@ export function AutomationSettingsView({ locationId, locationName, tenantTitle, 
         icon={<RefreshCw className="size-4" aria-hidden="true" />}>Refresh status</FormButton> : undefined}>
       {macs.length > 0 ? <ul className="grid gap-3 grid-cols-[repeat(auto-fit,minmax(min(100%,21rem),1fr))]">
         {macs.map(device => <MacStatus key={device.id} device={device} devicesHref={devicesHref} now={now} stale={stale} />)}
-      </ul> : <p className="fm-body">No Macs are paired with this {tenantTitle}. <a className="fm-link" href={devicesHref}>Open Devices</a> to see pairing instructions.</p>}
+      </ul> : <p className="fm-body">No Macs are paired with this {tenantTitle}. <a className="fm-link" href={devicesHref}>Open Computer settings</a> to see pairing instructions.</p>}
       {moreMacs && <p className="fm-meta">Showing the first {macs.length} paired Macs.</p>}
     </SettingsCard>
     <SettingsCard id="youtube-pacing" title="Pacing and hourly limits"

@@ -1,4 +1,5 @@
 "use client";
+import { DEVICE_ROUTES } from "@/lib/settings/device-routes";
 import Link from "next/link";
 import { useId, useRef, useState, type KeyboardEvent } from "react";
 import { ArrowDown, ArrowUp, ChevronDown, X } from "lucide-react";
@@ -188,7 +189,7 @@ export function LocationAiSettingsView({ locationId, routing: initial, links, ap
           <input type="checkbox" checked={embeddings} disabled={!canManage} onChange={event => edit(setEmbeddings)(event.target.checked)} />
           Use Multilingual E5 Small on a paired Mac
         </label>
-        <p className="text-sm text-muted-foreground">Install the model in <Link className="underline" href="/settings/computer">Connected computer</Link>. Indexing waits when the Mac is offline. This operation uses no subscription or API credits.</p>
+        <p className="text-sm text-muted-foreground">Install the model in <Link className="underline" href={DEVICE_ROUTES.computer}>Computer settings</Link>. Indexing waits when the Mac is offline. This operation uses no subscription or API credits.</p>
       </section>
     </div>
     <p aria-live="polite" className="sr-only">{announcement}</p>
@@ -271,7 +272,7 @@ function OrderSection({ links, chain, saved, kinds, canManage, capMicros, paidFa
     event.preventDefault(); move(index, event.key === "ArrowUp" ? -1 : 1);
   }
   return <Section id="ai-order" title="Fallback order" description="Requests that follow this order skip connections that cannot run the task or are out of capacity or budget.">
-    <p className="fm-meta">Set up services in <Link className="fm-link" href="/settings/connections">Connections</Link> or pair a Mac in <Link className="fm-link" href={links.computer}>Devices</Link>.</p>
+    <p className="fm-meta">Set up services in <Link className="fm-link" href="/settings/connections">Connections</Link> or pair a Mac in <Link className="fm-link" href={links.computer}>Computer settings</Link>.</p>
     <p className="text-sm">Subscriptions and on-device models run before paid fallbacks. Team use is available for saved Knowledge pastes with permission above.</p>
     {!saved ? <p className="text-sm text-muted-foreground">This is the default order: no paid steps.</p> : null}
     {chain.length ? <ol className="space-y-2" aria-describedby={canManage ? `${id}-keys` : undefined}>

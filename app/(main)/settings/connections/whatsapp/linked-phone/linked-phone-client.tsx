@@ -1,5 +1,6 @@
 "use client";
 
+import { MOBILE_TUNNEL_HREF } from "@/lib/settings/device-routes";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { CheckCircle2, ChevronDown, CircleAlert, Loader2, QrCode, RefreshCw, Unplug } from "lucide-react";
@@ -171,7 +172,7 @@ export function LinkedPhoneClient() {
                         </CardHeader>
                         <CardContent className="space-y-4">
                             <p className="text-sm">{block === "iphone_offline" ? "Keep Estio open until the code appears here. Your phone is already paired." : "Keep your phone paired. Check STO Secure Delivery for the gateway and phone status."}</p>
-                            <Button asChild variant="outline"><Link href="/settings/connections/sms-relay">View STO Secure Delivery</Link></Button>
+                            <Button asChild variant="outline"><Link href={MOBILE_TUNNEL_HREF}>View mobile network tunnel</Link></Button>
                         </CardContent>
                     </Card>
                 ) : (

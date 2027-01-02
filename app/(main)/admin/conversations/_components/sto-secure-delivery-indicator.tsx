@@ -1,5 +1,6 @@
 "use client";
 
+import { MOBILE_TUNNEL_HREF } from "@/lib/settings/device-routes";
 import { useEffect, useState } from "react";
 import { formatStudioTime } from "@/lib/studio/format-time";
 import Link from "next/link";
@@ -10,7 +11,6 @@ import type { StoSecureDeliveryStatus } from "@/lib/device-tunnel/sto-secure-del
 
 const READY_POLL_MS = 30_000;
 const RECOVERY_POLL_MS = 5_000;
-const CONNECTED_DEVICES_PATH = "/settings/connections/sms-relay#sto-secure-delivery";
 
 export function StoSecureDeliveryIndicator({ active }: { active: boolean }) {
     const [status, setStatus] = useState<StoSecureDeliveryStatus | null>(null);
@@ -165,7 +165,7 @@ export function StoSecureDeliveryIndicator({ active }: { active: boolean }) {
                     </p>
 
                     <Link
-                        href={CONNECTED_DEVICES_PATH}
+                        href={MOBILE_TUNNEL_HREF}
                         className="flex items-center justify-between rounded-md border border-form-line px-3 py-2.5 font-semibold text-form-ink transition-colors hover:bg-form-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                         <span>View STO settings and device</span>

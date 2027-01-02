@@ -86,7 +86,7 @@ async function buildContext(tx:Prisma.TransactionClient,who:Awaited<ReturnType<t
   const {app,topic}=input;
   const sources=await readRecall(tx,who,app);
   const {rules,studio}=await readContextRules(tx,app,topic,async()=>reportedFeature(sources,app,topic));
-  const navigation=(studio || /\bstudio\b/i.test(topic)) ? studioNavigationGuidance+"\n" : "";
+  const navigation=(studio || /\b(?:studio|settings|breadcrumbs?|navigation|page headers?)\b/i.test(topic)) ? studioNavigationGuidance+"\n" : "";
   // Use only the projected identity. An empty journal can still have
   // linked reports, while an ambiguous or withheld match has no subject.
   const subject="subject" in rules ? rules.subject : undefined;

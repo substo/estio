@@ -1,9 +1,8 @@
-type DeviceState = "Online" | "Offline" | "Awaiting pairing" | "Approval required";
+type DeviceState = "Online" | "Offline" | "Awaiting pairing";
 
 const STATUS_CLASS: Record<DeviceState, string> = {
   Online: "bg-form-added-bg text-form-added-text",
   Offline: "bg-form-notice-bg text-form-notice",
-  "Approval required": "bg-form-soft text-form-ink",
   "Awaiting pairing": "bg-form-soft text-form-ink",
 };
 

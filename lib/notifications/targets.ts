@@ -1,3 +1,4 @@
+import { DEVICE_ROUTES } from "../settings/device-routes";
 import { buildTaskReminderDeepLink } from "../tasks/reminder-links";
 import { acceptedImportText, type ImportResult } from "../studio/import-knowledge-policy";
 import { importReviewJobIds, subjectUpdatesHref } from "../studio/knowledge-update-review-policy";
@@ -80,6 +81,12 @@ export function notificationTarget(notification: NotificationTarget, legacySubje
     return subjectId && changeId && recordLinkId(subjectId) && recordLinkId(changeId) ? subjectChangeHref(subjectId, changeId) : settingsTarget;
   }
   const stored = localTarget(notification.deepLinkUrl);
+  // Saved Mac notices identify the device by fragment. Build the link from
+  // that identity so a notification created before the move still opens it.
+  if (notification.type === "studio_knowledge_cli") {
+    const device = stored?.match(/#knowledge-cli-([a-zA-Z0-9_-]+)$/);
+    if (device) return DEVICE_ROUTES.computer + device[0];
+  }
   if (stored) return stored;
   if (notification.type === "security_location_session") return locationSessionNotificationTarget;
   if (notification.taskId) return buildTaskReminderDeepLink({ taskId: notification.taskId, conversationId: notification.conversationId });

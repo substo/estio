@@ -69,7 +69,7 @@ Release gate — every displayed comparison can be reproduced from permitted obs
 6. **Evidence and Knowledge.** Gate summaries on the selected evidence version. Offer authorized uploads and existing transcripts when linked media is inaccessible. Preserve source-based review and Knowledge v2 approval. No automatic publication. Update AI capability definitions and tests only for changed behavior.
 7. **Proof.** Exercise real device pairing when available. Test simultaneous users, wrong realm, route loss mid-request, DNS and subrequest isolation, expired session, disconnect cleanup, failed device work, stale evidence and duplicate retries. Report separately which devices, accounts and routes passed live checks. Keep unverified remote execution disabled.
 
-Release gate — verify both apps and every enabled runtime independently. A web deploy does not install companion or phone software. Record the required client versions, distribution status and rollback steps. Check Trends, `/settings/computer?from=studio` and an imported source. Stop remote work without removing imported research or team decisions.
+Release gate — verify both apps and every enabled runtime independently. A web deploy does not install companion or phone software. Record the required client versions, distribution status and rollback steps. Check Trends, `/settings/devices/computer?from=studio` and an imported source. Stop remote work without removing imported research or team decisions.
 
 ## Completion evidence
 

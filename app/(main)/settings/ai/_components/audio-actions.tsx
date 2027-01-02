@@ -1,4 +1,5 @@
 "use client";
+import { DEVICE_ROUTES } from "@/lib/settings/device-routes";
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
@@ -48,7 +49,7 @@ function ActionCard({ locationId, kind, choice, provider, offers, localReady, mo
     </div>
     <p className="text-xs text-muted-foreground" aria-live="polite">{pick.source === "auto" ? "Automatic: " : ""}{effective.source === "hosted" && hostedProvider && kind !== "voice" ? `${kindLabels[kind]}: ${hostedProvider.label}` : effective.label}{pending ? " · saving…" : ""}</p>
     {offers.length === 0 ? <p className="text-xs text-muted-foreground">No hosted models are available. Check the API key and allowed models in <Link href="/settings/connections#api-keys" className="text-primary hover:underline">Connections</Link>.</p> : null}
-    {effective.source === "local" && kind !== "voice" ? <p className="text-xs text-muted-foreground">{modelInstalled ? "Made with Stable Audio 3 Small on this Mac." : <>Made with the built-in synth on this Mac: free and instant, but basic. For real {kind === "music" ? "music" : "sound effects"}, <Link className="text-primary hover:underline" href="/settings/computer">install Stable Audio 3 Small on your Mac</Link> (about 3.5 GB; you accept Stability AI&apos;s and Google&apos;s terms).</>}</p> : null}
+    {effective.source === "local" && kind !== "voice" ? <p className="text-xs text-muted-foreground">{modelInstalled ? "Made with Stable Audio 3 Small on this Mac." : <>Made with the built-in synth on this Mac: free and instant, but basic. For real {kind === "music" ? "music" : "sound effects"}, <Link className="text-primary hover:underline" href={DEVICE_ROUTES.computer}>install Stable Audio 3 Small on your Mac</Link> (about 3.5 GB; you accept Stability AI&apos;s and Google&apos;s terms).</>}</p> : null}
     <p className="text-xs text-muted-foreground">{kind === "voice" ? "If a provider fails, the video page shows its reason." : "If the platform fails or has no credit, the video is still made: this is made on this Mac instead."}</p>
     {canTest && canManage ? <div className="space-y-1">
       <Button type="button" size="sm" variant="outline" disabled={pending} onClick={() => start(async () => setTest(await testSoundAction(locationId, kind, hostedProvider.id)))}>Test (one short clip)</Button>

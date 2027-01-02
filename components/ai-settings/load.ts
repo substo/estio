@@ -1,3 +1,4 @@
+import { DEVICE_ROUTES } from "@/lib/settings/device-routes";
 import "server-only";
 import { AiRoutingError, getLocationAiRouting } from "@/lib/ai/routing-service";
 import { providerHref } from "@/lib/settings/connection-pages";
@@ -19,7 +20,7 @@ export async function loadLocationAiSettings(locationId: string, links: AiSettin
 /** Connection management links each app can open. Substo cannot open the Estio CRM integration pages. */
 export function aiSettingsLinks(app: "estio" | "substo"): AiSettingsLinks {
   return {
-    computer: "/settings/computer",
+    computer: DEVICE_ROUTES.computer,
     openai: providerHref("openai"),
     gemini: providerHref("google"),
     chatgpt: app === "estio" ? "/settings/connections/chatgpt-subscription" : undefined,

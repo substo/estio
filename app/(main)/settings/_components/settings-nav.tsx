@@ -9,13 +9,16 @@ import type { ReactNode } from "react";
 import type { SettingsSection } from "./sections";
 import { lastProductKey } from "@/components/app-shell/product-config";
 
+export function SettingsPathProvider({ children }: { children: ReactNode }) {
+  return <SettingsPath.Provider value={usePathname()}>{children}</SettingsPath.Provider>;
+}
+
 export function SettingsShell({ shell, sections, tenantHost, children }: {
   shell: AppShellData;
   sections: SettingsSection[];
   tenantHost: boolean;
   children: ReactNode;
 }) {
-  const pathname = usePathname();
   // The return link is the only navigation choice carried over from the previous product.
   const [previous, setPrevious] = useState<"crm" | "studio">(shell.app === "substo" ? "studio" : "crm");
   useEffect(() => {
@@ -25,8 +28,8 @@ export function SettingsShell({ shell, sections, tenantHost, children }: {
     } catch { /* Private browsing can disable storage. */ }
   }, []);
   return <AppShell product={tenantHost ? "crm" : previous} {...shell} settingsSections={sections}>
-    <SettingsPath.Provider value={pathname}>
+    <SettingsPathProvider>
       <div className="studio-pages">{children}</div>
-    </SettingsPath.Provider>
+    </SettingsPathProvider>
   </AppShell>;
 }
