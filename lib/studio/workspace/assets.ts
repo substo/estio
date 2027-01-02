@@ -21,7 +21,7 @@ export function groupAssets(uploads: AssetUpload[], pending: PendingUpload[]): A
     const group = classifyUpload(u.name), kind = mediaKind(u.contentType);
     if (group === "narration") {
       const stamp = narrationName.exec(u.name)?.[1] ?? u.createdAt;
-      const run = runs.get(stamp) ?? { stamp, ids: [], count: 0, provenance: `Generated narration · ${when(u.createdAt)}` };
+      const run = runs.get(stamp) ?? { stamp, ids: [], count: 0, provenance: `${u.name === "Narration take.wav" ? "Recorded narration" : "Generated narration"} · ${when(u.createdAt)}` };
       run.ids.push(u.id); run.count++; runs.set(stamp, run);
     } else if (group === "exports") out.exports.push({ id: u.id, name: u.name, kind, provenance: `Made from your script · ${when(u.createdAt)}`, size: formatBytes(u.byteSize), note: null });
     else out.footage.push({ id: u.id, name: u.name, kind, provenance: `You uploaded · ${when(u.createdAt)}`, size: formatBytes(u.byteSize), note: u.note ?? null });

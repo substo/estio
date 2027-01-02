@@ -1,6 +1,8 @@
+import { beatKey, currentTakes, recordingSetup } from "./voices/takes-store";
 import { WEB_RESEARCH_UNAVAILABLE, type WebResearchSource } from "./knowledge-consumer-policy";
 import { videoWebResearchAvailable } from "./knowledge-consumer-readiness";
 import "server-only";
+import { auth } from "@clerk/nextjs/server";
 import { after } from "next/server";
 import { Prisma } from "@prisma/client";
 import { getStudioAccess } from "./access";
@@ -25,8 +27,8 @@ export async function requestVideoAssembly(locationId: string, recordId: string,
   if (!access) throw new StudioCommandError("Studio access denied.", 403);
   if (options.researchScope === "internal_and_web" && !await videoWebResearchAvailable(access)) return { ok: false, message: WEB_RESEARCH_UNAVAILABLE };
   try {
-    const row = await studioDb.one<{ payload: Record<string, unknown> }>(Prisma.sql`
-      select payload from studio.studio_records where location_id = ${access.locationId} and id = ${recordId}::uuid and kind = 'content'`);
+    const row = await studioDb.one<{ payload: Record<string, unknown>; version: number }>(Prisma.sql`
+      select version, payload from studio.studio_records where location_id = ${access.locationId} and id = ${recordId}::uuid and kind = 'content' and not archived and deleted_at is null`);
     const script = typeof row?.payload.script === "string" ? row.payload.script : "";
     if (script.includes(SOURCE_QUOTE_PREFIX)) {
       const { beats, quotes } = parseScriptTimeline(script);
@@ -45,16 +47,29 @@ export async function requestVideoAssembly(locationId: string, recordId: string,
           select id, content_type from studio.studio_uploads
           where location_id = ${access.locationId} and record_id = ${recordId}::uuid and status = 'uploaded' and deleted_at is null
             and media_object_id is not null and (content_type like 'audio/%' or content_type like 'video/%')
-            and original_filename !~ '^Edited video ' order by created_at limit 40`);
+            and original_filename !~ '^Edited video ' and original_filename !~ '^Narration ' order by created_at limit 40`);
         if (quotes.some(quote => !available.some(asset => asset.id === quote.asset && asset.content_type.startsWith("video/")))) {
           return { ok: false, message: "One of the source clips is missing its video. Open the block and choose an available upload." };
         }
       }
     }
-    const { voiceId, ...base } = options;
+    const { voiceId, takeIds, ...base } = options;
     const sqlOptions: Record<string, unknown> = { ...base };
     let voice: Awaited<ReturnType<typeof listVoices>>[number] | undefined;
-    if (options.voiceover) {
+    if (takeIds) {
+      if ((await auth()).actor) throw new StudioCommandError("Use your own account for recorded narration.", 403);
+      const beats = parseScript(script);
+      const takes = await currentTakes(access.locationId, recordId, beats);
+      if (!row || !beats.length || beats.length > 200 || takes.length !== beats.length ||
+          takeIds.length !== beats.length || takes.some((t,i) => t.id !== takeIds[i] || t.beat !== i + 1)) {
+        return {ok:false, message:videoAssemblyMessages.takes_changed};
+      }
+      const setup = await recordingSetup(access.locationId);
+      if (!setup.ready || (!setup.installed && takes.some(t => t.finish === "restore"))) {
+        return {ok:false, message:videoAssemblyMessages.recording_mac};
+      }
+      sqlOptions.recordings = { version: Number(row.version), ids: takeIds, keys: beats.map(beatKey) };
+    } else if (options.voiceover) {
       if (!voiceId) return { ok: false, message: videoAssemblyMessages.no_voice };
       voice = (await listVoices(access.locationId)).find(v => v.id === voiceId);
       if (!voice) return { ok: false, message: videoAssemblyMessages.no_voice };
@@ -70,7 +85,8 @@ export async function requestVideoAssembly(locationId: string, recordId: string,
     const picked = { music: sources.music === "hosted" ? pickHostedSound(choices.music, keys) : null, sfx: sources.effects === "hosted" ? pickHostedSound(choices.effects, keys) : null };
     const sound = picked.music || picked.sfx ? picked : null;
     if (hostedVoice || sound) {
-      const active = await studioDb.rows<{ id: string; scope: string | null }>(Prisma.sql`select id,payload->>'researchScope' AS scope from studio.studio_jobs where location_id = ${access.locationId} and kind = 'studio.video_assemble' and payload->>'recordId' = ${recordId} and status in ('queued','running') limit 1`);
+      const active = await studioDb.rows<{ id: string; scope: string | null; engine: string | null }>(Prisma.sql`select id,payload#>>'{voice,engine}' as engine,payload->>'researchScope' AS scope from studio.studio_jobs where location_id = ${access.locationId} and kind = 'studio.video_assemble' and payload->>'recordId' = ${recordId} and status in ('queued','running') limit 1`);
+      if (active[0] && (takeIds || active[0].engine === "recorded")) return {ok:false, message:videoAssemblyMessages.active_video};
       if (active[0] && options.researchScope === "internal_and_web" && active[0].scope !== options.researchScope) {
         return { ok: false, message: videoAssemblyMessages.active_internal_request };
       }
@@ -78,7 +94,7 @@ export async function requestVideoAssembly(locationId: string, recordId: string,
       if (!script.trim()) return { ok: false, message: videoAssemblyMessages.no_script };
       // Rendering takes minutes: record the run, answer the click at once, and finish in the background (progress is on the page).
       const begun = await studioDb.call<{ runId: string; reused: boolean }>("studio_begin_narration_run", { p_location_id: access.locationId, p_actor_app: access.app, p_clerk_user_id: access.userId, p_record_id: recordId, p_beats: parseScript(script).length });
-      if (begun.reused) return { ok: true, jobId: begun.runId, reused: true };
+      if (begun.reused) return takeIds ? { ok:false, message:videoAssemblyMessages.active_video } : { ok: true, jobId: begun.runId, reused: true };
       const actor = { locationId: access.locationId, app: access.app, userId: access.userId };
       const { reuse } = hostedVoice ? await reusableBeatAudio(access.locationId, recordId, row?.payload ?? {}, hostedVoice.id, parseScript(script).length).catch(() => ({ reuse: new Map<number, string>() })) : { reuse: new Map<number, string>() };   // clips already fresh for this text and voice are never paid for twice
       after(() => narrateThenAssemble(actor, recordId, hostedVoice, voiceId, script, sqlOptions, begun.runId, reuse, sound));

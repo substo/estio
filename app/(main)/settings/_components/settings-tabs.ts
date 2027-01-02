@@ -1,6 +1,7 @@
 export const AI_TYPES = [
   { href: "/settings/ai", label: "Text and reasoning", hint: "Models, fallback order and limits" },
   { href: "/settings/ai/voice", label: "Voice generation", hint: "Narration providers" },
+  { href: "/settings/ai/voice-enhancement", label: "Voice enhancement", hint: "Clean recorded narration" },
   { href: "/settings/ai/audio", label: "Music and sound effects", hint: "Where audio is made, and its providers" },
   { href: "/settings/ai/images", label: "Images", hint: "Choose and test storyboard image models" },
   { href: "/settings/ai/character", label: "Character", hint: "Your photos and the character card every storyboard frame is drawn from" },

@@ -1,3 +1,4 @@
+import { checkRecordedExport, finishRecording } from "./recorded-voice";
 import type { WebResearchSource } from "../knowledge-consumer-policy";
 import { createHash } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
@@ -31,11 +32,13 @@ const payload = z.object({
   /** The chosen voice. Hosted narration is already rendered by the server (the Mac never sees a provider key); local is generated here. */
   voice: z.discriminatedUnion("engine", [
     z.object({ engine: z.literal("local"), model: z.string().max(100), speaker: z.string().regex(/^([a-z_]{2,20}|clone-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})$/) }).strict(),
+    z.object({ engine: z.literal("recorded"), uploadIds: z.array(z.string().uuid()).min(1).max(200),
+      finishes: z.array(z.enum(["restore","level","original","isolated"])).min(1).max(200) }).strict(),
     z.object({ engine: z.literal("hosted"), provider: z.enum(["fish", "elevenlabs"]), name: z.string().max(80), uploadIds: z.array(z.string().uuid()).min(1).max(200) }).strict(),
   ]).optional(),
   /** Short-lived links to an on-device clone's reference, minted at claim time. */
   voiceReference: z.object({ id: z.string().uuid(), audioUrl: z.string().url().max(4000), textUrl: z.string().url().max(4000) }).optional(),
-  voiceDownloads: z.array(z.object({ name: z.string().max(255), url: z.string().url().max(4000), byteSize: z.number().int().positive() })).max(200).default([]),
+  voiceDownloads: z.array(z.object({ uploadId: z.string().uuid().optional(), name: z.string().max(255), url: z.string().url().max(4000), byteSize: z.number().int().positive() })).max(200).default([]),
   /** Music bed and whoosh the server made with the Location's key (absent on an older server: the brief then says no sound files exist). */
   soundDownloads: z.array(z.object({ role: z.enum(["music", "sfx"]), name: z.string().max(255), url: z.string().url().max(4000), byteSize: z.number().int().positive() })).max(2).default([]),
   /** The creator's chosen look for titles and callouts, added at claim time (absent on an older server: Clean). Read defensively: it is text from the server. */
@@ -183,6 +186,12 @@ export function createVideoAssembleHandler(deps: VideoAssembleDeps): StudioJobHa
     const tools = await deps.tools(context.signal);
     if (!tools.ready) throw new StudioJobError("video_assembly_tools_missing", `This Mac is missing ${tools.missing.join(", ")}. Install it, then make the video again.`, true, 600);
     if (p.options.voiceover && !p.voice) throw new StudioJobError("voice_missing", "Choose a voice in Voices, then make the video again.", false);
+    const recorded = p.voice?.engine === "recorded" ? p.voice : null;
+    if (recorded && (!p.options.voiceover || recorded.uploadIds.length !== parseScript(p.script).length ||
+      recorded.finishes.length !== recorded.uploadIds.length || p.voiceDownloads.length !== recorded.uploadIds.length ||
+      p.voiceDownloads.some((d, i) => d.uploadId !== recorded.uploadIds[i] || d.byteSize > 5760044))) {
+      throw new StudioJobError("recording_unavailable", "A recording is missing or out of order. Check Shoot and try again.", false);
+    }
     const clone = p.voice?.engine === "local" && p.voice.speaker.startsWith("clone-");
     if (p.options.voiceover && clone && !(await (deps.localCloneReady?.() ?? Promise.resolve(false)))) throw new StudioJobError("local_clone_model_missing", "Install \"Qwen3-TTS Base (voice cloning)\" under Devices, then make the video again.", false);
     if (p.options.voiceover && clone && !p.voiceReference) throw new StudioJobError("voice_reference_missing", "This cloned voice's recording is not available. Re-create the voice, then make the video again.", false);
@@ -207,11 +216,22 @@ export function createVideoAssembleHandler(deps: VideoAssembleDeps): StudioJobHa
     const lease: ExportLease = { jobId: job.id, workerId: context.workerId, leaseToken: job.lease_token };
     const fetcher = deps.fetcher ?? fetch;
     // Keeping the project means keeping its media: refuse early rather than fill the disk (footage twice plus headroom for the export).
-    const need = [...p.downloads, ...p.voiceDownloads].reduce((n, d) => n + d.byteSize, 0) * 2 + 2_000_000_000;
+    const need = p.downloads.reduce((n, d) => n + 2 * d.byteSize, 0)
+      + p.voiceDownloads.reduce((n, d) => n + (recorded ? 4 : 2) * d.byteSize, 0) + 2_000_000_000;
     if (await freeBytes(deps.projectsRoot).catch(() => Infinity) < need) throw new StudioJobError("disk_low", "This Mac does not have enough free disk space to keep this project. Free some space, then make the video again.", false);
     try {
       const preparationStarted = Date.now();
       await mkdir(clipsDir, { recursive: true });
+      // Fetch all signed takes before slow restoration, image generation or editing can expire later links.
+      if (recorded) {
+        for (const [i, item] of p.voiceDownloads.entries()) {
+          try { await download(item.url, join(work, "input-" + i + ".wav"), item.byteSize, context.signal, fetcher); }
+          catch {
+            context.signal.throwIfAborted();
+            throw new StudioJobError("recording_unavailable", "Could not download take " + (i + 1) + ". Check Shoot and try again.", false);
+          }
+        }
+      }
       const used = new Set<string>();
       const footageNames = new Map<string, string>();
       const footageFiles: string[] = [];
@@ -280,6 +300,19 @@ export function createVideoAssembleHandler(deps: VideoAssembleDeps): StudioJobHa
       if (p.options.music) observeCompanionStageDuration("sounds", Date.now() - soundsStarted);
       const narration: string[] = [];
       for (const [i, item] of p.voiceDownloads.entries()) {
+        if (recorded) {
+          const raw = join(work, "input-" + i + ".wav");
+          const name = "take-" + createHash("sha256").update(job.id).digest("hex").slice(0, 16) + "-" + (i + 1) + ".wav";
+          try {
+            if (used.has(name)) throw Error("name_conflict");
+            await finishRecording(raw, join(clipsDir, name), recorded.finishes[i], work, context.signal, deps.run);
+          } catch {
+            context.signal.throwIfAborted();
+            throw new StudioJobError("recording_failed", "The Mac could not process take " + (i + 1) + ". Check Voice enhancement or save another take.", false);
+          }
+          narration.push(name);
+          continue;
+        }
         const name = `narration-${String(i + 1).padStart(3, "0")}.mp3`; narration.push(name);
         try { await download(item.url, join(clipsDir, name), item.byteSize, context.signal, fetcher); }
         catch (error) { if (context.signal.aborted) throw error; throw new StudioJobError("narration_download_failed", "The Mac could not download the narration. Make the video again.", false); }
@@ -295,12 +328,12 @@ export function createVideoAssembleHandler(deps: VideoAssembleDeps): StudioJobHa
       try {
         result = await measureCompanionStage("assemble", () => deps.assemble({ businessContext, transcribeFootage: deps.transcribeFootage, script: p.script, clipsDir, footageNames, projectDir, projectFile, editorDocs: deps.editorDocs, orientation, sounds, motion: readMotionChoice(p.motionStyle), ...(avatar ? { avatar } : {}), ...(frames.some(Boolean) ? { frames } : {}),
           voiceover: p.options.voiceover, music: p.options.music, model: editModel, motionModel, signal: context.signal,
-          voice: !p.options.voiceover ? undefined : p.voice?.engine === "local" ? { engine: "local", speaker: p.voice.speaker, model: p.voice.model, ...(reference ? { reference } : {}) } : p.voice?.engine === "hosted" ? { engine: "prerendered", files: narration } : undefined }));
+          voice: !p.options.voiceover ? undefined : p.voice?.engine === "local" ? { engine: "local", speaker: p.voice.speaker, model: p.voice.model, ...(reference ? { reference } : {}) } : recorded ? { engine: "prerendered", files: narration, recorded: true } : p.voice?.engine === "hosted" ? { engine: "prerendered", files: narration } : undefined }));
       } catch (error) {
         if (context.signal.aborted) throw error;
         // The editor can crash or hit a limit after it already exported: keep and save that finished video instead of discarding it.
         console.log(JSON.stringify({ at: new Date().toISOString(), event: "assemble_error", jobId: job.id, name: error instanceof Error ? error.name : "unknown", message: error instanceof Error ? error.message.replace(/\s+/g, " ").slice(0, 300) : "" }));
-        if (await latestExport(projectDir, startedAt)) result = { projectDir, projectFile, beats: parseScript(p.script).length, clips: [], voiceFiles: [], timings: [], brief: "", agentOutput: "" };
+        if (!recorded && await latestExport(projectDir, startedAt)) result = { projectDir, projectFile, beats: parseScript(p.script).length, clips: [], voiceFiles: [], timings: [], brief: "", agentOutput: "" };
         else
         throw new StudioJobError("video_assembly_failed", "The Mac could not finish editing this video. It was not retried.", false);
       }
@@ -311,13 +344,21 @@ export function createVideoAssembleHandler(deps: VideoAssembleDeps): StudioJobHa
         if (/usage limit|rate limit|limit reached|resets? at/i.test(result.agentOutput ?? "")) throw new StudioJobError("agent_rate_limited", "Your Claude subscription hit its usage limit while editing. Try again after it resets.", false);
         throw new StudioJobError("video_not_exported", "The editor finished without exporting a video. Make the video again.", false, undefined, "agent_log_saved");
       }
+      if (recorded) {
+        try {
+          await checkRecordedExport(projectDir, work, exported.file, narration, result.timings, context.signal, deps.run);
+        } catch {
+          context.signal.throwIfAborted();
+          throw new StudioJobError("recording_not_in_export", "The Mac could not verify every recording in the export. Check the Voice track on your Mac.", false);
+        }
+      }
       // The edit is kept from here on, whether or not the upload below succeeds.
       await deps.projects.set(p.recordId, { dir: projectDir, file: result.projectFile, ...(result.ran?.motion ? { designer: result.ran.motion } : {}) }).catch(() => {});
       const uploadId = await measureCompanionStage("upload", () => saveExport(deps.api, lease, exported, context.signal));
       const timeline = await snapshotTimeline(result.projectFile, projectDir, deps.run, context.signal);
       const mb = (exported.size / 1_000_000).toFixed(1);
       return { ...(webSources ? { webSources } : {}), assembly: { exportName: exported.name.slice(0, 200), bytes: exported.size, beats: result.beats, clips: result.clips.length, voiced: result.voiceFiles.length, uploadId, exportSaved: true, ...timelineField(timeline), ...(SERVER_HAS_PROJECT_FIELDS ? { projectKept: true, projectName: projectFolderName(title, p.recordId) } : {}),
-        summary: `${result.beats} beats, ${result.clips.length} clip${result.clips.length === 1 ? "" : "s"}${result.voiceFiles.length ? ", generated voiceover" : ""}, ${mb} MB. Kept on your Mac; ask the agent below to change it or open it in the editor. ${ranModelsLine({ edit: result.ran?.edit, motion: result.ran?.motion })}` } };
+        summary: `${result.beats} beats, ${result.clips.length} clip${result.clips.length === 1 ? "" : "s"}${recorded ? ", recorded narration" : result.voiceFiles.length ? ", generated voiceover" : ""}, ${mb} MB. Kept on your Mac; ask the agent below to change it or open it in the editor. ${ranModelsLine({ edit: result.ran?.edit, motion: result.ran?.motion })}` } };
     } finally { await rm(work, { recursive: true, force: true }).catch(() => {}); }
   };
 }

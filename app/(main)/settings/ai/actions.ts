@@ -3,7 +3,7 @@ import { requireVoiceManager, VoiceSettingsError } from "@/lib/studio/voices/key
 import { StudioAiSettingsError } from "@/lib/studio/ai-settings";
 import { CONNECTION_IDS, CONNECTIONS, CAPABILITIES, type Capability, type ConnectionId } from "@/lib/studio/ai/connections";
 import { checkConnection, removeConnectionKey, saveConnectionKey, setConnectionPrefs } from "@/lib/studio/ai/connections-store";
-import { setGenerationSource, setSoundProviderChoice } from "@/lib/studio/voices/sources-store";
+import { setGenerationSource, setSoundProviderChoice, setVoiceFinish } from "@/lib/studio/voices/sources-store";
 import { isHostedSoundProvider, type SoundKind } from "@/lib/studio/voices/sound-providers";
 import { GENERATION_KINDS, type GenerationKind, type SourceChoice } from "@/lib/studio/voices/sources";
 import { IMAGE_PLATFORM_IDS, type ImagePlatformId } from "@/lib/studio/images/catalog";
@@ -108,3 +108,12 @@ export async function requestCharacterSheetAction(locationId: string, sheet: str
   catch (e) { return characterFailure(e, "Could not send this to your Mac. Try again."); }
 }
 export async function getCharacterSheetsAction(locationId: string): Promise<SheetView[]> { return getCharacterSheets(locationId).catch(() => []); }
+
+export async function setVoiceFinishAction(locationId: string, _state: string, form: FormData) {
+  try {
+    await setVoiceFinish(locationId, String(form.get("finish")));
+    return "Saved for new takes.";
+  } catch {
+    return "Could not save. Reload and check your admin access.";
+  }
+}

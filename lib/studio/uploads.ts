@@ -22,11 +22,11 @@ async function requireUploader(locationId: string) {
 /** Stable client ID makes a lost registration response replayable. SQL checks the exact binding. */
 export async function executeStudioUploadCommand(locationId: string, command: UploadCommand) {
   const { access, store } = await requireUploader(locationId);
-  const recordId = command.action === "start" ? command.input.recordId : command.recordId;
+  const recordId = command.action !== "recover" ? command.input.recordId : command.recordId;
   let upload: RecoverableUpload | null;
-  if (command.action === "start") {
+  if (command.action !== "recover") {
     const request = command.input;
-    upload = await studioDb.call<RecoverableUpload>("studio_create_upload", {
+    upload = await studioDb.call<RecoverableUpload>(command.action === "start_take" ? "studio_create_voice_upload" : "studio_create_upload", {
       p_location_id: access.locationId, p_actor_app: access.app, p_clerk_user_id: access.userId, p_upload_id: command.uploadId,
       p_record_id: request.recordId, p_original_filename: request.filename, p_content_type: request.contentType,
       p_byte_size: request.byteSize, p_bucket_id: store.bucket });

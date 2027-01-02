@@ -12,6 +12,10 @@ Discovery establishes availability for a login, key or device. Access, spending 
 
 Operation contracts still apply. Structured Studio billing and upload transcription each have one metered model. A different pin cannot change the billing rate. Codex search is a tool. OpenAI Responses search requires a confirmed model. Other server research reads supplied pages. Image analysis, image editing, transcription, local indexing and media assembly have distinct adapters.
 
+## Voice enhancement
+
+[Recorded video narration](2027-01-02/voice-enhancement.md) uses the paired Mac for NVIDIA RE-USE and leveling. Companion 120 advertises the two capabilities independently. A compatible Mac must complete the edit. An administrator may confirm one paid ElevenLabs Voice Isolator request with the connected Location key. The server records an estimated charge before dispatch. Text subscriptions and automatic paid fallback are ineligible. A saved take bypasses automatic upload transcription.
+
 ## Additional Mac connections
 
 Companion 117 adds the optional Conversations single-message review. It uses `studio.reply_draft`, `replyDraftVersion: 1` and the `reply_device_draft` workflow. Keep `STUDIO_REPLY_DRAFT_ADAPTERS` unset by default. This independent list accepts exact app and provider pairs such as `estio/codex`. An entry only permits an administrator to approve their own paired device and subscription for that workspace. A change to the device or provider requires new approval. Clear the entry to stop admission. Revoke saved permission in Conversations settings. A provider can retain inputs that it already received.

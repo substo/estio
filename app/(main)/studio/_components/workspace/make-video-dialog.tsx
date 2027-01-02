@@ -12,8 +12,8 @@ import { DEFAULT_MOTION_CHOICE, MOTION_STYLES, MOTION_STYLE_IDS, describeMotionS
 import { DEFAULT_MODEL_PREFS, JOB_TYPES, JOB_TYPE_LABELS, canPickModel, encodePick, modelChoices, routeLabel, type ModelPrefs, type VideoModelChoice } from "@/lib/studio/video-assembly/model-prefs";
 
 /** The one place the options for a new video live: voice, music, vertical. Opens from the top bar, so the page itself carries no form. */
-export function MakeVideoDialog({ locationId, recordId, voices, availability, soundSources, motion, modelPrefs, disabledReason, busy, trigger }: {
-  locationId: string; recordId: string; voices: VoiceRow[]; availability?: Availability; soundSources?: { music: string; effects: string }; motion?: MotionChoice; modelPrefs?: ModelPrefs; disabledReason: string | null; busy: boolean; trigger?: "primary" | "inline";
+export function MakeVideoDialog({ recordings, locationId, recordId, voices, availability, soundSources, motion, modelPrefs, disabledReason, busy, trigger }: {
+  recordings?: string[]; locationId: string; recordId: string; voices: VoiceRow[]; availability?: Availability; soundSources?: { music: string; effects: string }; motion?: MotionChoice; modelPrefs?: ModelPrefs; disabledReason: string | null; busy: boolean; trigger?: "primary" | "inline";
 }) {
   const [open, setOpen] = useState(false);
   const webReady = useInternetResearch(locationId, "video", open);
@@ -22,6 +22,8 @@ export function MakeVideoDialog({ locationId, recordId, voices, availability, so
   const avail: Availability = availability ?? { fish: true, elevenlabs: true, local: "ready", localClone: true };
   const ready = voices.filter(v => voiceStatus(v, avail).usable), preferred = ready.find(v => v.isDefault) ?? ready[0];
   const [voiceover, setVoiceover] = useState(false);
+  const [selection,setSelection] = useState<string>();
+  const recorded = !!selection && selection === recordings?.join(",");
   const [music, setMusic] = useState(false);
   const [voiceId, setVoiceId] = useState(preferred?.id ?? "");
   const saved = motion ?? DEFAULT_MOTION_CHOICE;
@@ -33,7 +35,7 @@ export function MakeVideoDialog({ locationId, recordId, voices, availability, so
   const [picks, setPicks] = useState(() => Object.fromEntries(JOB_TYPES.map(t => [t, encodePick(models.jobs[t])])) as Record<(typeof JOB_TYPES)[number], string>);
   const [catalog, setCatalog] = useState<{ location: string; choices: VideoModelChoice[] }>();
   useEffect(() => {
-    if (!open) { setCatalog(undefined); return; }
+    if (!open) { setSelection(undefined); setCatalog(undefined); return; }
     let current = true;
     void getVideoModelChoicesAction(locationId).catch(() => []).then(choices => {
       if (current) setCatalog({ location: locationId, choices });
@@ -46,15 +48,26 @@ export function MakeVideoDialog({ locationId, recordId, voices, availability, so
   useEffect(() => { if (state.notice && !state.error) setOpen(false); }, [state]);
   const blocked = Boolean(disabledReason) || busy;
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={next => {
+      if (next && recordings?.length) { setSelection(recordings.join(",")); setVoiceover(false); }
+      setOpen(next);
+    }}>
       <DialogTrigger asChild>
         <FormButton disabled={blocked} title={disabledReason ?? undefined} variant={trigger === "inline" ? "surface" : "primary"}>{busy ? "Making video…" : "Make video"}</FormButton>
       </DialogTrigger>
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-h-[92dvh] max-w-md overflow-y-auto">
         <DialogHeader><DialogTitle>Make video from this script</DialogTitle>
           <DialogDescription>Your Mac cuts the footage you added to the saved script, with captions, titles and sound, and saves the result here.</DialogDescription></DialogHeader>
         <form action={action} className="space-y-3 text-sm">
-          <label className="flex min-h-11 items-center gap-2"><input type="checkbox" name="voiceover" checked={voiceover} onChange={e => setVoiceover(e.target.checked)} /> Generate the voiceover from the script</label>
+          {recordings && <div>
+            <label className="flex min-h-11 items-center gap-2"><input type="checkbox" name="recorded" checked={recorded}
+              onChange={e=>{setSelection(e.target.checked ? recordings.join(",") : undefined); setVoiceover(false);}} />
+              Use my {recordings.length} recorded {recordings.length === 1 ? "take" : "takes"}</label>
+            {recorded && <p className="pl-6 text-xs text-muted-foreground">Mute camera audio. Apply the saved finishes on your Mac. No voice generation.</p>}
+            {recorded && recordings.map(id=><input key={id} type="hidden" name="take" value={id} />)}
+          </div>}
+          {selection && !recorded && <p role="alert">The recordings changed. Close this dialog and check Shoot.</p>}
+          <label className="flex min-h-11 items-center gap-2"><input type="checkbox" name="voiceover" disabled={recorded} checked={voiceover} onChange={e => setVoiceover(e.target.checked)} /> Generate the voiceover from the script</label>
           {voiceover ? <div className="pl-6"><VoicePicker locationId={locationId} voices={voices} availability={avail} value={voiceId} onChange={setVoiceId} /></div> : null}
           <label className="flex min-h-11 items-center gap-2"><input type="checkbox" name="music" checked={music} onChange={e => setMusic(e.target.checked)} /> Add a music bed and sound effects</label>
           {music && soundSources ? <p className="pl-6 text-xs text-muted-foreground">{soundSources.music}. {soundSources.effects}. <Link href="/settings/ai/audio" className="underline underline-offset-2">Change</Link></p> : null}
@@ -97,7 +110,7 @@ export function MakeVideoDialog({ locationId, recordId, voices, availability, so
           <label className="flex min-h-11 items-center gap-2"><input type="checkbox" name="portrait" /> Force vertical (9:16); otherwise match the footage</label>
           <InternetResearchToggle ready={webReady} disabled={pending} name="internetResearch" />
           {missing && <p role="status" className="text-sm">{choices ? "A saved model is unavailable. Open Options and choose another model or the Mac default." : "Checking saved models…"}</p>}
-          <button type="submit" disabled={pending || missing || (voiceover && !voices.some(v => v.id === voiceId && voiceStatus(v, avail).usable))} className={formButtonClass({ variant: "primary" })}>{pending ? (voiceover ? "Preparing narration…" : "Sending…") : "Make video"}</button>
+          <button type="submit" disabled={pending || missing || (!!selection && !recorded) || (voiceover && !voices.some(v => v.id === voiceId && voiceStatus(v, avail).usable))} className={formButtonClass({ variant: "primary" })}>{pending ? (voiceover ? "Preparing narration…" : "Sending…") : "Make video"}</button>
           {state.error ? <p role="alert" className="fm-note">{state.error}</p> : null}
           {state.notice ? <p role="status">{state.notice}</p> : null}
         </form>

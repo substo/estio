@@ -1,3 +1,4 @@
+import { encodeWav16 } from "../voices/clone-sample";
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -199,4 +200,42 @@ test("storyboard frames: Codex draws one per beat when there is no footage, with
   assert.equal((await run({ ...none, storyboardPreviews: [{ beat: 1, name: "../x.png", url: "https://r2.example/s1" }] })).seen, undefined);   // only the fixed names are accepted
   assert.equal((await run({ media: [], downloads: [], storyboardFrames: { source: "codex", max: 6 } })).drawn.length, 0);   // no photo
   assert.equal((await run({ media: [], downloads: [], avatar })).drawn.length, 0);                              // not chosen
+});
+
+test("a deleted or reordered take stops before any download, synthesis or export", async()=>{
+  let ran = false;
+  const d=await deps({fetcher:async()=>{ran=true; throw Error();}});
+  const request = job({voice:{engine:"recorded",uploadIds:[upload],finishes:["restore"]},
+    voiceDownloads:[{uploadId:record,name:"Narration take.wav",url:"https://r2.example/take",byteSize:96044}]});
+  await assert.rejects(createVideoAssembleHandler(d.value)(request as never,ctx()),(e:StudioJobError)=>e.code==="recording_unavailable");
+  assert.equal(ran,false); assert.deepEqual(d.calls,[]);
+});
+
+test("recorded narration reaches the editor, but a silent export cannot reach Studio", async () => {
+  const wave = encodeWav16(Float32Array.from({ length: 48000 }, (_,i) => 0.1 * Math.sin(i / 11)),48000);
+  let checked = false;
+  const d = await deps({
+    fetcher: async () => new Response(wave),
+    localSpeechReady: async () => false,
+    assemble: async o => {
+      if (o.voice?.engine !== "prerendered" || !o.voice.recorded) throw Error("wrong engine");
+      const [file] = o.voice.files;
+      assert.match(file, /^take-[0-9a-f]{16}-1\.wav$/);
+      await mkdir(join(o.projectDir, "exports"), { recursive: true });
+      await writeFile(join(o.projectDir, file), wave);
+      await writeFile(join(o.projectDir, "exports", "Video r2.mp4"), Buffer.alloc(2000, 1));
+      return { projectDir:o.projectDir, projectFile:o.projectFile!, beats:1, clips:[], voiceFiles:[file], timings:[0], brief:"" };
+    },
+    run: async req => {
+      const file = req.args.at(-1)!;
+      if (file.endsWith("mix.pcm")) checked = true;
+      await writeFile(file, checked ? Buffer.alloc(16000) : wave.subarray(44,16044));
+      return { stdout:"", stderr:"" };
+    },
+  });
+  const request = job({media:[], downloads:[], voice:{engine:"recorded",uploadIds:[upload],finishes:["original"]},
+    voiceDownloads:[{uploadId:upload,name:"Narration take.wav",url:"https://r2.example/take",byteSize:wave.length}]});
+  await assert.rejects(createVideoAssembleHandler(d.value)(request as never,ctx()),(e:StudioJobError)=>e.code==="recording_not_in_export");
+  assert.ok(checked);
+  assert.deepEqual(d.calls,[]);
 });

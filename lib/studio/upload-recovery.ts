@@ -5,15 +5,20 @@ const uuid = (value: unknown) => {
   if (typeof value !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) throw new StudioCommandError("Invalid upload or record ID.");
   return value.toLowerCase();
 };
-export type UploadCommand = { action: "start"; uploadId: string; input: StudioUploadRequest } |
+export type UploadCommand = { action: "start" | "start_take"; uploadId: string; input: StudioUploadRequest } |
   { action: "recover"; uploadId: string; recordId: string };
 export function readUploadCommand(value: unknown): UploadCommand {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new StudioCommandError("Invalid upload command.");
   const v = value as Record<string, unknown>;
   const uploadId = uuid(v.uploadId);
   if (v.action === "recover") return { action: "recover", uploadId, recordId: uuid(v.recordId) };
-  if (v.action !== "start" || !v.input || typeof v.input !== "object" || Array.isArray(v.input)) throw new StudioCommandError("Invalid upload command.");
-  try { return { action: "start", uploadId, input: readStudioUploadRequest(v.input as Parameters<typeof readStudioUploadRequest>[0]) }; }
+  if ((v.action !== "start" && v.action !== "start_take") || !v.input || typeof v.input !== "object" || Array.isArray(v.input)) throw new StudioCommandError("Invalid upload command.");
+  try {
+    const input = readStudioUploadRequest(v.input as Parameters<typeof readStudioUploadRequest>[0]);
+    if (v.action === "start_take" && (input.filename !== "Narration take.wav" || input.contentType !== "audio/wav"
+      || input.byteSize < 48044 || input.byteSize > 5760044 || input.byteSize % 2)) throw new Error("Invalid voice take.");
+    return { action: v.action, uploadId, input };
+  }
   catch (error) { throw new StudioCommandError((error as Error).message); }
 }
 export interface RecoverableUpload {
