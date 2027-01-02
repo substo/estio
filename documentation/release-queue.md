@@ -4,6 +4,10 @@ One Mac queue covers both editions. Work shows release order independently of it
 The release keeper remains the only operator. Keep the [release checks](release-workflow.md), lease,
 disk checks and cleanup process. An entry, a wake, a T3 ID and a report confer no authority.
 
+Follow the [Mac disk advisory](mac-disk-pressure.md#mac-disk-alerts-during-a-release).
+Report low local space and continue the approved release. Never mark a request blocked solely for missing a Mac cleanup target.
+A prebuilt upload needs no second compile. Keep server disk, memory and artifact checks in force.
+
 ## Request a release
 
 Use the installed ship skill after owner approval. Test and push the exact task head.
