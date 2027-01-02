@@ -48,6 +48,52 @@ final class ScenePanelTests: XCTestCase {
         XCTAssertEqual(model.revision, revision)
     }
 
+    func testRecordVoiceFromSceneRowCanKeepALongerTake() async throws {
+        guard NSScreen.screens.first != nil else { throw XCTSkip("no screen") }
+        let editor = try EditorHarness()
+        defer { editor.close() }
+        let model = editor.model
+        model.undo() // Remove the fixture's linked camera and music.
+        let screen = try XCTUnwrap(model.project.track(named: "Screen"))
+        let shot = Clip(content: .solid(color: .black), start: .zero, duration: t(1.6))
+        let next = Clip(content: .solid(color: .black), start: shot.end, duration: t(5))
+        XCTAssertNotNil(model.apply(EditBatch(label: "Two scenes", commands: [
+            .insertClip(trackID: screen.id, clip: shot), .insertClip(trackID: screen.id, clip: next),
+            .addMarker(marker: Marker(time: .zero, name: "First", kind: .chapter, note: "The harbour is quiet today.")),
+            .addMarker(marker: Marker(time: shot.end, name: "Next", kind: .chapter))
+        ])))
+        editor.click(try XCTUnwrap(editor.point(ofTip: "Scenes:")))
+        editor.settle()
+        editor.click(try XCTUnwrap(editor.point(ofTip: "Record voice for scene 1")))
+        editor.settle()
+        let studio = try XCTUnwrap(model.voiceStudio)
+        defer { model.dismissVoiceStudio() }
+        let wav = editor.folder.appendingPathComponent("long.wav")
+        try SoundTakes.wav(wav, seconds: 10.9, hz: 260)
+        studio.load(wav)
+        await studio.work?.value
+        XCTAssertEqual(studio.overrun?.extra, t(9.3))
+        XCTAssertFalse(studio.trimToFit)
+        XCTAssertNil(studio.overrun?.extensionIssue)
+        editor.settle()
+        if let folder = ProcessInfo.processInfo.environment["SUBSTO_VOICE_TEST_OUTPUT"] {
+            let sheet = try XCTUnwrap(editor.window.attachedSheet)
+            for trim in [false, true] {
+                studio.trimToFit = trim
+                editor.settle()
+                let url = URL(fileURLWithPath: folder).appendingPathComponent(trim ? "trim.png" : "extend.png")
+                try WindowSnapshot.write(sheet, to: url)
+            }
+            studio.trimToFit = false
+        }
+        studio.apply {}
+        await studio.work?.value
+        XCTAssertNil(studio.problem)
+        XCTAssertEqual(model.project.clip(next.id)?.start, t(10.9))
+        model.undo()
+        XCTAssertEqual(model.project.clip(next.id), next)
+    }
+
     func testChapterFromAssemblySurvivesSceneEditUndoAndReopenAlongsideFirstVersion() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }

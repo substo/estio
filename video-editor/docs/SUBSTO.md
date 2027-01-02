@@ -55,6 +55,10 @@ Choose **Scenes** in the left panel. New assemblies with measured narration star
 - Drag a row to its new position. Alternatively, open its menu and choose **Move earlier** or **Move later**.
 - Use the row menu to duplicate or delete a scene. **Replace picture** uses an existing project photo or video. It leaves sound unchanged.
 - Choose **Record voice** to review the scene in Voice Studio. Recording requires a separate action.
+- If the new take runs past the cut, choose **Extend scene** or **Trim to fit** before you use it.
+  - **Extend scene** keeps the full take. It holds the picture at the cut and moves later clips and markers together. The button shows the extra time. An existing gap in the picture stays visible.
+  - **Trim to fit** keeps the timeline in place. Drag **Keep** to choose the part you want. Play the selection or switch between A and B. The source file stays full length. Voice Studio needs at least half a second to reopen a selection.
+  - Choose **Use original** or **Use enhanced** to apply the edit. Undo once to restore the previous scene and timing.
 - Check **Picture gap**, **No picture**, **No voice** and offline warnings. Voice detection uses clip metadata. It cannot detect silent samples or verify speech.
 
 Each edit uses one undo step. Time edits stop if a locked track, crossing clip or link, transition or ambiguous boundary prevents a safe change. For example, a continuous music bed can cross a scene boundary. Use the timeline for that edit. The panel includes narration beyond the last picture and leaves the original files intact.

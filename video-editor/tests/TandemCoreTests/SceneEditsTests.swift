@@ -156,6 +156,34 @@ final class SceneEditsTests: XCTestCase {
         XCTAssertNil(coordinator.undoLabel, file: file, line: line)
     }
 
+    func testVoiceExtensionMovesLinkedSuffixAndProtectsUnsafeCuts() throws {
+        var project = timeline()
+        func extend(_ p: Project) throws -> [EditCommand] {
+            try SceneEdits.extendScene(endingAt: t(2), by: t(1.5), in: p)
+        }
+        let coordinator = ProjectCoordinator(project: project)
+        try coordinator.apply(EditBatch(label: "Extend scene", commands: extend(project)))
+        let moved = coordinator.project
+        XCTAssertEqual(moved.clip("b")?.start, t(3.5))
+        XCTAssertEqual(moved.clip("vb")?.start, t(3.5))
+        XCTAssertEqual(moved.clip("vb")?.linkGroup, "two")
+        XCTAssertEqual(moved.markers.first?.duration, t(3.5))
+        XCTAssertEqual(moved.markers.last?.time, t(4))
+        XCTAssertNotNil(coordinator.undo())
+        XCTAssertEqual(coordinator.project, project)
+        project.audioTracks[0].locked = true
+        XCTAssertThrowsError(try extend(project))
+        project = timeline()
+        project.videoTracks[0].transitions = [Transition(type: .dissolve, duration: t(0.5), fromClipID: "a", toClipID: "b")]
+        XCTAssertThrowsError(try extend(project))
+        project = timeline()
+        project.audioTracks[0].clips[1].linkGroup = "one"
+        XCTAssertThrowsError(try extend(project))
+        project = timeline()
+        project.markers[1].duration = t(2)
+        XCTAssertThrowsError(try extend(project))
+    }
+
     func testNoPartialSceneEditsAcrossTracks() throws {
         for action in [SceneEdits.Action.later, .duplicate, .delete] {
             var project = timeline()

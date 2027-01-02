@@ -111,6 +111,138 @@ final class VoiceStudioTimelineTests: XCTestCase {
         }
     }
 
+    func testVoiceCheckLongTakeExtendsPictureAndMovesFollowingSceneInOneEdit() async throws {
+        try await withProject { model, wav in
+            let screen = try XCTUnwrap(model.project.track(named: "Screen"))
+            let text = try XCTUnwrap(model.project.track(named: "Text"))
+            let first = Clip(content: .solid(color: .black), start: .zero, duration: t(1.6))
+            let line = Clip(content: .text(TextContent(text: "First")), start: .zero, duration: first.duration)
+            let next = Clip(content: .solid(color: .black), start: first.end, duration: t(5))
+            XCTAssertNotNil(model.apply(EditBatch(label: "Scene cuts", commands: [
+                .insertClip(trackID: screen.id, clip: first), .insertClip(trackID: screen.id, clip: next),
+                .insertClip(trackID: text.id, clip: line),
+                .addMarker(marker: Marker(time: .zero, name: "First", kind: .chapter)),
+                .addMarker(marker: Marker(time: first.end, name: "Next", kind: .chapter)),
+                .addMarker(marker: Marker(time: t(2), name: "Review", kind: .comment))
+            ])))
+            try await VoiceStudioTimeline(model: model, at: .zero).apply(url: wav, enhanced: false)
+            try await VoiceStudioTimeline(model: model, at: first.end).apply(url: wav, enhanced: false)
+            let before = model.project
+            let revision = model.revision
+            let take = wav.deletingLastPathComponent().appendingPathComponent("long.wav")
+            try SoundTakes.wav(take, seconds: 10.9, hz: 260)
+            model.openVoiceStudioForScene(start: .zero, end: first.end, script: "First")
+            defer { model.dismissVoiceStudio() }
+            let studio = try XCTUnwrap(model.voiceStudio)
+            await studio.work?.value
+            studio.load(take)
+            await studio.work?.value
+            var saved = false
+            studio.apply { saved = true }
+            await studio.work?.value
+            XCTAssertTrue(saved, studio.problem ?? "Take was not saved")
+            guard saved else { return }
+            XCTAssertEqual(model.revision, revision + 1)
+            XCTAssertEqual(model.project.clip(first.id)?.end, t(10.9))
+            XCTAssertEqual(model.project.clip(line.id)?.end, t(10.9))
+            XCTAssertEqual(model.project.clip(next.id)?.start, t(10.9))
+            XCTAssertEqual(model.project.markers.map(\.time), [.zero, t(10.9), t(11.3)])
+            XCTAssertEqual(TimelineScene.scenes(in: model.project).map(\.start), [.zero, t(10.9)])
+            try model.session.save()
+            let savedProject = try ProjectFile.load(from: model.fileURL).project
+            let audio = RenderPlanner.plan(savedProject, format: nil, assets: nil).audioSegments
+            XCTAssertEqual(audio.map(\.timeline), [TimeRange(start: .zero, end: t(10.9)), TimeRange(start: t(10.9), end: t(11.9))])
+            model.undo()
+            XCTAssertEqual(model.project, before)
+            model.redo()
+            XCTAssertEqual(model.project, savedProject)
+        }
+    }
+
+    func testBlockedExtensionCanTrimEnhancedTakeWithoutCuttingFilesOrMovingLaterVoice() async throws {
+        try await withProject { model, wav in
+            try await VoiceStudioTimeline(model: model, at: t(1)).apply(url: wav, enhanced: false)
+            let music = try XCTUnwrap(model.project.track(named: "Music"))
+            let item = try XCTUnwrap(model.project.media.first)
+            let bed = Clip(content: .media(mediaID: item.id), start: t(0.5), duration: t(1))
+            XCTAssertNotNil(model.apply(EditBatch(label: "Music", commands: [.insertClip(trackID: music.id, clip: bed)])))
+            let scene = VoiceStudioTimeline(model: model, sceneStart: .zero, sceneEnd: t(1))
+            let before = model.project
+            let longer = wav.deletingLastPathComponent().appendingPathComponent("longer.wav")
+            try SoundTakes.wav(longer, seconds: 3, hz: 260)
+            let studio = VoiceStudioSession(timeline: scene, available: [.level])
+            defer { studio.close() }
+            studio.load(longer)
+            await studio.work?.value
+            XCTAssertTrue(studio.overrun?.extensionIssue?.contains("Music") == true)
+            studio.apply { XCTFail("Do not split the music bed.") }
+            await studio.work?.value
+            XCTAssertNotNil(studio.problem)
+            XCTAssertEqual(model.project, before)
+            studio.enhance()
+            await studio.work?.value
+            XCTAssertTrue(studio.usingEnhanced, studio.problem ?? "")
+            studio.trimToFit = true
+            studio.trimStart = 1.25
+            XCTAssertEqual(studio.previewDuration, 1)
+            studio.seek(0.25)
+            studio.select(false)
+            XCTAssertEqual(studio.position, 0.25, accuracy: 0.01)
+            studio.select(true)
+            studio.apply {}
+            await studio.work?.value
+            XCTAssertNil(studio.problem)
+            let clip = try XCTUnwrap(model.project.track(named: "Voice")?.clips.first)
+            XCTAssertEqual(clip.sourceStart, t(1.25))
+            XCTAssertEqual(clip.end, t(1))
+            XCTAssertEqual(model.project.track(named: "Voice")?.clips.last, before.track(named: "Voice")?.clips.last)
+            XCTAssertEqual(model.project.track(named: "Music"), before.track(named: "Music"))
+            XCTAssertEqual(model.project.media.suffix(2).map(\.duration), [t(3), t(3)])
+            let reopened = VoiceStudioTimeline(model: model, sceneStart: .zero, sceneEnd: t(1))
+            XCTAssertEqual(reopened.source?.start, 1.25)
+            XCTAssertEqual(reopened.applied?.start, 1.25)
+            try await reopened.apply(url: wav, enhanced: false)
+            XCTAssertEqual(model.project.clip(clip.id)?.sourceStart, t(1.25))
+            model.undo()
+            model.undo()
+            XCTAssertEqual(model.project, before)
+        }
+    }
+
+    func testLastSceneKeepsLeadInAndHoldsTheVisibleFrameWithoutAddingAScene() async throws {
+        try await withProject { model, wav in
+            let screen = try XCTUnwrap(model.project.track(named: "Screen"))
+            try await SoundTakes.movie(model.folder.root.appendingPathComponent("shot.mov"), seconds: 5, hz: 220)
+            let item = MediaItem(path: "shot.mov", kind: .video, role: .screen, duration: t(5), hasVideo: true)
+            let shot = Clip(content: .media(mediaID: item.id), start: .zero, duration: t(1.5), sourceStart: t(2))
+            XCTAssertNotNil(model.apply(EditBatch(label: "Picture", commands: [
+                .addMedia(item: item), .insertClip(trackID: screen.id, clip: shot)
+            ])))
+            try await VoiceStudioTimeline(model: model, at: t(0.5)).apply(url: wav, enhanced: false)
+            let scene = VoiceStudioTimeline(model: model, sceneStart: .zero, sceneEnd: shot.end)
+            XCTAssertNil(scene.overrun(for: t(1)))
+            let longer = wav.deletingLastPathComponent().appendingPathComponent("longer.wav")
+            try SoundTakes.wav(longer, seconds: 2, hz: 260)
+            try await scene.apply(url: longer, enhanced: true, originalURL: longer, fit: .extend)
+            let hold = try XCTUnwrap(model.project.track(named: "Screen")?.clips.last)
+            XCTAssertTrue(hold.freezeFrame)
+            XCTAssertEqual(hold.start, shot.end)
+            XCTAssertEqual(hold.sourceStart, shot.sourceEnd - model.project.settings.frameRate.frameDuration)
+            XCTAssertEqual(hold.end, t(2.5))
+            XCTAssertEqual(model.project.track(named: "Voice")?.clips.first?.start, t(0.5))
+            XCTAssertEqual(TimelineScene.scenes(in: model.project).count, 1)
+            if let folder = ProcessInfo.processInfo.environment["SUBSTO_VOICE_TEST_OUTPUT"] {
+                try model.session.save()
+                let output = URL(fileURLWithPath: folder).appendingPathComponent("hold")
+                try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+                for path in ["shot.mov", "source", model.fileURL.lastPathComponent] {
+                    try FileManager.default.copyItem(at: model.folder.root.appendingPathComponent(path),
+                                                     to: output.appendingPathComponent(path))
+                }
+            }
+        }
+    }
+
     func testLongRetakeCannotOverlapTheNextScene() async throws {
         try await withProject { model, wav in
             try await VoiceStudioTimeline(model: model, at: t(1)).apply(url: wav, enhanced: false)

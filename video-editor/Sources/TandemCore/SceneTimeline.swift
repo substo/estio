@@ -118,8 +118,13 @@ public struct TimelineScene: Equatable, Identifiable, Sendable {
         // but an overlay entering over an existing shot is not a cut.
         let shots = pictures.enumerated().flatMap { index, clips in clips.map { (track: index, clip: $0) } }
         var ends = Array(repeating: Time.zero, count: pictures.count)
+        var previous = [Int: Clip]()
         for (track, shot) in shots.sorted(by: { $0.clip.start < $1.clip.start }) {
-            if !ends[..<track].contains(where: { $0 > shot.start }) {
+            // A held frame appended to the same shot continues the current scene.
+            let continuation = shot.freezeFrame && previous[track]?.end == shot.start
+                && previous[track]?.mediaID == shot.mediaID
+            previous[track] = shot
+            if !continuation && !ends[..<track].contains(where: { $0 > shot.start }) {
                 starts[shot.start] = shot.id
             }
             ends[track] = shot.end
