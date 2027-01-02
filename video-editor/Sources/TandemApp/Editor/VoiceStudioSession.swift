@@ -19,6 +19,7 @@ final class VoiceStudioSession: ObservableObject, Identifiable {
     private let defaults: UserDefaults
     private let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("VoiceStudio-\(UUID())")
     private var player: AVAudioPlayer?
+    private var previewStop: Task<Void, Never>?
     private var generation = UUID()
     private var closed = false
     private var newTake = false
@@ -31,6 +32,14 @@ final class VoiceStudioSession: ObservableObject, Identifiable {
     @Published private(set) var enhanced: URL?
     @Published private(set) var usingEnhanced = false
     @Published private(set) var name = ""
+    @Published private(set) var overrun: VoiceStudioTimeline.Overrun?
+    @Published var trimToFit = false {
+        didSet {
+            problem = nil
+            resetPreview()
+        }
+    }
+    @Published var trimStart = 0.0 { didSet { resetPreview() } }
     @Published var problem: String?
     @Published var automatic: Bool {
         didSet { defaults.set(automatic, forKey: "VoiceStudio.automatic") }
@@ -88,6 +97,7 @@ final class VoiceStudioSession: ObservableObject, Identifiable {
 
     func beginRecording() {
         guard phase == .idle else { return }
+        previewStop?.cancel()
         player?.pause()
         run(.opening) { [self] in
             try await microphone.start(to: file())
@@ -107,6 +117,7 @@ final class VoiceStudioSession: ObservableObject, Identifiable {
     }
 
     private func prepare(_ input: URL, name: String, start: Double, duration: Double?, auto: Bool, existing: Bool = false) {
+        previewStop?.cancel()
         player?.pause()
         run(.reading) { [self] in
             let wav = file()
@@ -121,6 +132,9 @@ final class VoiceStudioSession: ObservableObject, Identifiable {
             enhanced = nil
             usingEnhanced = false
             player = audio
+            overrun = existing ? nil : timeline.overrun(for: Time(seconds: audio.duration))
+            trimStart = 0
+            trimToFit = false
             if existing, let applied = timeline.applied {
                 let ready = file()
                 try await VoiceStudioProcessing.prepare(input: applied.url, start: applied.start, duration: applied.duration, output: ready)
@@ -154,13 +168,43 @@ final class VoiceStudioSession: ObservableObject, Identifiable {
         return "Saved enhancement"
     }
 
-    var position: Double { player?.currentTime ?? 0 }
     var duration: Double { player?.duration ?? 0 }
+    var maxTrimStart: Double { max(0, duration - (overrun?.sourceWindow.seconds ?? duration)) }
+    private var previewStart: Double { trimToFit ? trimStart : 0 }
+    var previewDuration: Double { trimToFit ? (overrun?.sourceWindow.seconds ?? duration) : duration }
+    var position: Double { min(previewDuration, max(0, (player?.currentTime ?? 0) - previewStart)) }
     var playing: Bool { player?.isPlaying == true }
-    func seek(_ seconds: Double) { player?.currentTime = max(0, min(seconds, duration)) }
+
+    private func resetPreview() {
+        previewStop?.cancel()
+        player?.pause()
+        player?.currentTime = previewStart
+    }
+
+    func seek(_ seconds: Double) {
+        player?.currentTime = previewStart + max(0, min(seconds, previewDuration))
+        if playing { schedulePreviewStop() }
+    }
+
+    private func schedulePreviewStop() {
+        previewStop?.cancel()
+        guard trimToFit else { return }
+        let remaining = previewDuration - position
+        previewStop = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(remaining))
+            if !Task.isCancelled { self?.resetPreview() }
+        }
+    }
+
     func togglePlayback() {
-        if playing { player?.pause() }
-        else if player?.play() != true { problem = "Check your Mac’s audio output." }
+        if playing {
+            previewStop?.cancel()
+            player?.pause()
+        } else {
+            if position >= previewDuration || (player?.currentTime ?? 0) < previewStart { resetPreview() }
+            if player?.play() == true { schedulePreviewStop() }
+            else { problem = "Check your Mac’s audio output." }
+        }
     }
 
     /// Stop the old player before starting the new one. Switching never mixes A and B.
@@ -169,7 +213,7 @@ final class VoiceStudioSession: ObservableObject, Identifiable {
         do {
             let next = try AVAudioPlayer(contentsOf: url)
             let resume = playing
-            next.currentTime = min(position, next.duration)
+            next.currentTime = min(previewStart + position, next.duration)
             player?.stop()
             player = next
             usingEnhanced = useEnhanced
@@ -209,10 +253,13 @@ final class VoiceStudioSession: ObservableObject, Identifiable {
 
     func apply(dismiss: @escaping () -> Void) {
         guard let selected = usingEnhanced ? enhanced : original else { return }
+        previewStop?.cancel()
         player?.stop()
+        let fit: VoiceStudioTimeline.Fit? = overrun == nil ? nil
+            : (trimToFit ? .trim(start: Time(seconds: trimStart)) : .extend)
         run(.saving) { [self] in
             try await timeline.apply(url: selected, enhanced: usingEnhanced, originalURL: newTake ? original : nil,
-                                     reuseEnhanced: usingEnhanced && !newTake && results.isEmpty)
+                                     reuseEnhanced: usingEnhanced && !newTake && results.isEmpty, fit: fit)
             dismiss()
         }
     }
@@ -227,6 +274,7 @@ final class VoiceStudioSession: ObservableObject, Identifiable {
     func close() {
         guard !closed else { return }
         closed = true
+        previewStop?.cancel()
         player?.stop()
         player = nil
         cancelOperation()

@@ -63,6 +63,7 @@ struct VoiceStudioSheet: View {
                 controls
                 if studio.original != nil && studio.phase != .recording && studio.phase != .opening {
                     VoiceComparison(studio: studio)
+                    if let overrun = studio.overrun { fitControls(overrun).disabled(!idle) }
                 }
             }
             if let error = studio.problem {
@@ -79,7 +80,7 @@ struct VoiceStudioSheet: View {
                 if studio.original != nil {
                     Button(studio.usingEnhanced ? "Use enhanced" : "Use original") { studio.apply(dismiss: dismiss) }
                         .buttonStyle(.borderedProminent).tint(Theme.amber.color).foregroundStyle(Theme.onAmber.color)
-                        .disabled(!idle)
+                        .disabled(!idle || (studio.trimToFit ? studio.overrun?.trimIssue : studio.overrun?.extensionIssue) != nil)
                 }
             }
         }
@@ -89,6 +90,37 @@ struct VoiceStudioSheet: View {
         .preferredColorScheme(.dark)
         .interactiveDismissDisabled(studio.phase == .saving)
         .onDisappear { studio.close() }
+    }
+
+    private func fitControls(_ overrun: VoiceStudioTimeline.Overrun) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Picker("Long take", selection: $studio.trimToFit) {
+                Text(String(format: "Extend scene by %.2f s", overrun.extra.seconds)).tag(false)
+                Text(String(format: "Trim to fit · %.2f s", overrun.sourceWindow.seconds)).tag(true)
+            }
+            .labelsHidden().pickerStyle(.segmented).accessibilityLabel("Long take")
+            if studio.trimToFit, let issue = overrun.trimIssue {
+                Text(issue).foregroundStyle(Theme.amber.color)
+            } else if studio.trimToFit {
+                HStack {
+                    Text("Keep")
+                    Slider(value: $studio.trimStart, in: 0...max(studio.maxTrimStart, 0.00001))
+                        .accessibilityLabel("Start of recording to keep").tint(Theme.amber.color)
+                    Text(String(format: "%.2f – %.2f s", studio.trimStart, studio.trimStart + overrun.sourceWindow.seconds))
+                        .monospacedDigit()
+                }
+                Text("Preview plays this section. The full recording stays in the project.")
+                    .foregroundStyle(Theme.textSecondary.color)
+            } else if let issue = overrun.extensionIssue {
+                Text(issue + (overrun.trimIssue == nil ? " You can still trim this take." : "")).foregroundStyle(Theme.amber.color)
+            } else {
+                Text(overrun.movesLater
+                     ? "Keep the full take. Hold the picture and move later clips and markers together."
+                     : "Keep the full take and hold the picture through the end of the voice.")
+                    .foregroundStyle(Theme.textSecondary.color)
+            }
+        }
+        .font(.ui(12)).fixedSize(horizontal: false, vertical: true)
     }
 
     @ViewBuilder private var recording: some View {
@@ -104,9 +136,11 @@ struct VoiceStudioSheet: View {
                 Spacer()
                 Text("Record up to 59 sec").font(.ui(11.5)).foregroundStyle(Theme.textMuted.color)
             }
-            Text(isReplacement ? "Use a take to replace the selected audio. You can undo this edit." :
-                    "Use a take to add it to the Voice track at the displayed time.")
-                .font(.ui(12)).foregroundStyle(Theme.textSecondary.color)
+            if studio.overrun == nil {
+                Text(isReplacement ? "Use a take to replace the selected audio. You can undo this edit." :
+                        "Use a take to add it to the Voice track at the displayed time.")
+                    .font(.ui(12)).foregroundStyle(Theme.textSecondary.color)
+            }
         default:
             HStack {
                 ProgressView().controlSize(.small)
@@ -191,9 +225,9 @@ private struct VoiceComparison: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(studio.playing ? "Pause" : "Play")
-                    Slider(value: Binding(get: { studio.position }, set: studio.seek), in: 0...max(studio.duration, 0.01))
+                    Slider(value: Binding(get: { studio.position }, set: studio.seek), in: 0...max(studio.previewDuration, 0.01))
                         .tint(Theme.amber.color).accessibilityLabel("Playback position")
-                    Text(String(format: "%.1f / %.1f s", studio.position, studio.duration))
+                    Text(String(format: "%.1f / %.1f s", studio.position, studio.previewDuration))
                         .font(.ui(11.5)).monospacedDigit().foregroundStyle(Theme.textSecondary.color)
                 }
             }

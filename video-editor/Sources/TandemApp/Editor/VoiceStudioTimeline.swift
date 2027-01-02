@@ -43,7 +43,7 @@ struct VoiceStudioTimeline {
     }
 
     private init(model: EditorModel, clips: [Clip], fallback: Time, sceneEnd: Time? = nil) {
-        sceneLimit = sceneEnd.flatMap { $0 < model.project.duration ? $0 : nil }
+        sceneLimit = sceneEnd
         self.model = model
         revision = model.revision
         let clip = clips.count == 1 ? clips.first : nil
@@ -109,9 +109,50 @@ struct VoiceStudioTimeline {
         self.usingEnhanced = usingEnhanced
     }
 
+    enum Fit { case extend, trim(start: Time) }
+
+    struct Overrun {
+        let extra: Time
+        let sourceWindow: Time
+        let movesLater: Bool
+        let timelineWindow: Time
+        let extensionCommands: Result<[EditCommand], Error>
+
+        var trimIssue: String? {
+            sourceWindow < Time(seconds: 0.5) ? "Voice Studio needs at least 0.5 seconds to reopen a trimmed take." : nil
+        }
+
+        var extensionIssue: String? {
+            if case .failure(let error) = extensionCommands {
+                if case EditError.invalid(let reason) = error { return reason }
+                return error.localizedDescription
+            }
+            return nil
+        }
+    }
+
+    /// The scene can contain a lead-in. Only the space after the actual voice
+    /// start is available. A linked voice must stay aligned with its picture.
+    func overrun(for length: Time) -> Overrun? {
+        guard let sceneLimit else { return nil }
+        let linked = target?.linkGroup != nil
+        let end = target.flatMap { $0.linkGroup == nil ? nil : $0.end } ?? sceneLimit
+        let speed = target?.speed ?? 1
+        let extra = position + length.scaled(by: 1 / speed) - end
+        guard extra > .zero else { return nil }
+        let plan = Result {
+            guard !linked else { throw EditError.invalid("Unlink the voice from its picture before extending it.") }
+            return try SceneEdits.extendScene(endingAt: end, by: extra, in: model.project)
+        }
+        let window = end - position
+        return Overrun(extra: extra, sourceWindow: window.scaled(by: speed),
+                       movesLater: end < model.project.duration, timelineWindow: window, extensionCommands: plan)
+    }
+
     /// Pass originalURL for a new take. A saved comparison switches between
     /// existing media IDs without copying either WAV again.
-    func apply(url: URL, enhanced: Bool, originalURL: URL? = nil, reuseEnhanced: Bool = false) async throws {
+    func apply(url: URL, enhanced: Bool, originalURL: URL? = nil, reuseEnhanced: Bool = false,
+               fit: Fit? = nil) async throws {
         if let issue { throw EditError.invalid(issue) }
         let coordinator = model.session.coordinator
         guard coordinator.revision == revision else { throw EditError.invalid("The project changed. Reopen Voice Studio.") }
@@ -145,21 +186,38 @@ struct VoiceStudioTimeline {
         var clip = target ?? Clip(name: "Voice", content: content, start: position, duration: length)
         clip.content = content
         clip.sourceStart = Time(seconds: existing?.start ?? 0)
-        if let target, abs(length.seconds - target.sourceDuration.seconds) > Time.overlapTolerance.seconds {
+        var checkEnd: Time?
+        if (originalURL != nil || target == nil), let sceneLimit, let overrun = overrun(for: length) {
+            switch fit {
+            case .extend:
+                commands += try overrun.extensionCommands.get()
+                clip.duration = sceneLimit + overrun.extra - position
+                // The suffix, including narration on other tracks, will move
+                // before this clip is placed. Only check the original interval.
+                checkEnd = sceneLimit
+            case .trim(let start):
+                if let issue = overrun.trimIssue { throw EditError.invalid(issue) }
+                guard start >= .zero, start + overrun.sourceWindow <= length else {
+                    throw EditError.invalid("Choose a section inside the recording.")
+                }
+                clip.sourceStart = start
+                clip.duration = overrun.timelineWindow
+            case nil:
+                throw EditError.overlap("Choose Extend scene or Trim to fit for this take.")
+            }
+        } else if let target, abs(length.seconds - target.sourceDuration.seconds) > Time.overlapTolerance.seconds {
             guard target.linkGroup == nil, originalURL != nil else {
                 throw EditError.invalid("The recording must match the clip’s length. Use a free part of Voice for a different length.")
             }
             clip.duration = length.scaled(by: 1 / clip.speed)
         }
-        if let sceneLimit, clip.end > sceneLimit + .overlapTolerance {
-            throw EditError.overlap("This take extends into the next scene. Shorten it or record from the timeline instead.")
-        }
-        if let track, track.clips.contains(where: { $0.id != clip.id && $0.range.overlaps(clip.range) }) {
+        let occupied = TimeRange(start: clip.start, end: checkEnd ?? clip.end)
+        if let track, track.clips.contains(where: { $0.id != clip.id && $0.range.overlaps(occupied) }) {
             throw EditError.overlap("There is another clip on \(track.name) here. Shorten this take or choose a free part of the track.")
         }
         // A replacement may already be part of an intentional mix. Check only
         // the time a new voice would add, leaving music and camera sound alone.
-        let added = TimeRange(start: target?.end ?? clip.start, end: clip.end)
+        let added = TimeRange(start: target?.end ?? clip.start, end: occupied.end)
         let soloing = model.project.audioTracks.contains { $0.solo && !$0.muted }
         if !added.isEmpty, let other = model.project.audioTracks.first(where: { other in
             other.id != track?.id && !other.muted && (!soloing || other.solo)

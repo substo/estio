@@ -84,6 +84,37 @@ public enum SceneEdits {
         return EditBatch(label: label, commands: commands, expectedRevision: revision)
     }
 
+    /// Open room at the old cut before placing a longer voice in the same batch.
+    /// Do not split sound, borrow unused footage or slide just the unlocked tracks.
+    public static func extendScene(endingAt cut: Time, by extra: Time, in project: Project) throws -> [EditCommand] {
+        guard extra > .zero else { return [] }
+        var commands = try Block(in: project, start: cut).move(by: extra)
+        for marker in project.markers where isBoundary(marker) && marker.duration > .zero && marker.time + marker.duration == cut {
+            commands.append(.updateMarker(markerID: marker.id, patch: .object(["duration": .number((marker.duration + extra).seconds)])))
+        }
+        for track in project.videoTracks where !track.hidden {
+            for clip in track.clips where clip.enabled && clip.end == cut {
+                guard !track.locked else { throw EditError.invalid("Unlock “\(track.name)” to extend the scene.") }
+                guard !track.transitions.contains(where: { $0.fromClipID == clip.id || $0.toClipID == clip.id }) else {
+                    throw EditError.invalid("Remove the transition on “\(track.name)” before extending the scene.")
+                }
+                if let id = clip.mediaID, let item = project.media(id), item.kind == .video, !clip.freezeFrame {
+                    // Hold the frame actually visible before this cut, even on a trimmed source.
+                    let frame = project.settings.frameRate.frameDuration
+                    let last = max(clip.start, cut - frame)
+                    var source = max(.zero, clip.sourceTime(atTimelineTime: last))
+                    if let limit = item.duration { source = min(source, max(.zero, limit - frame)) }
+                    let hold = Clip(content: clip.content, start: cut, duration: extra, sourceStart: source,
+                                    freezeFrame: true, video: clip.resolvedVideo(at: last - clip.start))
+                    commands.append(.insertClip(trackID: track.id, clip: hold, mode: .place))
+                } else {
+                    commands.append(.updateClip(clipID: clip.id, patch: .object(["duration": .number((clip.duration + extra).seconds)])))
+                }
+            }
+        }
+        return commands
+    }
+
     private static func isBoundary(_ marker: Marker) -> Bool {
         marker.kind == .chapter || marker.kind == .section
     }
