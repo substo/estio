@@ -52,3 +52,13 @@ The optional [ElevenLabs Voice Isolator](https://elevenlabs.io/docs/api-referenc
 Use the [canonical release process](../release-workflow.md). Check Settings, Shoot and existing generated narration after migration. Update each paired Companion separately when idle. Run `bash scripts/studio-voice-setup.sh` on a compatible Mac with Python 3.14 and FFmpeg. The test Mac already has the runtime. Check for a fresh Companion 120 or later heartbeat with video assembly ready and both recording and RE-USE capabilities.
 
 Verify a short recorded edit through private storage and the real editor. Listen to the result. Confirm the original remains accessible. A full production edit and a billable isolation request remain unverified. If restoration fails, keep the original and choose Level only or Original for a new take. Preserve media and the additive schema during application rollback. Older Companions cannot accept recorded jobs.
+
+## Release and device follow-up
+
+Release request 10 shipped revision `cffcc71619cc1ff40ce0035cd34af1373dca8ddc`. The release operator reported signed-in checks of Voice enhancement, Content and Voice generation in both editions. The migration ran once. Both health samples passed.
+
+Both existing Mac workers shut down gracefully with zero jobs. Both reported healthy Companion 120 heartbeats after restart. The primary Substo connection reported recording and RE-USE support. Its first discovery pass deferred the editor check during memory pressure. The local Claude sign-in check passed separately. The [additional Estio connection](../2026-12-20-dearbuild/mac-connections.md) supports subscriptions and excludes video. No pairing or power setting changed.
+
+The follow-up separates model installation from video readiness. Settings and Shoot explain memory, CPU, setup and connection limits. A take can still be saved. One eligible device must support the requested finish. The normal scheduling and provider checks remain in force. The follow-up passed 146 focused checks including Chrome, scoped type checks and a disposable PostgreSQL test of the actual device query. The database test retained the installation during pressure and excluded an expired report.
+
+DearBuild Work showed six outcomes from the implementation report. Product confirmation requires current analysis after the active run. A signed-in production take, a live end-to-end video job and paid isolation have not been tested.

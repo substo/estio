@@ -11,7 +11,7 @@ export const finishes = {
 } as const;
 export type Finish = keyof typeof finishes;
 export type Take = { id: string; original: string; beat: number; finish: Finish };
-export type RecordingSetup = { ready: boolean; installed: boolean; hosted: boolean; finish: Finish };
+export type RecordingSetup = { ready: boolean; installed: boolean; canRestore: boolean; message?: string; hosted: boolean; finish: Finish };
 export function defaultFinish(value: unknown): Finish {
   return value === "original" || value === "level" ? value : "restore";
 }

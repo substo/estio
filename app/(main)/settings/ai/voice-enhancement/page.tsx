@@ -18,9 +18,9 @@ export default async function VoiceEnhancementPage() {
     <AiTypeNav />
     <section className="space-y-4 rounded-xl border bg-background p-4">
       <h2 className="fm-h3">Paired Mac</h2>
-      <p className="text-sm">{setup.installed ? "Your paired Mac is ready for NVIDIA RE-USE." : setup.ready ?
-        "Your Mac can level recordings. Install RE-USE for speech restoration." :
-        "No compatible Mac is ready. Check processing and video tools on your paired Mac."}{" "}
+      <p className="text-sm">{setup.message ? <>{setup.installed && "NVIDIA RE-USE is installed. "}{setup.message}</> :
+        setup.canRestore ? "Your paired Mac is ready for NVIDIA RE-USE." :
+        "Your Mac can level recordings. Install RE-USE for speech restoration."}{" "}
         <Link className="fm-link" href={DEVICE_ROUTES.computer}>Computer settings</Link></p>
       {!setup.installed && <details><summary className="cursor-pointer text-sm">Set up an Apple Silicon Mac</summary>
         <p className="fm-meta">Update Studio Companion. Run <code className="break-all">bash scripts/studio-voice-setup.sh</code> from its checkout. Restart Companion after the Metal check passes.</p></details>}
