@@ -65,8 +65,8 @@ export async function requestVideoAssembly(locationId: string, recordId: string,
         return {ok:false, message:videoAssemblyMessages.takes_changed};
       }
       const setup = await recordingSetup(access.locationId);
-      if (!setup.ready || (!setup.installed && takes.some(t => t.finish === "restore"))) {
-        return {ok:false, message:videoAssemblyMessages.recording_mac};
+      if (!setup.ready || (!setup.canRestore && takes.some(t => t.finish === "restore"))) {
+        return {ok:false, message:setup.message ?? videoAssemblyMessages.recording_mac};
       }
       sqlOptions.recordings = { version: Number(row.version), ids: takeIds, keys: beats.map(beatKey) };
     } else if (options.voiceover) {

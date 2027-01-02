@@ -14,7 +14,7 @@ test("mobile recording, keyboard recovery, explicit upload and paid consent", as
       import {StudioTenantProvider} from "../studio-tenant-context";
       createRoot(document.querySelector("main")).render(<StudioTenantProvider locationId="fixture">
         <VoiceRecorder recordId="44444444-4444-4444-8444-444444444444" version={2}
-          line={{index:1,narration:"A test line."}} setup={{ready:true,installed:true,hosted:true,finish:"restore"}} />
+          line={{index:1,narration:"A test line."}} setup={{ready:false,installed:true,canRestore:false,message:"The Mac is waiting for more free memory.",hosted:true,finish:"restore"}} />
       </StudioTenantProvider>);` },
     write:false, bundle:true, jsx:"automatic", define:{"process.env.NODE_ENV":'"production"'},
     plugins:[{name:"offline",setup(b){
@@ -55,6 +55,7 @@ test("mobile recording, keyboard recovery, explicit upload and paid consent", as
   await button("Stop recording").click();
   await page.locator("audio").waitFor();
   assert.equal(await page.locator("select").inputValue(),"restore");
+  await page.getByText(/waiting for more free memory.*save the take/).waitFor();
   await page.getByText("Optional paid isolation").click();
   assert.equal(await button("Send to ElevenLabs").isDisabled(),true);
   assert.deepEqual(requests,[]);

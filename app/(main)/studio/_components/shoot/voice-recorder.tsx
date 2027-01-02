@@ -144,7 +144,8 @@ function Recorder({recordId, version, line, setup, selected, close, lock}: Props
           {(Object.keys(finishes) as Finish[]).filter(f=>f!=="isolated"||isolated).map(f=><option key={f} value={f}>{finishes[f]}</option>)}
         </select>
       </label>
-      {finish==="restore" && !setup.installed && <p className="fm-note">RE-USE is offline. Set it up before making the video, or choose another finish.</p>}
+      {setup.message && <p className="fm-note">{setup.message} You can save the take now.</p>}
+      {finish==="restore" && !setup.installed && !setup.message && <p className="fm-note">Install RE-USE before making the video, or choose another finish.</p>}
       {setup.hosted && !attempted && <details>
         <summary className="cursor-pointer text-sm">Optional paid isolation</summary>
         <label className="my-2 flex gap-2 text-sm"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/>Send this recording to ElevenLabs now. It can charge the connected account even if I discard the result. List rate $0.12/min.</label>

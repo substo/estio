@@ -7,6 +7,7 @@ import { canManageStudioAi } from "../ai-settings-policy";
 import type { Beat } from "../video-assembly/script";
 import { getVoiceFinish } from "./sources-store";
 import { resolveVoiceKey } from "./keys";
+import { recordingReadiness, type RecordingDevice } from "./recording-readiness";
 import type { Take, RecordingSetup } from "./takes";
 
 export function beatKey(b: Beat) {
@@ -16,18 +17,23 @@ export function beatKey(b: Beat) {
 export async function recordingSetup(locationId: string): Promise<RecordingSetup> {
   const access = await getStudioAccess(locationId);
   if (!access) throw Error("Access denied.");
-  const [device, finish, key] = await Promise.all([
-    studioDb.one<{ installed: boolean }>(Prisma.sql`
-      select report#>>'{videoAssembly,reuse}'='1' as installed from studio.studio_devices
+  const [devices, finish, key] = await Promise.all([
+    studioDb.rows<RecordingDevice>(Prisma.sql`
+      select processing_enabled and not paused and 'studio.video_assemble'=any(allowed_kinds)
+               and coalesce(report->'handlers' ? 'studio.video_assemble',false) as enabled,
+             coalesce(report->>'subscriptionProfile'='true',false) as subscription,
+             report->'videoAssembly' as tools,
+             jsonb_build_object('knowledgeResourceVersion',report->'knowledgeResourceVersion',
+               'knowledgeBackgroundWait',report->'knowledgeBackgroundWait',
+               'processingBlocked',report->'processingBlocked') as conditions
+      from studio.studio_devices
       where location_id=${locationId} and app=${access.app} and created_by=${access.userId}
-      and revoked_at is null and processing_enabled and not paused and 'studio.video_assemble'=any(allowed_kinds)
-      and report->'handlers' ? 'studio.video_assemble' and report#>>'{videoAssembly,ready}'='true'
-      and report#>>'{videoAssembly,recordings}'='1' and coalesce(report->>'draining','false')='false'
+      and revoked_at is null and coalesce(report->>'draining','false')='false'
       and seen_at between now()-interval '90 seconds' and now()
-      order by (report#>>'{videoAssembly,reuse}'='1') desc nulls last, seen_at desc limit 1`),
+      order by seen_at desc`),
     getVoiceFinish(locationId), canManageStudioAi(access) ? resolveVoiceKey(locationId, "elevenlabs") : null,
   ]);
-  return { installed: !!device?.installed, ready: !!device, hosted: !!key, finish };
+  return { ...recordingReadiness(devices), hosted: !!key, finish };
 }
 
 export async function currentTakes(locationId: string, recordId: string, beats: Beat[]): Promise<Take[]> {
