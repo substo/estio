@@ -176,6 +176,9 @@ final class ColourControlsInteractionTests: XCTestCase {
         let log = Log()
         let host = self.host(sliderRow(10, log: log), size: rowSize)
         host.click(CGPoint(x: 322, y: 10))
+        // SwiftUI creates the field and hands it keyboard focus on separate turns.
+        let deadline = Date().addingTimeInterval(1)
+        while !host.isTyping && Date() < deadline { host.settle() }
         XCTAssertTrue(host.isTyping, "a click opens the value for typing")
         // Select what's there, then type over it.
         (host.window.firstResponder as? NSTextView)?.selectAll(nil)

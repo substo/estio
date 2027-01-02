@@ -31,6 +31,7 @@ final class TestMedia {
         size: CGSize = CGSize(width: 320, height: 180),
         fps: Int32 = 30,
         codec: AVVideoCodecType = .h264,
+        keyFrameInterval: Int = 10,
         draw: @escaping (Int, CGContext) -> Void,
         sound: ((Int) -> Float)? = nil
     ) async throws -> URL {
@@ -40,7 +41,7 @@ final class TestMedia {
             AVVideoCodecKey: codec,
             AVVideoWidthKey: Int(size.width),
             AVVideoHeightKey: Int(size.height),
-            AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: 20_000_000, AVVideoMaxKeyFrameIntervalKey: 10],
+            AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: 20_000_000, AVVideoMaxKeyFrameIntervalKey: keyFrameInterval],
             AVVideoColorPropertiesKey: [
                 AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
                 AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,

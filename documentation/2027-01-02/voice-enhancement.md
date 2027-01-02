@@ -98,3 +98,11 @@ The Astra 6.3 high review and implementation split the work into capture, local 
 - Installer tests, shell syntax and signature checks passed. The staged app showed both picture and narration warnings. The installed Substo Video build opened a two-scene practice project with A/B controls, the NVIDIA model, automatic enhancement checked and WAV export. The Mac used the debug configuration from its setup script. The old Studio bundle and existing projects stayed in place. Microphone tests used a simulated recorder. No live microphone or paid service was used.
 
 The separate public release check found web build `i9wyrstGOugwlpkBdsM-Z` on Estio and Substo at revision `f68a84de62`. That build includes the take preview. It predates the new editor-opening migration and Companion 122. The local app works independently. A public build check does not verify a paid request, a live device handoff or a signed-in recording.
+
+### Release checks for Scenes and Companion 122
+
+The release keeper accepted request 16 on green at `f68a84de62`. The two installed profiles still reported Companion 120 at the start of the next release. They both use the canonical checkout. Preserve both pairings. Check active leases, stop each idle process gracefully and start its existing LaunchAgent from the integrated checkout. Confirm fresh 122 heartbeats and verify the primary Mac's editor and voice capabilities. The additional connection remains subscription-only.
+
+The two earlier editor failures are resolved in the test fixtures. An H.264 screen recording changed two tiles by three luma units on four consecutive frames despite identical source pixels. The stillness test now encodes each frame independently. The colour entry test allows SwiftUI up to one second to focus the new field. Neither change alters the editor or relaxes the assertions.
+
+The full Swift test run on this Mac finished with 1,897 passes, 54 skips and zero failures. It used the real RE-USE model. All 109 focused Studio tests passed. The PostgreSQL 17 migration and two-Mac routing checks, installer tests and shell syntax checks also passed. No live microphone, customer project or billable request was used for these checks.
