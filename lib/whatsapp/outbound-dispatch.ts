@@ -124,6 +124,9 @@ export async function dispatchWhatsAppOutbound(row: any, options?: {
         await requireOutreachDelivery({
             locationId: row.locationId, conversationId: row.conversationId, contactId: row.contactId,
             channel: "whatsapp", expectedPhone: row.contact?.phone ?? null,
+            ...(transport === "web_bridge" && payload.linkedReply && {
+                substoLinkedSessionId: payload.linkedReply.sessionId, expectedPhone: payload.linkedReply.phone,
+            }),
             actorUserId: row.message?.source === "viewing_reminder" ? undefined : payload.actorUserId ?? null,
             automated: row.message?.source !== "app_user" || row.kind !== "text",
             body: payload.text || row.message?.body,
@@ -197,6 +200,8 @@ export async function dispatchWhatsAppOutbound(row: any, options?: {
         provider = WHATSAPP_WEB_BRIDGE_PROVIDER;
         providerAccountId = row.locationId;
 
+        if (payload.linkedReply && normalizePhoneDigits(payload.linkedReply.phone) !== normalizedPhone)
+            throw new OutreachHoldError("The WhatsApp recipient changed.");
         const webBridgeRecipient = await resolveWebBridgeRecipient(row, normalizedPhone);
         if (!webBridgeRecipient) {
             throw new Error("Contact phone is missing and no WhatsApp Web chat id is available for this conversation.");

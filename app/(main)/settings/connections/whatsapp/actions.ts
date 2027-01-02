@@ -3,6 +3,7 @@
 import { assertCrmActionAllowed } from "@/lib/auth/crm-action-guard";
 
 import db from "@/lib/db";
+import { getRequestAuthRealm } from "@/lib/auth/request-realm";
 import { currentLinkCode, linkedPhoneBlock, linkedPhoneRoute } from "@/lib/whatsapp/linked-phone-route";
 import { linkedPhoneIssue } from "./linked-phone-status";
 import { getLocationWhatsAppWebhookSecret, setLocationWhatsAppWebhookSecret } from "@/lib/whatsapp/webhook-secret";
@@ -123,6 +124,8 @@ async function resolveAdminContext(locationIdInput?: string | null) {
     if (!userId) throw new Error("Unauthorized");
 
     const contextLocation = await getLocationContext();
+    if (await getRequestAuthRealm() === "substo" && ((await auth()).actor || contextLocation?.authRealm !== "substo"
+        || (locationIdInput && locationIdInput !== contextLocation.id))) throw new Error("Unauthorized");
     const locationId = locationIdInput || contextLocation?.id;
     if (!locationId) throw new Error("No location found");
 
@@ -315,9 +318,14 @@ export async function getWhatsAppSettings(locationId?: string | null) {
     ]);
 
     const route = await linkedPhoneRoute(db, location.id, webBridgeHealth);
+    const diagnostics = buildWebBridgeDiagnostics({
+        session: webBridgeSession, health: webBridgeHealth, expectedSessionDir: EXPECTED_WEB_BRIDGE_SESSION_DIR,
+    });
     return {
         linkedPhoneBlock: route.block,
-        iphoneRouting: route.iphone,
+        substo: location.authRealm === "substo",
+        automaticRouting: Boolean(route.automatic),
+        iphoneRouting: route.iphone && !route.automatic,
         linkInterrupted: Boolean(route.relinkRequired && webBridgeSession?.status === "authenticated"),
         // Meta
         businessAccountId: payload.whatsappBusinessAccountId || location.whatsappBusinessAccountId || "",
@@ -341,11 +349,10 @@ export async function getWhatsAppSettings(locationId?: string | null) {
             lastError: webBridgeSession.lastError || "",
             isDefaultOutbound: Boolean(webBridgeSession.isDefaultOutbound),
         } : null,
-        webBridgeDiagnostics: buildWebBridgeDiagnostics({
-            session: webBridgeSession,
-            health: webBridgeHealth,
-            expectedSessionDir: EXPECTED_WEB_BRIDGE_SESSION_DIR,
-        }),
+        webBridgeDiagnostics: location.authRealm === "substo" ? {
+            ...diagnostics, baseUrl: "", sessionCount: null, uptimeSeconds: null,
+            workerLastError: null, error: null, message: "",
+        } : diagnostics,
 
         // Twilio
         twilioAccountSid: payload.twilioAccountSid || location.twilioAccountSid || "",
@@ -450,7 +457,7 @@ export async function connectWhatsAppWebBridge(locationId?: string | null) {
     await assertCrmActionAllowed("settings/connections/whatsapp/actions.ts", "connectWhatsAppWebBridge");
     const { location, localUserId } = await resolveAdminContext(locationId || null);
     const block = await linkedPhoneBlock(db, location.id, await getWhatsAppWebBridgeHealth(1500));
-    if (block) return { success: false as const, error: linkedPhoneIssue(block).description };
+    if (block) return { success: false as const, error: linkedPhoneIssue(block).description.replaceAll("Estio", location.authRealm === "substo" ? "Substo" : "Estio") };
     try {
         const bridgeResult = await startWhatsAppWebBridgeSession(location.id);
         const doc = await settingsService.getDocument<any>({
@@ -492,7 +499,7 @@ export async function restartWhatsAppWebBridge(locationId?: string | null) {
     await assertCrmActionAllowed("settings/connections/whatsapp/actions.ts", "restartWhatsAppWebBridge");
     const { location, localUserId } = await resolveAdminContext(locationId || null);
     const block = await linkedPhoneBlock(db, location.id, await getWhatsAppWebBridgeHealth(1500));
-    if (block) return { success: false as const, error: linkedPhoneIssue(block).description };
+    if (block) return { success: false as const, error: linkedPhoneIssue(block).description.replaceAll("Estio", location.authRealm === "substo" ? "Substo" : "Estio") };
     try {
         const bridgeResult = await restartWhatsAppWebBridgeSession(location.id);
         const doc = await settingsService.getDocument<any>({
@@ -559,7 +566,7 @@ export async function setWhatsAppWebBridgeDefault(locationId?: string | null) {
     await assertCrmActionAllowed("settings/connections/whatsapp/actions.ts", "setWhatsAppWebBridgeDefault");
     const { location, localUserId } = await resolveAdminContext(locationId || null);
     const block = await linkedPhoneBlock(db, location.id, await getWhatsAppWebBridgeHealth(1500));
-    if (block) return { success: false as const, error: linkedPhoneIssue(block).description };
+    if (block) return { success: false as const, error: linkedPhoneIssue(block).description.replaceAll("Estio", location.authRealm === "substo" ? "Substo" : "Estio") };
     const doc = await settingsService.getDocument<any>({
         scopeType: "LOCATION",
         scopeId: location.id,

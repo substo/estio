@@ -8,7 +8,7 @@ import { allowedRelayDevice } from "@/lib/sms-relay/realm";
 export type LinkedPhoneBlock = "gateway_required" | "device_required" | "iphone_offline" | "phone_offline" | "route_unknown" | "service_offline";
 
 // Leave route details server-side. Only expose the block and the iPhone instructions.
-type Route = { block: LinkedPhoneBlock | null; iphone: boolean; connectedAt: Date | null; relinkRequired?: boolean };
+type Route = { automatic?: boolean; block: LinkedPhoneBlock | null; iphone: boolean; connectedAt: Date | null; relinkRequired?: boolean };
 export async function linkedPhoneBlock(db: Pick<PrismaClient, "whatsAppWebBridgeSession">, locationId: string,
     health: { reachable?: boolean; ok?: boolean } | null): Promise<LinkedPhoneBlock | null> {
     return (await linkedPhoneRoute(db, locationId, health)).block;
@@ -23,7 +23,7 @@ export async function linkedPhoneRoute(db: Pick<PrismaClient, "whatsAppWebBridge
             select: {
                 id: true, egressMode: true, authPlacement: { select: { state: true } }, location: { select: { authRealm: true } },
                 tunnelBinding: { select: {
-                    id: true, locationId: true, sessionId: true, desiredState: true, status: true, lastSeenAt: true, lastConnectedAt: true,
+                    stoPolicyId: true, stoEpoch: true, assignmentEpoch: true, id: true, locationId: true, sessionId: true, desiredState: true, status: true, lastSeenAt: true, lastConnectedAt: true,
                     device: { select: {
                         id: true, locationId: true, platform: true, capabilities: true, paired: true,
                         tunnelRevokedAt: true, tunnelPublicKey: true, deviceApiTokenHash: true,
@@ -37,17 +37,19 @@ export async function linkedPhoneRoute(db: Pick<PrismaClient, "whatsAppWebBridge
             if (!b || b.locationId !== locationId || b.sessionId !== session.id || b.device.locationId !== locationId ||
                 b.status === "revoked" || b.desiredState !== "active" ||
                 !allowedRelayDevice(session.location.authRealm, b.device) || !canBindWhatsApp(b.device)) return blocked("device_required");
-            if (requiresIPhoneGatewayScope(b.device.platform) || process.env.DEVICE_TUNNEL_TEST_DEVICE_ID) {
+            if (b.stoPolicyId || requiresIPhoneGatewayScope(b.device.platform) || process.env.DEVICE_TUNNEL_TEST_DEVICE_ID) {
                 const route = resolveDeviceTunnelCanary({ locationId, sessionId: session.id, bindingId: b.id });
                 if (!route.active || !testRoutePermitted(b.device.id, route.active)) return blocked("gateway_required");
             }
             if (!health?.reachable || !health.ok) return blocked("service_offline");
+            const automatic = Boolean(b.stoPolicyId && b.stoEpoch === b.assignmentEpoch);
             const age = Date.now() - (b.lastSeenAt?.getTime() ?? 0);
             if (b.status !== "online" || !(age >= 0 && age < 45_000)) {
+                if (automatic) return { ...blocked("route_unknown"), automatic };
                 if (b.device.platform !== "ios") return blocked("phone_offline");
                 return { ...blocked("iphone_offline"), relinkRequired: session.authPlacement?.state === "relink_required" };
             }
-            return { block: null, iphone: b.device.platform === "ios", connectedAt: b.lastConnectedAt };
+            return { automatic, block: null, iphone: b.device.platform === "ios", connectedAt: b.lastConnectedAt };
         }
         return health?.reachable && health.ok ? { block: null, iphone: false, connectedAt: null } : blocked("service_offline");
     } catch {

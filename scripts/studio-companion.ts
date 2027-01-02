@@ -1,4 +1,5 @@
 #!/usr/bin/env tsx
+import { computerRelay } from "../lib/studio/companion/sto-computer";
 import { automationProtocol, recommendedAutomationPacing, youtubePacingPolicy } from "../lib/studio/automation-policy";
 import { createAutomationGuard, fileAutomationStore } from "../lib/studio/companion/automation-guard";
 import { createConversationRecovery } from "../lib/studio/companion/knowledge-conversation-recovery";
@@ -248,7 +249,8 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
     let knowledgeT3Conversations: Awaited<ReturnType<typeof knowledgeT3ConversationCapability>> = "unavailable";
     let projectCandidates: ProjectCandidate[] = await discoverProjectCandidates({ allowedCheckouts: configuredKnowledgeRepositories() }).catch(() => []);
     let knowledgeProjectRoots = await projectRootInventory(await allowedRepositories());
-    const capabilities = () => ({ automation: { protocol: automationProtocol,
+    const updateSto = computerRelay(controller.signal);
+    const capabilities = () => ({ ...(process.platform === "darwin" && !once ? { stoRelay: 1 } : {}), automation: { protocol: automationProtocol,
       configVersion: settings.automationConfirmed ? settings.automation.version : null,
       youtube: { comments: youtubePacing.hold("comments"), background: youtubePacing.hold("background"), media: youtubePacing.hold("media"),
         running: youtubePacing.running(), recent: youtubePacing.recent(), completion: youtubePacing.completion() } }, trendsBrowser: trendsBrowserCapability(readProfileIdentitySync(trendsBrowserProfile())), trendsRelay: { protocolVersion: TRENDS_RELAY_PROTOCOL_VERSION }, ...(embeddingEnabled() ? { knowledgeEmbeddingProfile: knowledgeEmbedding.adapter } : {}), instanceId, modelStates: models.states(), platform: os.platform(), arch: os.arch(), version, metrics: metrics.summary(), knowledgeAgentVersion: 1, knowledgeProjectAccessVersion, knowledgeProjectOverviewVersion, knowledgeProjectTopicVersion, knowledgeProjectContinuationVersion, knowledgeProjectOllamaVersion, knowledgeMaintenanceVersion, knowledgeProjectRoots, knowledgeAgentBudgetVersion, knowledgeAgentConversationVersion: 1, knowledgeLibrarySectionsVersion, knowledgeAgentAnswerVersion, knowledgeAgentPasteVersion, knowledgeAgentSetupOutlineVersion,
@@ -324,11 +326,12 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
       configAck: () => settings.pendingAck,
       erasureCacheAck: erasureCache.acknowledgements,
       onHeartbeat: (state, sentAck, sentErasure) => {
+        updateSto(!once && !state?.paused ? state?.sto : undefined);
         if (state?.erasureCache) void erasureCache.reconcile(state.erasureCache, sentErasure).catch(() => {
           log({ event: "knowledge_erasure_cache_check_failed" });
         });
         const previousAutomation = settings.automation;
-        if (settings.update(state, sentAck)) {
+        if (settings.update(state ? { ...state, sto: undefined } : null, sentAck)) {
           log({ event: "config_applied", version: settings.appliedVersion, status: settings.pendingAck?.status });
           // The owner's allowlist choices arrive in the saved setup. The Mac owns the file and writes it atomically with mode 600.
           const allowed = settings.config.knowledgeRepositories;
@@ -343,6 +346,7 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
       await youtubePacing.refresh();
       try { await inner.heartbeat(...args); }
       catch (error) {
+        updateSto();
         log({ event: "device_heartbeat_failure", ...deviceFailureDetails(error) });
         throw error;
       }

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { generateKeyPairSync } from "node:crypto";
-import { currentLinkCode, linkedPhoneBlock } from "./linked-phone-route";
+import { currentLinkCode, linkedPhoneBlock, linkedPhoneRoute } from "./linked-phone-route";
 import { getFriendlyLinkedPhoneStatus } from "../../app/(main)/settings/connections/whatsapp/linked-phone-status";
 
 test("an assigned iPhone needs its own live route before QR, even with cached ready state", async () => {
@@ -44,6 +44,14 @@ test("an assigned iPhone needs its own live route before QR, even with cached re
         }
         process.env.DEVICE_TUNNEL_CANARY_SCOPES = JSON.stringify([scope]);
         assert.equal(await linkedPhoneBlock(db, locationId, health), null);
+        const managed = { ...binding, stoPolicyId: "consent", stoEpoch: 5, assignmentEpoch: 5 };
+        const secondary = { whatsAppWebBridgeSession: { findUnique: async () => ({ ...session,
+            location: { authRealm: "substo" }, tunnelBinding: managed }) } } as any;
+        assert.equal((await linkedPhoneRoute(secondary, locationId, health)).automatic, true);
+        managed.status = "offline";
+        assert.equal(await linkedPhoneBlock(secondary, locationId, health), "route_unknown");
+        managed.stoEpoch = 4;
+        assert.equal(await linkedPhoneBlock(secondary, locationId, health), "iphone_offline");
         process.env.DEVICE_TUNNEL_TEST_DEVICE_ID = "another-phone";
         assert.equal(await linkedPhoneBlock(db, locationId, health), "gateway_required");
         process.env.DEVICE_TUNNEL_TEST_DEVICE_ID = device.id;

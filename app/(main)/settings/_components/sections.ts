@@ -54,6 +54,10 @@ export function connectionItems(app: App, role: Role, tenantHost: boolean, imper
     { group: "Your account", href: "/settings/connections/google", label: "Google Workspace", description: "Sync your Gmail, contacts, calendar and tasks." },
     { group: "Your account", href: "/settings/connections/microsoft", label: "Microsoft Outlook", description: "Sync your email and contacts." },
   );
+  if (!estio && admin && !impersonating) items.push({
+    group: "Shared with this Brand", href: "/settings/connections/whatsapp", label: "WhatsApp",
+    description: "Link your WhatsApp account with a QR code.",
+  });
   if (estio && admin) {
     const group = "Shared with this Location";
     items.push({ group, href: "/settings/connections/whatsapp", label: "WhatsApp", description: "Link a phone or use WhatsApp Business." });

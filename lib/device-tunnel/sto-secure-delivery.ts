@@ -7,6 +7,8 @@ export type StoSecureDeliveryState =
 
 export type StoSecureDeliveryStatus = {
     configured: boolean;
+    automatic?: boolean;
+    route?: string | null;
     state: StoSecureDeliveryState;
     label: string;
     detail: string;
@@ -20,6 +22,8 @@ export type StoSecureDeliveryStatus = {
 
 type StoSecureDeliveryStatusInput = {
     configured: boolean;
+    automatic?: boolean;
+    route?: string | null;
     deviceAlias?: string | null;
     deviceStatus?: string | null;
     deviceRevoked?: boolean;
@@ -52,6 +56,7 @@ function normalize(value: unknown) {
 export function buildStoSecureDeliveryStatus(input: StoSecureDeliveryStatusInput): StoSecureDeliveryStatus {
     const base = {
         configured: input.configured,
+        ...(input.automatic && { automatic: true, route: input.route }),
         deviceAlias: String(input.deviceAlias || "").trim() || null,
         networkType: normalize(input.networkType) || null,
         lastConnectedAt: iso(input.lastConnectedAt),
@@ -137,8 +142,10 @@ export function buildStoSecureDeliveryStatus(input: StoSecureDeliveryStatusInput
         return {
             ...base,
             state: "ready",
-            label: "STO Ready",
-            detail: "WhatsApp is ready through the connected STO device and protected session.",
+            label: input.route === "server" ? "Server fallback" : "STO Ready",
+            detail: input.route === "server" ? "WhatsApp uses the server IP while both device routes are unavailable."
+                : input.route === "computer" ? "WhatsApp uses the selected computer’s network."
+                : "WhatsApp is ready through the connected STO device and protected session.",
             protectedSession: true,
         };
     }

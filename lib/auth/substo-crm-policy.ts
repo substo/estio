@@ -21,6 +21,7 @@ export const SUBSTO_CRM_API_PATTERNS = [
   /^\/api\/device-relay\/v1\/tunnel-token$/,
   /^\/api\/sms-relay\/devices\/(?:initiate-pairing|c[a-z0-9]{24})$/,
   /^\/api\/admin\/whatsapp-egress\/(?:status|bind|reconnect)$/,
+  /^\/api\/admin\/conversations\/whatsapp-web-bridge-status$/,
   /^\/api\/app-update$/,
   /^\/api\/active-location$/,
   /^\/api\/admin\/location-session-activity$/,

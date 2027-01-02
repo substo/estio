@@ -52,7 +52,7 @@ export function getStaleWebBridgeNonReadyReason(workerSession: any, lastSeenAt?:
     });
 }
 
-export async function getWhatsAppWebBridgeStatusForLocation(location: LocationContext) {
+export async function getWhatsAppWebBridgeStatusForLocation(location: LocationContext, readOnly = false) {
     const mode = await resolveLocationWhatsAppProviderMode(location.id);
 
     const [session, managedSession, health] = await Promise.all([
@@ -101,11 +101,14 @@ export async function getWhatsAppWebBridgeStatusForLocation(location: LocationCo
         binding?.lastSeenAt
         && Date.now() - new Date(binding.lastSeenAt).getTime() <= 45_000
     );
+    const automatic = Boolean(binding?.stoPolicyId && binding.stoEpoch === binding.assignmentEpoch);
+    const route = automatic && bindingFresh && binding.status === "online" ? binding.stoRoute : null;
     const sto = buildStoSecureDeliveryStatus({
+        automatic, route,
         configured: managedSession?.egressMode === "device_tunnel" && Boolean(binding),
-        deviceAlias: binding?.device?.label || null,
+        deviceAlias: route === "server" ? "Server" : route === "computer" ? "Computer" : binding?.device?.label || null,
         // The iPhone SMS poll can stop independently of the WhatsApp socket.
-        deviceStatus: binding?.device?.platform === "ios" ? binding.status : binding?.device?.status || null,
+        deviceStatus: automatic || binding?.device?.platform === "ios" ? binding.status : binding?.device?.status || null,
         deviceRevoked: Boolean(binding?.device?.tunnelRevokedAt),
         bindingStatus: binding?.status || null,
         bindingFresh,
@@ -123,6 +126,7 @@ export async function getWhatsAppWebBridgeStatusForLocation(location: LocationCo
         recoveryStatus: managedSession?.authPlacement?.recoveryStatus || null,
     });
 
+    if (readOnly) return { sto };
     if (health.reachable && workerSession?.ready) {
         const now = new Date();
         const lastReadyAt = workerSession.lastReadyAt ? new Date(workerSession.lastReadyAt) : now;

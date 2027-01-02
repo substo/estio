@@ -1,3 +1,4 @@
+import { getRequestAuthRealm } from "@/lib/auth/request-realm";
 import { NextResponse } from "next/server";
 import { getActiveContactsAccess } from "@/lib/contacts/active-location-access";
 import { getWhatsAppWebBridgeStatusForLocation } from "@/lib/conversations/whatsapp-web-bridge-status";
@@ -11,7 +12,7 @@ export async function GET() {
             return NextResponse.json({ error: "Forbidden" }, { status: 403 });
         }
 
-        const status = await getWhatsAppWebBridgeStatusForLocation({ id: access.locationId });
+        const status = await getWhatsAppWebBridgeStatusForLocation({ id: access.locationId }, await getRequestAuthRealm() === "substo");
         return NextResponse.json(status, {
             headers: {
                 "Cache-Control": "no-store",

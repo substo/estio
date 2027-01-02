@@ -12,11 +12,12 @@ import { DeviceStatus } from "../device-status";
 import { getDeviceActivityStats, updateDevice, type DeviceActivityStats, type SmsRelayDevice } from "./actions";
 import { formatLastSeen, phoneOnline } from "./device-header-status";
 
-export function PhoneCard({ device, substo, smsEnabled, tick, tunnel, onUnlink, onUpdated }: {
+export function PhoneCard({ device, substo, smsEnabled, tick, automatic, tunnel, onUnlink, onUpdated }: {
   device: SmsRelayDevice;
   substo: boolean;
   smsEnabled: boolean;
   tick: number;
+  automatic?: boolean;
   tunnel: "online" | "offline" | "unbound" | null;
   onUnlink: (id: string) => void;
   onUpdated: () => void;
@@ -134,7 +135,7 @@ export function PhoneCard({ device, substo, smsEnabled, tick, tunnel, onUnlink, 
         <div><dt className="font-medium">Network tunnel</dt>
           <dd>{tunnel ? tunnel === "online" ? "STO connected" : "STO offline"
             : device.canBindWhatsApp ? "Available for WhatsApp Web" : "Unavailable for this pairing"}</dd>
-          {iphone && device.canBindWhatsApp && <dd className="fm-meta">Keep {substo ? "Substo" : "Estio"} open on the iPhone.</dd>}
+          {iphone && !automatic && device.canBindWhatsApp && <dd className="fm-meta">Keep {substo ? "Substo" : "Estio"} open on the iPhone.</dd>}
         </div>
       </dl>
       <p className="fm-meta">{service} · Last seen <time dateTime={device.lastSeenAt ?? undefined}>

@@ -8155,6 +8155,11 @@ async function resolveConversationChannelCapabilitiesForLocation(
     };
 }
 
+export async function sendLinkedWhatsAppReply(input: Parameters<typeof import("./linked-whatsapp").queueLinkedReply>[0]) {
+    await assertCrmActionAllowed("conversations/actions.ts", "sendLinkedWhatsAppReply");
+    return (await import("./linked-whatsapp")).queueLinkedReply(input);
+}
+
 export async function sendIPhoneApprovalSms(input: Parameters<typeof import("./iphone-approval").queueApprovalSms>[0]) {
     await assertCrmActionAllowed("conversations/actions.ts", "sendIPhoneApprovalSms");
     const { queueApprovalSms } = await import("./iphone-approval");
@@ -8170,7 +8175,7 @@ export async function getConversationChannelCapabilities(conversationId: string)
         SMS: unavailableChannel("unknown", "Messaging is not configured for this app."),
         SMS_RELAY: await (await import("./iphone-approval")).approvalCapability(conversationId),
         Email: unavailableChannel("unknown", "Messaging is not configured for this app."),
-        WhatsApp: unavailableChannel("unknown", "Messaging is not configured for this app."),
+        WhatsApp: await (await import("./linked-whatsapp")).linkedCapability(conversationId),
       },
     };
     try {

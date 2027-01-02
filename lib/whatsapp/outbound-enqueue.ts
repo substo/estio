@@ -21,6 +21,7 @@ type WhatsAppOutboundAttachmentInput = {
 
 type EnqueueWhatsAppOutboundInput = {
     actorUserId?: string;
+    linkedReply?: { sessionId: string; phone: string };
     locationId: string;
     conversationInternalId: string;
     conversationGhlId: string;
@@ -218,6 +219,9 @@ export async function enqueueWhatsAppOutbound(input: EnqueueWhatsAppOutboundInpu
     await requireOutreachDelivery({
         locationId, conversationId: conversationInternalId, contactId, channel: "whatsapp",
         actorUserId: source === "viewing_reminder" ? undefined : input.actorUserId ?? null,
+        ...(transport === "web_bridge" && input.linkedReply && {
+            substoLinkedSessionId: input.linkedReply.sessionId, expectedPhone: input.linkedReply.phone,
+        }),
         automated: source !== "app_user" || kind !== "text", body: normalizedBody,
     });
     const attachment = input.attachment;
@@ -398,6 +402,7 @@ export async function enqueueWhatsAppOutbound(input: EnqueueWhatsAppOutboundInpu
                     idempotencyKey,
                     payload: {
                         actorUserId: input.actorUserId,
+                        linkedReply: input.linkedReply,
                         text: kind === "text" ? normalizedBody : undefined,
                         caption: input.caption ? String(input.caption) : undefined,
                         objectKey: attachment?.objectKey,

@@ -43,7 +43,7 @@ test("shared Settings and Connections agree with their realm-specific menu and r
   for (const section of connectionPages) {
     const route = `/settings/connections/${section}`;
     assert.ok(pageExists(route), route);
-    assert.equal(classifySubstoRoute(route), "blocked", route);
+    assert.equal(classifySubstoRoute(route), ["whatsapp", "whatsapp/linked-phone"].includes(section) ? "settings" : "blocked", route);
   }
   for (const section of ["appearance", "navigation"]) {
     const route = `/admin/content/website/${section}`;
@@ -104,7 +104,7 @@ test("Connections lists each owner and editor once and does not expose restricte
         assert.equal(routes.includes("/settings/connections/google"), app === "estio" && !impersonating);
         assert.equal(routes.includes("/settings/connections/chatgpt-subscription"), app === "estio" && !impersonating);
         assert.ok(!routes.some(route => route.startsWith("/settings/devices")));
-        assert.equal(routes.includes("/settings/connections/whatsapp"), app === "estio" && role === "ADMIN");
+        assert.equal(routes.includes("/settings/connections/whatsapp"), (app === "estio" || !impersonating) && role === "ADMIN");
         assert.ok(!routes.includes("/settings/connections/ghl"));
         for (const id of providerIds) assert.ok(routes.includes(providerHref(id)));
         assert.equal(menu(app, role, false, impersonating).filter(path => path === "/settings/connections").length, 1);

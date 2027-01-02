@@ -359,7 +359,7 @@ export function ConversationComposer({
         noAvailableChannelReason,
     } = useConversationComposerChannel({
         conversation,
-        checkDelivery: canDeliver || smsRelayEnabled,
+        checkDelivery: canDeliver || smsRelayEnabled || realm === "substo",
         isUnavailable,
         smsRelayEnabled,
     });
@@ -516,6 +516,18 @@ export function ConversationComposer({
         onDraftClear: clearReplyDraft,
         clearTranslationPreview,
     });
+    const linkedWhatsApp = realm === "substo" && capabilities.WhatsApp.available && capabilities.WhatsApp.linkedWhatsApp;
+    const sendLinkedReply = async () => {
+        if (!linkedWhatsApp || isUnavailable || sending || generatingDraft || !draft.trim()) return;
+        setSending(true);
+        try {
+            await onSendMessage(draft.trim(), "WhatsApp");
+            clearReplyDraft();
+            clearTranslationPreview();
+        } catch {
+            // Keep the draft if the server refuses the request.
+        } finally { setSending(false); }
+    };
     const requestSmsApproval = async () => {
         if (!approvalDeviceId || isUnavailable || sending || generatingDraft || !draft.trim()) return;
         setSending(true);
@@ -876,7 +888,7 @@ export function ConversationComposer({
 
                 {!canDeliver && !isNoteMode && !isUnavailable && (
                     <p className="px-1 pb-1 text-xs text-form-muted">
-                        {approvalDeviceId ? capabilities.SMS_RELAY.label
+                        {linkedWhatsApp ? "Send with your linked WhatsApp account or copy this reply." : approvalDeviceId ? capabilities.SMS_RELAY.label
                             : smsRelayEnabled && capabilities.SMS_RELAY.status === "unavailable"
                                 ? capabilities.SMS_RELAY.label : "Copy the reply to share it in another app."}
                     </p>
@@ -986,7 +998,7 @@ export function ConversationComposer({
                                 handleManualDraftChange(text);
                             }
                         }}
-                        placeholder={isNoteMode ? "Add an internal activity note..." : canDeliver ? getPlaceholderText(selectedChannel) : "Write a reply to copy..."}
+                        placeholder={isNoteMode ? "Add an internal activity note..." : linkedWhatsApp ? "Write a WhatsApp reply..." : canDeliver ? getPlaceholderText(selectedChannel) : "Write a reply to copy..."}
                         rows={DRAFT_COMPOSER_MIN_ROWS}
                         className={cn(
                             "max-h-[188px] min-h-[36px] w-full resize-none overflow-hidden border-0 bg-transparent px-3 py-2.5 text-base focus-visible:ring-0 sm:max-h-[320px] sm:text-sm"
@@ -1110,8 +1122,8 @@ export function ConversationComposer({
                                     <SelectItem value="WhatsApp" className="text-xs" disabled={isWhatsAppDisabled}>WhatsApp</SelectItem>
                                 </SelectContent>
                             </Select>
-                            <StoSecureDeliveryIndicator active={selectedChannel === "WhatsApp"} />
                             </>}
+                            {(canDeliver || linkedWhatsApp) && <StoSecureDeliveryIndicator active={Boolean(linkedWhatsApp) || selectedChannel === "WhatsApp"} />}
 
                             {onGenerateDraft && (
                                 <>
@@ -1537,6 +1549,9 @@ export function ConversationComposer({
                             )}
                             {!canDeliver ? (
                                 <>
+                                    {linkedWhatsApp && <Button type="button" size="sm"
+                                        disabled={isUnavailable || !composerHasDraft || generatingDraft || sending}
+                                        onClick={() => void sendLinkedReply()}>Send WhatsApp</Button>}
                                     {approvalDeviceId && (
                                         <Button type="button" size="sm" variant="outline"
                                             disabled={isUnavailable || !composerHasDraft || generatingDraft || sending}

@@ -10,14 +10,14 @@ import { resolveApprovalPhone, sendSmsRelayMessage } from "@/lib/sms-relay/send"
 
 // Recheck the caller and the assigned contact on both preview and submission.
 // The contact's phone, Location and actor never come from the browser.
-async function approvalContext(conversationId: string) {
+export async function manualReplyContext(conversationId: string, sms: boolean) {
     const { userId, actor } = await auth();
     if (!userId || actor || typeof conversationId !== "string" || !conversationId ||
         await getRequestAuthRealm() !== "substo") return null;
     const { status, location, user, role, clerkUserId } = await resolveActiveLocation();
     if (status !== "authorized" || location?.authRealm !== "substo" || !role || !user ||
         userId !== clerkUserId || userId !== user.clerkId ||
-        !getConversationFeatureFlags(location.id, { locationSmsRelayEnabled: location.smsRelayEnabled }).smsRelayEnabled) return null;
+        sms && !getConversationFeatureFlags(location.id, { locationSmsRelayEnabled: location.smsRelayEnabled }).smsRelayEnabled) return null;
     const conversation = await db.conversation.findFirst({
         where: {
             ...buildConversationVisibilityWhere({
@@ -33,7 +33,7 @@ async function approvalContext(conversationId: string) {
 }
 
 export async function approvalCapability(conversationId: string) {
-    const context = await approvalContext(conversationId);
+    const context = await manualReplyContext(conversationId, true);
     if (!context) return unavailableChannel("sms_relay_disabled");
     const phone = await resolveApprovalPhone(context.locationId, context.contact.phone);
     if (!phone.available || !phone.deviceId) return unavailableChannel(phone.reason ?? "unknown", phone.label);
@@ -43,7 +43,7 @@ export async function approvalCapability(conversationId: string) {
 export async function queueApprovalSms(input: {
     conversationId: string; contactId: string; messageBody: string; clientMessageId: string; approvalDeviceId: string;
 }) {
-    const context = await approvalContext(input?.conversationId);
+    const context = await manualReplyContext(input?.conversationId, true);
     if (!context || context.contact.id !== input.contactId || typeof input.messageBody !== "string" ||
         typeof input.approvalDeviceId !== "string" || !input.approvalDeviceId ||
         typeof input.clientMessageId !== "string" || !/^cmid_[a-zA-Z0-9_-]{1,100}$/.test(input.clientMessageId)) {

@@ -136,6 +136,8 @@ test("Substo requires an explicit approval click and never enables general send 
         assert.deepEqual(sent, []);
         approval.onClick!({} as React.MouseEvent<HTMLButtonElement>);
         assert.deepEqual(sent, [["Review this", "SMS_RELAY", { approvalDeviceId: "phone" }]]);
+        capabilities.WhatsApp = { ...availableChannel(), linkedWhatsApp: true };
+        assert.match(render(false), /Send WhatsApp/);
         capabilities.SMS_RELAY = { ...availableChannel(), carrierDeviceId: "pilot" };
         assert.doesNotMatch(render(true), /Request SMS approval/);
     } finally {

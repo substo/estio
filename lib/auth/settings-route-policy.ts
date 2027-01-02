@@ -5,6 +5,8 @@ import { providerHref, providerIds } from "@/lib/settings/connection-pages";
 const SUBSTO_SETTINGS_PAGES = new Set([
   "/settings",
   "/settings/connections",
+  "/settings/connections/whatsapp",
+  "/settings/connections/whatsapp/linked-phone",
   "/settings/ai",
   "/settings/connections/social",
   ...providerIds.map(providerHref),

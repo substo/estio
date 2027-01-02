@@ -19,6 +19,7 @@ type OutreachContext = {
     expectedPhone?: string | null;
     expectedRemoteId?: string;
     substoApprovalDeviceId?: string;
+    substoLinkedSessionId?: string;
 };
 
 const revokedTags = new Set(["stop", "unsubscribe", "unsubscribed", "do_not_contact", "dnc", "revoked_consent", "opt_out", "opted_out"]);
@@ -123,12 +124,17 @@ export async function outreachHoldReason(context: OutreachContext): Promise<stri
     const { locationId, conversationId, contactId, actorUserId, delivery } = context;
     const channel = outreachChannel(context.channel);
     if (!locationId || !conversationId || !contactId || (delivery && !channel)) return stale;
-    // Delivery stays Estio-only except for a manual SMS pinned to a live
-    // Substo pairing. Re-evaluate this on worker claim, poll and approval.
+    // Pin manual Substo replies to the selected account or approval device.
     const approvalId = context.substoApprovalDeviceId;
     const approval = delivery && channel === "sms" && !context.automated && actorUserId && context.expectedPhone &&
         typeof approvalId === "string" && approvalId;
-    const deliveryLocation: Prisma.LocationWhereInput = approval
+    const sessionId = context.substoLinkedSessionId;
+    const linked = delivery && channel === "whatsapp" && context.automated === false && actorUserId
+        && context.expectedPhone && typeof sessionId === "string" && sessionId;
+    const deliveryLocation: Prisma.LocationWhereInput = linked
+        ? { authRealm: "substo", whatsappProviderMode: "web_bridge",
+            whatsappWebBridgeSessions: { some: { id: linked, locationId, isDefaultOutbound: true } } }
+        : approval
         ? { authRealm: "substo", smsRelayEnabled: true, smsRelayDevices: { some: approvalPhoneWhere(locationId, approval) } }
         : { authRealm: "estio" };
     try {
