@@ -1,3 +1,4 @@
+import { recordingSetup, currentTakes } from "@/lib/studio/voices/takes-store";
 import { notFound } from "next/navigation";
 import { studioRouteParams } from "@/lib/studio/route-context";
 import { getStudioContentRecord } from "@/lib/studio/content";
@@ -33,10 +34,11 @@ export default async function StudioShootPage({ params }: { params: Promise<{ re
   const busy = Boolean(loop?.busy) || steps?.some(s => s.state === "active") === true;
   const files = uploads.filter(u => u.status === "uploaded" && u.content_type.startsWith("video/")).map(u => ({ id: u.id, name: u.original_filename, byteSize: Number(u.byte_size) }));
   const beats = parseScript(script);
+  const [setup,takes] = await Promise.all([recordingSetup(locationId),currentTakes(locationId,recordId,beats)]);
   const lineOf = new Map(beats.flatMap(b => { const f = currentShotFiles(files).get(b.index); return f ? [[f.id, b.narration] as [string, string]] : []; }));
   const soundStates = await getShotSoundStates(locationId, [...lineOf.keys()].map(id => ({ id })), lineOf);
   return (
-    <ShootBoard locationId={locationId} recordId={recordId} title={record.title} beats={beats} files={files} soundStates={soundStates} archived={record.archived} busy={busy}
+    <ShootBoard key={locationId + recordId + record.version} version={Number(record.version)} setup={setup} takes={takes} locationId={locationId} recordId={recordId} title={record.title} beats={beats} files={files} soundStates={soundStates} archived={record.archived} busy={busy}
       statusLine={videoAssemblyStatusLine(assembly.view, assembly.narration)} hasVideo={Boolean(loop?.versions.length)}
       makeProps={{ voices, availability, soundSources: { music: soundLine("music"), effects: soundLine("effects") }, motion, modelPrefs }} />
   );

@@ -31,7 +31,7 @@ export interface AssembleOptions {
   /** Timed speech in a footage file (file time, seconds), made on this Mac when the editor cannot transcribe. */
   transcribeFootage?: (file: string, signal?: AbortSignal) => Promise<{ start: number; end: number; text: string }[] | null>;
   /** Who narrates when voiceover is on: the on-device engine, or narration the server already rendered with the Location's key (files in clipsDir, in beat order). */
-  voice?: { engine: "local"; speaker?: string; model?: string; /** An on-device clone: the reference recording and its exact transcript, both on this Mac. */ reference?: { audio: string; text: string } } | { engine: "prerendered"; files: string[] };
+  voice?: { engine: "local"; speaker?: string; model?: string; /** An on-device clone: the reference recording and its exact transcript, both on this Mac. */ reference?: { audio: string; text: string } } | { engine: "prerendered"; files: string[]; recorded?: boolean };
   /** Test seam. */ speak?: SpeechEngine; log?: (line: string) => void; signal?: AbortSignal;
 }
 export interface AssembleResult { /** The models that actually ran (undefined = the Mac's default). */ ran?: { edit?: string; motion?: string }; projectDir: string; projectFile: string; beats: number; clips: string[]; voiceFiles: string[]; timings: number[]; brief: string; agentOutput?: string }
@@ -77,6 +77,7 @@ export async function assembleVideo(o: AssembleOptions): Promise<AssembleResult>
   if (!o.dryRun) for (const f of frameFiles) if (f) await copyFile(join(o.clipsDir, f), join(o.projectDir, f));
   if (!o.dryRun) for (const role of ["music", "sfx"] as const) { const f = o.sounds?.[role]; if (f && o.music !== false) { await copyFile(join(o.clipsDir, f), join(o.projectDir, f)); soundFiles[role] = f; } }
   // A filmed beat uses its own sound only when the clip has speech that matches the line; otherwise the voiceover plays over the clip.
+  const recordings = o.voice?.engine === "prerendered" && o.voice.recorded ? o.voice.files : null;
   const shotSound: ShotSound[] = [];
   const transcripts = new Map<string, { start: number; end: number; text: string }[] | null>();
   const transcriptOf = async (file: string) => {
@@ -86,6 +87,7 @@ export async function assembleVideo(o: AssembleOptions): Promise<AssembleResult>
   if (o.voiceover && !o.dryRun) for (const b of beats) {
     const file = shotFiles[b.index];
     if (!file) continue;
+    if (recordings) { shotSound[b.index] = "voiceover"; continue; }
     const segments = await transcriptOf(file);
     if (segments) { shotSound[b.index] = soundFromTranscript(segments.map(x => x.text).join(" "), b.narration); continue; }
     const probe = await run({ command: "ffmpeg", args: ["-hide_banner", "-nostats", "-i", join(o.projectDir, file), "-vn", "-af", "volumedetect", "-f", "null", "-"], cwd: o.projectDir, timeoutMs: 120_000, maxOutputBytes: 64 * 1024, env: { PATH: `${process.env.PATH ?? ""}:/opt/homebrew/bin:/usr/local/bin` }, signal: o.signal }).then(r => `${r.stdout}\n${r.stderr}`, () => "");
@@ -99,10 +101,10 @@ export async function assembleVideo(o: AssembleOptions): Promise<AssembleResult>
   if (o.voiceover) {
     if (!o.voice && !o.speak) throw new Error("Choose a voice for the voiceover.");
     if (o.voice?.engine === "prerendered" && o.voice.files.length !== beats.length) throw new Error("The rendered narration does not match the script. Make the video again.");
-    const engine = o.speak ?? (o.voice?.engine === "local" ? (o.voice.reference ? localCloneSpeech(o.voice.reference.audio, o.voice.reference.text) : localSpeech(o.voice.speaker ?? "ryan", o.voice.model)) : null);
+    const engine = recordings ? null : o.speak ?? (o.voice?.engine === "local" ? (o.voice.reference ? localCloneSpeech(o.voice.reference.audio, o.voice.reference.text) : localSpeech(o.voice.speaker ?? "ryan", o.voice.model)) : null);
     const voiceWork = async () => {
       for (const b of beats) {
-        const name = `voice-${String(b.index).padStart(2, "0")}.mp3`;
+        const name = recordings?.[b.index - 1] ?? `voice-${String(b.index).padStart(2, "0")}.mp3`;
         if (!o.dryRun) {
           if (engine) { log(`Voicing beat ${b.index}/${beats.length} (${engine.label})`); await writeFile(join(o.projectDir, name), await engine.speak(b.narration, o.signal)); }
           else await copyFile(join(o.clipsDir, (o.voice as { files: string[] }).files[b.index - 1]), join(o.projectDir, name));
@@ -126,6 +128,19 @@ export async function assembleVideo(o: AssembleOptions): Promise<AssembleResult>
   /** Where each voiced beat starts on the timeline, so captions and titles can be placed even where the editor can't transcribe (it needs macOS 26). */
   const cwd = o.projectDir, env = agentEnv();
   if (!o.dryRun) await run({ command: "substo", args: ["new", projectFile, ...(o.orientation === "portrait" ? ["--portrait"] : [])], cwd, env, timeoutMs: 120_000, maxOutputBytes: 64 * 1024, signal: o.signal });
+  // The editor can classify a short WAV as SFX. Put the takes on Voice before asking for picture edits.
+  if (recordings && !o.dryRun) {
+    const project = ["--project", projectFile];
+    const cli = { command:"substo", cwd, env, timeoutMs:120_000, maxOutputBytes:4 * 1024 * 1024, signal:o.signal };
+    const catalog = await run({ ...cli, args:["media", "--json", ...project] });
+    const media: {path:string; id:string; hasAudio:boolean; exists:boolean}[] = JSON.parse(catalog.stdout).items;
+    const commands = voiceFiles.map((file, i) => {
+      const matches = media.filter(m => m.path === file && m.exists && m.hasAudio);
+      if (matches.length !== 1 || !matches[0].id) throw Error("Recorded narration missing from the project.");
+      return { placeMedia: { mediaIDs:[matches[0].id], at:timings[i], audioTrackID:"Voice", includeAudio:true } };
+    });
+    await run({ ...cli, args:["apply", "-", ...project], input:JSON.stringify(commands) });
+  }
   const footageTranscripts: { file: string; lines: string }[] = [];
   if (o.transcribeFootage && !o.dryRun) for (const f of clips) {
     if (!/\.(mp4|mov|m4v|mkv|webm|mp3|wav|m4a)$/i.test(f)) continue;
@@ -134,7 +149,7 @@ export async function assembleVideo(o: AssembleOptions): Promise<AssembleResult>
     if (segments?.length) footageTranscripts.push({ file: f, lines: segments.map(x => `${x.start.toFixed(1)}-${x.end.toFixed(1)} ${x.text}`).join("\n").slice(0, 6000) });
   }
   const separateMotion = "motionModel" in o && o.motionModel !== o.model && (o.motion?.style ?? "clean") !== "minimal";
-  const brief = buildBrief({ businessContext: o.businessContext, footageTranscripts, projectFile, editorDocs: o.editorDocs, orientation: o.orientation ?? "landscape", beats, voiceFiles, timings, clips, sourceQuotes: prepared.quotes, hasVoiceover: Boolean(o.voiceover), music: o.music ?? false, soundFiles, avatarFile, ...(shotFiles.length ? { shotFiles, shotSound } : {}), ...(frameFiles.some(Boolean) ? { frameFiles } : {}), ...(o.motion ? { motion: o.motion } : {}), ...(separateMotion ? { deferMotion: true } : {}) });
+  const brief = buildBrief({ recorded: !!recordings, businessContext: o.businessContext, footageTranscripts, projectFile, editorDocs: o.editorDocs, orientation: o.orientation ?? "landscape", beats, voiceFiles, timings, clips, sourceQuotes: prepared.quotes, hasVoiceover: Boolean(o.voiceover), music: o.music ?? false, soundFiles, avatarFile, ...(shotFiles.length ? { shotFiles, shotSound } : {}), ...(frameFiles.some(Boolean) ? { frameFiles } : {}), ...(o.motion ? { motion: o.motion } : {}), ...(separateMotion ? { deferMotion: true } : {}) });
   if (o.dryRun) return { projectDir: o.projectDir, projectFile, beats: beats.length, clips, voiceFiles, timings, brief };
   log("Editing with the agent");
   let agentOutput = await runEditingAgent({ cwd, brief, editorDocs: o.editorDocs, model: o.model, run, signal: o.signal });

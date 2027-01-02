@@ -217,3 +217,26 @@ test("the filmed clip replaces only its own beat's picture", async () => {
   assert.doesNotMatch(r.brief.split("\n").find(l => l.startsWith("1. "))!, /filmed footage/);
   assert.match(r.brief, /for that beat only \(it replaces the placeholder or storyboard frame of its own beat/);
 });
+
+test("a matching camera line cannot displace the creator's take or overwrite an earlier narration",async()=>{
+  const clips = await mkdtemp(join(tmpdir(),"recorded-")), project = await mkdtemp(join(tmpdir(),"recorded-project-"));
+  await writeFile(join(clips,"Shot 01 take 1.mp4"),"film");
+  await writeFile(join(clips,"take-abc-1.wav"),"mine");
+  await writeFile(join(project,"voice-01.mp3"),"previous");
+  const calls:string[]=[];
+  const result=await assembleVideo({script:"The camera says this line too.",clipsDir:clips,projectDir:project,editorDocs:"/docs",voiceover:true,
+    voice:{engine:"prerendered",files:["take-abc-1.wav"],recorded:true},
+    transcribeFootage:async()=>[{start:0,end:4,text:"The camera says this line too."}],
+    run:async r=>{
+      if(r.input) calls.push(r.input);
+      if(r.args[0]==="media") return {stdout:JSON.stringify({items:[{id:"mine",path:"take-abc-1.wav",exists:true,hasAudio:true}]}),stderr:""};
+      return {stdout:r.command==="ffprobe"?"1.48":"done",stderr:""};
+    }});
+  assert.deepEqual(JSON.parse(calls[0]),[{placeMedia:{mediaIDs:["mine"],at:0,audioTrackID:"Voice",includeAudio:true}}]);
+  assert.deepEqual(result.clips,["Shot 01 take 1.mp4"]);
+  assert.deepEqual(result.voiceFiles,["take-abc-1.wav"]);
+  assert.equal(await readFile(join(project,"voice-01.mp3"),"utf8"),"previous");
+  assert.equal(await readFile(join(project,"take-abc-1.wav"),"utf8"),"mine");
+  assert.match(calls.join(" "),/Mute all camera audio/);
+  assert.match(calls.join(" "),/voiceover: take-abc-1.wav, already at 0s/);
+});

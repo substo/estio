@@ -1,4 +1,5 @@
 import "server-only";
+import { defaultFinish } from "./takes";
 import db from "@/lib/db";
 import { settingsService } from "@/lib/settings/service";
 import { SETTINGS_DOMAINS } from "@/lib/settings/constants";
@@ -78,4 +79,20 @@ export async function setModelPrefs(locationId: string, prefs: ModelPrefs): Prom
   const actor = (await db.user.findFirst({ where: { clerkId: access.userId, authRealm: access.app }, select: { id: true } }))?.id ?? null;
   await settingsService.upsertDocument({ ...ref(access.locationId), payload: { whatsappTranscriptRetentionDays: 90, ...(current?.payload ?? {}), [MODEL_FIELD]: clean }, actorUserId: actor, expectedVersion: current?.version ?? 0, schemaVersion: 1 });
   return clean;
+}
+
+
+export async function getVoiceFinish(locationId: string) {
+  const doc = await settingsService.getDocument<Record<string, unknown>>(ref(locationId));
+  return defaultFinish(doc?.payload?.studioVoiceFinish);
+}
+
+export async function setVoiceFinish(locationId: string, value: string) {
+  const access = await requireVoiceManager(locationId);
+  if (defaultFinish(value) !== value) throw Error("Invalid finish.");
+  const current = await settingsService.getDocument<Record<string, unknown>>(ref(access.locationId));
+  const actor = await db.user.findFirst({ where: { clerkId: access.userId, authRealm: access.app }, select: { id: true } });
+  await settingsService.upsertDocument({ ...ref(access.locationId), payload: { whatsappTranscriptRetentionDays: 90,
+    ...(current?.payload ?? {}), studioVoiceFinish: value }, actorUserId: actor?.id ?? null,
+    expectedVersion: current?.version ?? 0, schemaVersion: 1 });
 }

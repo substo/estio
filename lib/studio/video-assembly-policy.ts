@@ -1,12 +1,16 @@
 import type { ResearchScope, WebResearchSource } from "./knowledge-consumer-policy";
-export interface VideoAssemblyOptions { voiceover: boolean; music: boolean; portrait: boolean; researchScope?: ResearchScope; /** Library voice for the voiceover (required when voiceover is on). */ voiceId?: string }
+export interface VideoAssemblyOptions { takeIds?: string[]; voiceover: boolean; music: boolean; portrait: boolean; researchScope?: ResearchScope; /** Library voice for the voiceover (required when voiceover is on). */ voiceId?: string }
 /** Checkbox form fields to options. Anything else in the form is ignored. */
 export function readVideoAssemblyOptions(form: FormData): VideoAssemblyOptions {
-  const voiceover = form.get("voiceover") === "on", voiceId = String(form.get("voiceId") ?? "");
-  return { voiceover, ...(form.get("internetResearch") === "on" ? { researchScope: "internal_and_web" as const } : {}), music: form.get("music") === "on", portrait: form.get("portrait") === "on", ...(voiceover && /^[0-9a-f-]{36}$/i.test(voiceId) ? { voiceId } : {}) };
+  const takeIds = form.get("recorded") === "on" ? form.getAll("take").map(String) : undefined;
+  const voiceover = !!takeIds || form.get("voiceover") === "on", voiceId = String(form.get("voiceId") ?? "");
+  return { voiceover, ...(takeIds ? { takeIds } : {}), ...(form.get("internetResearch") === "on" ? { researchScope: "internal_and_web" as const } : {}), music: form.get("music") === "on", portrait: form.get("portrait") === "on", ...(!takeIds && voiceover && /^[0-9a-f-]{36}$/i.test(voiceId) ? { voiceId } : {}) };
 }
-export type VideoAssemblyReason = "no_content" | "no_script" | "script_too_long" | "no_footage" | "footage_too_large" | "no_mac" | "processing_off" | "mac_not_ready" | "companion_outdated" | "no_authority" | "no_voice" | "narration_not_ready" | "active_internal_request";
+export type VideoAssemblyReason = "takes_changed" | "active_video" | "recording_mac" | "no_content" | "no_script" | "script_too_long" | "no_footage" | "footage_too_large" | "no_mac" | "processing_off" | "mac_not_ready" | "companion_outdated" | "no_authority" | "no_voice" | "narration_not_ready" | "active_internal_request";
 export const videoAssemblyMessages: Record<VideoAssemblyReason, string> = {
+  takes_changed: "The script or a recording changed. Reload Shoot and check every line.",
+  active_video: "Another video is already in progress. Wait for it to finish.",
+  recording_mac: "Check Voice enhancement in AI settings. Start an updated Mac with the selected tools.",
   no_content: "This content piece was not found.",
   no_script: "Save a script on this piece first.",
   script_too_long: "The saved script is too long for one video (20,000 characters).",
@@ -23,7 +27,7 @@ export const videoAssemblyMessages: Record<VideoAssemblyReason, string> = {
 };
 export const videoAssemblyCodeReason: Record<string, VideoAssemblyReason> = {
   VA001: "no_content", VA002: "no_script", VA003: "script_too_long", VA004: "no_footage", VA005: "footage_too_large",
-  VA011: "no_mac", VA012: "processing_off", VA013: "mac_not_ready", VA014: "companion_outdated", VA015: "active_internal_request", VA006: "no_voice", VA007: "narration_not_ready", "42501": "no_authority",
+  VA016: "takes_changed", VA017: "active_video", VA018: "recording_mac", VA011: "no_mac", VA012: "processing_off", VA013: "mac_not_ready", VA014: "companion_outdated", VA015: "active_internal_request", VA006: "no_voice", VA007: "narration_not_ready", "42501": "no_authority",
 };
 export type VideoAssemblyJobStatus = "queued" | "running" | "succeeded" | "failed" | "cancelled";
 export interface VideoAssemblyView { jobId: string; status: VideoAssemblyJobStatus; message: string | null; summary: string | null; webSources?: WebResearchSource[]; createdAt: string }

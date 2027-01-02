@@ -1,7 +1,7 @@
 /** Bundled server-owned capability guidance. No filesystem/documentation reads, credentials or tenant facts.
  * This describes implemented transports; operation admission remains in the workflow's authority/readiness gates.
  * Keep documentation/ai-workflows.md aligned when adapters change. */
-export const AI_WORKFLOW_CONTRACT_VERSION = "ai-workflows.2026-12-31.v38";
+export const AI_WORKFLOW_CONTRACT_VERSION = "ai-workflows.2027-01-02.v39";
 export const AI_WORKFLOW_CAPABILITIES = {
   knowledge_embedding: { routes: ["location_paired_mac_e5_onnx"], modalities: ["approved_statement_passage", "knowledge_query"],
     capability: "knowledgeEmbeddingProfile:e5-onnx-cpu-v1", order: "location_knowledge_embedding_order", paidApi: false, tools: false, whenUnavailable: "wait_for_indexing_and_read_lexically" },
@@ -38,6 +38,7 @@ export const AI_WORKFLOW_CAPABILITIES = {
   reply_device: { operations: ["reply_device_style", "reply_device_rehearsal"], routes: ["account_paired_mac_codex_or_claude"],
     modalities: ["reviewed_profile", "stock_case"], capability: "replySetupVersion:1", tools: false, paidApi: false, approval: "per_request_review_only" },
   crm_text: { routes: ["interactive_personal_chatgpt", "location_hosted_chatgpt", "location_openai_api", "location_gemini_api"], pairedMac: false, universalRouting: false },
+  voice_enhancement: { subscription: false, routes: ["account_paired_mac_nvidia_reuse", "account_paired_mac_level", "location_elevenlabs_isolation"], paid: "explicit_admin_per_take", automaticPaidFallback: false },
   realtime_audio_images: { subscription: false, routes: ["operation_specific_api_adapter"], universalRouting: false },
 } as const;
 /** Connection kinds a Location can order in its AI fallback chain (one name per concept; see lib/ai/connections-model.ts). */

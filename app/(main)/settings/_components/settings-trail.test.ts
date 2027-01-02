@@ -26,6 +26,9 @@ test("Settings keeps the destination, account scope, contextual names and editor
   assert.deepEqual(settingsTrail("/settings/ai/voice", "AI"), [
     root, { href: "/settings/ai", label: "AI" }, { label: "Voice generation" },
   ]);
+  assert.deepEqual(settingsTrail("/settings/ai/voice-enhancement", "AI"), [
+    root, { href: "/settings/ai", label: "AI" }, { label: "Voice enhancement" },
+  ]);
   assert.deepEqual(settingsTrail("/settings/connections/whatsapp/linked-phone", "Link", [{ label: "Linked phone" }]), [
     root, connections, { href: "/settings/connections/whatsapp", label: "WhatsApp" }, { label: "Linked phone" },
   ]);

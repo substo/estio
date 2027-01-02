@@ -32,7 +32,11 @@ export async function withAssemblyDownloads(jobs: unknown, store?: Pick<StudioR2
       const rows = wanted.length ? await studioDb.rows<{ id: string; original_filename: string; object_key: string; byte_size: string }>(Prisma.sql`
         select u.id, u.original_filename, m.object_key, u.byte_size::text as byte_size from studio.studio_uploads u
         join studio.studio_media_objects m on m.id = u.media_object_id and m.location_id = u.location_id
-        where u.location_id = ${job.location_id} and u.record_id = ${job.payload.recordId}::uuid and u.id = any(${wanted}::uuid[]) and u.status = 'uploaded' and u.deleted_at is null`) : [];
+        where u.location_id = ${job.location_id} and u.record_id = ${job.payload.recordId}::uuid and u.id = any(${wanted}::uuid[]) and u.status = 'uploaded' and u.deleted_at is null
+          and (not u.voice_take or exists (
+            select 1 from studio.studio_voice_takes t join studio.studio_uploads o on o.id=t.original
+            where t.upload_id=u.id and o.location_id=u.location_id and o.record_id=u.record_id
+              and o.deleted_at is null and o.status='uploaded'))`) : [];
       const byId = new Map(rows.map(r => [r.id, r]));
       return Promise.all(wanted.flatMap(id => byId.has(id) ? [byId.get(id)!] : []).map(async row => ({ uploadId: row.id, name: row.original_filename, byteSize: Number(row.byte_size), url: await r2.presignWorkerRead(row.object_key, EXPORT_PRESIGN_SECONDS) })));
     };

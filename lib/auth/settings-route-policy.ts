@@ -11,6 +11,7 @@ const SUBSTO_SETTINGS_PAGES = new Set([
   "/settings/connections/social",
   ...providerIds.map(providerHref),
   "/settings/ai/voice",
+  "/settings/ai/voice-enhancement",
   "/settings/ai/audio",
   "/settings/ai/images",
   "/settings/ai/character",

@@ -214,7 +214,7 @@ test("Substo reaches the shared /settings pages and may return to them after sig
   assert.equal(classifySubstoRoute("/settings"), "settings");
   assert.equal(classifySubstoRoute("/settings/ai"), "settings");
   // AI settings by type: voice, music and sound effects, images. Anything else under /settings/ai stays closed.
-  for (const path of ["/settings/connections/openai", "/settings/connections/gemini", "/settings/ai/voice", "/settings/ai/audio", "/settings/ai/images", "/settings/ai/character"]) assert.equal(classifySubstoRoute(path), "settings", path);
+  for (const path of ["/settings/connections/openai", "/settings/connections/gemini", "/settings/ai/voice", "/settings/ai/voice-enhancement", "/settings/ai/audio", "/settings/ai/images", "/settings/ai/character"]) assert.equal(classifySubstoRoute(path), "settings", path);
   for (const path of ["/settings-malicious", "/settings/ai/connections", "/settings/connections/extra", "/settings/ai/extra", "/settings/website/navigation", "/settings/website/domains/extra", "/settings/website/redirects/extra", "/settings/website/redirects-extra", "/settings/website-extra", "/settings/connections/ghl", "/settings/prospecting", "/settings/location-data"]) {
     assert.equal(classifySubstoRoute(path), "blocked", path);
     assert.equal(safeAuthRedirect(path, "substo"), "/studio");

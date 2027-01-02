@@ -74,3 +74,12 @@ test("HTTP recovery is own-origin, bounded, no-store and preserves uncertain out
   assert.equal(response.status, 503); assert.match(response.headers.get("cache-control")!, /no-store/); assert.equal(executes, 1);
   assert.equal((await studioCommandResponse(request(), { ...deps, profile: async () => null })).status, 401);
 });
+test("only explicit voice take registration bypasses transcription", () => {
+  const input = { recordId: upload.record_id, filename: "Narration take.wav", contentType: "audio/wav", byteSize: 96044 };
+  const command = { action: "start_take", uploadId: upload.id, input };
+  assert.deepEqual(readUploadCommand(command), command);
+  assert.equal(readUploadCommand({ ...command, action: "start" }).action, "start");
+  for (const change of [{ byteSize: 96045 }, { contentType: "video/mp4" }, { filename: "audio.wav" }]) {
+    assert.throws(() => readUploadCommand({ ...command, input: { ...input, ...change } }), /Invalid voice take/);
+  }
+});
