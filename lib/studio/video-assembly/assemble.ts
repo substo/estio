@@ -128,18 +128,26 @@ export async function assembleVideo(o: AssembleOptions): Promise<AssembleResult>
   /** Where each voiced beat starts on the timeline, so captions and titles can be placed even where the editor can't transcribe (it needs macOS 26). */
   const cwd = o.projectDir, env = agentEnv();
   if (!o.dryRun) await run({ command: "substo", args: ["new", projectFile, ...(o.orientation === "portrait" ? ["--portrait"] : [])], cwd, env, timeoutMs: 120_000, maxOutputBytes: 64 * 1024, signal: o.signal });
-  // The editor can classify a short WAV as SFX. Put the takes on Voice before asking for picture edits.
-  if (recordings && !o.dryRun) {
+  // Chapter notes travel with the project and follow timeline edits. Without
+  // measured starts, leave scene boundaries to the editor.
+  if (!o.dryRun && timings.length === beats.length) {
     const project = ["--project", projectFile];
-    const cli = { command:"substo", cwd, env, timeoutMs:120_000, maxOutputBytes:4 * 1024 * 1024, signal:o.signal };
-    const catalog = await run({ ...cli, args:["media", "--json", ...project] });
-    const media: {path:string; id:string; hasAudio:boolean; exists:boolean}[] = JSON.parse(catalog.stdout).items;
-    const commands = voiceFiles.map((file, i) => {
-      const matches = media.filter(m => m.path === file && m.exists && m.hasAudio);
-      if (matches.length !== 1 || !matches[0].id) throw Error("Recorded narration missing from the project.");
-      return { placeMedia: { mediaIDs:[matches[0].id], at:timings[i], audioTrackID:"Voice", includeAudio:true } };
-    });
-    await run({ ...cli, args:["apply", "-", ...project], input:JSON.stringify(commands) });
+    const cli = { command: "substo", cwd, env, timeoutMs: 120_000, maxOutputBytes: 4 * 1024 * 1024, signal: o.signal };
+    const commands = [];
+    // The editor can classify a short WAV as SFX. Put the takes on Voice before asking for picture edits.
+    if (recordings) {
+      const catalog = await run({ ...cli, args: ["media", "--json", ...project] });
+      const media: { path: string; id: string; hasAudio: boolean; exists: boolean }[] = JSON.parse(catalog.stdout).items;
+      for (const [i, file] of voiceFiles.entries()) {
+        const matches = media.filter(m => m.path === file && m.exists && m.hasAudio);
+        if (matches.length !== 1 || !matches[0].id) throw Error("Recorded narration missing from the project.");
+        commands.push({ placeMedia: { mediaIDs: [matches[0].id], at: timings[i], audioTrackID: "Voice", includeAudio: true } });
+      }
+    }
+    for (const [i, beat] of beats.entries()) {
+      commands.push({ addMarker: { marker: { time: timings[i], name: `Beat ${beat.index}`, kind: "chapter", note: beat.narration } } });
+    }
+    await run({ ...cli, args: ["apply", "-", ...project], input: JSON.stringify(commands) });
   }
   const footageTranscripts: { file: string; lines: string }[] = [];
   if (o.transcribeFootage && !o.dryRun) for (const f of clips) {

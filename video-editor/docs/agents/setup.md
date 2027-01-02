@@ -237,7 +237,7 @@ and a bearer token are in the project's lock file,
 LOCK="$HOME/dev/convex/convex-videos/decision-models/.substo/Decision Models.lock"
 PORT=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1]))['port'])" "$LOCK")
 TOKEN=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1]))['token'])" "$LOCK")
-curl -s -H "Authorization: Bearer $TOKEN" -H "X-Substo Video-Author: claude" \
+curl -s -H "Authorization: Bearer $TOKEN" -H "X-Substo-Author: claude" \
   -d '{"commands": [{"blade": {"at": 12.5}}]}' "http://127.0.0.1:$PORT/v1/apply"
 curl -s -N -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:$PORT/v1/watch"
 ```

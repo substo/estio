@@ -574,6 +574,10 @@ struct AudioInspector: View {
         if let first = targets.first {
             let audio = first.audio ?? AudioProperties()
             let ids = targets.map(\.id)
+            OutlineButton(title: "Enhance voice…") { model.openVoiceStudio(enhanceNow: true) }
+                .tip("Compare the selected audio with a local enhancement, record a new take or save a WAV")
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
             AnimationSection(model: model, clip: first, domain: "audio.")
             LevelSection(model: model, targets: targets)
             SpeechLevelSection(model: model)

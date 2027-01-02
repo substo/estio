@@ -70,7 +70,9 @@ final class CheckScanTests: XCTestCase {
         let media = try TestMedia()
         // The page holds still, except for a badge sliding across it from
         // 3.0 to 4.4 s.
-        try await media.movie("screen.mov", seconds: 7, draw: { frame, c in
+        // Inter-frame compression can make identical text shimmer across a
+        // motion threshold. Encode each frame independently for this fixture.
+        try await media.movie("screen.mov", seconds: 7, keyFrameInterval: 1, draw: { frame, c in
             Self.drawPage(c, layout: 0)
             let time = Double(frame) / 30
             if time >= 3, time < 4.4 {

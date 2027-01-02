@@ -13,7 +13,7 @@ import TandemCore
 ///     POST /v1/release       asks `substo serve` to save and let go of the project
 ///
 /// Errors come back as `{"error": {"code", "message"}}` with a matching
-/// status code. Edits are credited to the `X-Substo Video-Author` header when a
+/// status code. Edits are credited to the `X-Substo-Author` header when a
 /// request doesn't name its own author.
 public final class TandemHTTPServer: @unchecked Sendable {
     public let service: TandemService

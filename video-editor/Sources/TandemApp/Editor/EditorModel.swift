@@ -9,12 +9,12 @@ import TandemRender
 /// Left panel tabs. Transitions share a panel with effects and looks, so
 /// they're a sub-tab of Effects rather than a tab of their own.
 enum LibraryTab: String, CaseIterable, Identifiable {
-    case media, text, transitions, effects, graphics, audio, styles
+    case media, scenes, text, transitions, effects, graphics, audio, styles
 
     var id: String { rawValue }
 
     /// The tabs across the top of the library panel.
-    static let shown: [LibraryTab] = [.media, .text, .effects, .graphics, .audio, .styles]
+    static let shown: [LibraryTab] = [.media, .scenes, .text, .effects, .graphics, .audio, .styles]
 
     /// The tab lit for this one: Effects for transitions.
     var shownTab: LibraryTab { self == .transitions ? .effects : self }
@@ -22,6 +22,7 @@ enum LibraryTab: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .media: return "Media"
+        case .scenes: return "Scenes"
         case .text: return "Text"
         case .transitions: return "Transitions"
         case .effects: return "Effects"
@@ -145,6 +146,7 @@ final class EditorModel {
     private(set) var lastEffectsTab: LibraryTab = .effects
     var inspectorTab: InspectorTab = .video
     var mediaSearch = ""
+    var voiceStudio: VoiceStudioSession?
     var showExportSheet = false
     var showSafeMargins = false
     /// Z is held: viewer drags draw a zoom rectangle.
@@ -254,6 +256,7 @@ final class EditorModel {
 
     /// Stops the API, observers and timers. Call before closing the session.
     func tearDown() {
+        dismissVoiceStudio()
         stopAPI()
         if let observerToken { session.coordinator.removeObserver(observerToken) }
         if let jobToken { session.analysis.removeObserver(jobToken) }

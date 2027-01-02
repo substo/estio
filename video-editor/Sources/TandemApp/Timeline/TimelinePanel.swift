@@ -12,6 +12,11 @@ struct TimelinePanel: View {
             TimelineRepresentable(model: model)
         }
         .background(Theme.window.color)
+        .sheet(item: Binding(get: { model.voiceStudio }, set: { if $0 == nil { model.dismissVoiceStudio() } })) { studio in
+            VoiceStudioSheet(studio: studio, timecode: Timecode.string(studio.timeline.position, rate: model.frameRate)) {
+                model.dismissVoiceStudio()
+            }
+        }
     }
 }
 
@@ -48,6 +53,14 @@ struct TimelineToolbar: View {
             ToggleText(title: "Linked", on: model.linkedSelection, help: Shortcuts.help("Linked selection: clicking a clip selects its linked picture and sound. Option-click picks one side", .toggleLinkedSelection), shortcut: .toggleLinkedSelection) {
                 model.linkedSelection.toggle()
             }
+            Button { model.openVoiceStudio(at: model.playhead) } label: {
+                Label("Record voice", systemImage: "mic.fill")
+                    .font(.ui(11.5, .medium))
+                    .foregroundStyle(Theme.amber.color)
+                    .fixedSize()
+            }
+            .buttonStyle(.plain)
+            .tip("Record voice at the playhead or choose audio to enhance on this Mac")
             ToggleText(title: "Transcript", on: model.showTranscript, help: Shortcuts.help("Transcript lane: show what's said above the tracks", .toggleTranscriptLane), shortcut: .toggleTranscriptLane) { model.showTranscript.toggle() }
             Button {
                 showTighten = true

@@ -73,6 +73,7 @@ test("server-made music and whoosh are kept out of the footage, copied into the 
   const result = await assembleVideo({ script: "One.", clipsDir: clips, projectDir: project, editorDocs: "/docs", voiceover: false, music: true, sounds: { music: "music-bed.mp3", sfx: "whoosh.mp3" },
     run: async r => { calls.push(r); return { stdout: "done", stderr: "" }; } });
   assert.deepEqual(result.clips, ["a.mov"]);   // never treated as footage
+  assert.ok(!calls.some(call => call.command === "substo" && call.args[0] === "apply"), "no guessed beat times without narration");
   assert.deepEqual((await readdir(project)).sort(), ["a.mov", "music-bed.mp3", "whoosh.mp3"]);
   const brief = calls.find(c => c.command === "claude")!.input!;
   assert.match(brief, /Place music-bed\.mp3 .* -31 dB .* 2 s fade out/);
@@ -132,6 +133,12 @@ test("source quotes trim the selected private upload, leave room in the narratio
   assert.equal(ffmpeg.args[ffmpeg.args.indexOf("-t") + 1], "2.25");
   assert.ok(ffmpeg.args.includes("0:a:0?"));
   assert.deepEqual(result.timings, [0, 4.6]);
+  const chapters = calls.find(call => call.command === "substo" && call.args[0] === "apply")!;
+  assert.deepEqual(chapters.args, ["apply", "-", "--project", "Video.substo"]);
+  assert.deepEqual(JSON.parse(chapters.input!), [
+    { addMarker: { marker: { time: 0, name: "Beat 1", kind: "chapter", note: "Before." } } },
+    { addMarker: { marker: { time: 4.6, name: "Beat 2", kind: "chapter", note: "After." } } },
+  ]);
   assert.deepEqual(result.clips, []);
   assert.match(result.brief, /before spoken beat 2 · on-screen credit "Guest · interview"/);
   assert.match(result.brief, /unmuted, without overlapping narration/);
@@ -232,7 +239,10 @@ test("a matching camera line cannot displace the creator's take or overwrite an 
       if(r.args[0]==="media") return {stdout:JSON.stringify({items:[{id:"mine",path:"take-abc-1.wav",exists:true,hasAudio:true}]}),stderr:""};
       return {stdout:r.command==="ffprobe"?"1.48":"done",stderr:""};
     }});
-  assert.deepEqual(JSON.parse(calls[0]),[{placeMedia:{mediaIDs:["mine"],at:0,audioTrackID:"Voice",includeAudio:true}}]);
+  assert.deepEqual(JSON.parse(calls[0]), [
+    { placeMedia: { mediaIDs: ["mine"], at: 0, audioTrackID: "Voice", includeAudio: true } },
+    { addMarker: { marker: { time: 0, name: "Beat 1", kind: "chapter", note: "The camera says this line too." } } },
+  ]);
   assert.deepEqual(result.clips,["Shot 01 take 1.mp4"]);
   assert.deepEqual(result.voiceFiles,["take-abc-1.wav"]);
   assert.equal(await readFile(join(project,"voice-01.mp3"),"utf8"),"previous");

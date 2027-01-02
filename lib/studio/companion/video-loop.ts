@@ -22,8 +22,11 @@ export interface VideoLoopDeps {
   enabled: () => boolean; tools: (signal: AbortSignal) => Promise<{ ready: boolean; missing: string[] }>;
   projects: ProjectStore; editorDocs: string; model?: string; run?: ProcessRunner;
 }
-async function gate(deps: VideoLoopDeps, signal: AbortSignal) {
+function requireProcessing(deps: Pick<VideoLoopDeps, "enabled">) {
   if (!deps.enabled()) throw new StudioJobError("local_policy", "Turn on Mac processing in Setup and keep it On.", true, 300);
+}
+async function gate(deps: VideoLoopDeps, signal: AbortSignal) {
+  requireProcessing(deps);
   const tools = await deps.tools(signal);
   if (!tools.ready) throw new StudioJobError("video_assembly_tools_missing", `This Mac is missing ${tools.missing.join(", ")}. Install it, then try again.`, true, 600);
 }
@@ -61,18 +64,19 @@ export function createVideoEditHandler(deps: VideoLoopDeps & { api: ExportApi })
 }
 
 /** Open the kept project in Substo Video. Fixed argv; the path is looked up here, never taken from the job. */
-export function createOpenEditorHandler(deps: Pick<VideoLoopDeps, "enabled" | "tools" | "projects" | "run">): StudioJobHandler {
+export function createOpenEditorHandler(deps: Pick<VideoLoopDeps, "enabled" | "projects" | "run">): StudioJobHandler {
   return async (job, context) => {
     const parsed = openPayload.safeParse(job.payload);
     if (!parsed.success) throw new StudioJobError("invalid_job_payload", "This request is invalid.", false);
-    await gate(deps as VideoLoopDeps, context.signal);
+    requireProcessing(deps);
     const project = await deps.projects.get(parsed.data.recordId);
     if (!project) throw missing();
+    requireProcessing(deps); // Permission can change while the local project index loads.
     try {
       await (deps.run ?? runNativeProcess)({ command: "substo", args: ["app", project.file], cwd: project.dir, env: { ...agentEnv(), PATH: `${process.env.PATH ?? ""}:${process.env.HOME ?? ""}/.local/bin` }, signal: context.signal, timeoutMs: 60_000, maxOutputBytes: 16 * 1024 });
     } catch (error) {
       if (context.signal.aborted) throw error;
-      throw new StudioJobError("editor_open_failed", "Substo Video could not be opened on this Mac. Open it from Applications.", false);
+      throw new StudioJobError("editor_open_failed", "Could not open Substo Video. If Studio.app is running, save your work and quit it before trying again.", false);
     }
     return { editor: { opened: true, projectName: project.dir.split("/").at(-1)!.slice(0, 200) } };
   };

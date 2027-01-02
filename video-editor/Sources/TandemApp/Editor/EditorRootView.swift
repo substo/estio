@@ -247,10 +247,10 @@ struct LibraryTabBar: View {
     private func row(labels: Bool) -> some View {
         HStack(spacing: 2) {
             ForEach(LibraryTab.shown) { tab in
-                LibraryTabButton(tab: tab, selected: model.libraryTab.shownTab == tab, showsLabel: labels) {
+                LibraryTabButton(tab: tab, selected: model.libraryTab.shownTab == tab, showsLabel: labels || tab == .scenes) {
                     select(tab)
                 }
-                .frame(minWidth: labels ? 54 : 34, maxWidth: .infinity)
+                .frame(minWidth: labels ? 54 : 27, maxWidth: .infinity)
             }
         }
     }
@@ -290,11 +290,14 @@ private struct LibraryTabButton: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(tab.title)
+        .accessibilityAddTraits(selected ? .isSelected : [])
         .tip(help)
     }
 
     private var help: String {
         switch tab {
+        case .scenes: return "Scenes: jump to a scene, change its picture or record voice"
         case .media: return "Media: the project's recordings, graphics, B-roll and music"
         case .text: return "Text: titles, templates, saved segments and fonts"
         case .transitions: return "Transitions: drag one onto a cut"
@@ -317,6 +320,11 @@ struct LibraryIcon: View {
             let sy = size.height / 14
             func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * sx, y: y * sy) }
             switch tab {
+            case .scenes:
+                for x in [1.0, 9.0] {
+                    let card = Path(roundedRect: CGRect(x: x * sx, y: 2 * sy, width: 6 * sx, height: 10 * sy), cornerRadius: 1.5)
+                    context.stroke(card, with: .color(color), lineWidth: 1.3)
+                }
             case .media:
                 let rect = Path(roundedRect: CGRect(x: 1 * sx, y: 1 * sy, width: 14 * sx, height: 12 * sy), cornerRadius: 2)
                 context.stroke(rect, with: .color(color), lineWidth: 1.3)

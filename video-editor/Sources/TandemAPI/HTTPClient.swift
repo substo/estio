@@ -42,7 +42,7 @@ public final class TandemHTTPClient: @unchecked Sendable {
         request.timeoutInterval = timeout
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        if let author { request.setValue(author, forHTTPHeaderField: "X-Substo Video-Author") }
+        if let author { request.setValue(author, forHTTPHeaderField: "X-Substo-Author") }
         let (data, response) = try await send(request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard status == 200 else {
@@ -75,7 +75,7 @@ public final class TandemHTTPClient: @unchecked Sendable {
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
         // So the app can show who's watching.
-        if let author { request.setValue(author, forHTTPHeaderField: "X-Substo Video-Author") }
+        if let author { request.setValue(author, forHTTPHeaderField: "X-Substo-Author") }
         if let seq { request.setValue(String(seq), forHTTPHeaderField: "Last-Event-ID") }
         request.timeoutInterval = 24 * 3600
         return AsyncThrowingStream { continuation in

@@ -22,6 +22,8 @@ struct LibraryPanel: View {
     private var content: some View {
         Group {
             switch model.libraryTab {
+            case .scenes:
+                ScenePanel(model: model)
             case .media:
                 // Files and folders from Finder join the project folder and the media.
                 FileDropZone(onFiles: { model.importFiles($0, at: nil, trackID: nil) }) {
@@ -323,6 +325,7 @@ struct FlowLayout: Layout {
 struct MediaThumbnail: View {
     let model: EditorModel
     let mediaID: String?
+    var sourceTime: Time? = nil
     var corner: CGFloat = 4
     var border: Swatch? = nil
 
@@ -332,7 +335,7 @@ struct MediaThumbnail: View {
         let revision = model.artworkRevision
         ZStack {
             RoundedRectangle(cornerRadius: corner).fill(Theme.thumbnailWell.color)
-            if let item, let image = BrowserThumbnails.shared.image(for: item, analysis: model.session.analysis, revision: revision) {
+            if let item, let image = BrowserThumbnails.shared.image(for: item, analysis: model.session.analysis, revision: revision, sourceTime: sourceTime) {
                 Image(nsImage: image)
                     .resizable()
                     .aspectRatio(contentMode: .fill)
@@ -362,7 +365,7 @@ struct MediaThumbnail: View {
 
 }
 
-/// One thumbnail per file for the browser, read from the analysis cache
+/// One thumbnail per file or scene position, read from the analysis cache
 /// once and kept, so scrolling the browser never touches the disk.
 @MainActor
 final class BrowserThumbnails {
@@ -372,13 +375,19 @@ final class BrowserThumbnails {
     /// checked at.
     private var misses: [String: Int] = [:]
 
-    func image(for item: MediaItem, analysis: MediaAnalysis, revision: Int) -> NSImage? {
-        let key = "\(analysis.folder.root.path)|\(item.id)|\(item.fingerprint ?? item.path)" as NSString
+    func image(for item: MediaItem, analysis: MediaAnalysis, revision: Int, sourceTime: Time? = nil) -> NSImage? {
+        let key = "\(analysis.folder.root.path)|\(item.id)|\(item.fingerprint ?? item.path)|\(sourceTime?.flicks ?? -1)" as NSString
         if let image = images.object(forKey: key) { return image }
         if misses[key as String] == revision { return nil }
-        // A frame a third of the way in says more than the first one.
-        guard let (strip, folder) = analysis.thumbnails(for: item), !strip.files.isEmpty,
-              let image = NSImage(contentsOf: folder.appendingPathComponent(strip.files[strip.files.count > 2 ? strip.files.count / 3 : 0])) else {
+        guard let (strip, folder) = analysis.thumbnails(for: item), !strip.files.isEmpty else {
+            misses[key as String] = revision
+            return nil
+        }
+        // The browser samples a third of the way in. Scenes sample the actual cut.
+        let index = sourceTime.map {
+            min(strip.files.count - 1, max(0, Int($0.seconds / max(strip.interval, 0.001))))
+        } ?? strip.files.count / 3
+        guard let image = NSImage(contentsOf: folder.appendingPathComponent(strip.files[index])) else {
             misses[key as String] = revision
             return nil
         }

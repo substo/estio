@@ -90,7 +90,7 @@ final class MCPTests: XCTestCase {
         let mcp = try MCPHarness()
         let initialize = try await mcp.call(1, "initialize", #"{"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "claude-code", "version": "2.1"}}"#)
         XCTAssertEqual(initialize[json: "result"]?[json: "protocolVersion"], .string("2025-11-25"))
-        XCTAssertEqual(initialize[json: "result"]?[json: "serverInfo"]?[json: "name"], .string("substo"))
+        XCTAssertEqual(initialize[json: "result"]?[json: "serverInfo"]?[json: "name"], .string("substo-video"))
         XCTAssertNotNil(initialize[json: "result"]?[json: "capabilities"]?[json: "tools"])
         XCTAssertNil(initialize[json: "result"]?[json: "resultType"], "legacy results stay as they were")
         mcp.send(#"{"jsonrpc": "2.0", "method": "notifications/initialized"}"#)
@@ -124,7 +124,7 @@ final class MCPTests: XCTestCase {
         let discover = try await mcp.call(1, "server/discover", #"{"_meta": \#(Self.modernMeta)}"#)
         XCTAssertEqual(discover[json: "result"]?[json: "resultType"], .string("complete"))
         XCTAssertEqual(discover[json: "result"]?[json: "supportedVersions"]?[json: 0], .string("2026-07-28"))
-        XCTAssertEqual(discover[json: "result"]?[json: "_meta"]?[json: "io.modelcontextprotocol/serverInfo"]?[json: "name"], .string("substo"))
+        XCTAssertEqual(discover[json: "result"]?[json: "_meta"]?[json: "io.modelcontextprotocol/serverInfo"]?[json: "name"], .string("substo-video"))
 
         let list = try await mcp.call(2, "tools/list", #"{"_meta": \#(Self.modernMeta)}"#)
         XCTAssertEqual(list[json: "result"]?[json: "cacheScope"], .string("public"))
