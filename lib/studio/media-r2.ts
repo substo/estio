@@ -47,7 +47,7 @@ export interface StudioObjectStore {
 export interface StudioR2Store extends StudioObjectStore {
   listPage(prefix: string, cursor: string | null, limit: number): Promise<{ keys: string[]; next: string | null }>;
   checkBucket(signal?: AbortSignal): Promise<void>;
-  presignUpload(input: { key: string; contentType: string; byteSize: number }): Promise<string>;
+  presignUpload(input: { key: string; contentType: string; byteSize: number }, seconds?: number): Promise<string>;
   headObject(key: string, signal?: AbortSignal): Promise<{ byteSize: number; contentType: string | null } | null>;
   presignWorkerRead(key: string, seconds?: number): Promise<string>;
   /** Upload link for the paired Mac: only the content type is signed (the picture's size is not known in advance), so the size is checked after the upload. */
@@ -139,9 +139,9 @@ export function createStudioR2Store(config: StudioR2Config, client?: Sender, max
   }
 
   /** Browser upload URL. Size and type are signed, so the client cannot change them. */
-  async function presignUpload(input: { key: string; contentType: string; byteSize: number }) {
+  async function presignUpload(input: { key: string; contentType: string; byteSize: number }, seconds = PRESIGNED_UPLOAD_SECONDS) {
     return getSignedUrl(signer, new PutObjectCommand({ Bucket, Key: input.key, ContentType: input.contentType, ContentLength: input.byteSize, IfNoneMatch: "*" }),
-      { expiresIn: PRESIGNED_UPLOAD_SECONDS, signableHeaders: new Set(["content-type", "content-length", "if-none-match"]) });
+      { expiresIn: seconds, signableHeaders: new Set(["content-type", "content-length", "if-none-match"]) });
   }
 
   async function headObject(key: string, signal?: AbortSignal): Promise<{ byteSize: number; contentType: string | null } | null> {

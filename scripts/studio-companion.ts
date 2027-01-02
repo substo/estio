@@ -81,7 +81,7 @@ import { createTrendsDeviceApi } from "../lib/studio/companion/trends-browser-ap
 import { runTrendsRelay } from "../lib/studio/companion/trends-relay-command";
 import { TRENDS_RELAY_PROTOCOL_VERSION } from "../lib/studio/trends/devices/relay-policy";
 
-const version = "studio-companion-120";
+const version = "studio-companion-121";
 const rediscoverMs = 10 * 60_000;
 const usage = "Usage: npm run start:studio-companion -- pair --origin <https origin> [--name 'My Mac'] [--additional | --replace] | start [--once] [--profile <device-id>] | readiness | youtube-login | youtube-resume --verified | trends-browser | trends-send [--url <https link>] | trends-relay --lease <lease id>\nRun in the background: bash scripts/studio-companion-launchagent.sh install";
 const messages: Record<string, string> = {
@@ -316,7 +316,7 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
     const inner = createDeviceStudioQueue(credentials, {
       replyDraftVersion: 1, replySetupVersion: 1,
       knowledgeCompletionDirectory: join(defaultConfigDir(), `knowledge-completions-${config.deviceId}`),
-      capabilities, textReady: () => settings.config.features.text && gate().processing, summaryReady: () => settings.config.features.text && gate().processing, researchReady: () => gate().processing, videoReady: () => settings.automationConfirmed && videoReady(), youtubeReady, assembleReady: assemblyReady, previewReady, sheetReady, knowledgeRepositoryReady, knowledgeAgentReady: () => settings.config.features.text && gate().processing &&
+      capabilities, textReady: () => settings.config.features.text && gate().processing, summaryReady: () => settings.config.features.text && gate().processing, researchReady: () => gate().processing, videoReady: () => settings.automationConfirmed && videoReady(), youtubeReady, assembleReady: assemblyReady, enhanceReady: () => gate().processing && recordingCapabilities().enhance === 1, previewReady, sheetReady, knowledgeRepositoryReady, knowledgeAgentReady: () => settings.config.features.text && gate().processing &&
       (localKnowledgeReady() || (["codex", "claude"] as const).some(p => capacity()[p] && admission.admitted(p, providers[p].version))), knowledgeDiscoveryReady: researchReady, knowledgeTriageReady: researchReady, sourceDetailsReady: () => sourceDetailsTools() && gate().processing && settings.automationConfirmed,
       automationReady: () => ({
         sourceCommentsReady: settings.automationConfirmed && !youtubePacing.hold("comments"),

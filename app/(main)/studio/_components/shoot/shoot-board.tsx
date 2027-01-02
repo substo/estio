@@ -80,7 +80,7 @@ export function ShootBoard({ takes = [], setup, version, locationId, recordId, t
         {blocked && !archived && beats.length > 0 ? <p className="fm-meta">Film one shot or record every spoken line to make a video.</p> : null}
         {statusLine ? <p role="status" className="fm-meta">{statusLine} <Link className="fm-link" href={`/studio/content/${recordId}?mode=edit`}>{hasVideo ? "Open the video" : "See progress"}</Link></p> : null}
       </StudioPageHeader>
-      {takes.length > 0 && <p className="fm-meta">Choose your recordings in Make video to mute the camera sound. The Mac applies each selected finish during editing.</p>}
+      {takes.length > 0 && <p className="fm-meta">Choose your recordings in Make video to mute the camera sound.</p>}
       {beats.length === 0 ? <EmptyState title="No script to film yet" action={<Link className={formButtonClass({ variant: "primary" })} href={`/studio/content/${recordId}?mode=script`}>Write the script</Link>}>Each line of the script becomes a shot. Write the script, then come back to film it.</EmptyState> : null}
       <ol style={{ display: "grid", gap: "0.75rem", listStyle: "none", padding: 0, margin: 0 }}>
         {beats.map(beat => {
@@ -108,9 +108,10 @@ export function ShootBoard({ takes = [], setup, version, locationId, recordId, t
               })() : null}
               {here ? <div role="progressbar" aria-label={`Uploading shot ${beat.index}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={uploading!.percent} className="fm-progress"><div style={{ width: `${uploading!.percent}%` }} /></div> : null}
               {take && <div className="space-y-1">
-                <p className="fm-meta">Your take · {finishes[take.finish]}</p>
+                <p className="fm-meta">Your take · {take.id!==take.original && take.finish==="original" ? "Enhanced" : finishes[take.finish]}</p>
                 <audio controls preload="none" src={`/studio/uploads/${take.id}?inline=1`} aria-label={`Saved voice take for shot ${beat.index}`} className="h-10 w-full min-w-0" />
                 <a className="fm-link" href={`/studio/uploads/${take.original}`}>Download original</a>
+                {take.id!==take.original && <a className="fm-link ml-3" href={`/studio/uploads/${take.id}`}>Download enhanced audio</a>}
               </div>}
               {!archived ? <div className="flex flex-wrap gap-2">
                 {setup && version && beat.index <= 200 && <VoiceRecorder key={take?.id ?? beat.index} recordId={recordId} version={version} line={beat} setup={setup} selected={take} />}

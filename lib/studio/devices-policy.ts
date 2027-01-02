@@ -327,7 +327,7 @@ export function safeDeviceCapabilities(value: unknown): Record<string, unknown> 
   }
   if (v.videoAssembly && typeof v.videoAssembly === "object" && !Array.isArray(v.videoAssembly)) {
     const assembly = v.videoAssembly as Record<string, unknown>;
-    result.videoAssembly = { ready: assembly.ready === true, ...(assembly.recordings === 1 ? { recordings: 1, ...(assembly.reuse === 1 ? { reuse: 1 } : {}) } : {}), ...(assembly.sourceClips === 1 ? { sourceClips: 1 } : {}), missing: Array.isArray(assembly.missing) ? assembly.missing.filter((x, i, all) => typeof x === "string" && /^[A-Za-z0-9 ._-]{1,40}$/.test(x) && all.indexOf(x) === i).slice(0, 8) : [] };
+    result.videoAssembly = { ready: assembly.ready === true, ...(assembly.recordings === 1 ? { recordings: 1, ...(assembly.enhance === 1 ? { enhance: 1 } : {}), ...(assembly.reuse === 1 ? { reuse: 1 } : {}) } : {}), ...(assembly.sourceClips === 1 ? { sourceClips: 1 } : {}), missing: Array.isArray(assembly.missing) ? assembly.missing.filter((x, i, all) => typeof x === "string" && /^[A-Za-z0-9 ._-]{1,40}$/.test(x) && all.indexOf(x) === i).slice(0, 8) : [] };
   }
   if (v.voicePreview && typeof v.voicePreview === "object" && !Array.isArray(v.voicePreview)) result.voicePreview = { ready: (v.voicePreview as Record<string, unknown>).ready === true };
   // Character sheets: Codex is signed in with ChatGPT on this Mac and processing is allowed. A flag only, nothing else is kept.
@@ -448,6 +448,7 @@ export function readAssemblyResult(value: unknown) {
 export function readPreviewResult(value: unknown) {
   const v = object(value); valid(Object.keys(v).length === 1);
   const a = object(v.preview);
+  if (isUuid(a.outputId) && Object.keys(a).length === 1) return { preview: a };
   valid(Object.keys(a).every(k => ["audioBase64", "bytes", "seconds", "speaker"].includes(k)));
   valid(typeof a.audioBase64 === "string" && a.audioBase64.length >= 400 && a.audioBase64.length <= 24000 && /^[A-Za-z0-9+/=]+$/.test(a.audioBase64));
   valid(typeof a.speaker === "string" && /^[A-Za-z0-9_-]{2,64}$/.test(a.speaker));
@@ -518,7 +519,7 @@ export function readDeviceCommand(operation: DeviceOperation, value: unknown): R
     const { importKnowledgeOnly, ownerVideoOnly, waitForOwnerVideo, ...claim } = readDeviceCommand("claim", v);
     return { ...claim, resourceMode: v.resourceMode };
   }
-  if (operation === "claim") { valid(Number.isInteger(v.limit) && Number(v.limit) >= 1 && Number(v.limit) <= 50); return { ...out, limit: v.limit, ...(v.waitForOwnerVideo === true ? { waitForOwnerVideo: true } : {}), ...(v.importKnowledgeOnly === true ? { importKnowledgeOnly: true } : {}), ...(v.ownerVideoOnly === true ? { ownerVideoOnly: true } : {}), textReady: v.textReady === true, summaryReady: v.summaryReady === true, researchReady: v.researchReady === true, videoReady: v.videoReady === true, youtubeReady: v.youtubeReady === true, assembleReady: v.assembleReady === true, previewReady: v.previewReady === true, sheetReady: v.sheetReady === true, sourceDetailsReady: v.sourceDetailsReady === true,
+  if (operation === "claim") { valid(Number.isInteger(v.limit) && Number(v.limit) >= 1 && Number(v.limit) <= 50); return { ...out, limit: v.limit, ...(v.waitForOwnerVideo === true ? { waitForOwnerVideo: true } : {}), ...(v.importKnowledgeOnly === true ? { importKnowledgeOnly: true } : {}), ...(v.ownerVideoOnly === true ? { ownerVideoOnly: true } : {}), textReady: v.textReady === true, summaryReady: v.summaryReady === true, researchReady: v.researchReady === true, videoReady: v.videoReady === true, youtubeReady: v.youtubeReady === true, assembleReady: v.assembleReady === true, previewReady: v.previewReady === true, ...(v.enhanceReady === true ? { enhanceReady: true } : {}), sheetReady: v.sheetReady === true, sourceDetailsReady: v.sourceDetailsReady === true,
     ...(typeof v.sourceCommentsReady === "boolean" ? { sourceCommentsReady: v.sourceCommentsReady } : {}),
     ...(typeof v.sourceMetadataReady === "boolean" ? { sourceMetadataReady: v.sourceMetadataReady } : {}),
     ...(typeof v.backgroundAutomationReady === "boolean" ? { backgroundAutomationReady: v.backgroundAutomationReady } : {}),

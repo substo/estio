@@ -33,3 +33,27 @@ export async function withVoiceReferences(jobs: unknown, deps: { store?: Pick<St
     return { ...job, payload: { ...job.payload, voiceReference: { id, audioUrl: await r2.presignWorkerRead(`${base}.wav`, REFERENCE_PRESIGN_SECONDS), textUrl: await r2.presignWorkerRead(`${base}.json`, REFERENCE_PRESIGN_SECONDS) } } };
   }));
 }
+
+// Recheck both objects after the lease is granted. Only mint links for this user's
+// private input and the empty, size-bound output reserved by studio_request_take_preview.
+export async function withTakeFiles(jobs: unknown) {
+  if (!Array.isArray(jobs)) return jobs;
+  return Promise.all(jobs.map(async job => {
+    if (job?.kind !== "studio.voice_preview" || !job.payload?.enhance) return job;
+    const p = job.payload, config = readStudioR2Config();
+    if (!config) return job;
+    const files = await studioDb.one<{input:string; output:string}>(Prisma.sql`
+      select i.object_key as input,o.object_key as output from studio.studio_uploads i
+      join studio.studio_uploads o on o.record_id=i.record_id and o.location_id=i.location_id
+        and o.created_by_clerk_user_id=i.created_by_clerk_user_id and o.bucket_id=i.bucket_id and o.byte_size=i.byte_size
+      where i.location_id=${job.location_id} and i.record_id=${p.recordId}::uuid and i.created_by_clerk_user_id=${job.created_by_clerk_user_id}
+        and i.id=${p.sourceId}::uuid and o.id=${p.outputId}::uuid and i.bucket_id=${config.bucket} and i.byte_size=${p.bytes}
+        and i.voice_take and o.voice_take and i.deleted_at is null and o.deleted_at is null
+        and i.status='uploaded' and o.status='awaiting_upload'`);
+    if (!files) return job;
+    const store = createStudioR2Store(config);
+    const inputUrl = await store.presignWorkerRead(files.input, 300);
+    const outputUrl = await store.presignUpload({key:files.output,contentType:"audio/wav",byteSize:p.bytes}, 4200);
+    return { ...job, payload:{ ...p, inputUrl, outputUrl } };
+  }));
+}

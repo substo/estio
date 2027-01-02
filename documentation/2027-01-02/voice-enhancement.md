@@ -6,13 +6,14 @@ A creator can narrate a video in their own voice. Studio keeps the source take a
 
 ## Workflow
 
-1. Open Settings → AI → Voice enhancement. Check the paired Mac and choose the default finish.
-2. Open a saved script in Studio Content. Select Shoot, then Record voice on a spoken line.
-3. Record one person at a consistent microphone distance. Keep a short pause at each end. Alternatively, select a playable file up to 12 MB.
-4. Listen and retake as needed. Use RE-USE for noise and room echo. Use Level only for clean speech. Choose Original to omit both steps.
-5. For paid isolation, open the optional control and confirm sending this take to ElevenLabs. Compare the returned audio with the original. Select the preferred version.
-6. Select Use this take. Studio stores the 48 kHz mono PCM WAV and any selected isolation in private workspace media. The saved original is the converted WAV. Keep the input file separately if its original format matters.
-7. Save a take for each spoken line. Select Make video on Shoot. Check the selected recordings and start the edit. Review the exported mix and captions.
+1. Open **Studio → Content**. Open a saved script. Select **Shoot**.
+2. Select **Record voice** for a spoken line. Use **Review voice** to open a saved take.
+3. Choose NVIDIA RE-USE for noise or room echo. Choose Level only for clean speech. Both run on the paired Mac.
+4. Record one person or choose an audio file up to 12 MB. The local checkbox starts enhancement when recording stops. Clear it for manual control. Imported files always wait for **Enhance**.
+5. Click **Enhance** for a manual preview. Selecting ElevenLabs shows its estimated cost. Only an explicit click sends a paid request.
+6. Switch between **A · Original** and **B · Enhanced** at the same playback position. Select **Download enhanced audio** to keep a WAV.
+7. Select **Use original** or **Use enhanced**. A preview alone cannot change the active take. The saved original is the converted 48 kHz mono PCM WAV. Keep the input file separately if its original format matters.
+8. Save a take for each spoken line. Select **Make video** on Shoot. Check the selected recordings and start the edit. Review the exported mix and captions.
 
 Each line accepts 0.5 to 60 seconds. A video can use up to 200 takes. With a complete set, Shoot selects recorded narration when the dialog opens. The creator can clear it. A changed line, speaker or position needs a matching take. Selection belongs to the uploader. Authorized workspace members can access saved media. A retake changes the selection and preserves older files.
 
@@ -33,7 +34,7 @@ The plan separated recording from generation, put restoration on the paired Mac,
 
 The [NVIDIA model card](https://huggingface.co/nvidia/NVIDIA-NemotronLabs-RE-USE) describes single-speaker restoration. Other voices, room sound and laughter can disappear. The [installer](../../scripts/studio-voice-setup.sh) pins the NVIDIA revision, checks the weights and uses the [mlx-speech 0.6.0](https://pypi.org/project/mlx-speech/0.6.0/) implementation on Apple Silicon. It creates a separate Python 3.14 environment. The [runner](../../scripts/studio-voice-enhance.py) uses 0.5-second overlapping windows to bound memory. This configuration trades throughput and long context for memory. Listen for changes to consonants and ambience.
 
-The [Mac audio handler](../../lib/studio/companion/recorded-voice.ts) measures integrated loudness before applying gain. It caps boost at 18 dB and uses an oversampled peak limiter. The target is −16 LUFS with about 1.5 dB peak headroom before encoding. The final mix can differ. The app previews the source and paid isolation before saving. Local processing runs during the edit. It has no separate enhanced preview.
+The [Mac audio handler](../../lib/studio/companion/recorded-voice.ts) measures integrated loudness before applying gain. It caps boost at 18 dB and uses an oversampled peak limiter. The target is −16 LUFS with about 1.5 dB peak headroom before encoding. The final mix can differ. The [recording dialog](../../app/%28main%29/studio/_components/shoot/voice-recorder.tsx) previews Mac and paid results before selection. Earlier takes with deferred processing keep their existing behavior until the creator makes a new selection.
 
 The optional [ElevenLabs Voice Isolator](https://elevenlabs.io/docs/api-reference/audio-isolation/convert) uses the connected Location key. An admin must confirm each take. The [price estimate](https://elevenlabs.io/pricing/api) uses $0.12 per minute. Provider entitlements and invoices can differ. The direct audio request records estimated usage outside the text routing budget. No text subscription is eligible for this operation. The existing editor still needs its own Mac tools and subscription. No setting permits automatic paid failover.
 
@@ -49,7 +50,7 @@ The optional [ElevenLabs Voice Isolator](https://elevenlabs.io/docs/api-referenc
 
 ## Rollout and recovery
 
-Use the [canonical release process](../release-workflow.md). Check Settings, Shoot and existing generated narration after migration. Update each paired Companion separately when idle. Run `bash scripts/studio-voice-setup.sh` on a compatible Mac with Python 3.14 and FFmpeg. The test Mac already has the runtime. Check for a fresh Companion 120 or later heartbeat with video assembly ready and both recording and RE-USE capabilities.
+Use the [canonical release process](../release-workflow.md). Check Settings, Shoot and existing generated narration after migration. Update each paired Companion separately when idle. Run `bash scripts/studio-voice-setup.sh` on a compatible Mac with Python 3.14 and FFmpeg. The test Mac already has the runtime. Check for a fresh Companion 121 or later heartbeat with video assembly, recording, enhancement and RE-USE capabilities.
 
 Verify a short recorded edit through private storage and the real editor. Listen to the result. Confirm the original remains accessible. A full production edit and a billable isolation request remain unverified. If restoration fails, keep the original and choose Level only or Original for a new take. Preserve media and the additive schema during application rollback. Older Companions cannot accept recorded jobs.
 
@@ -62,3 +63,13 @@ Both existing Mac workers shut down gracefully with zero jobs. Both reported hea
 The follow-up separates model installation from video readiness. Settings and Shoot explain memory, CPU, setup and connection limits. A take can still be saved. One eligible device must support the requested finish. The normal scheduling and provider checks remain in force. The follow-up passed 146 focused checks including Chrome, scoped type checks and a disposable PostgreSQL test of the actual device query. The database test retained the installation during pressure and excluded an expired report.
 
 DearBuild Work showed six outcomes from the implementation report. Product confirmation requires current analysis after the active run. A signed-in production take, a live end-to-end video job and paid isolation have not been tested.
+
+## In-project preview update
+
+The model list uses the current account, Location, device capabilities and connected ElevenLabs key. The browser remembers the last model and local checkbox for this account and Location. The original-only default starts with local automation off. A saved paid choice never sends a recording automatically.
+
+The [preview migration](../../prisma/migrations/20270102193000_studio_take_preview/migration.sql) adds a separate readiness check to the existing voice preview queue. It rejects subscription-only connections and incompatible workers. The Mac can process a recording without the speech generation model. The [worker](../../lib/studio/companion/take-preview.ts) receives short-lived links for one source and one create-only output. Both belong to the same piece and uploader. Private Studio storage retains the converted source and Mac previews. **Stop waiting** releases the dialog. An accepted Mac job can still finish.
+
+The [preview route](../../app/api/studio/voices/take/route.ts) verifies the uploaded result before playback. A new selection uses the worker's original playback mode. Different source and playback IDs identify a finished WAV. This prevents a second restoration or leveling pass. A saved enhanced take retains both versions for review.
+
+The update passed 178 focused tests and scoped TypeScript checks on 22 files. Chrome checked a synthetic microphone, A/B switching during playback, exact downloaded bytes, saved take access, preference recall, paid failure and interruption. The database test verified both preview types, ownership, stale selections, capability checks and the exact assembly selection. The Mac test used fixture transfers, real NVIDIA restoration and leveling, and a real Substo export. Both preview WAVs matched the editor inputs byte for byte. The decoded mix passed in the correct order and failed in reverse order. Live storage, the Companion 121 heartbeat and a signed-in production take still require release verification. No paid request ran.

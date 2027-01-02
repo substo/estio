@@ -21,7 +21,7 @@ import { StudioCommandError } from "./command-error";
 import { StudioDbError } from "./db";
 import { executeVideoFrameOperation } from "./video-transcription";
 import { executeExportOperation, withAssemblyDownloads } from "./video-assembly-device";
-import { withVoiceReferences } from "./voices/device";
+import { withTakeFiles, withVoiceReferences } from "./voices/device";
 import { withStoryboardAvatar } from "./avatar";
 import { authorizeEstioSchedule, currentEstioScheduleAuthority } from "./schedule-authority";
 import { trendsProcessingLocations } from "./trends/processing-policy";
@@ -249,7 +249,7 @@ export async function executeStudioDeviceCommand(token: string, brand: "estio" |
   return operation === "claim" ? prepareDeviceJobs(await call()) : call();
 }
 
-const prepareDeviceJobs = async (jobs: unknown) => withCharacterSheetFiles(await withCharacterSheetReferences(await withStoryboardAvatar(await withStoryboardPreviews(await withVoiceReferences(await withAssemblyDownloads(jobs))))));
+const prepareDeviceJobs = async (jobs: unknown) => withCharacterSheetFiles(await withCharacterSheetReferences(await withStoryboardAvatar(await withStoryboardPreviews(await withVoiceReferences(await withTakeFiles(await withAssemblyDownloads(jobs)))))));
 
 export const PAIRING_POLL_SECONDS = 5;
 export function generatePairingCode() { return Array.from({ length: 8 }, () => PAIRING_CODE_ALPHABET[randomInt(PAIRING_CODE_ALPHABET.length)]).join(""); }

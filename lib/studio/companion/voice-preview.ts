@@ -1,6 +1,7 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { enhanceRecording } from "./take-preview";
 import { z } from "zod";
 import { StudioJobError, type StudioJobHandler } from "../worker/handlers";
 import { LOCAL_CLONE_PATTERN, LOCAL_SPEAKERS } from "../voices/policy";
@@ -31,9 +32,17 @@ export interface VoicePreviewDeps {
   reference?: (ref: { id: string; audioUrl: string; textUrl: string }, signal: AbortSignal) => Promise<{ audio: string; text: string }>;
   compress?: (mp3: Buffer) => Promise<Buffer>;
 }
-/** studio.voice_preview: one short sample of a built-in speaker, generated on this Mac and returned inside the job result so the Voices page can play it. No paid provider is involved. */
+/** studio.voice_preview: short TTS samples travel inline. Recorded takes use scoped file transfers and a receipt. */
 export function createVoicePreviewHandler(deps: VoicePreviewDeps): StudioJobHandler {
   return async (job, context) => {
+    if (job.payload.enhance) {
+      if (!deps.enabled()) throw new StudioJobError("local_policy", "Enable processing on this Mac.", false);
+      try { return await enhanceRecording(job.payload, context.signal); }
+      catch (error) {
+        if (context.signal.aborted) throw error;
+        throw new StudioJobError("take_preview_failed", "The Mac could not enhance this take.", false);
+      }
+    }
     const parsed = payload.safeParse(job.payload);
     if (!parsed.success) throw new StudioJobError("invalid_job_payload", "This preview request is invalid.", false);
     if (!deps.enabled()) throw new StudioJobError("local_policy", "Turn on Mac processing in Setup and keep it On.", true, 300);

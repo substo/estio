@@ -1,9 +1,10 @@
 /** Apple Silicon acceptance check. Uses synthetic speech, the installed RE-USE runtime and the native editor. */
-import { mkdtemp, mkdir, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runNativeProcess } from "../lib/studio/companion/process";
 import { checkRecordedExport, finishRecording } from "../lib/studio/companion/recorded-voice";
+import { enhanceRecording } from "../lib/studio/companion/take-preview";
 import { assembleVideo } from "../lib/studio/video-assembly/assemble";
 
 async function main() {
@@ -23,7 +24,21 @@ async function main() {
         "-f", "lavfi", "-i", "anoisesrc=color=pink:amplitude=0.02:seed=21",
         "-filter_complex", "amix=inputs=2:duration=first:normalize=0", "-ar", "48000", "-ac", "1",
         "-c:a", "pcm_s16le", "-bitexact", input]);
-      await finishRecording(input, join(clipsDir, files[i]), i === 0 ? "restore" : "level", root, signal);
+      const original = await readFile(input), preview = join(root, "preview-" + i + ".wav");
+      const outputId = crypto.randomUUID();
+      const receipt = await enhanceRecording({enhance:i === 0 ? "restore" : "level", outputId,
+        inputUrl:"https://fixture.invalid/source", outputUrl:"https://fixture.invalid/output", bytes:original.length},
+        signal, async (url,options) => {
+          if (url === "https://fixture.invalid/source") return new Response(new Uint8Array(original));
+          if (url !== "https://fixture.invalid/output" || options?.method !== "PUT" ||
+              new Headers(options.headers).get("If-None-Match") !== "*" || !(options.body instanceof Uint8Array)) throw Error("unsafe_upload");
+          await writeFile(preview, options.body);
+          return new Response(null);
+        });
+      const played = await readFile(preview), selected = join(clipsDir, files[i]);
+      if (receipt.preview.outputId !== outputId || played.equals(original)) throw Error("missing_preview");
+      await finishRecording(preview, selected, "original", root, signal);
+      if (!(await readFile(selected)).equals(played)) throw Error("double_processing");
     }
     const result = await assembleVideo({
       script:lines.join("\n\n"), clipsDir, projectDir, editorDocs:root, voiceover:true, music:false,

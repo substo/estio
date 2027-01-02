@@ -12,7 +12,7 @@ end $$;
 create function pg_temp.fails(sql text,code text) returns boolean language plpgsql as $$
 begin execute sql; return false; exception when others then if sqlstate<>code then raise notice 'got % % wanted %',sqlstate,sqlerrm,code; end if; return sqlstate=code; end $$;
 do $$
-declare w text:='bf000000-0000-4000-8000-0000000000b1'; rec uuid:=gen_random_uuid(); d uuid;
+declare preview uuid; dest uuid; claim jsonb; receipt jsonb; w text:='bf000000-0000-4000-8000-0000000000b1'; rec uuid:=gen_random_uuid(); d uuid;
  shot uuid:=gen_random_uuid(); other_take uuid:=gen_random_uuid(); ordinary uuid:=gen_random_uuid(); u studio.studio_uploads%rowtype; bucket text:='studio-test-bucket'; opts jsonb; job jsonb; r jsonb;
 begin
  perform studio.studio_create_substo_location(w,'Voice fixture','vo-owner');
@@ -42,6 +42,23 @@ begin
  update studio.studio_devices set seen_at=clock_timestamp()-interval '2 minutes' where id=d;
  if not pg_temp.fails(format($q$select studio.studio_request_video_assembly(%L,'substo','vo-owner',%L,%L)$q$,w,rec,opts),'VA018') then raise exception 'Stale heartbeat accepted'; end if;
  update studio.studio_devices set seen_at=clock_timestamp() where id=d;
+ if not pg_temp.fails(format($q$select studio.studio_request_take_preview(%L,'substo','vo-owner',%L,%L,'restore',%L)$q$,w,rec,shot,bucket),'VA018') then raise exception 'Old worker admitted'; end if;
+ update studio.studio_devices set report=jsonb_set(report,'{videoAssembly,enhance}','1') where id=d;
+ if not pg_temp.fails(format($q$select studio.studio_request_take_preview(%L,'substo','vo-owner',%L,%L,'restore',%L)$q$,w,rec,ordinary,bucket),'42501') then raise exception 'Ordinary upload admitted'; end if;
+ if not pg_temp.fails(format($q$select studio.studio_request_take_preview(%L,'substo','vo-owner',%L,%L,'restore',%L)$q$,w,gen_random_uuid(),shot,bucket),'42501') then raise exception 'Wrong piece admitted'; end if;
+ preview:=studio.studio_request_take_preview(w,'substo','vo-owner',rec,shot,'restore',bucket);
+ if preview is distinct from studio.studio_request_take_preview(w,'substo','vo-owner',rec,shot,'restore',bucket) then raise exception 'Duplicate job'; end if;
+ claim:=studio.studio_voice_preview_device_command(repeat('a',64),'substo','claim','{"workerId":"mac","limit":1,"leaseSeconds":120,"previewReady":true}');
+ if jsonb_array_length(claim)<>0 then raise exception 'TTS worker claimed enhancement'; end if;
+ claim:=studio.studio_voice_preview_device_command(repeat('a',64),'substo','claim','{"workerId":"mac","limit":1,"leaseSeconds":120,"enhanceReady":true}');
+ if (claim#>>'{0,id}')::uuid is distinct from preview then raise exception 'Preview was not claimed'; end if;
+ dest:=(claim#>>'{0,payload,outputId}')::uuid;
+ receipt:=jsonb_build_object('workerId','mac','jobId',preview,'leaseToken',claim#>>'{0,lease_token}');
+ if not pg_temp.fails(format($q$select studio.studio_voice_preview_device_command(%L,'substo','complete',%L)$q$,repeat('a',64),receipt||'{"result":{"preview":{"outputId":"wrong"}}}'),'22023') then raise exception 'Wrong receipt accepted'; end if;
+ receipt:=receipt||jsonb_build_object('result',jsonb_build_object('preview',jsonb_build_object('outputId',dest)));
+ if studio.studio_voice_preview_device_command(repeat('a',64),'substo','complete',receipt) is distinct from 'true'::jsonb then raise exception 'No receipt'; end if;
+ u:=studio.studio_complete_upload(w,'substo','vo-owner',dest,96044);
+ if not u.voice_take or u.transcription_job_id is not null then raise exception 'Transcribed preview'; end if;
  perform studio.studio_select_voice_take(w,'substo','vo-owner',rec,1,1,repeat('a',64),other_take,other_take,'restore',shot);
  if not pg_temp.fails(format($q$select studio.studio_request_video_assembly(%L,'substo','vo-owner',%L,%L)$q$,w,rec,opts),'VA016') then raise exception 'Superseded take accepted'; end if;
  opts:=jsonb_set(opts,'{recordings,ids,0}',to_jsonb(other_take));
@@ -50,4 +67,11 @@ begin
  if job->'media' is distinct from '[]'::jsonb or job#>>'{voice,engine}' is distinct from 'recorded'
   or job#>>'{voice,finishes,0}' is distinct from 'restore' or job#>>'{voice,uploadIds,0}' is distinct from other_take::text then raise exception 'Bad payload %',job; end if;
  if not pg_temp.fails(format($q$select studio.studio_request_video_assembly(%L,'substo','vo-owner',%L,'{}')$q$,w,rec),'VA017') then raise exception 'Wrong request reused'; end if;
+ update studio.studio_jobs set status='failed',finished_at=clock_timestamp() where id=(r->>'jobId')::uuid;
+ perform studio.studio_select_voice_take(w,'substo','vo-owner',rec,1,1,repeat('a',64),dest,shot,'original',other_take);
+ update studio.studio_devices set report=report#-'{videoAssembly,reuse}' where id=d;
+ opts:=jsonb_set(opts,'{recordings,ids,0}',to_jsonb(dest));
+ r:=studio.studio_request_video_assembly(w,'substo','vo-owner',rec,opts);
+ select payload into strict job from studio.studio_jobs where id=(r->>'jobId')::uuid;
+ if job#>>'{voice,finishes,0}' is distinct from 'original' or job#>>'{voice,uploadIds,0}' is distinct from dest::text then raise exception 'Double processing'; end if;
 end $$;

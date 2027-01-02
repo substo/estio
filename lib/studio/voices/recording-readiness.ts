@@ -3,7 +3,8 @@ import { deviceBackgroundWait, deviceProcessingBlock } from "../devices-policy";
 export interface RecordingDevice {
   enabled: boolean;
   subscription: boolean;
-  tools: { ready?: boolean; recordings?: number; reuse?: number } | null;
+  preview?: boolean;
+  tools: { ready?: boolean; recordings?: number; enhance?: number; reuse?: number } | null;
   conditions: Record<string, unknown>;
 }
 

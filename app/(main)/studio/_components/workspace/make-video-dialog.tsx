@@ -63,7 +63,7 @@ export function MakeVideoDialog({ recordings, locationId, recordId, voices, avai
             <label className="flex min-h-11 items-center gap-2"><input type="checkbox" name="recorded" checked={recorded}
               onChange={e=>{setSelection(e.target.checked ? recordings.join(",") : undefined); setVoiceover(false);}} />
               Use my {recordings.length} recorded {recordings.length === 1 ? "take" : "takes"}</label>
-            {recorded && <p className="pl-6 text-xs text-muted-foreground">Mute camera audio. Apply the saved finishes on your Mac. No voice generation.</p>}
+            {recorded && <p className="pl-6 text-xs text-muted-foreground">Use the selected takes and mute camera audio. No voice generation.</p>}
             {recorded && recordings.map(id=><input key={id} type="hidden" name="take" value={id} />)}
           </div>}
           {selection && !recorded && <p role="alert">The recordings changed. Close this dialog and check Shoot.</p>}

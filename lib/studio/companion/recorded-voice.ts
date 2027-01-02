@@ -7,10 +7,10 @@ import { runNativeProcess, type ProcessRunner } from "./process";
 
 const root = join(homedir(), "Library", "Application Support", "Estio", "StudioCompanion", "reuse-v1");
 const ffmpeg = process.env.STUDIO_FFMPEG || "/opt/homebrew/bin/ffmpeg";
-export function recordingCapabilities(): {recordings?: 1; reuse?: 1} {
+export function recordingCapabilities(): {recordings?: 1; enhance?: 1; reuse?: 1} {
   if (!existsSync(ffmpeg)) return {};
   const installed = ["runtime/bin/python", "model.safetensors", "enhance.py", "ready"].every(file => existsSync(join(root, file)));
-  return { recordings: 1, ...(installed ? { reuse: 1 } : {}) };
+  return { recordings: 1, enhance: 1, ...(installed ? { reuse: 1 } : {}) };
 }
 
 export async function finishRecording(input: string, output: string, finish: Finish, cwd: string,

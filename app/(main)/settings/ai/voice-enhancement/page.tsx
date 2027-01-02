@@ -25,11 +25,11 @@ export default async function VoiceEnhancementPage() {
       {!setup.installed && <details><summary className="cursor-pointer text-sm">Set up an Apple Silicon Mac</summary>
         <p className="fm-meta">Update Studio Companion. Run <code className="break-all">bash scripts/studio-voice-setup.sh</code> from its checkout. Restart Companion after the Metal check passes.</p></details>}
       <VoiceDefaults key={locationId} locationId={locationId} initial={setup.finish} canManage={canManageStudioAi(access)} />
-      <p className="fm-meta">Use RE-USE for one speaker with room noise or echo. It can remove other voices or laughter. Restoration runs during editing and can take several minutes per line. Choose Level only for clean speech. Leveling targets −16 LUFS with peak protection.</p>
+      <p className="fm-meta">Use RE-USE for one speaker with room noise or echo. It can remove other voices or laughter. Restoration can take several minutes per line. Choose Level only for clean speech. Leveling targets −16 LUFS with peak protection.</p>
     </section>
     <section className="space-y-2 rounded-xl border bg-background p-4">
-      <h2 className="fm-h4">Optional paid isolation</h2>
-      <p className="text-sm">{setup.hosted ? "ElevenLabs key connected. Access depends on your plan." : "An admin can connect an ElevenLabs API key under Connections."} Only an admin can send a take to Voice Isolator. Each request needs confirmation. ChatGPT and Claude text subscriptions cannot isolate audio.</p>
+      <h2 className="fm-h4">ElevenLabs Voice Isolator</h2>
+      <p className="text-sm">{setup.hosted ? "ElevenLabs key connected. Access depends on your plan." : "An admin can connect an ElevenLabs API key under Connections."} Only an admin can send a take to Voice Isolator. Select ElevenLabs in Shoot and click Enhance for each paid request. ChatGPT and Claude text subscriptions cannot isolate audio.</p>
       <Link href="/settings/connections" className="fm-link">Connections</Link>
     </section>
     <p className="fm-meta">Open a script in <Link className="fm-link" href="/studio/content">Studio Content</Link>. Select Shoot, then Record voice for each spoken line. Use Make video to choose your recordings.</p>
