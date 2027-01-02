@@ -88,6 +88,7 @@ class Incremental(unittest.TestCase):
         for path in (src, self.target):
             write(path / ".env.prod", "synthetic")
             write(path / ".next/cache/webpack/pack", "cached")
+            write(path / ".next/cache/.rscinfo", "synthetic")
             write(path / ".next/estio-published", "old")
             write(path / "node_modules/example", "installed" if path == self.target else "local")
             os.utime(write(path / "change", "aaa" if path == self.target else "bbb"), (10, 10))
@@ -101,6 +102,7 @@ class Incremental(unittest.TestCase):
         subprocess.run(["bash", "-ec", 'COPY_ARGS=("--copy-dest=$TARGET_DIR")\n'+command], cwd=src,
                        env={**os.environ, "TARGET_DIR":str(self.target), "SERVER":"local"}, check=True)
         self.assertFalse((self.stage / ".env.prod").exists())
+        self.assertFalse((self.stage / ".next/cache").exists())
         self.assertEqual((self.stage / "change").read_text(), "bbb")
         self.assertFalse((self.stage / "stale.js").exists())
         self.assertFalse((self.stage / "package.json").samefile(self.target / "package.json"))
@@ -143,21 +145,51 @@ class Incremental(unittest.TestCase):
         def seed():
             write(".next/BUILD_ID", "old")
             write(".next/cache/.previewinfo", "discard")
+            write(".next/cache/.rscinfo", "synthetic")
             write(prebuild.STAMP, "key")
             return write(".next/cache/webpack/pack", "cache")
         pack = seed()
         self.assertTrue(prebuild.prepare("key", False))
         self.assertTrue(pack.exists())
+        self.assertEqual(Path(".next/cache/.rscinfo").read_text(), "synthetic")
         self.assertFalse(Path(".next/cache/.previewinfo").exists())
         self.assertFalse(Path(".next/BUILD_ID").exists())
         self.assertFalse(prebuild.prepare("key", False))  # aborted build
         self.assertFalse(pack.exists())
         seed()
         self.assertFalse(prebuild.prepare("other", False))
+        self.assertFalse(Path(".next/cache/.rscinfo").exists())
         self.assertFalse(pack.exists())
         seed()
         self.assertFalse(prebuild.prepare("key", True))
         self.assertFalse(pack.exists())
+
+    def test_cache_refuses_linked_rsc_metadata_even_on_cold_cleanup(self):
+        external = write("external", "keep")
+        write(prebuild.STAMP, "key")
+        Path(".next/cache/.rscinfo").symlink_to(external.resolve())
+        for cold in (False, True):
+            with self.assertRaises(RuntimeError):
+                prebuild.prepare("key", cold)
+        self.assertEqual(external.read_text(), "keep")
+
+    def test_small_release_mac_keeps_only_client_webpack_cache(self):
+        subprocess.run(["node", "-e", """
+const assert = require("node:assert/strict")
+const webpack = require("./next.config.js").webpack
+const os = require("node:os")
+const cache = (isServer, dev=false) => webpack({cache: {}, resolve: {}, module:{rules:[]}}, {isServer, dev}).cache
+delete process.env.ESTIO_SKIP_WEBPACK_CACHE
+process.env.ESTIO_RELEASE_BUILD = '1'
+os.totalmem = () => 8 * 1024 ** 3
+assert.equal(cache(true), false)
+assert.deepEqual(cache(false), {})
+assert.deepEqual(cache(true, true), {})
+os.totalmem = () => 16 * 1024 ** 3
+assert.deepEqual(cache(true), {})
+process.env.ESTIO_SKIP_WEBPACK_CACHE = '1'
+assert.equal(cache(false), false)
+"""], cwd=ROOT, check=True)
 
     def test_failed_build_drops_overlay_and_does_not_certify(self):
         write(".env.prod", "synthetic")
