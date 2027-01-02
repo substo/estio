@@ -162,6 +162,10 @@ test("owner panels fit phone and desktop, disclose details by keyboard, and clos
     await page.getByText("Keep approved notes.", { exact: true }).waitFor();
     await page.getByRole("heading", { name: "Studio preferences" }).waitFor();
     assert.match(await page.getByRole("region", { name: "Studio preferences" }).innerText(), /one consistent breadcrumb/);
+    const releases=page.getByRole("region", {name:"Release preferences"});
+    assert.equal(await releases.getByRole("listitem").count(),3);
+    assert.match(await releases.innerText(),/Mac disk targets trigger alerts and cleanup only/);
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth),true);
     assert.ok(delayed);
     await delayed.fulfill({ status: width === 390 ? 401 : 403, json: { error: "Private denial detail" } });
     await page.getByRole("alert").getByText("DearBuild access denied").waitFor();

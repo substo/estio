@@ -15,6 +15,8 @@ The reader can still use an active grant when the relay stops sending updates. I
 
 ### Check a topic without a model request
 
+For deployment questions, check **Playbook → Release preferences**. Preview **Deployment safety** or **Mac disk cleanup** in each edition. The [shared guidance](../../lib/build/release-preferences.ts) covers the release keeper, live previews, cost and cleanup. It also appears in relevant Ask AI questions and plans. It never grants permission to deploy, spend or remove files. Keep run timings and incident reports in [release evidence](../2027-01-02/release-timing.md).
+
 For a Studio topic, check **Project guidance · Studio navigation** in both editions. A Studio feature match also includes this [shared preference](../ui-design-principles.md). It appears before reported history. It does not count as a signed Product decision or a matching historical outcome.
 
 1. Open **Work → Context for new T3 chats** with an active grant.

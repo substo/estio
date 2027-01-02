@@ -12,6 +12,7 @@ import {WorkPipeline,type WorkRow,type T3Controls} from "./work-pipeline";
 import { FormButton } from "@/components/form";
 import { libraryReadHeader } from "@/lib/build/library-owner-check-api";
 import { playbookSourcesHeader, researchPanelHeader, type PlaybookRule, parseOwnerPanel, type LibraryDifference, type OwnerPanel, type PanelRequest, type PanelWorkItem } from "@/lib/build/owner-panels-api";
+import { releasePreferences } from "@/lib/build/release-preferences";
 import { studioNavigationPreference } from "@/lib/build/studio-preferences";
 import { ownerGuide } from "@/lib/build/factory-guide";
 import { playbookDefaults } from "@/lib/build/playbook";
@@ -336,6 +337,12 @@ function Playbook({ source, data: { approved, instructions, repositoryGuidance }
         <p className="text-sm font-semibold">Page navigation</p>
         <p className="mt-1 text-xs text-form-muted">Both editions · Project guidance · 20 Dec 2026</p>
         <p className="mt-2 text-sm text-form-body">{studioNavigationPreference}</p>
+      </Tile>
+      <Tile title="Release preferences" icon={ListChecks}>
+        <p className="text-xs text-form-muted">Both editions · Project guidance</p>
+        <ul className="mt-2 list-disc space-y-2 pl-4 text-sm text-form-body">
+          {releasePreferences.map(item => <li key={item}>{item}</li>)}
+        </ul>
       </Tile>
       <Tile title="Agent instructions" icon={BookOpen}>
         <div className="space-y-2">

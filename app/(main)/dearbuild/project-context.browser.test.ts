@@ -8,6 +8,7 @@ import {Client} from "@modelcontextprotocol/sdk/client/index.js";
 import {StreamableHTTPClientTransport} from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import {taskWorkspace} from "./owner-task.test.fixture";
 import {contextView,contextUrl} from "@/lib/build/context-api";
+import { releaseGuidance, releasePreferences } from "@/lib/build/release-preferences";
 import {studioNavigationPreference} from "@/lib/build/studio-preferences";
 import {defaults} from "@/lib/build/chat-task";
 import {dearBuildRoute} from "@/lib/auth/host-routing-policy";
@@ -192,6 +193,7 @@ test("owner pairs the read-only T3 context tool on a phone, checks both editions
   await result.getByText("Product match · Mail",{exact:true}).waitFor();
   assert.equal(await result.locator("pre").textContent(),oldName);
   assert.ok(!known.includes(studioNavigationPreference));
+  assert.ok(!known.includes(releaseGuidance));
   for(const app of ["estio","substo"] as const){
     const navigation="Studio breadcrumb page navigation header spacing";
     await edition.selectOption(app);
@@ -202,6 +204,14 @@ test("owner pairs the read-only T3 context tool on a phone, checks both editions
     const answer=JSON.parse(await query(app,navigation))[0].text;
     assert.equal(answer.split(studioNavigationPreference).length,2);
     assert.equal(await result.locator("pre").textContent(),answer);
+    assert.ok(!answer.includes(releaseGuidance));
+    await topic.fill("Deployment safety");
+    await check.click();
+    await result.getByText("Project guidance · Releases",{exact:true}).waitFor();
+    for(const text of releasePreferences) await result.getByText(text,{exact:true}).waitFor();
+    const release=JSON.parse(await query(app,"Deployment safety"))[0].text;
+    assert.equal(release.split(releaseGuidance).length,2);
+    assert.equal(await result.locator("pre").textContent(),release);
   }
   await topic.fill("https://example.test");
   assert.equal(await result.count(),0);

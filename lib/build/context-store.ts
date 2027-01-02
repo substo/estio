@@ -11,6 +11,7 @@ import {readRecall} from "./tracked-store";
 import {outcomePaths,subjectTrail} from "./architecture";
 import {checkedBriefing, currentLibraryCheck} from "./library-check";
 import {readContextRules} from "./subject-briefing";
+import { releaseGuidance, releaseTopic } from "./release-preferences";
 import {studioNavigationGuidance} from "./studio-preferences";
 import {matchesImport, importCheckText} from "./isolated-import";
 import {isolatedImportCommit} from "./release-evidence";
@@ -87,10 +88,11 @@ async function buildContext(tx:Prisma.TransactionClient,who:Awaited<ReturnType<t
   const sources=await readRecall(tx,who,app);
   const {rules,studio}=await readContextRules(tx,app,topic,async()=>reportedFeature(sources,app,topic));
   const navigation=(studio || /\b(?:studio|settings|breadcrumbs?|navigation|page headers?)\b/i.test(topic)) ? studioNavigationGuidance+"\n" : "";
+  const preferences=navigation+(releaseTopic(topic) ? releaseGuidance+"\n" : "");
   // Use only the projected identity. An empty journal can still have
   // linked reports, while an ambiguous or withheld match has no subject.
   const subject="subject" in rules ? rules.subject : undefined;
-  const history=knowledgeBrief(sources,app,topic,"",subject?.id??null,4300-navigation.length,
+  const history=knowledgeBrief(sources,app,topic,"",subject?.id??null,4300-preferences.length,
     (id,pages,screens)=>outcomePaths(project,app,id,pages,screens),await publishedTasks(tx,who,app),"topic");
   let guidance=rules.promptBlock;
   if("subject" in rules) {
@@ -103,7 +105,7 @@ async function buildContext(tx:Prisma.TransactionClient,who:Awaited<ReturnType<t
     // out. Never displace history or approved guidance to fit a source path.
     if(rules.subject.id.startsWith("page-feature-")){
       const trail=await subjectTrail(tx,who,app,rules.subject.id,rules.subject.revision,true);
-      if(trail && trail.length+history.length+navigation.length<=4300) guidance+="\n"+trail;
+      if(trail && trail.length+history.length+preferences.length<=4300) guidance+="\n"+trail;
     }
     if(!checked && matchesImport(rules.subject.id,rules.subject.revision)){
       // An obsolete signed criterion must not silently fall back to a passing fixture.
@@ -111,7 +113,7 @@ async function buildContext(tx:Prisma.TransactionClient,who:Awaited<ReturnType<t
       guidance+="\n"+importCheckText(commit,app);
     }
   }
-  return {text:navigation+[guidance,history||"No matching shareable thread outcomes. Keep existing constraints."].join("\n"),
+  return {text:preferences+[guidance,history||"No matching shareable thread outcomes. Keep existing constraints."].join("\n"),
     subject:subject?.name??null,hasHistory:!!history};
 }
 

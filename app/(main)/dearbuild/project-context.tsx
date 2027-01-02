@@ -5,6 +5,7 @@ import {contextAction,contextKeyPrefix,contextUrl,contextView,contextTopic,conte
 import {projectedGuidance} from "@/lib/build/owner-chat-api";
 import {importCheckText,importUnavailable} from "@/lib/build/isolated-import";
 import {LibrarySample} from "./library-sample";
+import { releaseGuidance, releasePreferences } from "@/lib/build/release-preferences";
 import {studioNavigationGuidance,studioNavigationPreference} from "@/lib/build/studio-preferences";
 import {useBuildRequests} from "./access-boundary";
 import {incompleteSummary,needsAnalysis} from "@/lib/build/thread-recall";
@@ -29,6 +30,7 @@ const lineSchema=z.union([
 // Show only whole entries from the actual response. Keep warnings, paths
 // and full citations in the unmodified text below the readable summary.
 function readableLine(line:string):{label:string;paragraphs:string[];sources:string[];page?:string}[]{
+  if(line===releaseGuidance) return [{label:"Project guidance · Releases",paragraphs:releasePreferences,sources:[]}];
   if(line===studioNavigationGuidance) return [{label:"Project guidance · Studio navigation",paragraphs:[studioNavigationPreference],sources:[]}];
   if(!line.startsWith("{")) return [];
   try{

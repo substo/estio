@@ -5,6 +5,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { reviewFixture, origin } from "./review-authority.test.fixture";
 import { chatSnapshot,releaseReadHeader,taskAccessHeader } from "./owner-chat-api";
+import { releaseGuidance } from "./release-preferences";
 import { runChatPoll } from "../../scripts/build/owner-chat-bridge";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
@@ -219,7 +220,8 @@ test("Ask AI with private PostgreSQL, actual handlers and a local T3 protocol fi
   assert.ok(prompts[0].endsWith(question));
   assert.match(prompts[0], /Import video/);
   assert.match(prompts[0], /one consistent breadcrumb on every Studio page in Estio and Substo/);
-  const follow = { ...send, question: "Please explain.", previous: turnId, product: null, turnId: randomUUID() };
+  assert.ok(!prompts[0].includes(releaseGuidance));
+  const follow = { ...send, question: "Please explain deployment safety.", previous: turnId, product: null, turnId: randomUUID() };
   await query(follow);
   assert.equal((await POST(req({ ...follow, previous: null }))).status, 409);
   assert.equal((await query(follow)).thread?.turns.length, 2);
@@ -286,6 +288,7 @@ test("Ask AI with private PostgreSQL, actual handlers and a local T3 protocol fi
   assert.equal(followChecks,2);
   assert.equal(responses,1);
   assert.equal(prompts.length,2);
+  assert.equal(prompts[1].split(releaseGuidance).length,2);
   assert.equal((await db.buildChatTurn.findUniqueOrThrow({where:{id:follow.turnId}})).askInput,null);
   assert.equal(readFileSync(checkpoint,"utf8").includes("Answer 2"),false);
   const noCall = async () => { throw Error("Unexpected T3 call during receipt recovery"); };

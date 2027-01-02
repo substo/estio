@@ -9,6 +9,7 @@ import { readRecall, trackedPoll, trackedWork } from "./tracked-store";
 import type { TrackCommand } from "./tracked-threads";
 import { inquiryAnswers, validAnswers, type InquiryView } from "./chat-inquiry";
 import { isDeepStrictEqual } from "node:util";
+import { releaseGuidance, releaseTopic } from "./release-preferences";
 import { studioNavigationGuidance, studioNavigationPreference } from "./studio-preferences";
 import { outcomePaths, subjectTrail } from "./architecture";
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
@@ -591,6 +592,7 @@ function promptText(task: Workflow | null, threadId: string, app: Turn["app"], e
     task ? taskPrompt(task, threadId, checks) : "DearBuild Ask AI. Research and planning only. Do not edit files, start jobs, change settings, merge, spend or deploy.",
     "Answer in plain language. Keep private customer data and credentials out of the reply.",
     studioNavigationGuidance,
+    ...((!task || task.stage === "plan") && releaseTopic(question) ? [releaseGuidance] : []),
     "Edition: " + app,
   ];
   const context = [...(research ? [research] : []), evidence.replace(chatStamp,""), "--- Owner message ---", message];
