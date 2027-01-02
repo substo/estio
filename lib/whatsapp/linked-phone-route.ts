@@ -1,3 +1,5 @@
+import { findMatchingWhatsAppWebBridgeHealthSession } from "./web-bridge-diagnostics";
+import type { WhatsAppWebBridgeHealth, WhatsAppWebBridgeSessionRow } from "./web-bridge";
 import type { PrismaClient } from "@prisma/client";
 import { resolveDeviceTunnelCanary, testRoutePermitted } from "@/lib/device-tunnel/canary-control";
 import { canBindWhatsApp, requiresIPhoneGatewayScope } from "@/lib/sms-relay/egress";
@@ -5,16 +7,23 @@ import { allowedRelayDevice } from "@/lib/sms-relay/realm";
 
 export type LinkedPhoneBlock = "gateway_required" | "device_required" | "iphone_offline" | "phone_offline" | "route_unknown" | "service_offline";
 
-// Only return a reason. No device credentials, scope identifiers or gateway details reach the client.
+// Leave route details server-side. Only expose the block and the iPhone instructions.
+type Route = { block: LinkedPhoneBlock | null; iphone: boolean; connectedAt: Date | null; relinkRequired?: boolean };
 export async function linkedPhoneBlock(db: Pick<PrismaClient, "whatsAppWebBridgeSession">, locationId: string,
     health: { reachable?: boolean; ok?: boolean } | null): Promise<LinkedPhoneBlock | null> {
+    return (await linkedPhoneRoute(db, locationId, health)).block;
+}
+
+export async function linkedPhoneRoute(db: Pick<PrismaClient, "whatsAppWebBridgeSession">, locationId: string,
+    health: { reachable?: boolean; ok?: boolean } | null): Promise<Route> {
+    const blocked = (block: LinkedPhoneBlock): Route => ({ block, iphone: block === "iphone_offline", connectedAt: null });
     try {
         const session = await db.whatsAppWebBridgeSession.findUnique({
             where: { locationId },
             select: {
-                id: true, egressMode: true, location: { select: { authRealm: true } },
+                id: true, egressMode: true, authPlacement: { select: { state: true } }, location: { select: { authRealm: true } },
                 tunnelBinding: { select: {
-                    id: true, locationId: true, sessionId: true, desiredState: true, status: true, lastSeenAt: true,
+                    id: true, locationId: true, sessionId: true, desiredState: true, status: true, lastSeenAt: true, lastConnectedAt: true,
                     device: { select: {
                         id: true, locationId: true, platform: true, capabilities: true, paired: true,
                         tunnelRevokedAt: true, tunnelPublicKey: true, deviceApiTokenHash: true,
@@ -22,24 +31,43 @@ export async function linkedPhoneBlock(db: Pick<PrismaClient, "whatsAppWebBridge
                 } },
             },
         });
-        if (process.env.DEVICE_TUNNEL_TEST_DEVICE_ID && session?.egressMode !== "device_tunnel") return "service_offline";
+        if (process.env.DEVICE_TUNNEL_TEST_DEVICE_ID && session?.egressMode !== "device_tunnel") return blocked("service_offline");
         if (session?.egressMode === "device_tunnel") {
             const b = session.tunnelBinding;
             if (!b || b.locationId !== locationId || b.sessionId !== session.id || b.device.locationId !== locationId ||
                 b.status === "revoked" || b.desiredState !== "active" ||
-                !allowedRelayDevice(session.location.authRealm, b.device) || !canBindWhatsApp(b.device)) return "device_required";
+                !allowedRelayDevice(session.location.authRealm, b.device) || !canBindWhatsApp(b.device)) return blocked("device_required");
             if (requiresIPhoneGatewayScope(b.device.platform) || process.env.DEVICE_TUNNEL_TEST_DEVICE_ID) {
                 const route = resolveDeviceTunnelCanary({ locationId, sessionId: session.id, bindingId: b.id });
-                if (!route.active || !testRoutePermitted(b.device.id, route.active)) return "gateway_required";
+                if (!route.active || !testRoutePermitted(b.device.id, route.active)) return blocked("gateway_required");
             }
-            if (!health?.reachable || !health.ok) return "service_offline";
+            if (!health?.reachable || !health.ok) return blocked("service_offline");
             const age = Date.now() - (b.lastSeenAt?.getTime() ?? 0);
             if (b.status !== "online" || !(age >= 0 && age < 45_000)) {
-                return b.device.platform === "ios" ? "iphone_offline" : "phone_offline";
+                if (b.device.platform !== "ios") return blocked("phone_offline");
+                return { ...blocked("iphone_offline"), relinkRequired: session.authPlacement?.state === "relink_required" };
             }
+            return { block: null, iphone: b.device.platform === "ios", connectedAt: b.lastConnectedAt };
         }
-        return health?.reachable && health.ok ? null : "service_offline";
+        return health?.reachable && health.ok ? { block: null, iphone: false, connectedAt: null } : blocked("service_offline");
     } catch {
-        return "route_unknown";
+        return blocked("route_unknown");
     }
+}
+
+// A reconnect can leave a QR from the previous browser in the database. A heartbeat
+// advances lastSeenAt, so use the QR event time and the live worker instead.
+export function currentLinkCode(route: Route, session: WhatsAppWebBridgeSessionRow | null,
+    health: WhatsAppWebBridgeHealth, now = Date.now()) {
+    if (route.block || session?.status !== "qr" || !session.qrCode) return "";
+    if (!route.iphone) return session.qrCode;
+    const worker = findMatchingWhatsAppWebBridgeHealthSession({
+        sessions: health.sessions, sessionId: session.sessionId, locationId: session.locationId,
+    });
+    const issued = Date.parse(session.metadata?.qrIssuedAt ?? "");
+    const started = Date.parse(worker?.startedAt ?? "");
+    const event = Date.parse(worker?.lastEventAt ?? "");
+    return health.ok && health.reachable && worker?.status === "qr" && !worker.ready && !worker.restarting
+        && route.connectedAt && started >= route.connectedAt.getTime() && event >= started
+        && issued >= event && issued <= now && now - event < 90_000 ? session.qrCode : "";
 }

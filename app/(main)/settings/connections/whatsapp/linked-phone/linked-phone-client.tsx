@@ -28,7 +28,7 @@ import {
     restartWhatsAppWebBridge,
     setWhatsAppWebBridgeDefault,
 } from "../actions";
-import { getFriendlyLinkedPhoneStatus, type FriendlyLinkedPhoneStatus } from "../linked-phone-status";
+import { getFriendlyLinkedPhoneStatus, shouldRefreshLinkedPhone, type FriendlyLinkedPhoneStatus } from "../linked-phone-status";
 import { WhatsAppNav } from "../whatsapp-nav";
 import { SettingsPage } from "../../../_components/settings-ui";
 
@@ -77,15 +77,37 @@ export function LinkedPhoneClient() {
         });
     }, [loadSettings]);
 
-    // A QR and its approval arrive via webhooks after Start returns. Read only while linking.
+    // The gateway starts the browser on connection. Only read state here.
     useEffect(() => {
-        if (!settings || busyAction || settings.linkedPhoneBlock) return;
-        const state = settings.webBridgeSession?.status;
-        if (!["starting", "qr", "authenticated", "restarting"].includes(state ?? "")) return;
-        const timer = window.setTimeout(() => {
-            loadSettings().catch(() => setAnnouncement("Check the connection to refresh the QR code."));
-        }, 4000);
-        return () => window.clearTimeout(timer);
+        if (!settings || busyAction || !shouldRefreshLinkedPhone(settings)) return;
+        let stopped = false;
+        let pending = false;
+        let timer: number;
+        const refresh = async () => {
+            if (stopped || pending || document.hidden) return;
+            window.clearTimeout(timer);
+            pending = true;
+            const version = request.current + 1;
+            try {
+                await loadSettings();
+            } catch {
+                if (!stopped && version === request.current) {
+                    // A missed refresh must not leave the previous browser's QR visible.
+                    setSettings(current => current?.webBridgeSession?.qrCode
+                        ? { ...current, webBridgeSession: { ...current.webBridgeSession, qrCode: "" } }
+                        : current);
+                    setAnnouncement("Checking the WhatsApp connection again.");
+                    timer = window.setTimeout(refresh, 4000);
+                }
+            } finally { pending = false; }
+        };
+        timer = window.setTimeout(refresh, 4000);
+        document.addEventListener("visibilitychange", refresh);
+        return () => {
+            stopped = true;
+            window.clearTimeout(timer);
+            document.removeEventListener("visibilitychange", refresh);
+        };
     }, [settings, busyAction, loadSettings]);
 
     const runAction = async (name: string, action: (locationId: string) => Promise<unknown>, successMessage: string) => {
@@ -125,7 +147,7 @@ export function LinkedPhoneClient() {
     const qrVisible = !block && status.label === "Scan required" && Boolean(session?.qrCode);
     const check = { label: "Check connection", name: "check", run: () => runAction("check", async () => undefined, "Connection checked") };
 
-    const primaryAction = block ? check : !connected
+    const primaryAction = block || status.label === "Finishing link" || status.label === "Preparing QR code" ? check : !connected
         ? needsRestart && session
             ? { label: "Try reconnecting", name: "restart", run: () => runAction("restart", restartWhatsAppWebBridge, "Reconnection started") }
             : qrVisible
@@ -145,10 +167,10 @@ export function LinkedPhoneClient() {
                     <Card>
                         <CardHeader>
                             <CardTitle>Before you link WhatsApp</CardTitle>
-                            <CardDescription>QR setup will be available when the connection is ready.</CardDescription>
+                            <CardDescription>{block === "iphone_offline" ? "This iPhone provides the network connection for WhatsApp Web." : "QR setup will be available when the connection is ready."}</CardDescription>
                         </CardHeader>
                         <CardContent className="space-y-4">
-                            <p className="text-sm">Keep your phone paired. Check STO Secure Delivery for the gateway and phone status.</p>
+                            <p className="text-sm">{block === "iphone_offline" ? "Keep Estio open until the code appears here. Your phone is already paired." : "Keep your phone paired. Check STO Secure Delivery for the gateway and phone status."}</p>
                             <Button asChild variant="outline"><Link href="/settings/connections/sms-relay">View STO Secure Delivery</Link></Button>
                         </CardContent>
                     </Card>
@@ -156,7 +178,7 @@ export function LinkedPhoneClient() {
                 <Card>
                     <CardHeader>
                         <CardTitle>How to link your phone</CardTitle>
-                        <CardDescription>You only need WhatsApp and the phone you normally use.</CardDescription>
+                        <CardDescription>{settings.iphoneRouting ? "Keep Estio open on your iPhone until the QR code appears." : "You only need WhatsApp and the phone you normally use."}</CardDescription>
                     </CardHeader>
                     <CardContent>
                         <ol className="list-decimal space-y-3 pl-5 text-sm">
@@ -165,8 +187,8 @@ export function LinkedPhoneClient() {
                             <li>Choose <strong>Linked devices</strong>.</li>
                             <li>Choose <strong>Link a device</strong>.</li>
                             <li>Scan the QR code shown here.</li>
+                            {settings.iphoneRouting && <li><strong>Return to Estio immediately.</strong> Keep it open until this page says Connected.</li>}
                         </ol>
-                        <p className="mt-4 text-sm text-muted-foreground">Using the same iPhone for routing? Tap Prepare to scan a QR code in Estio before switching to WhatsApp. Return to Estio after scanning.</p>
                     </CardContent>
                 </Card>
 
@@ -193,7 +215,7 @@ export function LinkedPhoneClient() {
 
                         {qrVisible && (
                             <div className="flex flex-col items-center gap-3 rounded-lg border bg-muted/30 p-4 text-center">
-                                <img src={session?.qrCode} alt="QR code for linking this WhatsApp phone" className="h-56 w-56 max-w-full rounded bg-white p-2" />
+                                <img src={session?.qrCode} alt="QR code for linking this WhatsApp phone" className="aspect-square w-80 max-w-full rounded bg-white p-3" />
                                 <p className="text-sm text-muted-foreground">Keep this page open while you scan. The code refreshes when the service creates a new one.</p>
                             </div>
                         )}

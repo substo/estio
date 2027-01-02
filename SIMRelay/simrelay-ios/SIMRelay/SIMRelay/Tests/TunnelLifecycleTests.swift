@@ -72,14 +72,12 @@ struct TunnelLifecycleTests {
         try await until { links.count == 3 }
         links[2].deliver(ready)
         try await until { tunnel.state == .online }
-        tunnel.beginLinking()
         tunnel.setActive(false)
         precondition(!links[2].closed && tunnel.linking)
         tunnel.setActive(true)
         precondition(!links[2].closed && !tunnel.linking)
-        tunnel.beginLinking()
         tunnel.setActive(false)
-        tunnel.endLinking()
+        tunnel.protectedDataUnavailable()
         precondition(links[2].closed && tunnel.state == .inactive)
         tunnel.setActive(true)
         tunnel.pathChanged(reachable: true, network: "wifi")
@@ -99,6 +97,45 @@ struct TunnelLifecycleTests {
         precondition(links[4].sent.isEmpty)
         tunnel.setPairing(nil)
         precondition(tunnel.state == .off)
+
+        // Only a live, accepted connection survives the app switch. No reconnect in background.
+        for stop in ["timeout", "pause", "unpair", "network", "socket", "lock", "before-ready"] {
+            let socket = FakeLink()
+            var attempts = 0
+            let switching = WhatsAppTunnel(defaults: defaults, monitorNetwork: false, switchLimit: .milliseconds(90)) {
+                attempts += 1
+                return socket
+            }
+            switching.setPairing("test-" + stop)
+            switching.setActive(true)
+            switching.pathChanged(reachable: true, network: "wifi")
+            try await until { attempts == 1 }
+            if stop != "before-ready" {
+                socket.deliver(ready)
+                try await until { switching.state == .online }
+                try await Task.sleep(for: .milliseconds(110))
+            }
+            switching.setActive(false)
+            switching.setActive(false)
+            if stop == "before-ready" {
+                precondition(socket.closed && !switching.linking)
+                continue
+            }
+            precondition(!socket.closed && switching.linking)
+            socket.deliver(#"{"type":"ping"}"#)
+            try await until { socket.sent.count == 2 }
+            switch stop {
+            case "pause": switching.setPaused(true)
+            case "unpair": switching.setPairing(nil)
+            case "network": switching.pathChanged(reachable: false, network: "other")
+            case "socket": socket.close()
+            case "lock": switching.protectedDataUnavailable()
+            default: break
+            }
+            try await until { socket.closed && !switching.linking }
+            precondition(attempts == 1 && switching.state != .online)
+        }
+        print("PASS: automatic switch, timed expiry, background ping, pause, unpair, network change, lock, socket loss and pre-handshake exit")
 
         // Simulate an exchange that completes after unpairing despite cancellation.
         var resume: CheckedContinuation<Void, Never>?

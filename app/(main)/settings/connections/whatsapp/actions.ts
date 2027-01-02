@@ -3,7 +3,7 @@
 import { assertCrmActionAllowed } from "@/lib/auth/crm-action-guard";
 
 import db from "@/lib/db";
-import { linkedPhoneBlock } from "@/lib/whatsapp/linked-phone-route";
+import { currentLinkCode, linkedPhoneBlock, linkedPhoneRoute } from "@/lib/whatsapp/linked-phone-route";
 import { linkedPhoneIssue } from "./linked-phone-status";
 import { getLocationWhatsAppWebhookSecret, setLocationWhatsAppWebhookSecret } from "@/lib/whatsapp/webhook-secret";
 import { auth } from "@clerk/nextjs/server";
@@ -314,9 +314,11 @@ export async function getWhatsAppSettings(locationId?: string | null) {
         (db as any).whatsAppCallingConfig.findUnique({ where: { locationId: location.id } }).catch(() => null),
     ]);
 
-    const block = await linkedPhoneBlock(db, location.id, webBridgeHealth);
+    const route = await linkedPhoneRoute(db, location.id, webBridgeHealth);
     return {
-        linkedPhoneBlock: block,
+        linkedPhoneBlock: route.block,
+        iphoneRouting: route.iphone,
+        linkInterrupted: Boolean(route.relinkRequired && webBridgeSession?.status === "authenticated"),
         // Meta
         businessAccountId: payload.whatsappBusinessAccountId || location.whatsappBusinessAccountId || "",
         phoneNumberId: payload.whatsappPhoneNumberId || location.whatsappPhoneNumberId || "",
@@ -333,7 +335,7 @@ export async function getWhatsAppSettings(locationId?: string | null) {
             sessionId: webBridgeSession.sessionId,
             phone: webBridgeSession.phone || "",
             status: webBridgeSession.status || "disconnected",
-            qrCode: !block && webBridgeSession.status === "qr" ? webBridgeSession.qrCode || "" : "",
+            qrCode: currentLinkCode(route, webBridgeSession, webBridgeHealth),
             lastReadyAt: webBridgeSession.lastReadyAt?.toISOString?.() || null,
             lastSeenAt: webBridgeSession.lastSeenAt?.toISOString?.() || null,
             lastError: webBridgeSession.lastError || "",

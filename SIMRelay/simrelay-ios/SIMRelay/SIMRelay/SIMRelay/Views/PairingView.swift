@@ -61,7 +61,7 @@ struct PairingView: View {
                 }
                 Section("WhatsApp Web") {
                     Toggle("Allow \(RelayEdition.name) to route WhatsApp Web traffic through this iPhone", isOn: $tunnelConsent)
-                    Text("This uses Wi-Fi or mobile data while \(RelayEdition.appName) is open. Data charges may apply. Unpair to withdraw permission.")
+                    Text("This uses Wi-Fi or mobile data while \(RelayEdition.appName) is open and for up to 45 seconds when switching apps. Data charges may apply. Unpair to withdraw permission.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
