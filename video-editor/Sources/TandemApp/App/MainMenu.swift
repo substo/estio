@@ -68,6 +68,11 @@ enum MainMenu {
         add(edit, .selectForward, keymap)
 
         let timeline = submenu(main, "Timeline")
+        let record = timeline.addItem(withTitle: "Record voice at playhead…", action: #selector(ProjectWindowController.recordVoice(_:)), keyEquivalent: "")
+        record.image = Icons.menuImage("mic.fill")
+        let review = timeline.addItem(withTitle: "Review and enhance voice…", action: #selector(ProjectWindowController.reviewVoice(_:)), keyEquivalent: "")
+        review.image = Icons.menuImage("waveform")
+        timeline.addItem(.separator())
         for command: EditorCommand in [.bladeAtPlayhead, .freezeFrame, .rippleTrimStart, .rippleTrimEnd, .liftInOut, .extractInOut] {
             add(timeline, command, keymap)
         }

@@ -148,7 +148,9 @@ public enum ProjectLocator {
         while true {
             if let found = try single(in: folder, explicit: false) { return found }
             let parent = folder.deletingLastPathComponent()
-            if parent.path == folder.path { break }
+            // Some Foundation versions append ".." when deleting the root.
+            // Every step must move strictly closer to the filesystem root.
+            guard parent.pathComponents.count < folder.pathComponents.count else { break }
             folder = parent
         }
         throw ServiceError(.notFound, "No .substo project in \(directory.path) or its parents. Pass --project <file.substo>, or create one with `substo new <name>.substo`.")

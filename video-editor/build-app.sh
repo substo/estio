@@ -4,8 +4,10 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BUILD_CONFIGURATION="${SUBSTO_BUILD_CONFIGURATION:-release}"
-APP_NAME="Substo Video"
-FINAL_DIR="${SUBSTO_APP_DIR:-$HOME/Applications/$APP_NAME.app}"
+source "$SCRIPT_DIR/app-target.sh"
+FINAL_DIR="$SUBSTO_TARGET"
+check_substo_target install
+check_running_substo install
 # The bundle is built beside the installed one and swapped in at the end, so
 # a `tandem` command run meanwhile (an agent's, mid-install) never finds the
 # app missing, half copied or half signed.
@@ -90,6 +92,9 @@ codesign --force --timestamp=none --sign "$SIGNING_IDENTITY" \
 codesign --force --timestamp=none --sign "$SIGNING_IDENTITY" \
   ${SIGNING_REQUIREMENTS[@]+"${SIGNING_REQUIREMENTS[@]}"} "$APP_DIR" >/dev/null
 
+# The selected app may have changed during the build.
+check_substo_target install
+check_running_substo install
 # Two renames: the old bundle is gone for an instant, never half there.
 if [[ -e "$FINAL_DIR" ]]; then mv "$FINAL_DIR" "$OLD_DIR"; fi
 mv "$APP_DIR" "$FINAL_DIR"

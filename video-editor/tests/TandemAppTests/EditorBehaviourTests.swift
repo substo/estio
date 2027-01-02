@@ -1143,6 +1143,24 @@ final class EditorBehaviourTests: XCTestCase {
         XCTAssertEqual(editor.clip("Camera").video?.effects ?? [], [], "not on the picture")
     }
 
+    func testRecordVoiceOpensAtPlayheadWithoutRecordingOrEditing() throws {
+        let revision = editor.model.revision
+        editor.model.playback.seek(to: t(12))
+        editor.settle()
+        let button = try XCTUnwrap(editor.point(ofTip: "Record voice at the playhead"))
+        editor.click(button)
+        editor.settle()
+        let session = try XCTUnwrap(editor.model.voiceStudio)
+        XCTAssertEqual(session.timeline.position.seconds, 12, accuracy: 0.05)
+        XCTAssertNil(session.original)
+        XCTAssertEqual(session.phase, .idle)
+        XCTAssertNotNil(editor.window.attachedSheet)
+        editor.model.dismissVoiceStudio()
+        editor.settle()
+        XCTAssertEqual(editor.model.revision, revision)
+        XCTAssertNil(editor.window.attachedSheet)
+    }
+
     /// The one button for a roomy, noisy mic: the voice isolated in full
     /// and the clean-up effect, in one undo step, and then it goes away.
     func testCleanUpVoiceIsolatesTheVoiceAndAddsTheCleanUpInOneStep() throws {

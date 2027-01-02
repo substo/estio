@@ -188,7 +188,7 @@ final class FilmoraImporterTests: XCTestCase {
         let title = p.clips(on: "Camera").first { $0.mediaID == nil }!
         XCTAssertEqual(title.range, TimeRange(start: t(1), end: t(4)))
         guard case .text(let text) = title.content else { return XCTFail("expected text") }
-        XCTAssertEqual(text.text, "Hello\nSubsto Video")
+        XCTAssertEqual(text.text, "Hello\nTandem", "Preserve the title from the imported file.")
         XCTAssertEqual(text.style.font, "Arial Black")
         XCTAssertEqual(text.style.weight, 900)
         XCTAssertEqual(text.style.color, RGBA(r: 1, g: 0, b: 0))

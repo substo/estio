@@ -392,6 +392,6 @@ In the app each kind shows in a strip under the ruler: Markers (markers,
 sections, chapters), To-dos and Comments. A `todo` is a note for the creator, like
 a shot to record or find; put what's needed in its `note`, which he sees
 when he hovers over it. A `comment` is a note the creator left for the next round
-(`substo comments`, and [Do the creator's comments](review-and-history.md#do-mikes-comments)).
+(`substo comments`, and [Do the creator's comments](review-and-history.md#do-the-creators-comments)).
 A `duration` makes a marker a range. A section marker's name and note are
 its card's title and subtitle.

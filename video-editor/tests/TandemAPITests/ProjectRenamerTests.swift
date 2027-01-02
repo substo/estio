@@ -34,9 +34,11 @@ final class ProjectRenamerTests: XCTestCase {
         try write("undo", to: ProjectFile.undoHistoryURL(for: project))
         try write("journal", to: ProjectFile.journalURL(for: project))
         try write("icon", to: support.appendingPathComponent("ESLint.icon.png"))
-        try write("old save", to: support.appendingPathComponent("backups/ESLint 2026-09-30 10.00.00.substo"))
+        // Use a recent save so normal 30-day pruning cannot remove the test backup.
+        let stamp = ISO8601DateFormatter.backupStamp.string(from: Date().addingTimeInterval(-600))
+        try write("old save", to: support.appendingPathComponent("backups/ESLint \(stamp).substo"))
         try write("stale lock", to: support.appendingPathComponent("ESLint.lock"))
-        try write("theirs", to: support.appendingPathComponent("backups/ESLint v2 2026-09-30 10.00.00.substo"))
+        try write("theirs", to: support.appendingPathComponent("backups/ESLint v2 \(stamp).substo"))
 
         let renamed = try ProjectRenamer.rename(project, to: "  Experimental video ")
         XCTAssertEqual(renamed.lastPathComponent, "Experimental video.substo")
@@ -50,8 +52,8 @@ final class ProjectRenamerTests: XCTestCase {
         XCTAssertEqual(read(ProjectFile.undoHistoryURL(for: renamed)), "undo")
         XCTAssertEqual(read(ProjectFile.journalURL(for: renamed)), "journal")
         XCTAssertEqual(read(support.appendingPathComponent("Experimental video.icon.png")), "icon")
-        XCTAssertEqual(read(support.appendingPathComponent("backups/Experimental video 2026-09-30 10.00.00.substo")), "old save")
-        XCTAssertEqual(read(support.appendingPathComponent("backups/ESLint v2 2026-09-30 10.00.00.substo")), "theirs", "another project's backups stay")
+        XCTAssertEqual(read(support.appendingPathComponent("backups/Experimental video \(stamp).substo")), "old save")
+        XCTAssertEqual(read(support.appendingPathComponent("backups/ESLint v2 \(stamp).substo")), "theirs", "another project's backups stay")
         XCTAssertFalse(FileManager.default.fileExists(atPath: support.appendingPathComponent("ESLint.lock").path))
     }
 

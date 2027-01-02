@@ -45,7 +45,7 @@ export function videoAssemblyStatusLine(view: VideoAssemblyView | null, narratio
 }
 
 /** The edit loop on a made video: ask the agent for a change, reopen the project in the editor. */
-export type VideoLoopReason = "edit_no_content" | "edit_bad_instruction" | "edit_no_project" | "edit_busy" | "edit_no_mac" | "edit_processing_off" | "edit_mac_not_ready" | "edit_companion_outdated" | "no_authority";
+export type VideoLoopReason = "edit_no_content" | "edit_bad_instruction" | "edit_no_project" | "edit_busy" | "edit_no_mac" | "edit_processing_off" | "edit_mac_not_ready" | "edit_companion_outdated" | "editor_unavailable" | "no_authority";
 export const videoLoopMessages: Record<VideoLoopReason, string> = {
   edit_no_content: "This content piece was not found.",
   edit_bad_instruction: "Describe the change in a sentence or two (up to 1,000 characters).",
@@ -54,11 +54,12 @@ export const videoLoopMessages: Record<VideoLoopReason, string> = {
   edit_no_mac: "Pair a Mac in Setup to change videos. Nothing was sent to a paid service.",
   edit_processing_off: "Turn Mac processing on in Setup to change videos.",
   edit_mac_not_ready: "Your Mac needs the Substo Video editor, ffprobe and the Claude subscription sign-in. Check Setup, then try again.",
+  editor_unavailable: "Check that Substo Video is installed on the Mac that saved this project. Update Studio Companion and try again.",
   edit_companion_outdated: "Update the Studio companion on your Mac (it cannot change videos yet).",
   no_authority: "Only a Business admin with a paired Mac can change videos.",
 };
 export const videoLoopCodeReason: Record<string, VideoLoopReason> = {
-  VE001: "edit_no_content", VE002: "edit_bad_instruction", VE003: "edit_no_project", VE004: "edit_busy", VE011: "edit_no_mac", VE012: "edit_processing_off", VE013: "edit_mac_not_ready", VE014: "edit_companion_outdated", "42501": "no_authority",
+  VE001: "edit_no_content", VE002: "edit_bad_instruction", VE003: "edit_no_project", VE004: "edit_busy", VE011: "edit_no_mac", VE012: "edit_processing_off", VE013: "edit_mac_not_ready", VE014: "edit_companion_outdated", VE015: "editor_unavailable", "42501": "no_authority",
 };
 export interface VideoVersion { id: string; name: string; bytes: number; createdAt: string; /** What the Mac's timeline looked like for this export; absent for older exports. */ timeline?: import("./workspace/timeline").TimelineSnapshot | null }
 export interface VideoThreadMessage { id: string; instruction: string; createdAt: string; status: VideoAssemblyJobStatus; reply: string | null }
@@ -74,6 +75,6 @@ export function openEditorLine(o: VideoLoopState["openEditor"]): string | null {
   if (!o) return null;
   if (o.status === "queued") return "Asking your Mac to open the editor…";
   if (o.status === "running") return "Opening the editor…";
-  if (o.status === "succeeded") return "Opened on your Mac.";
+  if (o.status === "succeeded") return "Sent to Substo Video on your Mac.";
   return o.message ?? "Could not open the editor.";
 }

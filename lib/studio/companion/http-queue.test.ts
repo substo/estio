@@ -173,3 +173,26 @@ test("single-message authorization survives the scheduled claim and its lease re
     assert.equal(report.replyDraftVersion, 1);
     assert.deepEqual(report.handlers, [job.kind]);
 });
+
+test("the companion can claim Open in editor without claiming assembly or agent editing", async () => {
+    const report = safeDeviceCapabilities({ handlers: ["studio.open_editor"], videoAssembly: { ready: false, editorReady: true } });
+    assert.deepEqual(report.videoAssembly, { ready: false, editorReady: true, missing: [] });
+    const preview = { ready: false, recordings: 1, enhance: 1, reuse: 1, missing: [] };
+    assert.deepEqual(safeDeviceCapabilities({ version: "studio-companion-121", videoAssembly: preview }).videoAssembly, preview);
+    assert.deepEqual(safeDeviceCapabilities({ version: "studio-companion-122", videoAssembly: { ...preview, editorReady: true } }).videoAssembly,
+        { ...preview, editorReady: true });
+    assert.deepEqual(safeDeviceCapabilities({ videoAssembly: { editorReady: "true" } }).videoAssembly, { ready: false, missing: [] });
+    let enabled = true;
+    const queue = createDeviceStudioQueue({ origin: "https://studio-fixture.invalid", token: "studio_device_" + "a".repeat(43) }, {
+        editorReady: () => enabled,
+        fetcher: async (_, init) => {
+            const claim = readDeviceCommand("claim_scheduled", JSON.parse(String(init?.body)));
+            assert.equal(claim.editorReady, enabled || undefined);
+            assert.equal(claim.assembleReady, false);
+            return Response.json({ ok: true, data: { jobs: [], maintenanceAllowed: false } });
+        },
+    });
+    await queue.claim("mac", 1, 120, "normal");
+    enabled = false;
+    await queue.claim("mac", 1, 120, "normal");
+});

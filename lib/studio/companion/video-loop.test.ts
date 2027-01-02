@@ -73,6 +73,38 @@ test("edit: no new export is an answer, not a failure; a missing project is a cl
   const boom = (await createVideoEditHandler({ ...ready, projects: store, api, run: (async () => { throw new Error("secret /Users/x"); }) as never })(job("studio.video_edit", { recordId: rec, instruction: "x" }), ctx()).catch(e => e)) as StudioJobError;
   assert.equal(boom.code, "video_edit_failed"); assert.doesNotMatch(boom.message, /secret|Users/);
 });
+test("Open editor needs processing permission and a local project, independently of assembly tools", async () => {
+  const { store, dir, api } = await fixture();
+  await writeFile(join(dir, "Video v2.substo"), "revision");
+  await store.set(rec, { dir, file: "Video v2.substo" });
+  let launches = 0, checks = 0;
+  const deps = {
+    ...ready, projects: store,
+    tools: async () => { checks++; return { ready: false, missing: ["Claude sign-in", "ffprobe"] }; },
+    run: async ({ args }: { args: string[] }) => {
+      launches++;
+      assert.deepEqual(args, ["app", "Video v2.substo"]);
+      return { stdout: "", stderr: "" };
+    },
+  };
+  const open = job("studio.open_editor", { recordId: rec, file: "Video.substo" });
+  await assert.rejects(createOpenEditorHandler({ ...deps, enabled: () => false })(open, ctx()), { code: "local_policy" });
+  let allowed = true;
+  const revoked = createOpenEditorHandler({ ...deps, enabled: () => allowed, projects: {
+    ...store, get: async id => { allowed = false; return store.get(id); },
+  } });
+  await assert.rejects(revoked(open, ctx()), { code: "local_policy" });
+  assert.equal(launches, 0);
+  await createOpenEditorHandler(deps)(open, ctx());
+  assert.equal(launches, 1);
+  assert.equal(checks, 0);
+  await assert.rejects(createVideoEditHandler({ ...deps, api })(job("studio.video_edit", { recordId: rec, instruction: "Trim" }), ctx()),
+    { code: "video_assembly_tools_missing" });
+  assert.equal(checks, 1);
+  assert.equal(launches, 1);
+  const unavailable = createOpenEditorHandler({ ...deps, run: async () => { throw Error("unavailable"); } });
+  await assert.rejects(unavailable(open, ctx()), { code: "editor_open_failed" });
+});
 test("open editor: fixed argv with the path from this Mac's state, never from the job", async () => {
   const { store, dir } = await fixture();
   let seen: { command: string; args: string[]; cwd: string } | undefined;
@@ -107,7 +139,8 @@ test("status lines: narration progress first, its failure only when newer, loop 
   assert.equal(threadReplyLine({ id: "m", instruction: "x", createdAt: "", status: "running", reply: null }), "Working on it. This can take several minutes.");
   assert.equal(threadReplyLine({ id: "m", instruction: "x", createdAt: "", status: "succeeded", reply: "Shortened." }), "Shortened.");
   assert.match(threadReplyLine({ id: "m", instruction: "x", createdAt: "", status: "failed", reply: null }), /could not finish/);
-  assert.equal(openEditorLine(null), null); assert.equal(openEditorLine({ jobId: "j", status: "succeeded", message: null }), "Opened on your Mac.");
+  assert.equal(openEditorLine(null), null); assert.equal(openEditorLine({ jobId: "j", status: "succeeded", message: null }), "Sent to Substo Video on your Mac.");
+  assert.doesNotMatch(videoLoopMessages[videoLoopCodeReason.VE015], /Claude|ffprobe/);
   for (const code of ["VE001", "VE002", "VE003", "VE004", "VE011", "VE012", "VE013", "VE014", "42501"]) assert.ok(videoLoopMessages[videoLoopCodeReason[code]], code);
 });
 
