@@ -660,6 +660,7 @@ test("subscription queues isolate site authorization, settings, pause and job el
     let paused = false;
     const secret = "studio_device_" + key.repeat(43);
     const claims: Record<string,boolean>[] = [];
+    const routes: (string | undefined)[] = [];
     const declined: string[] = [];
     const connection = subscriptionQueue({ origin, token: secret },
       () => ({ power: { source: "ac" }, freeDiskGb: 80, totalDiskGb: 200 }), () => ({}), "worker", async (url, init) => {
@@ -669,7 +670,9 @@ test("subscription queues isolate site authorization, settings, pause and job el
         const body = JSON.parse(String(init?.body));
         if (String(url).endsWith("/heartbeat")) {
           assert.equal(safeDeviceCapabilities(body.report).subscriptionProfile, true);
-          return envelope({ processingEnabled: true, paused, commands: [{ id, kind: "provider_logout", provider: "codex" }],
+          assert.equal(safeDeviceCapabilities(body.report).stoRelay, 1);
+          return envelope({ sto: { endpoint: "wss://estio.co/device-tunnel/v1/device", token: key, policy: id },
+            processingEnabled: true, paused, commands: [{ id, kind: "provider_logout", provider: "codex" }],
             config: { version: 1, value: { ...defaultDeviceConfig, textProvider: "codex", features: { text: true, transcription: false } } } });
         }
         if (String(url).endsWith("/command")) {
@@ -679,10 +682,11 @@ test("subscription queues isolate site authorization, settings, pause and job el
         }
         claims.push(body);
         return envelope({ jobs: [], maintenanceAllowed: true });
-      });
+      }, grant => routes.push(grant?.token));
     const check = async (value: boolean) => {
       paused = value;
       await connection.queue.heartbeat("worker", null, new Date());
+      assert.equal(routes.pop(), paused ? undefined : key);
       await connection.queue.claim("worker", 1, 120, "normal");
       assert.equal(declined.pop(), "failed");
       const claim = claims.at(-1)!;

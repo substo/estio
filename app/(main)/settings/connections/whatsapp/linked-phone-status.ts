@@ -14,6 +14,9 @@ export function linkedPhoneIssue(reason: LinkedPhoneBlock) {
 }
 
 type LinkedPhoneStatusInput = {
+    savingLogin?: boolean;
+    savedLogin?: boolean;
+    activeRoute?: string | null;
     automaticRouting?: boolean;
     iphoneRouting?: boolean;
     linkInterrupted?: boolean;
@@ -25,12 +28,13 @@ type LinkedPhoneStatusInput = {
     webBridgeDiagnostics?: {
         reachable?: boolean;
         status?: string | null;
+        workerStatus?: string | null;
         workerReady?: boolean;
     } | null;
 };
 
 export type FriendlyLinkedPhoneStatus = {
-    label: (typeof blocked)[LinkedPhoneBlock]["label"] | "Connected" | "Link interrupted" | "Preparing QR code" | "Finishing link" | "Scan required" | "Reconnecting" | "Not connected" | "Service unavailable";
+    label: (typeof blocked)[LinkedPhoneBlock]["label"] | "Connected" | "Saving login" | "Disconnected" | "Link interrupted" | "Preparing QR code" | "Finishing link" | "Scan required" | "Reconnecting" | "Not connected" | "Service unavailable";
     description: string;
     tone: "success" | "warning" | "neutral" | "error";
 };
@@ -39,32 +43,62 @@ export function getFriendlyLinkedPhoneStatus(settings: LinkedPhoneStatusInput): 
     if (settings.linkedPhoneBlock === "iphone_offline" && settings.linkInterrupted) {
         return { label: "Link interrupted", description: "WhatsApp accepted the scan, but Estio could not save the login. Reopen Estio on your iPhone to get a new code.", tone: "warning" };
     }
+    if (settings.automaticRouting && settings.linkedPhoneBlock === "route_unknown") {
+        return { label: "Reconnecting", description: "Waiting for an available network. This page checks again automatically.", tone: "neutral" };
+    }
     if (settings.linkedPhoneBlock) return linkedPhoneIssue(settings.linkedPhoneBlock);
     const session = settings.webBridgeSession;
     const diagnostics = settings.webBridgeDiagnostics;
     if (!diagnostics?.reachable) {
         return { label: "Service unavailable", description: "The connection service cannot be reached right now. Try again shortly.", tone: "error" };
     }
-    if (settings.iphoneRouting && session?.status === "authenticated" && diagnostics.status !== "failed" && diagnostics.status !== "stale_worker") {
-        return { label: "Finishing link", description: "WhatsApp accepted the scan. Return to Estio on your iPhone now. Keep it open until this page says Connected.", tone: "neutral" };
+    if (session?.status === "ready" && diagnostics.workerReady && (!diagnostics.status || diagnostics.status === "healthy")) {
+        const description = settings.iphoneRouting
+            ? "Keep Estio open on your iPhone. It provides the network connection."
+            : settings.automaticRouting
+                ? "You can close the Estio app on your phone. The connection switches networks automatically."
+                : "Your phone is linked and ready for WhatsApp conversations.";
+        return { label: "Connected", description, tone: "success" };
     }
-    if (settings.iphoneRouting && !session?.qrCode && (diagnostics.status === "qr_required" || diagnostics.status === "starting" || session?.status === "qr") && diagnostics.status !== "stale_worker" && diagnostics.status !== "failed") {
-        return { label: "Preparing QR code", description: "Keep Estio open on your iPhone. The new code will appear here automatically.", tone: "neutral" };
+    if (session?.qrCode) {
+        return { label: "Scan required", description: settings.iphoneRouting
+            ? "Scan in WhatsApp, then return to Estio on your iPhone."
+            : "Scan the code in WhatsApp. This page updates automatically.", tone: "neutral" };
     }
-    if (diagnostics.status === "stale_worker" || diagnostics.status === "starting") {
-        return { label: "Reconnecting", description: "WhatsApp is restoring the saved phone connection.", tone: "warning" };
+    if (settings.savedLogin && session?.status === "disconnected") {
+        return { label: "Disconnected", description: "Reconnect with the saved login.", tone: "neutral" };
     }
-    if (diagnostics.status === "qr_required" || session?.qrCode) {
-        return { label: "Scan required", description: settings.iphoneRouting ? "Scan in WhatsApp, then return to Estio on your iPhone immediately." : "Scan the QR code below from Linked devices in WhatsApp.", tone: "warning" };
+    if (settings.savedLogin) {
+        return { label: "Reconnecting", description: "Restoring your saved WhatsApp login. You can leave this page.", tone: "neutral" };
     }
-    if (session?.status === "ready" && diagnostics.workerReady) {
-        return { label: "Connected", description: "Your phone is linked and ready for WhatsApp conversations.", tone: "success" };
+    if (settings.savingLogin || diagnostics.workerStatus === "checkpointing") {
+        return { label: "Saving login", description: settings.iphoneRouting
+            ? "Keep Estio open on your iPhone while we save the login."
+            : "Scan accepted. Saving your login securely.", tone: "neutral" };
     }
-    return { label: "Not connected", description: "Connect this location to WhatsApp by creating and scanning a QR code.", tone: "neutral" };
+    if (session?.status === "authenticated" && diagnostics.status !== "failed" && diagnostics.status !== "stale_worker") {
+        return { label: "Finishing link", description: settings.iphoneRouting
+            ? "Scan accepted. Return to Estio on your iPhone and keep it open."
+            : "Scan accepted. WhatsApp is finishing the connection. You can leave the phone app.", tone: "neutral" };
+    }
+    if (diagnostics.status === "stale_worker" || diagnostics.status === "app_webhook_failed" || session?.status === "restarting") {
+        return { label: "Reconnecting", description: "Checking the WhatsApp connection again.", tone: "warning" };
+    }
+    if (diagnostics.status === "qr_required" || diagnostics.status === "starting" || session?.status === "qr" || session?.status === "starting") {
+        return { label: "Preparing QR code", description: settings.iphoneRouting
+            ? "Keep Estio open on your iPhone until the code appears."
+            : "The code will appear here automatically.", tone: "neutral" };
+    }
+    return { label: "Not connected", description: "Connect this location to WhatsApp.", tone: "neutral" };
 }
 
 export function shouldRefreshLinkedPhone(settings: LinkedPhoneStatusInput) {
-    if (settings.linkedPhoneBlock) return settings.linkedPhoneBlock === "iphone_offline" || Boolean(settings.automaticRouting);
-    if (settings.automaticRouting || settings.iphoneRouting) return !(settings.webBridgeSession?.status === "ready" && settings.webBridgeDiagnostics?.workerReady);
-    return ["starting", "qr", "authenticated", "restarting"].includes(settings.webBridgeSession?.status ?? "");
+    return settings.linkedPhoneBlock !== "gateway_required" && settings.linkedPhoneBlock !== "device_required";
+}
+
+export function linkedPhoneRefreshMs(settings: LinkedPhoneStatusInput) {
+    if (settings.linkedPhoneBlock) return 5000;
+    const label = getFriendlyLinkedPhoneStatus(settings).label;
+    if (label === "Connected" || label === "Disconnected" || label === "Not connected") return 15000;
+    return label === "Service unavailable" ? 5000 : 1500;
 }

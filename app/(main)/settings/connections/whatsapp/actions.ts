@@ -280,6 +280,49 @@ export async function updateWhatsAppSettings(formData: FormData) {
     return { success: true };
 }
 
+async function linkedPhoneSettings(location: Awaited<ReturnType<typeof resolveAdminContext>>["location"]) {
+    const [webBridgeSession, webBridgeHealth] = await Promise.all([
+        getWhatsAppWebBridgeSession(location.id),
+        getWhatsAppWebBridgeHealth(1500, "snapshot"),
+    ]);
+    const route = await linkedPhoneRoute(db, location.id, webBridgeHealth);
+    const diagnostics = buildWebBridgeDiagnostics({
+        session: webBridgeSession, health: webBridgeHealth, expectedSessionDir: EXPECTED_WEB_BRIDGE_SESSION_DIR,
+    });
+    return {
+        linkedPhoneBlock: route.block,
+        substo: location.authRealm === "substo",
+        automaticRouting: Boolean(route.automatic),
+        iphoneRouting: route.iphone && !route.automatic,
+        linkInterrupted: Boolean(route.relinkRequired && webBridgeSession?.status === "authenticated"),
+        savedLogin: Boolean(route.savedLogin),
+        savingLogin: Boolean(route.savingLogin),
+        activeRoute: route.activeRoute ?? null,
+        locationId: location.id,
+        webBridgeSession: webBridgeSession ? {
+            id: webBridgeSession.id,
+            sessionId: webBridgeSession.sessionId,
+            phone: webBridgeSession.phone || "",
+            status: webBridgeSession.status || "disconnected",
+            qrCode: currentLinkCode(route, webBridgeSession, webBridgeHealth),
+            lastReadyAt: webBridgeSession.lastReadyAt?.toISOString?.() || null,
+            lastSeenAt: webBridgeSession.lastSeenAt?.toISOString?.() || null,
+            lastError: webBridgeSession.lastError || "",
+            isDefaultOutbound: Boolean(webBridgeSession.isDefaultOutbound),
+        } : null,
+        webBridgeDiagnostics: location.authRealm === "substo" ? {
+            ...diagnostics, baseUrl: "", sessionCount: null, uptimeSeconds: null,
+            workerLastError: null, error: null, message: "",
+        } : diagnostics,
+    };
+}
+
+export async function getLinkedPhoneSettings() {
+    await assertCrmActionAllowed("settings/connections/whatsapp/actions.ts", "getLinkedPhoneSettings");
+    const { location } = await resolveAdminContext(null);
+    return linkedPhoneSettings(location);
+}
+
 export async function getWhatsAppSettings(locationId?: string | null) {
     await assertCrmActionAllowed("settings/connections/whatsapp/actions.ts", "getWhatsAppSettings");
     const { location: contextLocation } = await resolveAdminContext(locationId || null);
@@ -310,23 +353,14 @@ export async function getWhatsAppSettings(locationId?: string | null) {
         ? String(payload.whatsappProviderMode || location.whatsappProviderMode)
         : "web_bridge";
 
-    const [whatsappChannels, webBridgeSession, webBridgeHealth, callingConfig] = await Promise.all([
+    const [whatsappChannels, phoneSettings, callingConfig] = await Promise.all([
         listWhatsAppChannels(location.id),
-        getWhatsAppWebBridgeSession(location.id),
-        getWhatsAppWebBridgeHealth(800),
+        linkedPhoneSettings(location),
         (db as any).whatsAppCallingConfig.findUnique({ where: { locationId: location.id } }).catch(() => null),
     ]);
 
-    const route = await linkedPhoneRoute(db, location.id, webBridgeHealth);
-    const diagnostics = buildWebBridgeDiagnostics({
-        session: webBridgeSession, health: webBridgeHealth, expectedSessionDir: EXPECTED_WEB_BRIDGE_SESSION_DIR,
-    });
     return {
-        linkedPhoneBlock: route.block,
-        substo: location.authRealm === "substo",
-        automaticRouting: Boolean(route.automatic),
-        iphoneRouting: route.iphone && !route.automatic,
-        linkInterrupted: Boolean(route.relinkRequired && webBridgeSession?.status === "authenticated"),
+        ...phoneSettings,
         // Meta
         businessAccountId: payload.whatsappBusinessAccountId || location.whatsappBusinessAccountId || "",
         phoneNumberId: payload.whatsappPhoneNumberId || location.whatsappPhoneNumberId || "",
@@ -338,22 +372,6 @@ export async function getWhatsAppSettings(locationId?: string | null) {
         whatsappProviderMode: providerMode,
         whatsappChannels,
         whatsappCallingConfig: serializeWhatsAppCallingConfig(callingConfig),
-        webBridgeSession: webBridgeSession ? {
-            id: webBridgeSession.id,
-            sessionId: webBridgeSession.sessionId,
-            phone: webBridgeSession.phone || "",
-            status: webBridgeSession.status || "disconnected",
-            qrCode: currentLinkCode(route, webBridgeSession, webBridgeHealth),
-            lastReadyAt: webBridgeSession.lastReadyAt?.toISOString?.() || null,
-            lastSeenAt: webBridgeSession.lastSeenAt?.toISOString?.() || null,
-            lastError: webBridgeSession.lastError || "",
-            isDefaultOutbound: Boolean(webBridgeSession.isDefaultOutbound),
-        } : null,
-        webBridgeDiagnostics: location.authRealm === "substo" ? {
-            ...diagnostics, baseUrl: "", sessionCount: null, uptimeSeconds: null,
-            workerLastError: null, error: null, message: "",
-        } : diagnostics,
-
         // Twilio
         twilioAccountSid: payload.twilioAccountSid || location.twilioAccountSid || "",
         twilioAuthToken: "",

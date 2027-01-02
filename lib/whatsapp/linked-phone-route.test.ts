@@ -44,10 +44,22 @@ test("an assigned iPhone needs its own live route before QR, even with cached re
         }
         process.env.DEVICE_TUNNEL_CANARY_SCOPES = JSON.stringify([scope]);
         assert.equal(await linkedPhoneBlock(db, locationId, health), null);
-        const managed = { ...binding, stoPolicyId: "consent", stoEpoch: 5, assignmentEpoch: 5 };
+        const { expiresAt, ...permanent } = scope;
+        process.env.DEVICE_TUNNEL_CANARY_SCOPES = "[]";
+        process.env.DEVICE_TUNNEL_PRODUCTION_SCOPES = JSON.stringify([permanent]);
+        process.env.DEVICE_TUNNEL_TEST_DEVICE_ID = device.id;
+        assert.equal(await linkedPhoneBlock(db, locationId, health), null);
+        process.env.DEVICE_TUNNEL_TEST_DEVICE_ID = "unrelated";
+        assert.equal(await linkedPhoneBlock(db, locationId, health), "gateway_required");
+        delete process.env.DEVICE_TUNNEL_TEST_DEVICE_ID;
+        delete process.env.DEVICE_TUNNEL_PRODUCTION_SCOPES;
+        process.env.DEVICE_TUNNEL_CANARY_SCOPES = JSON.stringify([scope]);
+        const managed = { ...binding, stoRoute: "computer", stoPolicyId: "consent", stoEpoch: 5, assignmentEpoch: 5 };
         const secondary = { whatsAppWebBridgeSession: { findUnique: async () => ({ ...session,
-            location: { authRealm: "substo" }, tunnelBinding: managed }) } } as any;
+            authPlacement: { currentGeneration: 1, state: "attached" }, location: { authRealm: "substo" }, tunnelBinding: managed }) } } as any;
         assert.equal((await linkedPhoneRoute(secondary, locationId, health)).automatic, true);
+        assert.equal((await linkedPhoneRoute(secondary, locationId, health)).activeRoute, "computer");
+        assert.equal((await linkedPhoneRoute(secondary, locationId, health)).savedLogin, true);
         managed.status = "offline";
         assert.equal(await linkedPhoneBlock(secondary, locationId, health), "route_unknown");
         managed.stoEpoch = 4;

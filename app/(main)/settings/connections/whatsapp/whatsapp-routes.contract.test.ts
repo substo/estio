@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { getFriendlyLinkedPhoneStatus, shouldRefreshLinkedPhone } from "./linked-phone-status";
+import { getFriendlyLinkedPhoneStatus, linkedPhoneRefreshMs, shouldRefreshLinkedPhone } from "./linked-phone-status";
 
 const overview = readFileSync(new URL("./page.tsx", import.meta.url), "utf8");
 const linkedPhone = readFileSync(new URL("./linked-phone/linked-phone-client.tsx", import.meta.url), "utf8");
@@ -24,7 +24,7 @@ test("overview presents the linked phone first and makes it the only recommended
 
 test("linked-phone status maps runtime state to plain language", () => {
     assert.equal(getFriendlyLinkedPhoneStatus({ webBridgeDiagnostics: { reachable: false } }).label, "Service unavailable");
-    assert.equal(getFriendlyLinkedPhoneStatus({ webBridgeDiagnostics: { reachable: true, status: "qr_required" } }).label, "Scan required");
+    assert.equal(getFriendlyLinkedPhoneStatus({ webBridgeDiagnostics: { reachable: true, status: "qr_required" } }).label, "Preparing QR code");
     assert.equal(getFriendlyLinkedPhoneStatus({ webBridgeDiagnostics: { reachable: true, status: "stale_worker" } }).label, "Reconnecting");
     assert.equal(getFriendlyLinkedPhoneStatus({ webBridgeSession: { status: "ready" }, webBridgeDiagnostics: { reachable: true, workerReady: true } }).label, "Connected");
     assert.equal(getFriendlyLinkedPhoneStatus({ webBridgeDiagnostics: { reachable: true } }).label, "Not connected");
@@ -44,7 +44,8 @@ test("linked-phone route provides QR setup, plain-language actions, and collapse
     assert.match(linkedPhone, /Open WhatsApp on the phone/);
     assert.match(linkedPhone, /Linked devices/);
     assert.match(linkedPhone, /Link a device/);
-    assert.match(linkedPhone, /Connect with QR code/);
+    assert.match(linkedPhone, /Connect WhatsApp/);
+    assert.match(linkedPhone, /QR code scanned.*WhatsApp authenticated.*Connection secured.*Connected/);
     assert.match(linkedPhone, /Try reconnecting/);
     assert.match(linkedPhone, /QR code for linking this WhatsApp phone/);
     assert.match(linkedPhone, /useState\(false\)[\s\S]*Technical details/);
@@ -104,6 +105,20 @@ test("the QR page follows an iPhone reconnect without manual preparation or a pr
     assert.equal(getFriendlyLinkedPhoneStatus(scanned).label, "Finishing link");
     assert.equal(shouldRefreshLinkedPhone(scanned), true);
     const ready = { ...base, webBridgeSession: { status: "ready" }, webBridgeDiagnostics: { reachable: true, workerReady: true } };
-    assert.equal(shouldRefreshLinkedPhone(ready), false);
+    assert.equal(shouldRefreshLinkedPhone(ready), true);
     assert.equal(getFriendlyLinkedPhoneStatus(ready).label, "Connected");
+});
+
+test("automatic routing never asks for the phone app or a fresh code during restore", () => {
+    const base = { automaticRouting: true, webBridgeDiagnostics: { reachable: true, status: "starting" } };
+    const accepted = { ...base, webBridgeSession: { status: "authenticated" } };
+    assert.doesNotMatch(getFriendlyLinkedPhoneStatus(accepted).description, /return|keep.*open/i);
+    assert.equal(linkedPhoneRefreshMs(accepted), 1500);
+    assert.equal(getFriendlyLinkedPhoneStatus({ ...accepted, savedLogin: true }).label, "Reconnecting");
+    assert.equal(getFriendlyLinkedPhoneStatus({ ...base, savedLogin: true, webBridgeSession: { status: "disconnected" } }).label, "Disconnected");
+    assert.equal(getFriendlyLinkedPhoneStatus({ ...base, webBridgeSession: { status: "qr", qrCode: "fresh" } }).label, "Scan required");
+    const ready = { ...base, webBridgeSession: { status: "ready" }, webBridgeDiagnostics: { reachable: true, workerReady: true } };
+    assert.equal(linkedPhoneRefreshMs(ready), 15000);
+    assert.equal(getFriendlyLinkedPhoneStatus({ ...ready, linkedPhoneBlock: "route_unknown" }).label, "Reconnecting");
+    assert.doesNotMatch(linkedPhone, /getWhatsAppSettings/);
 });

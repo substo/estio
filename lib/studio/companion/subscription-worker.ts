@@ -1,3 +1,4 @@
+import { computerRelay } from "./sto-computer";
 import { createMacReplyHandler } from "./mac-reply";
 import { createReplySetupHandler } from "./reply-setup";
 import { randomUUID } from "node:crypto";
@@ -21,7 +22,7 @@ import { createSubscriptionTextRunHandler } from "./text-run";
 // One state machine per paired device. No provider commands, local installs,
 // repository access, media or browser automation on additional connections.
 export function subscriptionQueue(credentials: DeviceCredentials, hardware: () => Awaited<ReturnType<typeof discoverPowerAndDisk>>,
-  report: () => Record<string, unknown>, workerId: string, fetcher?: typeof fetch) {
+  report: () => Record<string, unknown>, workerId: string, fetcher?: typeof fetch, updateSto?: ReturnType<typeof computerRelay>) {
   const settings = new DeviceSettings();
   let valid = false;
   const gate = () => localGate({ ...hardware(), state: settings.state, config: settings.config });
@@ -30,11 +31,12 @@ export function subscriptionQueue(credentials: DeviceCredentials, hardware: () =
     replyDraftVersion: 1, replySetupVersion: 1,
     fetcher, textReady: enabled, summaryReady: enabled,
     automationReady: () => ({ sourceCommentsReady: false, sourceMetadataReady: false, backgroundAutomationReady: false, videoMediaReady: false }),
-    capabilities: () => ({ ...report(), subscriptionProfile: true, replyDraftVersion: 1, replySetupVersion: 1, textRouteVersion: TEXT_ROUTE_VERSION,
+    capabilities: () => ({ ...report(), ...(updateSto && { stoRelay: 1 }), subscriptionProfile: true, replyDraftVersion: 1, replySetupVersion: 1, textRouteVersion: TEXT_ROUTE_VERSION,
       deviceAiRouteVersion: 1, nativeSubscriptionVersion: 1, knowledgeResourceVersion: companionResourceVersion,
       processingBlocked: gate().reasons.filter(reason => reason in DEVICE_BLOCK_REASONS) }),
     configAck: () => settings.pendingAck,
     onHeartbeat(state: HeartbeatState | null, ack) {
+      updateSto?.(state && !state.paused ? state.sto : undefined);
       for (const command of state?.commands ?? []) {
         void postCommandStatus(credentials, workerId, { commandId: command.id, status: "failed",
           error: "Manage provider sign-ins on the primary Mac connection." }, { fetcher }).catch(() => {});
@@ -44,6 +46,11 @@ export function subscriptionQueue(credentials: DeviceCredentials, hardware: () =
       else if (changed) valid = settings.pendingAck?.status === "applied";
     },
   });
+  const heartbeat = queue.heartbeat;
+  queue.heartbeat = async (...args) => {
+    try { await heartbeat(...args); }
+    catch (error) { updateSto?.(); throw error; }
+  };
   return { queue, settings, enabled };
 }
 
@@ -64,7 +71,7 @@ export async function runSubscriptionWorker({ config, credentials }: { config: C
     const ready = (p: LocalProvider) => nativeSubscriptionReady(p, providers[p]) &&
       !nativeSubscriptionBlocked(tracker.snapshot(), p, nativeRetryAt[p]);
     return { instanceId, version, ...providers, knowledgeBackgroundWait: resources.waitReason(), nativeRetryAt, capacity: { codex: ready("codex"), claude: ready("claude") } };
-  }, workerId);
+  }, workerId, undefined, !once && process.platform === "darwin" ? computerRelay(signal) : undefined);
   const log = (event: Record<string, unknown>) => console.log(JSON.stringify({ at: new Date().toISOString(), ...event }));
   const common = { adapter: (p: LocalProvider) => adapters[p], usage: tracker.usage, enabled,
     deviceId: config.deviceId, config: () => settings.config };

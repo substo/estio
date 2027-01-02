@@ -34,9 +34,9 @@ struct TunnelSection: View {
             if tunnel.state == .off {
                 Text("To enable routing, pair again with a code that allows WhatsApp Web.")
             } else if tunnel.state == .online {
-                Text("When the QR code appears on your computer, scan it in WhatsApp under Settings → Linked Devices. Return to \(RelayEdition.appName) immediately. Routing continues briefly during app switches if iOS allows it.")
+                Text("Scan the code in WhatsApp under Settings → Linked Devices. If you use mobile-only routing, return to \(RelayEdition.appName) and keep it open. With automatic routing, you can leave this app.")
             } else {
-                Text("Keep \(RelayEdition.appName) open. Routing reconnects when you return unless you paused it.")
+                Text("This iPhone can provide a connection while \(RelayEdition.appName) is open. Check the active network in Devices on the web.")
             }
         }
     }

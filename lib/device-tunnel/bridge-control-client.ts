@@ -5,7 +5,8 @@ export type DeviceTunnelBridgeControlClient = {
         sessionId: string;
         locationId: string;
         ownership: DeviceTunnelRuntimeOwnership | null;
-    }): Promise<void>;
+    }): Promise<string | null>;
+    instance(): Promise<string | null>;
     fenceSession(args: {
         sessionId: string;
         ownership: DeviceTunnelRuntimeOwnership;
@@ -41,13 +42,27 @@ export function createDeviceTunnelBridgeControlClient(args: {
         });
     }
 
+    function instanceHeader(response: Response) {
+        const value = response.headers?.get("x-bridge-instance");
+        return value && Number.isFinite(Date.parse(value)) ? value : null;
+    }
+
     return {
+        async instance() {
+            const response = await fetchImpl(baseUrl + "/health?snapshot=1", {
+                headers: { "x-whatsapp-web-bridge-secret": secret }, redirect: "error",
+                signal: AbortSignal.timeout(timeoutMs),
+            });
+            await response.body?.cancel();
+            return response.ok ? instanceHeader(response) : null;
+        },
         async startSession({ sessionId, locationId, ownership }) {
             const response = await post(sessionId, "start", {
                 locationId,
                 ...(ownership ? { ownership } : {}),
             });
             if (!response.ok) throw new Error(`bridge_control_start_rejected_${response.status}`);
+            return instanceHeader(response);
         },
         async fenceSession({ sessionId, ownership }) {
             const response = await post(sessionId, "fence", { ownership });

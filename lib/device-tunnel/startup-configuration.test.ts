@@ -24,8 +24,9 @@ const productionScope = {
     changeRef: "production-change-456",
 };
 
-function canaryEnv(overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
+function canaryEnv(overrides: Partial<NodeJS.ProcessEnv> = {}): NodeJS.ProcessEnv {
     return {
+        NODE_ENV: "test",
         DEVICE_TUNNEL_TRUSTED_HOST_SUFFIXES: "egress.estio.co",
         DEVICE_TUNNEL_CANARY_SCOPES: JSON.stringify([scope]),
         DEVICE_TUNNEL_DISTRIBUTED_PLACEMENT: "true",
@@ -40,15 +41,15 @@ function canaryEnv(overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
     };
 }
 
-function expectCode(env: NodeJS.ProcessEnv, code: string) {
+function expectCode(env: Partial<NodeJS.ProcessEnv>, code: string) {
     assert.throws(
-        () => validateWhatsAppDeviceEgressStartupConfiguration(env, now),
+        () => validateWhatsAppDeviceEgressStartupConfiguration({ NODE_ENV: "test", ...env }, now),
         (error) => error instanceof WhatsAppDeviceEgressConfigurationError && error.message === code,
     );
 }
 
 test("unset and explicit-off controls preserve narrow local compatibility", () => {
-    assert.deepEqual(validateWhatsAppDeviceEgressStartupConfiguration({}, now), {
+    assert.deepEqual(validateWhatsAppDeviceEgressStartupConfiguration({ NODE_ENV: "test" }, now), {
         distributedPlacement: false,
         runtimeLeaseEnforcement: false,
         sessionAuthMode: "local",
@@ -60,6 +61,7 @@ test("unset and explicit-off controls preserve narrow local compatibility", () =
     });
     for (const rateLimitMode of ["disabled", "shadow", "enforce"] as const) {
         const config = validateWhatsAppDeviceEgressStartupConfiguration({
+            NODE_ENV: "test",
             DEVICE_TUNNEL_DISTRIBUTED_PLACEMENT: "false",
             DEVICE_TUNNEL_RUNTIME_LEASE_ENFORCEMENT: "false",
             WHATSAPP_SESSION_AUTH_MODE: "local",
@@ -145,4 +147,14 @@ test("distributed placement without an active scope is disabled, not a startup f
         DEVICE_TUNNEL_CANARY_SCOPES: JSON.stringify([expired]),
         WHATSAPP_SESSION_AUTH_KMS_KEY_PATH: "wrong",
     }), "kms_configuration_invalid");
+});
+
+test("a permanent pin restricts exactly one production route and cannot extend a trial", () => {
+    const pinned = canaryEnv({ DEVICE_TUNNEL_TEST_DEVICE_ID: "one-phone", DEVICE_TUNNEL_CANARY_SCOPES: "[]",
+        DEVICE_TUNNEL_PRODUCTION_SCOPES: JSON.stringify([productionScope]) });
+    assert.equal(validateWhatsAppDeviceEgressStartupConfiguration(pinned, new Date("2036-07-20")).disabledReason, null);
+    expectCode({ ...pinned, DEVICE_TUNNEL_CANARY_SCOPES: JSON.stringify([scope]) }, "canary_scope_invalid");
+    expectCode({ ...pinned, DEVICE_TUNNEL_PRODUCTION_SCOPES: "[]" }, "canary_scope_invalid");
+    expectCode({ ...pinned, DEVICE_TUNNEL_PRODUCTION_SCOPES: JSON.stringify([productionScope, { ...productionScope, bindingId: "other" }]) }, "canary_scope_invalid");
+    expectCode(canaryEnv({ DEVICE_TUNNEL_TEST_DEVICE_ID: "one-phone" }), "canary_scope_invalid");
 });

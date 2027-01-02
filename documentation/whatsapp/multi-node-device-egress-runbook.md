@@ -126,6 +126,15 @@ without making a live production route depend on a temporary canary deadline.
 ]
 ```
 
+For a single approved phone, retain the existing `DEVICE_TUNNEL_TEST_DEVICE_ID`
+pin during promotion. The pin permits exactly one scope across both lists.
+A pinned trial still has a 24-hour limit. Only the approved production entry
+has no end date. Credentials, leases and session ownership checks still expire.
+Preserve the pin in the server overlay for subsequent releases. Check the
+active route and the saved login after the rollout. A rollback to a version
+that only accepts pinned trials requires restoring the matching configuration.
+An expired trial stays offline.
+
 An exact selected scope becomes active only when distributed placement, runtime lease enforcement, durable auth, KMS, and R2 are all configured. An incomplete selected scope returns unavailable; it never falls back to compatibility routing. Non-selected bindings retain compatibility tokens even while the control plane is canary-capable. Tokens carry `placementMode=distributed_canary` or `compatibility`; gateways acquire leases only for the former. Rate-limit mode is independent and remains disabled.
 
 ## Drain, resume, reassignment, and release replacement
