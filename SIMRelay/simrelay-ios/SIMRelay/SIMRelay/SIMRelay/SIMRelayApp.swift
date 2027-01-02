@@ -39,6 +39,10 @@ struct SIMRelayApp: App {
                 relay.setActive(value == .active)
                 if value == .active { carrier.refresh() }
             }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataWillBecomeUnavailableNotification)) { _ in
+                relay.setActive(false)
+                relay.tunnel.protectedDataUnavailable()
+            }
             .task {
                 if relay.paired { relay.connected() }
                 while !Task.isCancelled {

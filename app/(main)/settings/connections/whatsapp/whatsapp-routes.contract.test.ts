@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { getFriendlyLinkedPhoneStatus } from "./linked-phone-status";
+import { getFriendlyLinkedPhoneStatus, shouldRefreshLinkedPhone } from "./linked-phone-status";
 
 const overview = readFileSync(new URL("./page.tsx", import.meta.url), "utf8");
 const linkedPhone = readFileSync(new URL("./linked-phone/linked-phone-client.tsx", import.meta.url), "utf8");
@@ -91,4 +91,19 @@ test("new route UI introduces no Twilio activation path", () => {
     for (const source of [overview, linkedPhone, meta, twilio]) {
         assert.doesNotMatch(source, /twilio_fallback/);
     }
+});
+
+test("the QR page follows an iPhone reconnect without manual preparation or a premature success", () => {
+    const base = { iphoneRouting: true, webBridgeDiagnostics: { reachable: true, status: "qr_required", workerReady: false } };
+    assert.doesNotMatch(linkedPhone, /prepare to scan/i);
+    assert.equal(shouldRefreshLinkedPhone({ ...base, linkedPhoneBlock: "iphone_offline" }), true);
+    assert.equal(getFriendlyLinkedPhoneStatus({ ...base, linkedPhoneBlock: "iphone_offline", linkInterrupted: true }).label, "Link interrupted");
+    assert.equal(shouldRefreshLinkedPhone({ ...base, linkedPhoneBlock: "gateway_required" }), false);
+    assert.equal(getFriendlyLinkedPhoneStatus(base).label, "Preparing QR code");
+    const scanned = { ...base, webBridgeSession: { status: "authenticated" } };
+    assert.equal(getFriendlyLinkedPhoneStatus(scanned).label, "Finishing link");
+    assert.equal(shouldRefreshLinkedPhone(scanned), true);
+    const ready = { ...base, webBridgeSession: { status: "ready" }, webBridgeDiagnostics: { reachable: true, workerReady: true } };
+    assert.equal(shouldRefreshLinkedPhone(ready), false);
+    assert.equal(getFriendlyLinkedPhoneStatus(ready).label, "Connected");
 });

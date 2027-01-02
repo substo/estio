@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { generateKeyPairSync } from "node:crypto";
-import { linkedPhoneBlock } from "./linked-phone-route";
+import { currentLinkCode, linkedPhoneBlock } from "./linked-phone-route";
 import { getFriendlyLinkedPhoneStatus } from "../../app/(main)/settings/connections/whatsapp/linked-phone-status";
 
 test("an assigned iPhone needs its own live route before QR, even with cached ready state", async () => {
@@ -83,4 +83,23 @@ test("the test cannot use an unselected compatibility token or restore unrelated
     assert.match(bridge, /checkedBrowserRoute\(stored, sessionId, isolated \|\| Boolean\(expectedOwnership\)\)/);
     assert.match(bridge, /if \(isolated && !testRoutePermitted/);
     assert.match(bridge, /const runtimeLeaseEnforced = isolated \|\|/);
+});
+
+test("only the current iPhone browser can show a fresh code, even after a later heartbeat", () => {
+    const route = { block: null, iphone: true, connectedAt: new Date(1000) };
+    const session = { id: "s", locationId: "l", sessionId: "worker", status: "qr", qrCode: "fixture",
+        metadata: { qrIssuedAt: new Date(4000).toISOString() }, isDefaultOutbound: false, lastSeenAt: new Date(90000) };
+    const worker = { sessionId: "worker", status: "qr", ready: false,
+        startedAt: new Date(2000).toISOString(), lastEventAt: new Date(3000).toISOString() };
+    const health = { reachable: true, ok: true, baseUrl: "local", sessions: [worker] };
+    assert.equal(currentLinkCode(route, session, health, 5000), "fixture");
+    for (const change of [{ status: "authenticated" }, { ready: true }, { sessionId: "other" },
+        { startedAt: new Date(500).toISOString() }, { lastEventAt: new Date(4400).toISOString() }]) {
+        assert.equal(currentLinkCode(route, session, { ...health, sessions: [{ ...worker, ...change }] }, 5000), "");
+    }
+    assert.equal(currentLinkCode({ ...route, block: "iphone_offline" }, session, health, 5000), "");
+    assert.equal(currentLinkCode(route, session, health, 93000), "");
+    assert.equal(currentLinkCode(route, { ...session, metadata: null }, health, 5000), "");
+    assert.equal(currentLinkCode(route, session, { ...health, sessions: [] }, 5000), "");
+    assert.equal(currentLinkCode({ ...route, iphone: false }, { ...session, metadata: null }, health, 5000), "fixture");
 });

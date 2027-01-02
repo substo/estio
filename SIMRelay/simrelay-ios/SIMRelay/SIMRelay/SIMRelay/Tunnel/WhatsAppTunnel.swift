@@ -14,7 +14,8 @@ final class WhatsAppTunnel: ObservableObject {
     @Published private(set) var state: State = .off
     @Published private(set) var network = "unknown"
     @Published private(set) var paused = false
-    @Published private(set) var linking = false
+    private(set) var linking = false
+    private let switchLimit: Duration
     private var linkingID: UUID?
     private var linkingTimer: Task<Void, Never>?
     #if canImport(UIKit)
@@ -33,7 +34,7 @@ final class WhatsAppTunnel: ObservableObject {
     private var generation = UUID()
     private var lastControl = ContinuousClock.now
 
-    init(defaults: UserDefaults = .standard, monitorNetwork: Bool = true,
+    init(defaults: UserDefaults = .standard, monitorNetwork: Bool = true, switchLimit: Duration = .seconds(45),
          connect: @escaping () async throws -> TunnelSocket = {
              let grant = try await APIService.shared.tunnelGrant()
              try Task.checkCancellation()
@@ -41,6 +42,7 @@ final class WhatsAppTunnel: ObservableObject {
          }) {
         self.defaults = defaults
         self.monitorNetwork = monitorNetwork
+        self.switchLimit = min(switchLimit, .seconds(45))
         self.connect = connect
     }
 
@@ -55,17 +57,25 @@ final class WhatsAppTunnel: ObservableObject {
 
     func setActive(_ value: Bool) {
         guard active != value else { return }
+        // Start the short grace period at the switch, never while waiting for a QR.
+        // iOS does not tell us which app will become active.
+        if !value && state == .online && socket != nil && !paused && pairedDevice != nil {
+            beginLinking()
+        }
         active = value
         if linking {
-            // Keep only the existing, explicitly requested QR sign-in session.
-            if active { endLinking() }
+            if active { cancelLinking() }
             return
         }
         reconcile()
     }
 
-    func beginLinking() {
-        guard active, state == .online, !linking else { return }
+    func protectedDataUnavailable() {
+        active = false
+        reconcile()
+    }
+
+    private func beginLinking() {
         let id = UUID()
         #if canImport(UIKit)
         linkingTask = UIApplication.shared.beginBackgroundTask(withName: "Link WhatsApp Web") { [weak self] in
@@ -78,14 +88,14 @@ final class WhatsAppTunnel: ObservableObject {
         #endif
         linkingID = id
         linking = true
-        linkingTimer = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(45)) } catch { return }
+        linkingTimer = Task { [weak self, switchLimit] in
+            do { try await Task.sleep(for: switchLimit) } catch { return }
             guard self?.linkingID == id else { return }
             self?.endLinking()
         }
     }
 
-    func endLinking() {
+    private func endLinking() {
         cancelLinking()
         if !active { reconcile() }
     }
@@ -146,6 +156,8 @@ final class WhatsAppTunnel: ObservableObject {
     }
 
     func pathChanged(reachable: Bool, network: String) {
+        // A network change must not migrate or reopen a background tunnel.
+        if linking && (!reachable || network != self.network) { endLinking(); return }
         guard active, !paused, pairedDevice != nil else { return }
         let kind = ["wifi", "cellular", "ethernet", "other"].contains(network) ? network : "unknown"
         guard self.reachable != reachable || self.network != kind else { return }

@@ -181,7 +181,7 @@ export async function POST(req: NextRequest) {
                     ? String(body?.error || (event === "auth_failure" ? "Authentication failed." : "WhatsApp Web browser session is restarting."))
                     : null,
                 isDefaultOutbound: event === "ready" ? true : undefined,
-                metadata: body?.metadata || null,
+                metadata: event === "qr" ? { qrIssuedAt: now.toISOString() } : body?.metadata || null,
             } as any);
             return NextResponse.json({ status: "processed" });
         }

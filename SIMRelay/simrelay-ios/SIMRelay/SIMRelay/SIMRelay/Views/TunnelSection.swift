@@ -20,11 +20,6 @@ struct TunnelSection: View {
     var body: some View {
         Section {
             Label(status, systemImage: tunnel.state == .online ? "checkmark.circle.fill" : "network")
-            if tunnel.state == .online {
-                Button(tunnel.linking ? "End QR sign-in" : "Prepare to scan a QR code") {
-                    if tunnel.linking { tunnel.endLinking() } else { tunnel.beginLinking() }
-                }
-            }
             if tunnel.state != .off {
                 Button(tunnel.paused ? "Resume routing" : "Pause routing") {
                     tunnel.setPaused(!tunnel.paused)
@@ -38,10 +33,10 @@ struct TunnelSection: View {
         } footer: {
             if tunnel.state == .off {
                 Text("To enable routing, pair again with a code that allows WhatsApp Web.")
-            } else if tunnel.linking {
-                Text("Open WhatsApp → Linked Devices. Scan the \(RelayEdition.name) QR code and return here. Routing can continue for up to 45 seconds. iOS may stop it sooner.")
+            } else if tunnel.state == .online {
+                Text("When the QR code appears on your computer, scan it in WhatsApp under Settings → Linked Devices. Return to \(RelayEdition.appName) immediately. Routing continues briefly during app switches if iOS allows it.")
             } else {
-                Text("Keep \(RelayEdition.appName) open. Routing pauses when the screen locks or you leave the app. It reconnects when you return unless you paused it.")
+                Text("Keep \(RelayEdition.appName) open. Routing reconnects when you return unless you paused it.")
             }
         }
     }

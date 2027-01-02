@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { finishInitialLogin } from "../device-tunnel/initial-login";
 import type { DeviceTunnelRuntimeOwnership } from "../device-tunnel/runtime-ownership";
 import { WhatsAppSessionAuthCoordinator } from "./session-auth-coordinator";
 import { SessionAuthPlacementStore } from "./session-auth-store";
@@ -345,4 +346,51 @@ test("authoritative owner cannot replace its own unexpired attach operation", as
     );
     assert.equal(state.placement.operationId, "live-attach");
     assert.equal(state.audits.length, 0);
+});
+
+test("an iPhone disconnect during the first save lets it commit before voluntary lease release", async () => {
+    const { db, state } = fakeDb();
+    Object.assign(state.placement, { currentGeneration: 0, lastKnownGoodGeneration: 0 });
+    state.generations = [];
+    const store = new SessionAuthPlacementStore(db);
+    const attached = await store.completeAttach((await store.claimAttach(ownership)).placement, ownership);
+    const saving = await store.claimDetach(attached, ownership);
+    let elapsed = 0;
+    db.whatsAppSessionAuthPlacement.findFirst = async ({ where }: any) => {
+        const { binding, operationDeadlineAt, ...filter } = where;
+        assert.deepEqual(binding.is, { desiredState: "active", status: "offline", assignmentEpoch: ownership.assignmentEpoch });
+        assert.ok(operationDeadlineAt.gt instanceof Date);
+        return matches(state.placement, filter) ? { operationId: state.placement.operationId } : null;
+    };
+    const pause = async (ms: number) => {
+        elapsed += ms;
+        // The observed disconnect came two seconds after the save started.
+        if (elapsed === 6000) await store.publishCheckpoint(checkpoint(saving));
+    };
+    await finishInitialLogin(db, { ...ownership, leaseEpoch: 99 }, 20000, pause, () => elapsed);
+    assert.equal(elapsed, 0);
+    await finishInitialLogin(db, ownership, 20000, pause, () => elapsed);
+    assert.equal(elapsed, 6000);
+    assert.equal(state.placement.currentGeneration, 1);
+    assert.equal(state.placement.state, "detached");
+    assert.equal(state.generations.length, 1);
+    assert.equal((await store.claimAttach(ownership)).placement.currentGeneration, 1);
+});
+
+test("a stuck first save cannot extend the existing authorization or survive an owner change", async () => {
+    const { db, state } = fakeDb();
+    Object.assign(state.placement, { currentGeneration: 0, lastKnownGoodGeneration: 0 });
+    state.generations = [];
+    const store = new SessionAuthPlacementStore(db);
+    const attached = await store.completeAttach((await store.claimAttach(ownership)).placement, ownership);
+    const saving = await store.claimDetach(attached, ownership);
+    db.whatsAppSessionAuthPlacement.findFirst = async () => ({ operationId: saving.operationId });
+    for (const limit of [0, 575, 30000]) {
+        let elapsed = 0;
+        await finishInitialLogin(db, ownership, limit, async ms => { elapsed += ms; }, () => elapsed);
+        assert.equal(elapsed, Math.min(15000, limit));
+    }
+    db.deviceTunnelSessionLease.findUnique = async () => null;
+    await assert.rejects(store.publishCheckpoint(checkpoint(saving)), /not authoritative/);
+    assert.equal(state.generations.length, 0);
 });

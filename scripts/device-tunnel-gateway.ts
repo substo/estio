@@ -3,6 +3,7 @@ import { createServer as createTcpServer, Socket } from "node:net";
 import { createHash, randomUUID } from "node:crypto";
 import { WebSocket, WebSocketServer } from "ws";
 import db from "../lib/db";
+import { finishInitialLogin } from "../lib/device-tunnel/initial-login";
 import { maskIpAddress, verifyDeviceTunnelToken } from "../lib/device-tunnel/auth";
 import { authorizeDeviceTunnelGatewayConnection, iphoneConnectionFilter } from "../lib/device-tunnel/gateway-authorization";
 import { BoundedJtiReplayCache } from "../lib/device-tunnel/jti-replay-cache";
@@ -423,6 +424,12 @@ async function disconnectDevice(device: ConnectedDevice, reason: string) {
         },
     }).catch(() => undefined);
     if (device.ownership) {
+        if (device.iphoneFilter && device.leaseExpiresAt
+            && (reason === "Device tunnel disconnected" || reason === "Device tunnel websocket failed")) {
+            await finishInitialLogin(db, device.ownership, Math.min(
+                device.leaseExpiresAt.getTime(), device.authorizationExpiresAt?.getTime() ?? Infinity,
+            )).catch(() => undefined);
+        }
         await expireDeviceTunnelSessionLease({
             store: leaseStore,
             locationId: device.locationId,

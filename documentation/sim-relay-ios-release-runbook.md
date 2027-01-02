@@ -2,11 +2,11 @@
 
 ## WhatsApp Web on iPhone, 1 January 2027
 
-**Local installation** — SIMRelay 1.0 build 2 runs on the test iPhone. The installed Approval target requires a tap for each SMS. Its development profile expires on 8 January 2027. The matching Estio changes have not shipped. Live pairing, WhatsApp sign-in and delivery remain open.
+**Local installation, 2 January 2027.** Estio 1.0 build 4 runs on the test iPhone. The Approval target still requires a tap for each SMS. Its development profile expires on 8 January 2027. Verify the saved WhatsApp login after reconnecting before testing delivery.
 
 Both iPhone targets offer optional WhatsApp Web routing. The Estio browser uses the iPhone’s network for approved WhatsApp destinations on TCP port 443. WhatsApp keeps its own login and number. The phone does not expose a general proxy, Studio or Trends. Existing SMS pairings stay unchanged.
 
-Keep SIMRelay open. The app reconnects when it returns to the foreground or the network changes. **Pause routing** persists across restarts. A QR scan can use [limited background time](https://developer.apple.com/documentation/uikit/extending-your-app-s-background-execution-time). The app stops that exception after 45 seconds or sooner if iOS ends it. The exception never starts a new background tunnel or authorizes SMS.
+Keep the paired app open. The app reconnects when it returns to the foreground or the network changes. **Pause routing** persists across restarts. A QR scan can use [limited background time](https://developer.apple.com/documentation/uikit/extending-your-app-s-background-execution-time). Build 4 requests this time automatically when you leave an online app. This applies to any app switch. It ends on return, after 45 seconds or sooner if iOS ends it. The exception never starts a new background tunnel or authorizes SMS.
 
 ### Live acceptance procedure
 
@@ -15,7 +15,7 @@ Keep SIMRelay open. The app reconnects when it returns to the foreground or the 
 3. Enter the code on the phone first. Turn on **WhatsApp Web** and tap **Pair this iPhone**. The phone stores a signing key in its Keychain. An SMS-only code cannot enable routing.
 4. Select the phone under **STO Secure Delivery**. An existing assigned phone must be disabled before switching to an iPhone. Never disable a live route for this test.
 5. Check the [gateway configuration](whatsapp/multi-node-device-egress-runbook.md). With distributed routing enabled, authorize the exact Location, session, binding and gateway. A saved assignment can remain unavailable until this step succeeds.
-6. Wait for **Connected** on the phone. Start WhatsApp Web sign-in in Estio. Tap **Prepare to scan a QR code** before opening WhatsApp on the same iPhone. Scan the Estio code under **Linked Devices** and return immediately. Request a new QR code if the time expires.
+6. Open **Settings → Connections → WhatsApp → Linked phone** on the computer. Keep Estio open on the iPhone until the QR code appears. In WhatsApp, select **Settings → Linked Devices → Link a Device**. Scan the code. Return immediately to Estio on the iPhone. Wait for **Connected** on the web page. A Chrome entry alone cannot confirm that Estio saved the login.
 7. Verify the browser session becomes ready. Use an authorized test recipient to check delivery, replies and gateway traffic evidence. Confirm that locking the phone interrupts routing. Confirm that Estio blocks the route when the phone is unavailable.
 8. Reopen SIMRelay. Verify reconnection, Wi-Fi to cellular changes, **Pause routing**, restart and **Resume routing**. Check **Reconnect STO** closes the old connection. Disable the test assignment and verify that a stale connection cannot return. Unpair the test device.
 
@@ -29,7 +29,7 @@ Keep SIMRelay open. The app reconnects when it returns to the foreground or the 
 
 Pilot two-way SMS on a dedicated business iPhone in Cyprus. Start with one active test SIM, a second phone and an isolated Estio Location. Keep Android in service until the pilot proves the required workflow. Keep the existing iPhone approval mode available.
 
-**Physical acceptance is open.** Press Send once in Estio. Require exactly one recipient copy from the business number, then one reply in the correct conversation after refresh. Keep SIMRelay open. Confirm that locking the phone stops remote dispatch.
+**Physical acceptance is open.** Press Send once in Estio. Require exactly one recipient copy from the business number, then one reply in the correct conversation after refresh. Keep the paired app open. Confirm that locking the phone stops remote dispatch.
 
 ### Pilot setup
 
