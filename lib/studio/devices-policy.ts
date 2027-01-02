@@ -211,6 +211,7 @@ export function safeDeviceCapabilities(value: unknown): Record<string, unknown> 
   const trendsBrowser = readTrendsBrowserCapability(v.trendsBrowser);
   if (trendsBrowser) result.trendsBrowser = trendsBrowser;
   // Trends relay (phase 5, subtask 3): the protocol version only. The server refuses a relay lease for a Mac that does not report it.
+  if (v.stoRelay === 1) result.stoRelay = 1;
   const trendsRelay = readTrendsRelayCapability(v.trendsRelay);
   if (trendsRelay) result.trendsRelay = trendsRelay;
   const automation = automationReportSchema.safeParse(v.automation);

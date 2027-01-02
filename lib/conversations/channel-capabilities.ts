@@ -19,6 +19,7 @@ export type ChannelUnavailableReason =
 export type ConversationChannelCapability = {
     carrierDeviceId?: string;
     approvalDeviceId?: string;
+    linkedWhatsApp?: boolean;
     status: ChannelCapabilityStatus;
     available: boolean;
     reason: ChannelUnavailableReason | null;

@@ -251,7 +251,7 @@ test("an iPhone needs consent, an active binding and its signing key, including 
     const { issuePairingCode } = require("@/app/api/sms-relay/devices/initiate-pairing/issue");
     const { POST: pair } = require("@/app/api/sms-relay/gateway/pair/route");
     const { POST: unpair } = require("@/app/api/sms-relay/gateway/unpair/route");
-    const { POST: bind, DELETE: disable } = require("@/app/api/admin/whatsapp-egress/bind/route");
+    const { POST: bind, PUT: saveOrder, DELETE: disable } = require("@/app/api/admin/whatsapp-egress/bind/route");
     const { GET: status } = require("@/app/api/admin/whatsapp-egress/status/route");
     const { POST: reconnect } = require("@/app/api/admin/whatsapp-egress/reconnect/route");
     const { POST: token } = require("@/app/api/device-relay/v1/tunnel-token/route");
@@ -401,6 +401,42 @@ test("an iPhone needs consent, an active binding and its signing key, including 
     }, bearer));
     assert.equal(distributed.status, 200);
     assert.equal((await distributed.json()).placementMode, "distributed_canary");
+
+    const { readRouteGrants, computerHeartbeat, verifyComputer } = await import("../device-tunnel/sto-policy");
+    await db.user.create({ data: { email: "operator@example.test", clerkId: "operator",
+        locations: { connect: { id: locationId } }, locationRoles: { create: { locationId, role: "ADMIN" } } } });
+    await db.$executeRaw`CREATE TABLE access_request (realm text,subject text,state text)`;
+    await db.$executeRaw`INSERT INTO access_request VALUES ('estio','operator','active')`;
+    await db.$executeRaw`CREATE SCHEMA studio`;
+    await db.$executeRaw`CREATE TABLE studio.studio_devices (id uuid,app text,location_id text,created_by text,platform text,
+        revoked_at timestamptz,seen_at timestamptz,paused boolean,report jsonb,token_hash text,name text)`;
+    await db.$executeRaw`INSERT INTO studio.studio_devices VALUES (gen_random_uuid(),'estio',${locationId},'operator',
+        'darwin',NULL,now(),false,'{"stoRelay":1}','hash','Mac')`;
+    const order = (await state()).binding.order;
+    assert.equal(order.available, true);
+    assert.equal(order.computers[0].supported, true);
+    const input = { deviceId, bindingId: order.id, epoch: order.epoch, policy: null, automatic: true,
+        allowServer: true, computer: order.computers[0].id };
+    assert.equal((await saveOrder(request({ ...input, allowServer: false }))).status, 400);
+    assert.equal((await saveOrder(request({ ...input, computer: "foreign" }))).status, 403);
+    assert.equal((await saveOrder(request(input))).status, 200);
+    assert.equal((await saveOrder(request(input))).status, 409);
+    assert.equal((await readRouteGrants(db, node.id))[0]?.macAvailable, true);
+    assert.equal(await computerHeartbeat(db, "hash", "substo"), undefined);
+    const computer = await computerHeartbeat(db, "hash", "estio");
+    assert.ok(computer);
+    assert.equal(verifyComputer(computer.token, node.id).computer, input.computer);
+    assert.throws(() => verifyComputer(computer.token, "different"));
+    await db.$executeRaw`UPDATE studio.studio_devices SET paused=true`;
+    assert.equal((await readRouteGrants(db, node.id))[0]?.macAvailable, false);
+    await db.$executeRaw`UPDATE studio.studio_devices SET revoked_at=now()`;
+    assert.equal((await readRouteGrants(db, node.id)).length, 0);
+    await db.$executeRaw`UPDATE studio.studio_devices SET revoked_at=NULL`;
+    await db.$executeRaw`UPDATE access_request SET state='suspended'`;
+    assert.equal((await readRouteGrants(db, node.id)).length, 0);
+    const policy = (await state()).binding.order.policy;
+    assert.equal((await saveOrder(request({ ...input, policy, automatic: false }))).status, 200);
+    assert.equal((await state()).binding.order.automatic, false);
     assert.equal((await unpair(request({}, bearer))).status, 200);
     await assertReset();
     assert.equal((await assign()).status, 409);

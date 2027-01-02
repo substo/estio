@@ -17,6 +17,7 @@ import {
 import { formatLastSeen, getDeviceHeaderStatus } from "./device-header-status";
 import { PhoneCard } from "./phone-card";
 import { PairingModal } from "./pairing-modal";
+import { RouteOrderSettings, type RouteOrder } from "./route-order";
 
 function formatNetworkType(value: string | null | undefined): string {
     const normalized = String(value || "unknown").toLowerCase();
@@ -40,6 +41,7 @@ type WhatsAppEgressStatus = {
     gatewayUnavailable: boolean;
     tunnelStatus: "online" | "offline" | "unbound";
     binding: null | {
+        order?: RouteOrder;
         device: {
             id: string;
             label: string;
@@ -88,6 +90,7 @@ export function MobileDevices({ substo, tenantHost }: { substo: boolean; tenantH
     const [unlinkFeedback, setUnlinkFeedback] = useState<{ tone: "success" | "error"; message: string } | null>(null);
     const headerStatus = getDeviceHeaderStatus(devices, loading);
 
+    const order = egressStatus?.binding?.order;
     const iphoneBound = egressStatus?.binding?.device.platform === "ios";
     const eligiblePhones = devices.filter(device => device.canBindWhatsApp);
     const switchRequiresDisable = egressStatus?.binding && eligiblePhones.some(phone =>
@@ -262,7 +265,8 @@ export function MobileDevices({ substo, tenantHost }: { substo: boolean; tenantH
                     : "Pair an Android phone or iPhone to use SMS and network routing."}
             </p>}
             {devices.map(device => <PhoneCard key={device.id} device={device} substo={substo} smsEnabled={enabled} tick={tick}
-                tunnel={egressStatus?.binding?.device.id === device.id ? egressStatus.tunnelStatus : null}
+                automatic={egressStatus?.binding?.device.id === device.id && order?.automatic}
+                tunnel={egressStatus?.binding?.device.id === device.id ? order?.automatic ? order.mobileOnline ? "online" : "offline" : egressStatus.tunnelStatus : null}
                 onUnlink={handleUnlink} onUpdated={reload} />)}
         </section>
 
@@ -289,13 +293,15 @@ export function MobileDevices({ substo, tenantHost }: { substo: boolean; tenantH
         <section id="sto-secure-delivery" aria-labelledby="tunnel-title" className="fm-set-card scroll-mt-6">
             <div className="fm-set-head">
                 <h2 id="tunnel-title" className="fm-set-title">Network tunnel</h2>
-                <p className="fm-meta">STO Secure Delivery routes WhatsApp Web through a paired phone’s network.
-                    {!substo && <> <Link className="fm-link" href="/settings/connections/whatsapp/linked-phone">Manage WhatsApp account</Link></>}
+                <p className="fm-meta">Choose the network WhatsApp Web uses.
+                    {" "}<Link className="fm-link" href="/settings/connections/whatsapp/linked-phone">Manage WhatsApp account</Link>
                 </p>
                 {!substo && !tenantHost && <p className="fm-meta">
                     Manage browser access separately in <Link className="fm-link" href={`${DEVICE_ROUTES.computer}?trends=1#trends-devices`}>Trends devices</Link>.
                 </p>}
             </div>
+            {order && egressStatus?.binding && <RouteOrderSettings key={order.id + order.epoch + order.policy}
+                order={order} deviceId={egressStatus.binding.device.id} reload={reload} />}
             <p className="fm-body [overflow-wrap:anywhere]">
                 {loading ? "Checking WhatsApp Web routing…"
                     : !egressStatus ? "WhatsApp Web routing status unavailable."
@@ -303,7 +309,7 @@ export function MobileDevices({ substo, tenantHost }: { substo: boolean; tenantH
                     : `Assigned to ${egressStatus.binding.device.label}.`}
                 {egressStatus?.gatewayUnavailable
                     ? " WhatsApp Web is unavailable. This iPhone needs an active gateway assignment."
-                    : iphoneBound && " Keep the app open in the foreground on the iPhone."}
+                    : !order?.automatic && iphoneBound && " Keep the app open in the foreground on the iPhone."}
                 {switchRequiresDisable && " Disable the current route before selecting another iPhone."}
                 {!loading && egressStatus && !egressStatus.binding && !eligiblePhones.length &&
                     " Pair a phone with WhatsApp Web enabled first."}
@@ -336,7 +342,7 @@ export function MobileDevices({ substo, tenantHost }: { substo: boolean; tenantH
                         </option>
                     ))}
                 </select>
-                {egressStatus?.binding && (!iphoneBound || egressStatus.tunnelStatus === "online") && (
+                {egressStatus?.binding && !order?.automatic && (!iphoneBound || egressStatus.tunnelStatus === "online") && (
                     <button
                         style={styles.btnSm.primary}
                         disabled={egressBusy}
@@ -374,13 +380,14 @@ export function MobileDevices({ substo, tenantHost }: { substo: boolean; tenantH
                         }}>
                             {egressStatus.tunnelStatus === "online" && egressStatus.browserStatus === "ready"
                                 && egressStatus.protectedSession.ready
-                                ? "STO Ready"
+                                ? order?.route === "server" ? "Server fallback" : "STO Ready"
                                 : "STO not ready"}
                         </span>
                         <span style={{ color: "var(--form-muted)" }}>
                             {egressStatus.gatewayUnavailable ? "The gateway has not authorized this route."
                                 : egressStatus.tunnelStatus !== "online"
                                 ? `The app cannot reach the relay. Last relay heartbeat: ${formatLastSeen(egressStatus.binding.lastSeenAt || null)}.`
+                                : order?.automatic ? "Automatic routing is enabled. The active network appears above."
                                 : egressStatus.browserStatus === "ready" && egressStatus.protectedSession.ready
                                     ? "Messages use the phone’s network and protected WhatsApp session. There is no server fallback."
                                     : "The phone is online. The protected WhatsApp Web session is unavailable."}
@@ -390,7 +397,7 @@ export function MobileDevices({ substo, tenantHost }: { substo: boolean; tenantH
                         <summary className="fm-h4 cursor-pointer">Connection details</summary>
                         <div style={styles.proofGrid}>
                             <div style={styles.proofItem}>
-                                <span style={styles.proofLabel}>STO device</span>
+                                <span style={styles.proofLabel}>Assigned phone</span>
                                 <span style={styles.proofValue}>{egressStatus.binding?.device.label || "No device selected"}</span>
                                 <span style={styles.proofHint}>
                                     {egressStatus.binding?.device.appVersion
@@ -399,7 +406,7 @@ export function MobileDevices({ substo, tenantHost }: { substo: boolean; tenantH
                                 </span>
                             </div>
                             <div style={styles.proofItem}>
-                                <span style={styles.proofLabel}>Device network</span>
+                                <span style={styles.proofLabel}>Active network</span>
                                 <span style={styles.proofValue}>{formatNetworkType(egressStatus.proof?.networkType || egressStatus.binding?.networkType)}</span>
                                 <span style={styles.proofHint}>The network used for the protected WhatsApp route</span>
                             </div>
@@ -419,13 +426,13 @@ export function MobileDevices({ substo, tenantHost }: { substo: boolean; tenantH
                                 <span style={{ ...styles.proofValue, color: egressStatus.proof ? "var(--form-added-text)" : "var(--form-notice)" }}>
                                     {egressStatus.proof ? formatLastSeen(egressStatus.proof.verifiedAt) : "No verified send yet"}
                                 </span>
-                                <span style={styles.proofHint}>Confirmed traffic through the connected device</span>
+                                <span style={styles.proofHint}>Confirmed traffic on the current route</span>
                             </div>
                             {iphoneBound ? (
                                 <div style={styles.proofItem}>
                                     <span style={styles.proofLabel}>iPhone access</span>
                                     <span style={styles.proofValue}>Foreground only</span>
-                                    <span style={styles.proofHint}>Open {substo ? "Substo" : "Estio"} on the iPhone to connect. Keep the screen unlocked.</span>
+                                    <span style={styles.proofHint}>Open {substo ? "Substo" : "Estio"} only when you need the iPhone network.</span>
                                 </div>
                             ) : (
                                 <div style={styles.proofItem}>

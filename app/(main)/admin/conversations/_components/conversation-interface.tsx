@@ -14,6 +14,7 @@ import {
     refreshConversationOnDemand,
     sendReply,
     sendIPhoneApprovalSms,
+    sendLinkedWhatsAppReply,
     createWhatsAppMediaUploadUrl,
     sendWhatsAppMediaReply,
     generateComposerAIDraft,
@@ -1939,7 +1940,7 @@ export function ConversationInterface({ locationId, accountId, scope, canViewAll
         },
         targetConversation?: Conversation
     ) => {
-        if (realm === "substo" && (type !== "SMS_RELAY" || !featureFlags.smsRelayEnabled ||
+        if (realm === "substo" && type !== "WhatsApp" && (type !== "SMS_RELAY" || !featureFlags.smsRelayEnabled ||
             !options?.approvalDeviceId || options.carrierDeviceId)) {
             throw new Error("Select an iPhone for SMS approval.");
         }
@@ -1997,7 +1998,12 @@ export function ConversationInterface({ locationId, accountId, scope, canViewAll
 
         let sendFailureToastShown = false;
         try {
-            const res = realm === "substo"
+            const res = realm === "substo" && type === "WhatsApp"
+                ? await sendLinkedWhatsAppReply({
+                    conversationId: capturedConversationId, contactId: capturedContactId,
+                    messageBody: text, clientMessageId: optimisticClientMessageId,
+                })
+                : realm === "substo"
                 ? await sendIPhoneApprovalSms({
                     conversationId: capturedConversationId, contactId: capturedContactId,
                     approvalDeviceId: options!.approvalDeviceId!, messageBody: text,
@@ -2055,7 +2061,7 @@ export function ConversationInterface({ locationId, accountId, scope, canViewAll
                 throw new Error(description);
             }
 
-            if (realm === "substo") {
+            if (realm === "substo" && type === "SMS_RELAY") {
                 toast({ title: "SMS queued for approval", description: "Open Substo on the paired iPhone to review the message." });
             }
 

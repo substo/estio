@@ -9,11 +9,11 @@ const links = [
     { href: "/settings/connections/whatsapp/meta", label: "Meta business" },
 ];
 
-export function WhatsAppNav() {
+export function WhatsAppNav({ linkedOnly = false }: { linkedOnly?: boolean }) {
     const current = usePathname();
     return (
         <nav aria-label="WhatsApp settings" className="fm-tabs">
-            {links.map((link) => (
+            {(linkedOnly ? links.slice(0, 2) : links).map((link) => (
                 <Link key={link.href} href={link.href} className="fm-tab" aria-current={current === link.href ? "page" : undefined}>{link.label}</Link>
             ))}
         </nav>

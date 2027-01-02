@@ -237,7 +237,12 @@ export async function executeStudioDeviceCommand(token: string, brand: "estio" |
       }) : undefined,
       device ? readAutomationConfig(device.locationId) : undefined,
     ]);
-    return { ...state, ...(erasure !== undefined && { erasureCache: erasure }), ...(policy && { automation: automation.data?.protocol === 1 ? legacyAutomationConfig(policy) : policy }) };
+    const sto = (body.report as { stoRelay?: number })?.stoRelay === 1
+      ? await Promise.all([import("../device-tunnel/sto-policy"), import("../db")])
+          .then(([{ computerHeartbeat }, { default: db }]) => computerHeartbeat(db, tokenHash, brand))
+          .catch(() => undefined)
+      : undefined;
+    return { ...state, ...(sto && { sto }), ...(erasure !== undefined && { erasureCache: erasure }), ...(policy && { automation: automation.data?.protocol === 1 ? legacyAutomationConfig(policy) : policy }) };
   }
   if (operation === "video_frames_reserve" || operation === "video_frames_verify") return executeVideoFrameOperation(operation, call);
   if (operation === "video_export_reserve" || operation === "video_export_verify") return executeExportOperation(operation, call);

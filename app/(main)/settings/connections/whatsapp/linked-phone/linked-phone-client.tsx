@@ -139,6 +139,7 @@ export function LinkedPhoneClient() {
         return <div className="flex min-h-72 items-center justify-center" role="status" aria-label="Loading WhatsApp connection"><Loader2 className="h-8 w-8 animate-spin" /></div>;
     }
 
+    const appName = settings.substo ? "Substo" : "Estio";
     const status = getFriendlyLinkedPhoneStatus(settings);
     const session = settings.webBridgeSession;
     const diagnostics = settings.webBridgeDiagnostics;
@@ -160,7 +161,7 @@ export function LinkedPhoneClient() {
 
     return (
         <SettingsPage title="Connect your WhatsApp phone" lead={block ? "Check the connection before you scan a WhatsApp QR code." : "Link the WhatsApp account already used on your phone by scanning a QR code."} crumbs={[{ label: "Connections", href: "/settings/connections" }, { label: "WhatsApp", href: "/settings/connections/whatsapp" }, { label: "Linked phone" }]}>
-            <WhatsAppNav />
+            <WhatsAppNav linkedOnly={settings.substo} />
             <p className="sr-only" role="status" aria-live="polite">{announcement}</p>
 
             <div className="grid gap-6 lg:grid-cols-[1fr_1.15fr]">
@@ -171,7 +172,7 @@ export function LinkedPhoneClient() {
                             <CardDescription>{block === "iphone_offline" ? "This iPhone provides the network connection for WhatsApp Web." : "QR setup will be available when the connection is ready."}</CardDescription>
                         </CardHeader>
                         <CardContent className="space-y-4">
-                            <p className="text-sm">{block === "iphone_offline" ? "Keep Estio open until the code appears here. Your phone is already paired." : "Keep your phone paired. Check STO Secure Delivery for the gateway and phone status."}</p>
+                            <p className="text-sm">{block === "iphone_offline" ? `Keep ${appName} open until the code appears here. Your phone is already paired.` : "Keep your phone paired. Check STO Secure Delivery for the gateway and phone status."}</p>
                             <Button asChild variant="outline"><Link href={MOBILE_TUNNEL_HREF}>View mobile network tunnel</Link></Button>
                         </CardContent>
                     </Card>
@@ -179,7 +180,7 @@ export function LinkedPhoneClient() {
                 <Card>
                     <CardHeader>
                         <CardTitle>How to link your phone</CardTitle>
-                        <CardDescription>{settings.iphoneRouting ? "Keep Estio open on your iPhone until the QR code appears." : "You only need WhatsApp and the phone you normally use."}</CardDescription>
+                        <CardDescription>{settings.iphoneRouting ? `Keep ${appName} open on your iPhone until the QR code appears.` : "You only need WhatsApp and the phone you normally use."}</CardDescription>
                     </CardHeader>
                     <CardContent>
                         <ol className="list-decimal space-y-3 pl-5 text-sm">
@@ -188,7 +189,7 @@ export function LinkedPhoneClient() {
                             <li>Choose <strong>Linked devices</strong>.</li>
                             <li>Choose <strong>Link a device</strong>.</li>
                             <li>Scan the QR code shown here.</li>
-                            {settings.iphoneRouting && <li><strong>Return to Estio immediately.</strong> Keep it open until this page says Connected.</li>}
+                            {settings.iphoneRouting && <li><strong>Return to {appName} immediately.</strong> Keep it open until this page says Connected.</li>}
                         </ol>
                     </CardContent>
                 </Card>
@@ -198,9 +199,9 @@ export function LinkedPhoneClient() {
                     <CardHeader>
                         <div className="flex flex-wrap items-center justify-between gap-3">
                             <CardTitle>Phone connection</CardTitle>
-                            <Badge className={statusBadgeClass(status.tone)} variant={status.tone === "neutral" ? "outline" : "default"}>{status.label}</Badge>
+                            <Badge className={statusBadgeClass(status.tone)} variant={status.tone === "neutral" ? "outline" : "default"}>{status.label.replaceAll("Estio", appName)}</Badge>
                         </div>
-                        <CardDescription>{status.description}</CardDescription>
+                        <CardDescription>{status.description.replaceAll("Estio", appName)}</CardDescription>
                     </CardHeader>
                     <CardContent className="space-y-5">
                         <dl className="grid gap-3 sm:grid-cols-2">

@@ -4318,6 +4318,14 @@ model DeviceTunnelBinding {
   lastProofMessageHash String?
   lastProofBytesToDevice BigInt?
   lastProofBytesFromDevice BigInt?
+  // Explicit consent is scoped to one assignment, administrator and optional Mac.
+  stoPolicyId     String?
+  stoAdminId      String?
+  stoComputerId   String?
+  stoEpoch        Int?
+  stoRoute        String?
+  stoMobileOnline Boolean @default(false)
+
   reconnectGeneration Int @default(0)
   lastReconnectRequestId String?
   lastReconnectRequestedAt DateTime?

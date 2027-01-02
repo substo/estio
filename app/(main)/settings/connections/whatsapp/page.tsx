@@ -15,14 +15,14 @@ export default async function WhatsAppOverviewPage() {
     return (
         <SettingsPage title="WhatsApp" lead="Choose how this Location sends and receives WhatsApp messages."
             crumbs={[{ label: "Connections", href: "/settings/connections" }, { label: "WhatsApp" }]}>
-            <WhatsAppNav />
+            <WhatsAppNav linkedOnly={settings.substo} />
             <SettingsCard title="Linked phone" help="Scan a QR code from WhatsApp on your phone. This is the easiest option for normal customer conversations, and the one we recommend."
                 actions={<StateTag on={phoneConnected} onLabel="Connected" offLabel={phoneConnected ? "Connected" : phoneStatus} />}>
                 <SettingsRow label="Linked phone" help="Uses a linked WhatsApp device.">
                     <FormButtonLink href="/settings/connections/whatsapp/linked-phone" variant={phoneConnected ? "secondary" : "primary"}>{phoneConnected ? "Manage connection" : "Connect phone"}</FormButtonLink>
                 </SettingsRow>
             </SettingsCard>
-            <SettingsCard title="Meta business connection" help="Advanced and in beta. For approved message templates and official Meta business features. Technical setup may be needed.">
+            {!settings.substo && <><SettingsCard title="Meta business connection" help="Advanced and in beta. For approved message templates and official Meta business features. Technical setup may be needed.">
                 <SettingsRow label="WhatsApp Business Cloud API" help="Uses your Meta business account.">
                     <FormButtonLink href="/settings/connections/whatsapp/meta" variant="secondary">Open advanced setup</FormButtonLink>
                 </SettingsRow>
@@ -32,7 +32,7 @@ export default async function WhatsAppOverviewPage() {
                 <SettingsRow label="Availability details">
                     <FormButtonLink href="/settings/connections/whatsapp/twilio" variant="ghost">View details</FormButtonLink>
                 </SettingsRow>
-            </SettingsCard>
+            </SettingsCard></>}
         </SettingsPage>
     );
 }

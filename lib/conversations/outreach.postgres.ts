@@ -84,7 +84,51 @@ test("workspace restrictions survive retries, a new database session and a delay
     assert.deepEqual(await db.$queryRaw`SELECT scope FROM "OutreachRestriction" WHERE "contactId" = 'client'`, []);
     assert.match(await outreachHoldReason(substo) || "", /email/);
     for (const channel of ["SMS", "WhatsApp"]) assert.equal(await outreachHoldReason({ ...substo, channel }), null);
+    // A real Substo message and worker claim, with the WhatsApp provider replaced.
+    await db.user.create({ data: { id: "brand-member", clerkId: "subject", email: "brand@example.test",
+        authRealm: "substo", locations: { connect: { id: "brand" } },
+        locationRoles: { create: { locationId: "brand", role: "ADMIN" } } } });
+    await db.contact.update({ where: { id: "client" }, data: { phone } });
+    await db.whatsAppWebBridgeSession.create({ data: { id: "brand-link", locationId: "brand",
+        sessionId: "brand-session", status: "ready", isDefaultOutbound: true } });
+    stub("@clerk/nextjs/server", { auth: async () => ({ userId: "subject" }) });
+    stub("@/lib/auth/request-realm", { getRequestAuthRealm: async () => "substo" });
+    stub("@/lib/auth/active-location", { resolveActiveLocation: async () => ({
+        status: "authorized", role: "ADMIN", clerkUserId: "subject",
+        user: { id: "brand-member", clerkId: "subject" }, location: { id: "brand", authRealm: "substo" },
+    }) });
+    stub("@/lib/queue/whatsapp-outbound", { initWhatsAppOutboundWorker: async () => {},
+        enqueueWhatsAppOutboundOutboxJob: async () => ({ accepted: true }) });
+    let sent = 0;
+    stub("@/lib/whatsapp/web-bridge", {
+        resolveWhatsAppWebBridgeChatForPhone: async () => ({ chatId: "client-test" }),
+        isResolvedWhatsAppWebBridgeChatAvailable: () => false,
+        isResolvedWhatsAppWebBridgeChatUsableForSend: () => true,
+        sendWhatsAppWebBridgeMessage: async (args: any) => {
+            await args.beforeSend();
+            assert.equal(args.locationId, "brand");
+            assert.equal(args.to, "client-test");
+            sent++;
+            return { messageId: "fixture" };
+        },
+    });
+    const linked = require("@/app/(main)/admin/conversations/linked-whatsapp");
+    assert.equal((await linked.linkedCapability("copy")).linkedWhatsApp, true);
+    assert.equal((await linked.linkedCapability("open")).available, false);
+    const input = { conversationId: "copy", contactId: "client", clientMessageId: "cmid_brandsend", messageBody: "Synthetic help" };
+    assert.equal((await linked.queueLinkedReply({ ...input, contactId: "person" })).success, false);
+    const result = await linked.queueLinkedReply(input);
+    assert.ok(result.success);
+    assert.equal((await linked.queueLinkedReply(input)).messageId, result.messageId);
+    const claim = await db.whatsAppOutboundOutbox.update({ where: { id: result.outboxJobId },
+        data: { status: "processing", lockedAt: now, lockedBy: "brand-worker" }, include: { message: true, contact: true } });
+    const dispatch = require("@/lib/whatsapp/outbound-dispatch").dispatchWhatsAppOutbound;
+    await assert.rejects(dispatch({ ...claim, payload: { ...(claim.payload as object), linkedReply: { sessionId: "foreign", phone } } }));
+    assert.equal((await dispatch(claim)).wamId, "fixture");
+    assert.equal(sent, 1);
     await inbound("copy-many", "Remove me from your email, SMS and WhatsApp lists.", "copy");
+    await assert.rejects(dispatch(claim), /WhatsApp/);
+    assert.equal(sent, 1);
     for (const channel of ["email", "SMS", "WhatsApp", null]) {
         assert.match(await outreachHoldReason({ ...substo, channel }) || "", /email, SMS and WhatsApp/);
     }

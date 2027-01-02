@@ -1,3 +1,6 @@
+import { StoRouter } from "../lib/device-tunnel/sto-router";
+import { readRouteGrants, authorizedScope, verifyComputer, type RouteGrant } from "../lib/device-tunnel/sto-policy";
+import type { BindingScope } from "../lib/device-tunnel/gateway-authorization";
 import { createServer as createHttpServer, IncomingMessage, ServerResponse } from "node:http";
 import { createServer as createTcpServer, Socket } from "node:net";
 import { createHash, randomUUID } from "node:crypto";
@@ -129,7 +132,7 @@ type ConnectedDevice = {
     locationId: string;
     assignmentEpoch: number;
     bridgeSessionId: string;
-    ws: WebSocket;
+    ws: WebSocket | StoRouter;
     proxyServer: ReturnType<typeof createTcpServer>;
     proxyPort: number;
     proxyGeneration: string;
@@ -287,7 +290,7 @@ function createSocksProxy(deviceBase: Omit<ConnectedDevice, "proxyServer" | "pro
     const proxyServer = createTcpServer((socket) => {
         socket.pause();
         void hasCurrentRuntimeOwnership(deviceBase as ConnectedDevice).then((owned) => {
-            if (!owned) return socket.destroy();
+            if (!owned || (deviceBase.ws instanceof StoRouter && (!deviceBase.ws.initialized || !deviceBase.ws.usable))) return socket.destroy();
             const state = new Socks5ConnectionState();
             let buffer = Buffer.alloc(0);
             let streamId = "";
@@ -358,7 +361,9 @@ function createSocksProxy(deviceBase: Omit<ConnectedDevice, "proxyServer" | "pro
                                 sessionRef: redactOperationalIdentifier(deviceBase.bridgeSessionId, "session"),
                                 code: "TUNNEL_STREAM_OPEN_CIRCUIT",
                             });
-                            void disconnectDevice(deviceBase as ConnectedDevice, "Tunnel stream health check failed");
+                            if (deviceBase.ws instanceof StoRouter && deviceBase.ws.route !== "server") {
+                                deviceBase.ws.remove(deviceBase.ws.route);
+                            } else void disconnectDevice(deviceBase as ConnectedDevice, "Tunnel stream health check failed");
                         }
                     }, 20_000);
                     deviceBase.pendingOpen.set(streamId, timeout);
@@ -417,7 +422,7 @@ async function disconnectDevice(device: ConnectedDevice, reason: string) {
             } : {}),
         },
         data: {
-            status: "offline",
+            status: "offline", stoRoute: null, stoMobileOnline: false,
             ...(device.iphoneFilter ? { lastDeviceRuntimeState: "stopped" } : {}),
             lastError: reason,
             ...(!device.distributedPlacement ? { gatewayNodeId: null } : {}),
@@ -475,6 +480,24 @@ async function acceptDevice(ws: WebSocket, req: IncomingMessage) {
         throw new Error("Tunnel token was already used");
     }
 
+    // The phone is one candidate for an opted-in binding, never a new
+    // browser owner. Its short-lived grant still goes through every check above.
+    if (binding.stoPolicyId && binding.stoEpoch === binding.assignmentEpoch) {
+        const owner = devicesByBridgeSession.get(binding.session.sessionId);
+        if (!distributedPlacement || !(owner?.ws instanceof StoRouter) ||
+            owner.ws.policy !== binding.stoPolicyId || !await hasCurrentRuntimeOwnership(owner)) {
+            throw new Error("Route not yet available");
+        }
+        owner.ws.attach("mobile", ws);
+        return;
+    }
+    await startBinding(ws, req, tokenPayload, binding, distributedPlacement, runtimeLeaseEnforcement,
+        distributedPlacement ? canary.authorizationExpiresAt : null);
+}
+
+async function startBinding(ws: WebSocket | StoRouter, req: IncomingMessage | null,
+    tokenPayload: BindingScope, binding: any, distributedPlacement: boolean,
+    runtimeLeaseEnforcement: boolean, authorizationExpiresAt: Date | null) {
     const existing = devicesByBridgeSession.get(binding.session.sessionId);
     if (existing) {
         existing.ws.close(4001, "Replaced by a newer device connection");
@@ -514,7 +537,11 @@ async function acceptDevice(ws: WebSocket, req: IncomingMessage) {
     });
     const iphone = binding.device.platform === "ios";
     const base = {
-        iphoneFilter: iphone ? iphoneConnectionFilter(tokenPayload, binding.reconnectGeneration) : null,
+        iphoneFilter: ws instanceof StoRouter ? {
+            ...iphoneConnectionFilter(tokenPayload, binding.reconnectGeneration),
+            device: { ...iphoneConnectionFilter(tokenPayload, binding.reconnectGeneration).device, platform: binding.device.platform },
+            stoPolicyId: ws.policy, stoEpoch: binding.assignmentEpoch,
+        } : iphone ? iphoneConnectionFilter(tokenPayload, binding.reconnectGeneration) : null,
         lastControlAt: Date.now(),
         bindingId: binding.id,
         deviceId: binding.deviceId,
@@ -524,8 +551,8 @@ async function acceptDevice(ws: WebSocket, req: IncomingMessage) {
         ws,
         streams,
         pendingOpen,
-        bytesToDevice: 0n,
-        bytesFromDevice: 0n,
+        bytesToDevice: BigInt(0),
+        bytesFromDevice: BigInt(0),
         lastBrowserTrafficAt: null,
         proofStarts: new Map(),
         ownership,
@@ -534,7 +561,7 @@ async function acceptDevice(ws: WebSocket, req: IncomingMessage) {
         renewalInFlight: false,
         distributedPlacement,
         runtimeLeaseEnforcement,
-        authorizationExpiresAt: distributedPlacement ? canary.authorizationExpiresAt : null,
+        authorizationExpiresAt,
         proxyGeneration: randomUUID(),
         studioStreamIds: new Set<string>(),
         studioProxy: null,
@@ -566,8 +593,8 @@ async function acceptDevice(ws: WebSocket, req: IncomingMessage) {
     };
 
     devicesByBridgeSession.set(device.bridgeSessionId, device);
-    const forwardedFor = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim();
-    const egressIpMasked = maskIpAddress(forwardedFor || String(req.socket.remoteAddress || ""));
+    const forwardedFor = String(req?.headers["x-forwarded-for"] || "").split(",")[0].trim();
+    const egressIpMasked = req ? maskIpAddress(forwardedFor || String(req.socket.remoteAddress || "")) : null;
     const connected = await (db as any).deviceTunnelBinding.updateMany({
         where: {
             id: binding.id,
@@ -580,14 +607,18 @@ async function acceptDevice(ws: WebSocket, req: IncomingMessage) {
             ...device.iphoneFilter,
         },
         data: {
-            ...(iphone ? {
+            ...(iphone && !(ws instanceof StoRouter) ? {
                 lastDeviceRuntimeState: "connected",
                 lastReconnectErrorCode: null,
                 ...(binding.reconnectGeneration > 0 ? { lastReconnectAttemptedAt: new Date() } : {}),
             } : {}),
-            status: "online",
+            status: ws instanceof StoRouter ? "offline" : "online",
             ...(!distributedPlacement ? { gatewayNodeId: GATEWAY_NODE_ID } : {}),
             egressIpMasked,
+            stoRoute: null,
+            stoMobileOnline: false,
+            ...(ws instanceof StoRouter ? { networkType: null, lastVerifiedAt: null, lastProofMessageHash: null,
+                lastProofBytesToDevice: null, lastProofBytesFromDevice: null } : {}),
             lastConnectedAt: new Date(),
             lastSeenAt: new Date(),
             lastError: null,
@@ -603,7 +634,10 @@ async function acceptDevice(ws: WebSocket, req: IncomingMessage) {
         sessionRef: redactOperationalIdentifier(device.bridgeSessionId, "session"),
         gatewayNodeRef: redactOperationalIdentifier(GATEWAY_NODE_ID, "gateway"),
     });
-    void ensureWhatsAppBrowserStarted(device.bridgeSessionId, binding.locationId, device.ownership).catch((error) => {
+    void (async () => {
+        if (ws instanceof StoRouter && (!await ws.initialRoute() || !await hasCurrentRuntimeOwnership(device))) return;
+        await ensureWhatsAppBrowserStarted(device.bridgeSessionId, binding.locationId, device.ownership);
+    })().catch((error) => {
         console.warn(
             "[Device Tunnel] Failed to start WhatsApp browser",
             {
@@ -614,7 +648,7 @@ async function acceptDevice(ws: WebSocket, req: IncomingMessage) {
         if (runtimeLeaseEnforcement) void disconnectDevice(device, "WhatsApp browser ownership start failed");
     });
 
-    ws.on("message", async (raw) => {
+    ws.on("message", async (raw: WebSocket.RawData) => {
         if (
             device.runtimeLeaseEnforcement
             && (
@@ -691,7 +725,10 @@ async function acceptDevice(ws: WebSocket, req: IncomingMessage) {
         if (frame.type === "close") closeStream(device, streamId, false);
     });
 
-    ws.on("close", () => void disconnectDevice(device, "Device tunnel disconnected"));
+    ws.on("close", () => {
+        if (devicesByBridgeSession.get(device.bridgeSessionId) === device)
+            void disconnectDevice(device, "Device tunnel disconnected");
+    });
     ws.on("error", () => void disconnectDevice(device, "Device tunnel websocket failed"));
     ws.send(JSON.stringify({ type: "ready", bindingId: binding.id, gatewayNodeId: GATEWAY_NODE_ID }));
 }
@@ -812,6 +849,7 @@ const server = createHttpServer(async (req, res) => {
             void disconnectDevice(device, "Runtime ownership was fenced");
             return json(res, 503, { error: "Device tunnel runtime ownership is unavailable" });
         }
+        if (device.ws instanceof StoRouter && !device.ws.usable) return json(res, 503, { error: "Route changing" });
         const now = new Date();
         for (const [nonce, snapshot] of device.proofStarts) {
             if (now.getTime() - snapshot.startedAt.getTime() > 120_000) device.proofStarts.delete(nonce);
@@ -868,6 +906,7 @@ const server = createHttpServer(async (req, res) => {
                 assignmentEpoch: device.assignmentEpoch,
                 ...runtimeLeaseFilter(device),
                 ...device.iphoneFilter,
+                ...(device.ws instanceof StoRouter ? { stoRoute: device.ws.route } : {}),
             },
             data: {
                 lastTrafficAt: trafficAt,
@@ -907,6 +946,8 @@ const server = createHttpServer(async (req, res) => {
             void disconnectDevice(device, "Runtime ownership was fenced");
             return json(res, 503, { error: "Device tunnel runtime ownership is unavailable" });
         }
+        if (device.ws instanceof StoRouter && !device.ws.initialized)
+            return json(res, 503, { error: "Checking preferred network" });
         return json(res, 200, {
             ready: true,
             proxyHost: "127.0.0.1",
@@ -1013,13 +1054,103 @@ const server = createHttpServer(async (req, res) => {
     return json(res, 404, { error: "Not found" });
 });
 
+// The same assigned gateway owns the browser across changes of network.
+// Only explicitly authorized distributed assignments can start without a phone.
+async function startOrderedRoute(grant: RouteGrant) {
+    const canary = resolveDeviceTunnelCanary({ bindingId: grant.id, sessionId: grant.sessionId,
+        locationId: grant.locationId, gatewayNodeId: GATEWAY_NODE_ID });
+    if (!canary.active || !testRoutePermitted(grant.deviceId, true) ||
+        !requireAuthoritativeDeviceTunnelTokenMode({ canary, placementMode: "distributed_canary", gatewayPublicUrl: GATEWAY_PUBLIC_URL })) return;
+    const scope = { nodeId: GATEWAY_NODE_ID, bindingId: grant.id, locationId: grant.locationId, sessionId: grant.sessionId,
+        assignmentEpoch: grant.assignmentEpoch, deviceId: grant.deviceId, credentialVersion: grant.tunnelCredentialVersion };
+    const binding = await authorizeDeviceTunnelGatewayConnection({ db, token: scope, gatewayNodeId: GATEWAY_NODE_ID, distributedPlacement: true });
+    if (binding.stoPolicyId !== grant.stoPolicyId || binding.stoEpoch !== grant.assignmentEpoch || drainController.isDraining) return;
+    const sessionId = binding.session.sessionId;
+    const current = devicesByBridgeSession.get(sessionId);
+    if (current?.ws instanceof StoRouter && current.ws.policy === grant.stoPolicyId) {
+        const pending = Array.from(current.proofStarts.values()).some(proof => Date.now() - proof.startedAt.getTime() < 120_000);
+        current.ws.refresh(grant.macAvailable, !pending && binding.session.status === "ready");
+        return;
+    }
+    if (current) {
+        await disconnectDevice(current, "Route preference changed");
+        return;
+    }
+    const router: StoRouter = new StoRouter(grant.stoPolicyId, grant.stoComputerId, grant.macAvailable,
+        canary.authorizationExpiresAt, async (route, changed) => {
+            const device = devicesByBridgeSession.get(sessionId);
+            if (!device || device.ws !== router) return false;
+            // Recheck authority before any switch. A revoked or replaced
+            // device must never be treated as an ordinary network failure.
+            if (changed) {
+                const grants = await readRouteGrants(db, GATEWAY_NODE_ID);
+                if (!grants.some(g => g.id === device.bindingId && g.stoPolicyId === router.policy && authorizedScope(g))) return false;
+            }
+            if (device.ws !== devicesByBridgeSession.get(sessionId)?.ws) return false;
+            const updated = await (db as any).deviceTunnelBinding.updateMany({
+                where: { ...device.iphoneFilter, ...runtimeLeaseFilter(device), gatewayNodeId: GATEWAY_NODE_ID },
+                data: { stoRoute: router.initialized ? route : null, networkType: router.initialized ? route : null,
+                    stoMobileOnline: router.mobileOnline, lastDeviceRuntimeState: router.mobileOnline ? "connected" : "stopped",
+                    lastSeenAt: new Date(), status: router.initialized ? "online" : "offline",
+                    ...(changed ? { lastVerifiedAt: null, lastProofMessageHash: null,
+                        lastProofBytesToDevice: null, lastProofBytesFromDevice: null } : {}) },
+            });
+            if (updated.count === 1) device.lastControlAt = Date.now();
+            return updated.count === 1;
+        }, () => {
+            const device = devicesByBridgeSession.get(sessionId);
+            if (!device || device.ws !== router) return;
+            device.proofStarts.clear();
+            device.lastBrowserTrafficAt = null;
+            device.bytesFromDevice = device.bytesToDevice = BigInt(0);
+            for (const id of [...device.streams.keys()]) closeStream(device, id, true);
+        });
+    router.bindingId = grant.id;
+    router.nodeId = GATEWAY_NODE_ID;
+    try {
+        await startBinding(router, null, scope, binding, true, true, canary.authorizationExpiresAt);
+    } catch (error) {
+        router.close();
+        throw error;
+    }
+}
+
+let refreshingRoutes = false;
+async function refreshOrderedRoutes() {
+    if (refreshingRoutes || drainController.isDraining || !RUNTIME_LEASE_ENFORCEMENT || !DISTRIBUTED_PLACEMENT) return;
+    refreshingRoutes = true;
+    try {
+        const grants = (await readRouteGrants(db, GATEWAY_NODE_ID)).filter(grant => authorizedScope(grant));
+        for (const device of devicesByBridgeSession.values()) {
+            const router = device.ws;
+            if (router instanceof StoRouter && !grants.some(g => g.id === device.bindingId && g.stoPolicyId === router.policy)) {
+                await disconnectDevice(device, "Route authorization ended");
+            }
+        }
+        await Promise.allSettled(grants.map(startOrderedRoute));
+    } catch {
+        // A missing grant is not a request for server egress.
+        for (const device of devicesByBridgeSession.values()) if (device.ws instanceof StoRouter) device.ws.close();
+    } finally { refreshingRoutes = false; }
+}
+
+async function acceptStoComputer(ws: WebSocket, req: IncomingMessage) {
+    const claims = verifyComputer(extractBearer(req), GATEWAY_NODE_ID);
+    if (!consumedTunnelJtis.consume(claims.jti, claims.exp)) throw new Error("Already used");
+    const device = [...devicesByBridgeSession.values()].find(d => d.bindingId === claims.binding);
+    if (!device || !(device.ws instanceof StoRouter) || device.ws.policy !== claims.policy ||
+        device.ws.computer !== claims.computer || !await hasCurrentRuntimeOwnership(device)) throw new Error("Invalid computer");
+    device.ws.attach("computer", ws);
+}
+
 const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_FRAME_BYTES });
 server.on("upgrade", (req, socket, head) => {
     const url = new URL(req.url || "/", `http://${req.headers.host || "127.0.0.1"}`);
     if (process.env.DEVICE_TUNNEL_TEST_DEVICE_ID && url.pathname !== "/v1/device") return socket.destroy();
     if ((url.pathname !== "/v1/device" && url.pathname !== "/v1/trends-device") || drainController.isDraining) return socket.destroy();
     wss.handleUpgrade(req, socket, head, (ws) => {
-        const accept = url.pathname === "/v1/device" ? acceptDevice(ws, req) : acceptMacRelay(ws, req);
+        const accept = url.pathname === "/v1/trends-device" ? acceptMacRelay(ws, req)
+            : req.headers["x-sto-computer"] === "1" ? acceptStoComputer(ws, req) : acceptDevice(ws, req);
         void accept.catch((error) => {
             console.warn("[Device Tunnel] Rejected device connection", { code: "TUNNEL_CONNECTION_REJECTED" });
             ws.close(4003, "Unauthorized tunnel connection");
@@ -1138,6 +1269,8 @@ const drainController = new DeviceTunnelGatewayDrainController({
     },
     closeServer: () => server.close(),
 });
+
+setInterval(() => void refreshOrderedRoutes(), 4_000).unref();
 
 const drainGateway = (shutdown = false) => drainController.drain(shutdown);
 const resumeGateway = () => drainController.resume();

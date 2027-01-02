@@ -14,6 +14,7 @@ export function linkedPhoneIssue(reason: LinkedPhoneBlock) {
 }
 
 type LinkedPhoneStatusInput = {
+    automaticRouting?: boolean;
     iphoneRouting?: boolean;
     linkInterrupted?: boolean;
     linkedPhoneBlock?: LinkedPhoneBlock | null;
@@ -63,7 +64,7 @@ export function getFriendlyLinkedPhoneStatus(settings: LinkedPhoneStatusInput): 
 }
 
 export function shouldRefreshLinkedPhone(settings: LinkedPhoneStatusInput) {
-    if (settings.linkedPhoneBlock) return settings.linkedPhoneBlock === "iphone_offline";
-    if (settings.iphoneRouting) return !(settings.webBridgeSession?.status === "ready" && settings.webBridgeDiagnostics?.workerReady);
+    if (settings.linkedPhoneBlock) return settings.linkedPhoneBlock === "iphone_offline" || Boolean(settings.automaticRouting);
+    if (settings.automaticRouting || settings.iphoneRouting) return !(settings.webBridgeSession?.status === "ready" && settings.webBridgeDiagnostics?.workerReady);
     return ["starting", "qr", "authenticated", "restarting"].includes(settings.webBridgeSession?.status ?? "");
 }

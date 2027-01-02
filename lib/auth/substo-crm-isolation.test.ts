@@ -40,6 +40,7 @@ const apis = [
   ...["pair", "confirm", "jobs", "job-result", "unpair"].map(name => "/api/sms-relay/gateway/" + name),
   "/api/device-relay/v1/tunnel-token", "/api/sms-relay/devices/initiate-pairing", "/api/sms-relay/devices/c123456789012345678901234",
   ...["status", "bind", "reconnect"].map(name => "/api/admin/whatsapp-egress/" + name),
+  "/api/admin/conversations/whatsapp-web-bridge-status",
   "/api/active-location", "/api/admin/location-session-activity", "/api/admin/conversations/estio-conversation/message-window",
   "/api/admin/conversations/translate-message", "/api/admin/conversations/translate-thread", "/api/conversations/events",
   "/api/conversations/draft-stream", "/api/conversations/summarize-stream", "/api/conversations/preview-reply-translation",
@@ -105,7 +106,7 @@ test("hidden pages and API suffix/lookalike/extra segment bypasses stay closed",
   for (const route of [
     "/api/sms-relay/send", "/api/sms-relay/gateway/inbound", "/api/sms-relay/gateway/manual-outbound",
     "/api/sms-relay/gateway/heartbeat", "/api/sms-relay/devices/debug", "/api/device-relay/v1/admin",
-    "/api/admin/whatsapp-egress/debug", "/settings/connections/whatsapp", "/settings/devices/mobile/settings",
+    "/api/admin/whatsapp-egress/debug", "/settings/connections/whatsapp/debug", "/settings/devices/mobile/settings",
     "/admin/properties", "/admin/prospecting", "/admin/viewings/sessions", "/admin/live-assist", "/admin/platform", "/platform", "/platform/access/settings",
     "/settings/connections/ghl", "/settings/prospecting", "/settings/location-data", "/admin/content/website", "/admin/content/website/appearance/domains",
     "/admin/conversations/import", "/admin/content/home/extra", "/admin/contacts-x", "/admin/contacts/x/view/extra",
@@ -172,7 +173,10 @@ test("server actions use the correct boundary for their route and service", () =
       else if (file.startsWith("app/(main)/settings/connections/") || file.startsWith("app/(main)/settings/devices/")) {
         const module = file.slice("app/(main)/".length);
         assert.equal(first, `await assertCrmActionAllowed("${module}", "${statement.name!.text}");`);
-        const approved = module === "settings/devices/mobile/actions.ts" && [
+        const approved = module === "settings/connections/whatsapp/actions.ts" && [
+          "getWhatsAppSettings", "connectWhatsAppWebBridge", "restartWhatsAppWebBridge",
+    "disconnectWhatsAppWebBridge", "clearWhatsAppWebBridge", "setWhatsAppWebBridgeDefault",
+        ].includes(statement.name!.text) || module === "settings/devices/mobile/actions.ts" && [
           "getSmsRelayDevices", "getSmsRelayStats", "getSmsRelayToggle", "getDeviceActivityStats",
           "initiatePairing", "updateDevice", "toggleSmsRelay",
         ].includes(statement.name!.text);

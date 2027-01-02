@@ -27,6 +27,11 @@ export function StoSecureDeliveryIndicator({ active }: { active: boolean }) {
                     cache: "no-store",
                 });
                 const payload = await response.json().catch(() => null);
+                if (cancelled) return;
+                if (response.status === 403 || response.status === 401) {
+                    setStatus(null);
+                    return;
+                }
                 if (!cancelled && response.ok && payload?.sto) {
                     const nextStatus = payload.sto as StoSecureDeliveryStatus;
                     setStatus(nextStatus);
@@ -115,8 +120,8 @@ export function StoSecureDeliveryIndicator({ active }: { active: boolean }) {
 
                 <div className="space-y-4 p-4 text-xs text-form-body">
                     <p className="leading-relaxed">
-                        Your WhatsApp message is sent through your connected STO device, using that
-                        device&apos;s internet connection and protected WhatsApp session.
+                        {status.automatic ? status.detail : <>Your WhatsApp message is sent through your connected STO device, using that
+                        device&apos;s internet connection and protected WhatsApp session.</>}
                     </p>
 
                     <div className={cn(
@@ -160,8 +165,8 @@ export function StoSecureDeliveryIndicator({ active }: { active: boolean }) {
                     </div>
 
                     <p className="leading-relaxed text-form-muted">
-                        If the device disconnects, messages wait safely. Estio will not switch them
-                        to a server internet connection.
+                        {status.automatic ? "If the selected devices disconnect, WhatsApp can use the server IP." : <>If the device disconnects, messages wait safely. Estio will not switch them
+                        to a server internet connection.</>}
                     </p>
 
                     <Link

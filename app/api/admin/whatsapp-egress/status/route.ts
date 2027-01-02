@@ -1,3 +1,4 @@
+import { authorizedScope, stoComputers } from "@/lib/device-tunnel/sto-policy";
 import { allowedRelayDevice } from "@/lib/sms-relay/realm";
 import { resolveDeviceTunnelCanary } from "@/lib/device-tunnel/canary-control";
 import { canBindWhatsApp, requiresIPhoneGatewayScope } from "@/lib/sms-relay/egress";
@@ -12,8 +13,8 @@ import { verifyUserIsLocationAdmin } from "@/lib/auth/permissions";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-    const { userId } = await auth();
-    if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const { userId, actor } = await auth();
+    if (!userId || actor) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     const location = await getLocationContext();
     if (!location) return NextResponse.json({ error: "No location" }, { status: 404 });
     if (!await verifyUserIsLocationAdmin(userId, location.id)) {
@@ -73,6 +74,11 @@ export async function GET() {
             gatewayUnavailable = true;
         }
     }
+    const automatic = Boolean(binding?.stoPolicyId && binding.stoEpoch === binding.assignmentEpoch);
+    let orderAvailable = false;
+    try { orderAvailable = Boolean(binding && authorizedScope(binding)); } catch { /* Leave phone-only. */ }
+    if (automatic && !orderAvailable) gatewayUnavailable = true;
+    const computers = binding && orderAvailable ? await stoComputers(db, location.id, userId).catch(() => []) : [];
     const sessionRef = redactOperationalIdentifier(session?.sessionId, "session");
     const locationRef = redactOperationalIdentifier(location.id, "location");
     const workerSession = (bridgeHealth?.sessions || []).find((candidate: any) =>
@@ -88,6 +94,10 @@ export async function GET() {
         networkType: binding.networkType,
     } : null;
     const serializableBinding = binding ? {
+        order: { id: binding.id, epoch: binding.assignmentEpoch, policy: binding.stoPolicyId ?? null,
+            automatic, available: orderAvailable, computers, computer: automatic ? binding.stoComputerId : null,
+            route: automatic && orderAvailable && fresh && binding.status === "online" ? binding.stoRoute : null,
+            mobileOnline: automatic && orderAvailable && fresh && binding.status === "online" && binding.stoMobileOnline },
         device: {
             id: binding.device.id,
             label: binding.device.label,

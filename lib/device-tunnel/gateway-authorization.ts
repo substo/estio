@@ -1,5 +1,8 @@
 import type { DeviceTunnelTokenPayload } from "./auth";
 
+export type BindingScope = Pick<DeviceTunnelTokenPayload, "nodeId" | "bindingId" | "deviceId" |
+    "sessionId" | "locationId" | "assignmentEpoch" | "credentialVersion">;
+
 type GatewayAuthorizationDb = {
     deviceTunnelBinding: {
         findFirst(args: unknown): Promise<any>;
@@ -7,7 +10,7 @@ type GatewayAuthorizationDb = {
 };
 
 // Read the platform from the registered device, never from a WebSocket frame.
-function tunnelGrant(token: DeviceTunnelTokenPayload) {
+function tunnelGrant(token: BindingScope) {
     return {
         device: {
             id: token.deviceId,
@@ -29,7 +32,7 @@ function tunnelGrant(token: DeviceTunnelTokenPayload) {
 
 // A reconnect request fences the old iPhone connection. The next grant reads
 // the new generation without setting the independent SMS readiness timestamp.
-export function iphoneConnectionFilter(token: DeviceTunnelTokenPayload, reconnectGeneration: number) {
+export function iphoneConnectionFilter(token: BindingScope, reconnectGeneration: number) {
     const grant = tunnelGrant(token);
     return {
         id: token.bindingId,
@@ -47,7 +50,7 @@ export function iphoneConnectionFilter(token: DeviceTunnelTokenPayload, reconnec
 
 export async function authorizeDeviceTunnelGatewayConnection(args: {
     db: GatewayAuthorizationDb;
-    token: DeviceTunnelTokenPayload;
+    token: BindingScope;
     gatewayNodeId: string;
     distributedPlacement: boolean;
     now?: Date;
@@ -75,7 +78,7 @@ export async function authorizeDeviceTunnelGatewayConnection(args: {
         },
         include: {
             device: { select: { platform: true } },
-            session: { select: { id: true, sessionId: true, egressMode: true } },
+            session: { select: { id: true, sessionId: true, egressMode: true, status: true } },
         },
     });
     if (!binding) throw new Error("Tunnel token no longer matches its authorized binding");

@@ -138,7 +138,16 @@ Read [current-status.md](current-status.md) for the deployed artifact, acceptanc
 
 **No legacy compatibility:** this is early development with no users. Studio uses `/studio` and clean subpaths with the active canonical Location. Retired workspace URLs and preference protocols have no compatibility contract. Preserve actual content, media keys, immutable provenance, recovery mappings, frozen dumps and tested recovery safeguards.
 
-**Android device gateway (SIM relay):** optional. It sends WhatsApp Web traffic out through a connected Android phone. On this server it only runs for a test-access (canary) entry, which lasts at most 7 days and is never renewed automatically. When no canary is active, the gateway and the WhatsApp bridge are **off**. They log `disabled: canary_scope_expired` and exit cleanly, without restarting. Deploys remove them and still finish. The deploy records the state in `/home/martin/.deploy-state/device-egress-status`. No Location has a device connected (the last device activity was in August 2026).
+### WhatsApp linked accounts and STO
+
+Both editions use Settings → Connections → WhatsApp → Linked phone for account linking. Each Location has its own WhatsApp session. Substo permits manual linked-account text replies for visible conversations. Recheck the sender, recipient, account and outreach restrictions in the worker. Keep the general multi-channel send action restricted.
+
+Settings → Devices → Mobile controls the network for a WhatsApp assignment. Existing assignments use the phone only. A direct Location administrator can select their own paired Mac and allow server fallback for one authorized assignment. The Mac needs a companion that reports STO support. The gateway tries the computer, the mobile device and finally the server. An administrator can omit the Mac. WhatsApp sees the active network’s IP. A server route does not prove device traffic.
+
+Use one gateway lease and one protected browser. A lost link closes the affected streams. Never replay a send on another network. Clear route verification when switching. Wait for 30 seconds of stability and a ready session without pending send proofs before returning to a preferred device. Keep Studio and Trends traffic separate.
+
+A scope expiry, missing permission or revoked device stops routing. Server fallback cannot override those checks. Test access lasts at most seven days and never renews automatically. Without an authorized scope, the gateway and bridge can stop. Check the deployment state in `/home/martin/.deploy-state/device-egress-status`. A deployment does not authorize a new Location.
+
 
 ## Older docs (history and evidence)
 

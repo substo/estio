@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { authorizedScope, stoComputers } from "@/lib/device-tunnel/sto-policy";
 import { allowedRelayDevice } from "@/lib/sms-relay/realm";
 import { canBindWhatsApp, requiresIPhoneGatewayScope } from "@/lib/sms-relay/egress";
 import { NextRequest, NextResponse } from "next/server";
@@ -11,6 +13,48 @@ import { redactOperationalIdentifier } from "@/lib/device-tunnel/operational-red
 import { verifyUserIsLocationAdmin } from "@/lib/auth/permissions";
 
 export const dynamic = "force-dynamic";
+
+const clearOrder = { stoPolicyId: null, stoAdminId: null, stoComputerId: null, stoEpoch: null,
+    stoRoute: null, stoMobileOnline: false };
+
+// Compare the binding and policy the administrator actually saw. A stale
+// Settings tab must not enable server egress on a newly paired phone.
+export async function PUT(req: NextRequest) {
+    const { userId, actor } = await auth();
+    if (!userId || actor) return NextResponse.json({ error: "Direct administrator access required." }, { status: 403 });
+    const location = await getLocationContext();
+    if (!location || !await verifyUserIsLocationAdmin(userId, location.id)) {
+        return NextResponse.json({ error: "Administrator access required." }, { status: 403 });
+    }
+    const input = await req.json().catch(() => null);
+    if (!input || typeof input.automatic !== "boolean" || typeof input.deviceId !== "string" ||
+        !Number.isSafeInteger(input.epoch) || typeof input.bindingId !== "string" ||
+        !(input.policy === null || typeof input.policy === "string") ||
+        !(input.computer === null || typeof input.computer === "string") ||
+        (input.automatic && input.allowServer !== true)) {
+        return NextResponse.json({ error: "Check the routing choices." }, { status: 400 });
+    }
+    const where = { id: input.bindingId, deviceId: input.deviceId, locationId: location.id,
+        desiredState: "active", status: { not: "revoked" }, assignmentEpoch: input.epoch, stoPolicyId: input.policy,
+        session: { locationId: location.id, egressMode: "device_tunnel" } };
+    const binding = await (db as any).deviceTunnelBinding.findFirst({ where, include: { device: true } });
+    if (!binding || (input.automatic && (!authorizedScope(binding) || !canBindWhatsApp(binding.device) ||
+        binding.device.locationId !== location.id || !allowedRelayDevice(location.authRealm, binding.device)))) {
+        return NextResponse.json({ error: "Check the assignment and refresh Devices." }, { status: 409 });
+    }
+    if (input.automatic && input.computer !== null &&
+        !(await stoComputers(db, location.id, userId)).some(mac => mac.id === input.computer)) {
+        return NextResponse.json({ error: "Choose your own paired Mac." }, { status: 403 });
+    }
+    const saved = await (db as any).deviceTunnelBinding.updateMany({ where, data: {
+        ...clearOrder, status: "offline", networkType: null, lastVerifiedAt: null, lastSeenAt: null, egressIpMasked: null,
+        lastProofBytesToDevice: null, lastProofBytesFromDevice: null, lastProofMessageHash: null,
+        ...(input.automatic ? { stoPolicyId: randomUUID(), stoAdminId: userId,
+            stoComputerId: input.computer, stoEpoch: binding.assignmentEpoch } : {}),
+    } });
+    if (saved.count !== 1) return NextResponse.json({ error: "Assignment changed. Refresh Devices." }, { status: 409 });
+    return NextResponse.json({ success: true });
+}
 
 export async function POST(req: NextRequest) {
     const { userId } = await auth();
@@ -85,7 +129,7 @@ export async function POST(req: NextRequest) {
             where: { sessionId: session.id, locationId: location.id },
             create: { locationId: location.id, deviceId, sessionId: session.id },
             update: {
-                deviceId, desiredState: "active", status: "offline",
+                ...clearOrder, deviceId, desiredState: "active", status: "offline",
                 assignmentEpoch: { increment: 1 }, assignedAt: null, drainRequestedAt: null,
                 gatewayNodeId: null, networkType: null, egressIpMasked: null,
                 lastConnectedAt: null, lastSeenAt: null, lastTrafficAt: null, lastVerifiedAt: null,
@@ -179,7 +223,7 @@ export async function DELETE() {
                 deviceId: binding.deviceId, assignmentEpoch: binding.assignmentEpoch,
             },
             data: {
-                status: "revoked", desiredState: "disabled", drainRequestedAt: now,
+                ...clearOrder, status: "revoked", desiredState: "disabled", drainRequestedAt: now,
                 assignmentEpoch: { increment: 1 }, gatewayNodeId: null,
             },
         });

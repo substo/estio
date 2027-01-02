@@ -17,7 +17,9 @@ const job = z.object({ id: z.string().uuid(), location_id: z.string().min(1).max
   route: z.unknown().optional() });
 export const providerCommand = z.object({ id: z.string().uuid(), kind: z.enum(["provider_login", "provider_logout"]), provider: z.enum(["codex", "claude"]) });
 export type ProviderCommand = z.infer<typeof providerCommand>;
-export const heartbeatState = z.object({ processingEnabled: z.boolean(), paused: z.boolean(),
+export const heartbeatState = z.object({
+  sto: z.object({ endpoint: z.string().max(512), token: z.string().max(4096), policy: z.string().uuid() }).optional(),
+  processingEnabled: z.boolean(), paused: z.boolean(),
   config: z.object({ version: z.number().int().nonnegative(), value: z.unknown() }), commands: z.array(providerCommand).max(20), erasureCache: erasureCacheHeartbeat.optional(), automation: automationConfigSchema.optional() });
 export type HeartbeatState = z.infer<typeof heartbeatState>;
 export interface ConfigAck { version: number; status: "applied" | "error"; unsupported?: Record<string, string>; error?: string }
