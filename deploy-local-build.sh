@@ -65,6 +65,12 @@ DEPLOY_TOKEN="deploy-$(date -u +%Y%m%d%H%M%S)-$RANDOM"
 DEPLOY_STATE_DIR="$BASE_DIR/.deploy-state"
 CURRENT_DEPLOY_TOKEN_FILE="$DEPLOY_STATE_DIR/current-deploy-token"
 
+release_time() { printf 'RELEASE_TIMING stage=%s elapsed_s=%s epoch=%s\n' "$1" "$SECONDS" "$(date +%s)"; }
+release_time start
+COLD_RELEASE="${ESTIO_COLD_RELEASE:-0}"
+[[ "$COLD_RELEASE" == 0 || "$COLD_RELEASE" == 1 ]] || exit 2
+# Keep three samples and the busy-Mac deadline, sample more often on healthy Macs.
+export DEPLOY_QUIET_POLL_SECONDS="${DEPLOY_QUIET_POLL_SECONDS:-2}"
 echo "🚀 Starting LOCAL BUILD deployment to estio.co..."
 
 # Other agents' builds/tsc and local AI jobs (Studio companion, audio models) can starve the
@@ -77,7 +83,7 @@ if [ ! -s Caddyfile ]; then
 fi
 
 # Check retained output and reclaim verified compiler caches before acquiring the production lease.
-if ! python3 scripts/deploy-local-space.py --limit 8 --reclaim-cache; then
+if ! python3 scripts/deploy-local-space.py --limit 8 --reclaim-cache --quick; then
     echo "⚠️ Local build-output inventory unavailable. Check local space and worktree closeout before building."
 fi
 
@@ -110,7 +116,7 @@ cleanup() {
     trap - EXIT TERM INT
     kill "$LEASE_CLIENT_PID" 2>/dev/null || true
     wait "$LEASE_CLIENT_PID" 2>/dev/null || true
-    python3 -c 'from pathlib import Path; import sys; Path(sys.argv[1]).unlink(missing_ok=True); Path(".env.production.local").unlink(missing_ok=True)' "$LEASE_READY"
+    python3 -c 'from pathlib import Path; import sys; Path(sys.argv[1]).unlink(missing_ok=True)' "$LEASE_READY"
 }
 trap cleanup EXIT
 trap 'exit 143' TERM INT
@@ -384,19 +390,18 @@ if [ -n "${DEPLOY_PREBUILT_BUILD_ID:-}" ]; then
     fi
     echo "✅ Reusing verified build $DEPLOY_PREBUILT_BUILD_ID (source/environment fingerprint matched)"
 else
-    cp .env.prod .env.production.local
     # The lease is held and is heartbeated independently; wait again so the build starts quiet.
     python3 scripts/deploy-wait-quiet.py "the build"
     echo "⚡ Running Next.js Build..."
-    rm -rf .next
-    NEXT_TELEMETRY_DISABLED=1 NODE_OPTIONS='--max-old-space-size=8192' npm run build
+    ESTIO_RELEASE_BUILD=1 npm run build
     if [ "$(node scripts/deploy-build-fingerprint.cjs)" != "$BUILD_SOURCE_HASH" ]; then
         echo "❌ Source or environment changed during build."
         exit 1
     fi
-    printf '%s\n' "$BUILD_SOURCE_HASH" > .next/estio-source.sha256
 fi
-rm -f .env.production.local
+BUILD_ID=$(cat .next/BUILD_ID)
+[[ "$BUILD_ID" =~ ^[A-Za-z0-9_-]{1,128}$ ]] || exit 1
+release_time build_ready
 
 # Include revision links only. The owner feed accepts them only for this exact
 # artifact after publication. A missing graph leaves ancestry unknown.
@@ -474,12 +479,16 @@ ssh $SSH_OPTS $SERVER /bin/bash -s -- "$TARGET_DIR" "$DEPLOY_RUNTIME_SCOPE" "$SC
         fi
     done
 WORKER_PREFLIGHT
-ssh $SSH_OPTS $SERVER "rm -rf $TARGET_DIR || (echo '⚠️ First rm failed, retrying...' && rm -rf $TARGET_DIR) && mkdir -p $TARGET_DIR"
-
 # Step 3: Upload Code + Artifacts
-echo "📦 Uploading Pre-Built Artifacts to $TARGET_COLOR slot..."
-# Simple rsync: upload everything EXCEPT what we explicitly exclude
-rsync -avz --progress -e "python3 scripts/deploy-ssh.py $SSH_OPTS" \
+# Compare against the idle slot. Never update it in place or hard-link a running tree.
+BASIS=$(ssh $SSH_OPTS $SERVER python3 - prepare "$TARGET_COLOR" "$LIVE_REVISION" < scripts/deploy-slot.py)
+COPY_ARGS=()
+if [[ "$BASIS" == basis && "$COLD_RELEASE" == 0 ]]; then
+    COPY_ARGS=("--copy-dest=$TARGET_DIR")
+fi
+release_time upload_start
+echo "📦 Uploading Pre-Built Artifacts to $TARGET_COLOR slot (basis=$BASIS, cold=$COLD_RELEASE)..."
+rsync -acz --stats "${COPY_ARGS[@]}" -e "python3 scripts/deploy-ssh.py $SSH_OPTS" \
            --exclude='.next/estio-draining' \
            --exclude='.next/estio-published' \
            --exclude='.next/cache' \
@@ -508,10 +517,12 @@ rsync -avz --progress -e "python3 scripts/deploy-ssh.py $SSH_OPTS" \
            --exclude='SIMRelay/simrelay-android/app/build/' \
            --exclude='tmp/' \
            --exclude='documentation/' \
-            ./ $SERVER:$TARGET_DIR/ 198>&-
+            ./ "$SERVER:$TARGET_DIR.incoming/" 198>&-
+release_time upload_complete
+assert_release_input
+ssh $SSH_OPTS $SERVER python3 - promote "$TARGET_COLOR" "$LIVE_REVISION" "$BUILD_ID" "$BUILD_SOURCE_HASH" "$COLD_RELEASE" < scripts/deploy-slot.py
 
-# Step 4: Configure Env (Use the same file we just created)
-# Step 4: Configure Env (Use the same file we just created)
+# Step 4: Configure Env
 echo "🔧 Setting up environment variables..."
 # Upload the env file directly via SSH pipe (more robust with multiplexing)
 ssh $SSH_OPTS $SERVER "cat > $TARGET_DIR/.env" < .env.prod
@@ -571,15 +582,14 @@ done
 
 # Step 4.5: Ensure Log Rotation is Configured
 echo "🔄 Verifying Log Rotation Configuration..."
-# We need to upload the script separately since we excluded scripts/ folder
-ssh $SSH_OPTS $SERVER "mkdir -p $TARGET_DIR/scripts"
-rsync -avz -e "python3 scripts/deploy-ssh.py $SSH_OPTS" ./scripts/setup-log-rotation.sh $SERVER:$TARGET_DIR/scripts/setup-log-rotation.sh
-ssh $SSH_OPTS $SERVER "chmod +x $TARGET_DIR/scripts/setup-log-rotation.sh && $TARGET_DIR/scripts/setup-log-rotation.sh"
+# The staged transfer already includes this script.
+ssh $SSH_OPTS $SERVER "bash $TARGET_DIR/scripts/setup-log-rotation.sh"
 
 assert_release_input
 review_admission check
 
 # Step 5: Install Production Deps & Schema Sync
+release_time dependencies_start
 echo "📦 Installing Production Dependencies on Server..."
 echo "🗄️  Applying Prisma schema sync mode: $PRISMA_SCHEMA_SYNC_MODE (CLI $PRISMA_CLI_VERSION)"
 ssh $SSH_OPTS $SERVER /bin/bash -s << ENDSSH
@@ -589,8 +599,8 @@ ssh $SSH_OPTS $SERVER /bin/bash -s << ENDSSH
     PRISMA_SCHEMA_SYNC_MODE="$PRISMA_SCHEMA_SYNC_MODE"
 
     cd "\$TARGET_DIR"
-    npm ci --omit=dev --legacy-peer-deps
-    npx prisma@"\$PRISMA_CLI_VERSION" generate
+    python3 scripts/deploy-deps.py "\$PRISMA_CLI_VERSION"
+    echo "RELEASE_TIMING stage=dependencies_ready epoch=\$(date +%s)"
 
     ESTIO_DEPLOY_TOKEN="$DEPLOY_TOKEN" ESTIO_LIVE_REVISION="$LIVE_REVISION" node --env-file=.env --import tsx scripts/settings/recover-retirement-migration.ts --apply
 
@@ -632,6 +642,7 @@ done
 STUDIO_COPY_WAIT
 fi
 
+release_time schema_ready
 # Step 6: Runtime-Safe Blue/Green Switch
 TARGET_APP_NAME="${APP_NAME_PREFIX}-${TARGET_COLOR}"
 if [[ "$ACTIVE_COLOR" == "none" ]]; then
@@ -890,6 +901,7 @@ ssh $SSH_OPTS $SERVER bash << ENDSSH
     mark_rollout bothPaused
     python3 /usr/local/lib/estio/deploy-guard.py publish "$DEPLOY_TOKEN" "$RELEASE_REVISION" "$(cat .next/BUILD_ID)" "$BUILD_SOURCE_HASH" "$TARGET_COLOR"
     RELEASE_COMMITTED=1
+    echo "RELEASE_TIMING stage=published epoch=\$(date +%s)"
     mark_rollout published
     # Retain this artifact's parent links across a rollback or slot replacement.
     # This optional report cannot publish a release or change the deployment ledger.
@@ -919,6 +931,11 @@ ssh $SSH_OPTS $SERVER bash << ENDSSH
     else
         echo "CRM readiness passed. Embedded workers retain claims until the legacy web slot retires."
     fi
+
+    # Report live availability separately from final acceptance. A slow edge
+    # must not prevent service activation, PM2 save or retirement.
+    python3 "\$TARGET_DIR/scripts/deploy-live-check.py" "$BUILD_ID" ||
+        echo "Public verification pending. Check both domains before reporting live."
 
     if [ "\$DEPLOY_RUNTIME_SCOPE" != "web-viewing" ]; then
     echo "🧠 Ensuring dedicated scraping worker is running (\$SCRAPE_WORKER_APP_NAME)..."
@@ -1481,4 +1498,5 @@ NODE
     fi
 ENDSSH
 
+release_time services_complete
 echo "✅ Published. Release acceptance requires retirement and two healthy five-minute samples."

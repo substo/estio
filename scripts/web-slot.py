@@ -20,6 +20,19 @@ def memory_ready(info, minimum_mib):
             values.get("MemAvailable", 0) >= max(minimum_mib * 1024, values["MemTotal"] * 0.1))
 
 
+def wait_for_memory(path, attempts=13):
+    # A short traffic peak can subside without touching any service. Stay
+    # inside the same lease and run all admission checks after the wait.
+    for attempt in range(attempts):
+        if memory_ready(path.read_text(), 768):
+            return
+        if attempt + 1 < attempts:
+            if attempt == 0:
+                print("Waiting up to 60s for release memory headroom.", flush=True)
+            time.sleep(5)
+    sys.exit("Hold release: insufficient available memory.")
+
+
 def admission(base=BASE, report=Path("/var/lib/estio-system-health/report.json"),
               info=Path("/proc/meminfo")):
     # Under the existing release lease, before backup/build and again before slot reuse.
@@ -175,6 +188,7 @@ def retire(old, token, grace):
 if __name__ == "__main__":
     action, *args = sys.argv[1:]
     if action == "admit":
+        wait_for_memory(Path("/proc/meminfo"))
         admission()
     elif action == "mark":
         record_step(*args)
