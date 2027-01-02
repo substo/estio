@@ -132,6 +132,8 @@ type ManagedSession = {
     authDurableReady?: boolean;
     authDurableRequired?: boolean;
     initialCheckpointInFlight?: boolean;
+    publishingReady?: boolean;
+    readyPublished?: boolean;
     reconciliationInFlight?: Promise<void> | null;
     lastReconciliationAt?: Date | null;
     linkPreviewNativeLookup?: { url: string; promise: Promise<unknown> } | null;
@@ -405,12 +407,12 @@ function serializeManagedSession(session: ManagedSession) {
         maxAgeMs: ACTIVE_PROBE_STALE_MS,
     });
     const durableReady = !session.authDurableRequired || session.authDurableReady === true;
-    const ready = Boolean(session.ready && runtimeReady && activeProbeFresh && durableReady);
+    const ready = Boolean(session.ready && !session.shuttingDown && runtimeReady && activeProbeFresh && durableReady);
     return {
         sessionRef: redactOperationalIdentifier(session.sessionId, "session"),
         locationRef: redactOperationalIdentifier(session.locationId, "location"),
         ready,
-        status: ready ? "ready" : (session.ready ? "stale" : (session.status || "starting")),
+        status: ready ? "ready" : (session.initialCheckpointInFlight ? "checkpointing" : session.ready ? "stale" : (session.status || "starting")),
         restarting: Boolean(session.restarting),
         startedAt: session.startedAt.toISOString(),
         lastEventAt: session.lastEventAt?.toISOString?.() || null,
@@ -845,7 +847,7 @@ async function getLightweightReconciliationMessages(client: any, chatIds: string
 }
 
 async function reconcileManagedSession(session: ManagedSession) {
-    if (!session.ready || session.restarting || !session.client || session.shuttingDown) return;
+    if (!session.readyPublished || !session.ready || session.restarting || !session.client || session.shuttingDown) return;
     if (session.reconciliationInFlight) return session.reconciliationInFlight;
     const reconciliation = (async () => {
         await assertManagedSessionOwnership(session);
@@ -1291,6 +1293,37 @@ async function recordDeviceTunnelSendProof(session: ManagedSession, messageId: s
     return response.json().catch(() => null);
 }
 
+async function publishReady(managed: ManagedSession) {
+    const { sessionId, locationId } = managed;
+    if (sessions.get(sessionId) !== managed || !managed.ready || !managed.activeProbeHealthy ||
+        managed.shuttingDown || managed.restarting || managed.readyPublished || managed.publishingReady) return;
+    managed.publishingReady = true;
+    try {
+        if (managed.authDurableRequired && !managed.authDurableReady) {
+            if (!SESSION_AUTH_COORDINATOR || managed.initialCheckpointInFlight) return;
+            managed.initialCheckpointInFlight = true;
+            markSessionEvent(managed, "checkpointing");
+            await quiesceManagedSession(managed, true, true);
+            if (!gracefulShutdownStarted && !sessions.has(sessionId)) await startSession(sessionId, locationId, managed.ownership);
+            return;
+        }
+        // Keep the durable login and ownership checks on the critical path.
+        // Chat history can arrive after the link has been confirmed.
+        if (!serializeManagedSession(managed).ready) return;
+        if (!await emitSessionEvent(managed, { event: "ready", locationId, sessionId, phone: managed.phone })) return;
+        if (sessions.get(sessionId) !== managed || managed.shuttingDown) return;
+        managed.readyPublished = true;
+        restartMetadataBySession.delete(sessionId);
+        void reconcileManagedSession(managed).catch(() => {
+            console.warn("[WhatsApp Web Bridge] Initial reconciliation failed", {
+                sessionRef: bridgeRef(sessionId, "session"), code: "INITIAL_RECONCILIATION_FAILED",
+            });
+        });
+    } finally {
+        managed.publishingReady = false;
+    }
+}
+
 async function startSession(sessionId: string, locationId: string, expectedOwnership?: DeviceTunnelRuntimeOwnership | null) {
     let tunnelProxy: Awaited<ReturnType<typeof getDeviceTunnelProxy>>;
     try {
@@ -1404,25 +1437,41 @@ async function startSession(sessionId: string, locationId: string, expectedOwner
     };
     sessions.set(sessionId, managed);
 
-    client.on("qr", async (qr: string) => {
+    const current = () => sessions.get(sessionId) === managed && !managed.shuttingDown && !managed.restarting;
+    // EventEmitter does not await async listeners. A retired browser cannot
+    // publish a late status or take the entire bridge down on callback failure.
+    function listen(name: string, handler: (...args: any[]) => Promise<void>) {
+        client.on(name, (...args: any[]) => {
+            if (!current()) return;
+            void handler(...args).catch(() => console.error("[WhatsApp Web Bridge] Browser callback failed", {
+                event: name, sessionRef: bridgeRef(sessionId, "session"),
+            }));
+        });
+    }
+
+    listen("qr", async (qr: string) => {
+        if (managed.ready || managed.status === "authenticated") return;
         markSessionEvent(managed, "qr");
         console.log("[WhatsApp Web Bridge] QR generated", { sessionRef: bridgeRef(sessionId, "session") });
         const qrCode = await qrcode.toDataURL(qr, { margin: 1, width: 320 });
+        if (!current() || managed.status !== "qr") return;
         await emitSessionEvent(managed, { event: "qr", locationId, sessionId, qrCode });
     });
 
-    client.on("loading_screen", async (percent: number, message: string) => {
+    listen("loading_screen", async (percent: number, message: string) => {
+        if (managed.ready || managed.status === "authenticated" || managed.status === "qr") return;
         markSessionEvent(managed, "starting");
         await emitSessionEvent(managed, { event: "loading", locationId, sessionId, metadata: { percent, message } });
     });
 
-    client.on("authenticated", async () => {
+    listen("authenticated", async () => {
+        if (managed.ready) return;
         markSessionEvent(managed, "authenticated");
         console.log("[WhatsApp Web Bridge] Authenticated", { sessionRef: bridgeRef(sessionId, "session") });
         await emitSessionEvent(managed, { event: "authenticated", locationId, sessionId });
     });
 
-    client.on("auth_failure", async (error: string) => {
+    listen("auth_failure", async (error: string) => {
         managed.ready = false;
         markSessionEvent(managed, "failed", error);
         console.error("[WhatsApp Web Bridge] Authentication failed", {
@@ -1432,48 +1481,24 @@ async function startSession(sessionId: string, locationId: string, expectedOwner
         await emitSessionEvent(managed, { event: "auth_failure", locationId, sessionId, error });
     });
 
-    client.on("ready", async () => {
+    listen("ready", async () => {
         try {
             await assertManagedSessionOwnership(managed);
         } catch (error: any) {
             await fenceManagedSession(managed, error?.message || "Runtime ownership was fenced");
             return;
         }
+        if (!current() || managed.ready) return;
         managed.ready = true;
         managed.phone = await getPhone(client);
         markSessionEvent(managed, "ready");
         managed.lastReadyAt = new Date();
         console.log("[WhatsApp Web Bridge] Ready", { sessionRef: bridgeRef(sessionId, "session") });
         const probed = await activelyProbeManagedSession(managed, true);
-        if (managed.authDurableRequired && SESSION_AUTH_COORDINATOR && !managed.authDurableReady) {
-            if (!probed || managed.initialCheckpointInFlight) return;
-            managed.initialCheckpointInFlight = true;
-            markSessionEvent(managed, "checkpointing");
-            try {
-                await quiesceManagedSession(managed, true, true);
-                await startSession(sessionId, locationId, managed.ownership);
-            } catch (error: any) {
-                console.error("[WhatsApp Web Bridge] Initial durable checkpoint failed", {
-                    sessionRef: bridgeRef(sessionId, "session"),
-                    code: String(error?.code || "SESSION_AUTH_CHECKPOINT_FAILED").slice(0, 64),
-                    name: String(error?.name || "Error").slice(0, 64),
-                });
-            }
-            return;
-        }
-        if (probed) {
-            restartMetadataBySession.delete(sessionId);
-            await reconcileManagedSession(managed).catch(() => {
-                console.warn("[WhatsApp Web Bridge] Initial reconciliation failed", {
-                    sessionRef: bridgeRef(sessionId, "session"),
-                    code: "INITIAL_RECONCILIATION_FAILED",
-                });
-            });
-            await emitSessionEvent(managed, { event: "ready", locationId, sessionId, phone: managed.phone });
-        }
+        if (probed) await publishReady(managed);
     });
 
-    client.on("disconnected", async (reason: string) => {
+    listen("disconnected", async (reason: string) => {
         if (managed.shuttingDown) return;
         managed.ready = false;
         markSessionEvent(managed, "disconnected", reason);
@@ -1482,8 +1507,10 @@ async function startSession(sessionId: string, locationId: string, expectedOwner
             code: "WHATSAPP_SESSION_DISCONNECTED",
         });
         await quiesceManagedSession(managed, false);
+        if (sessions.has(sessionId)) return;
         await emitSessionEvent(managed, { event: "disconnected", locationId, sessionId, error: reason });
         setTimeout(() => {
+            if (sessions.has(sessionId) || gracefulShutdownStarted) return;
             startSession(sessionId, locationId, managed.ownership).catch(() => {
                 console.warn("[WhatsApp Web Bridge] Failed to recover disconnected session", {
                     sessionRef: bridgeRef(sessionId, "session"),
@@ -1493,7 +1520,7 @@ async function startSession(sessionId: string, locationId: string, expectedOwner
         }, SESSION_RESTART_BACKOFF_MS);
     });
 
-    client.on("message", async (message: any) => {
+    listen("message", async (message: any) => {
         managed.lastEventAt = new Date();
         try {
             await emitSessionEvent(managed, { event: "message", locationId, sessionId, phone: managed.phone, message: await withStaleRecovery(managed, () => serializeMessage(message, { includeMedia: true })) });
@@ -1505,7 +1532,7 @@ async function startSession(sessionId: string, locationId: string, expectedOwner
         }
     });
 
-    client.on("message_create", async (message: any) => {
+    listen("message_create", async (message: any) => {
         managed.lastEventAt = new Date();
         try {
             await emitSessionEvent(managed, { event: "message_create", locationId, sessionId, phone: managed.phone, message: await withStaleRecovery(managed, () => serializeMessage(message, { includeMedia: true })) });
@@ -1517,7 +1544,7 @@ async function startSession(sessionId: string, locationId: string, expectedOwner
         }
     });
 
-    client.on("message_ack", async (message: any, ack: number) => {
+    listen("message_ack", async (message: any, ack: number) => {
         managed.lastEventAt = new Date();
         const messageId = message?.id?._serialized || message?.id?.id || "";
         await emitSessionEvent(managed, { event: "message_ack", locationId, sessionId, messageId, ack });
@@ -1908,13 +1935,17 @@ async function resolveChatForPhone(sessionId: string, payload: any) {
 const server = createServer(async (req, res) => {
     try {
         if (!isAuthorized(req)) return json(res, 401, { error: "Unauthorized" });
+        res.setHeader("x-bridge-instance", serviceStartedAt.toISOString());
 
         const url = new URL(req.url || "/", `http://${req.headers.host || "127.0.0.1"}`);
         const parts = url.pathname.split("/").filter(Boolean);
 
         if (req.method === "GET" && url.pathname === "/health") {
-            await refreshRuntimeSessionOwnerships();
-            await activelyProbeReadySessions();
+            // Settings reads the watchdog's last verified state. Never run browser work per open tab.
+            if (url.searchParams.get("snapshot") !== "1") {
+                await refreshRuntimeSessionOwnerships();
+                await activelyProbeReadySessions();
+            }
             return json(res, 200, {
                 ok: true,
                 uptimeSeconds: Math.floor((Date.now() - serviceStartedAt.getTime()) / 1000),
@@ -2084,7 +2115,9 @@ setInterval(() => {
             continue;
         }
         if (!session.ready || session.restarting || !session.client) continue;
-        void activelyProbeManagedSession(session, true);
+        void activelyProbeManagedSession(session, true).then(healthy => {
+            if (healthy && !session.readyPublished) return publishReady(session);
+        }).catch(() => console.warn("[WhatsApp Web Bridge] Readiness check failed"));
         const reconciliationAgeMs = Date.now() - (session.lastReconciliationAt?.getTime() || 0);
         if (reconciliationAgeMs >= 60_000) {
             void reconcileManagedSession(session).catch(() => {

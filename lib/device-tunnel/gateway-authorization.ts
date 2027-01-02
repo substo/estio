@@ -78,7 +78,7 @@ export async function authorizeDeviceTunnelGatewayConnection(args: {
         },
         include: {
             device: { select: { platform: true } },
-            session: { select: { id: true, sessionId: true, egressMode: true, status: true } },
+            session: { select: { id: true, sessionId: true, egressMode: true, status: true, isDefaultOutbound: true } },
         },
     });
     if (!binding) throw new Error("Tunnel token no longer matches its authorized binding");

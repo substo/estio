@@ -25,15 +25,15 @@ import {
     clearWhatsAppWebBridge,
     connectWhatsAppWebBridge,
     disconnectWhatsAppWebBridge,
-    getWhatsAppSettings,
+    getLinkedPhoneSettings,
     restartWhatsAppWebBridge,
     setWhatsAppWebBridgeDefault,
 } from "../actions";
-import { getFriendlyLinkedPhoneStatus, shouldRefreshLinkedPhone, type FriendlyLinkedPhoneStatus } from "../linked-phone-status";
+import { getFriendlyLinkedPhoneStatus, linkedPhoneRefreshMs, shouldRefreshLinkedPhone, type FriendlyLinkedPhoneStatus } from "../linked-phone-status";
 import { WhatsAppNav } from "../whatsapp-nav";
 import { SettingsPage } from "../../../_components/settings-ui";
 
-type Settings = Awaited<ReturnType<typeof getWhatsAppSettings>>;
+type Settings = Awaited<ReturnType<typeof getLinkedPhoneSettings>>;
 
 function friendlyTime(value: string | null | undefined) {
     if (!value) return "Not yet";
@@ -67,49 +67,52 @@ export function LinkedPhoneClient() {
     const request = useRef(0);
     const loadSettings = useCallback(async () => {
         const version = ++request.current;
-        const next = await getWhatsAppSettings(null);
-        if (version === request.current) setSettings(next);
-        return next;
+        try {
+            const next = await getLinkedPhoneSettings();
+            if (version === request.current) {
+                setSettings(next);
+                setAnnouncement("");
+            }
+        } catch (error) {
+            if (version === request.current) {
+                setSettings(null);
+                setAnnouncement("Unable to check WhatsApp.");
+            }
+            throw error;
+        }
     }, []);
 
     useEffect(() => {
-        loadSettings().catch((error) => {
-            setAnnouncement(error?.message || "Unable to load the WhatsApp connection.");
-        });
+        void loadSettings().catch(() => undefined);
+        return () => { ++request.current; };
     }, [loadSettings]);
 
-    // The gateway starts the browser on connection. Only read state here.
+    // Poll only while visible. A failed read clears both the QR and any previous success.
     useEffect(() => {
-        if (!settings || busyAction || !shouldRefreshLinkedPhone(settings)) return;
-        let stopped = false;
+        if (busyAction || (!settings && !announcement) || (settings && !shouldRefreshLinkedPhone(settings))) return;
         let pending = false;
         let timer: number;
+        let stopped = false;
         const refresh = async () => {
             if (stopped || pending || document.hidden) return;
             window.clearTimeout(timer);
             pending = true;
-            const version = request.current + 1;
             try {
                 await loadSettings();
             } catch {
-                if (!stopped && version === request.current) {
-                    // A missed refresh must not leave the previous browser's QR visible.
-                    setSettings(current => current?.webBridgeSession?.qrCode
-                        ? { ...current, webBridgeSession: { ...current.webBridgeSession, qrCode: "" } }
-                        : current);
-                    setAnnouncement("Checking the WhatsApp connection again.");
-                    timer = window.setTimeout(refresh, 4000);
-                }
+                if (!stopped) timer = window.setTimeout(refresh, 5000);
             } finally { pending = false; }
         };
-        timer = window.setTimeout(refresh, 4000);
+        timer = window.setTimeout(refresh, settings ? linkedPhoneRefreshMs(settings) : 5000);
         document.addEventListener("visibilitychange", refresh);
+        window.addEventListener("focus", refresh);
         return () => {
             stopped = true;
             window.clearTimeout(timer);
             document.removeEventListener("visibilitychange", refresh);
+            window.removeEventListener("focus", refresh);
         };
-    }, [settings, busyAction, loadSettings]);
+    }, [settings, announcement, busyAction, loadSettings]);
 
     const runAction = async (name: string, action: (locationId: string) => Promise<unknown>, successMessage: string) => {
         if (!settings) return;
@@ -144,85 +147,81 @@ export function LinkedPhoneClient() {
     const session = settings.webBridgeSession;
     const diagnostics = settings.webBridgeDiagnostics;
     const connected = status.label === "Connected";
-    const needsRestart = status.label === "Reconnecting" || diagnostics?.status === "failed";
+    const needsRestart = status.label === "Disconnected" || diagnostics?.status === "failed" || diagnostics?.status === "stale_worker";
+    const route = settings.activeRoute === "computer" ? "Mac" : settings.activeRoute === "mobile" ? "Mobile" :
+        settings.activeRoute === "server" ? "Server" : null;
     const block = settings.linkedPhoneBlock;
     const qrVisible = !block && status.label === "Scan required" && Boolean(session?.qrCode);
+    const scanned = status.label === "Finishing link" || status.label === "Saving login";
+    const showProgress = !block && (scanned || connected || qrVisible || status.label === "Preparing QR code"
+        || (settings.savedLogin && status.label === "Reconnecting" && !needsRestart));
+    const progress = connected ? 4 : settings.savedLogin && !qrVisible ? 3 : scanned ? 2 : 0;
     const check = { label: "Check connection", name: "check", run: () => runAction("check", async () => undefined, "Connection checked") };
 
-    const primaryAction = block || status.label === "Finishing link" || status.label === "Preparing QR code" ? check : !connected
+    const primaryAction = block || (!needsRestart && !connected && status.label !== "Not connected") ? check : !connected
         ? needsRestart && session
             ? { label: "Try reconnecting", name: "restart", run: () => runAction("restart", restartWhatsAppWebBridge, "Reconnection started") }
             : qrVisible
                 ? check
-                : { label: "Connect with QR code", name: "connect", run: () => runAction("connect", connectWhatsAppWebBridge, "QR connection started") }
+                : { label: "Connect WhatsApp", name: "connect", run: () => runAction("connect", connectWhatsAppWebBridge, "QR connection started") }
         : !session?.isDefaultOutbound
             ? { label: "Use this phone for messages", name: "default", run: () => runAction("default", setWhatsAppWebBridgeDefault, "This phone is now used for WhatsApp messages") }
             : check;
 
     return (
-        <SettingsPage title="Connect your WhatsApp phone" lead={block ? "Check the connection before you scan a WhatsApp QR code." : "Link the WhatsApp account already used on your phone by scanning a QR code."} crumbs={[{ label: "Connections", href: "/settings/connections" }, { label: "WhatsApp", href: "/settings/connections/whatsapp" }, { label: "Linked phone" }]}>
+        <SettingsPage title={connected || settings.savedLogin ? "Linked phone" : "Connect your WhatsApp phone"} lead={connected || settings.savedLogin ? "Manage the WhatsApp account for this location." : "Use your existing WhatsApp account."} crumbs={[{ label: "Connections", href: "/settings/connections" }, { label: "WhatsApp", href: "/settings/connections/whatsapp" }, { label: "Linked phone" }]}>
             <WhatsAppNav linkedOnly={settings.substo} />
             <p className="sr-only" role="status" aria-live="polite">{announcement}</p>
 
-            <div className="grid gap-6 lg:grid-cols-[1fr_1.15fr]">
-                {block ? (
-                    <Card>
-                        <CardHeader>
-                            <CardTitle>Before you link WhatsApp</CardTitle>
-                            <CardDescription>{block === "iphone_offline" ? "This iPhone provides the network connection for WhatsApp Web." : "QR setup will be available when the connection is ready."}</CardDescription>
-                        </CardHeader>
-                        <CardContent className="space-y-4">
-                            <p className="text-sm">{block === "iphone_offline" ? `Keep ${appName} open until the code appears here. Your phone is already paired.` : "Keep your phone paired. Check STO Secure Delivery for the gateway and phone status."}</p>
-                            <Button asChild variant="outline"><Link href={MOBILE_TUNNEL_HREF}>View mobile network tunnel</Link></Button>
-                        </CardContent>
-                    </Card>
-                ) : (
-                <Card>
-                    <CardHeader>
-                        <CardTitle>How to link your phone</CardTitle>
-                        <CardDescription>{settings.iphoneRouting ? `Keep ${appName} open on your iPhone until the QR code appears.` : "You only need WhatsApp and the phone you normally use."}</CardDescription>
-                    </CardHeader>
-                    <CardContent>
-                        <ol className="list-decimal space-y-3 pl-5 text-sm">
-                            <li>Open WhatsApp on the phone.</li>
-                            <li>Open Settings or the menu.</li>
-                            <li>Choose <strong>Linked devices</strong>.</li>
-                            <li>Choose <strong>Link a device</strong>.</li>
-                            <li>Scan the QR code shown here.</li>
-                            {settings.iphoneRouting && <li><strong>Return to {appName} immediately.</strong> Keep it open until this page says Connected.</li>}
-                        </ol>
-                    </CardContent>
-                </Card>
-
-                )}
+            <div className="max-w-3xl">
                 <Card className="border-form-line">
                     <CardHeader>
                         <div className="flex flex-wrap items-center justify-between gap-3">
                             <CardTitle>Phone connection</CardTitle>
                             <Badge className={statusBadgeClass(status.tone)} variant={status.tone === "neutral" ? "outline" : "default"}>{status.label.replaceAll("Estio", appName)}</Badge>
                         </div>
-                        <CardDescription>{status.description.replaceAll("Estio", appName)}</CardDescription>
+                        <div role="status" aria-live="polite">
+                            <CardDescription>{status.description.replaceAll("Estio", appName)}</CardDescription>
+                        </div>
                     </CardHeader>
                     <CardContent className="space-y-5">
-                        <dl className="grid gap-3 sm:grid-cols-2">
+                        {showProgress && (
+                            <ol aria-label="WhatsApp connection progress" className="grid gap-3 text-sm sm:grid-cols-4">
+                                {["QR code scanned", "WhatsApp authenticated", "Connection secured", "Connected"].map((label, index) => (
+                                    <li key={label} aria-current={index === progress ? "step" : undefined}
+                                        className="flex items-center gap-2 leading-snug">
+                                        {index < progress ? (
+                                            <><CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" /><span className="sr-only">Complete. </span></>
+                                        ) : (
+                                            <span aria-hidden="true" className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-xs">{index + 1}</span>
+                                        )}
+                                        {label}
+                                    </li>
+                                ))}
+                            </ol>
+                        )}
+                        {block && <Button asChild variant="outline"><Link href={MOBILE_TUNNEL_HREF}>View mobile network tunnel</Link></Button>}
+                        {!qrVisible && (connected || settings.savedLogin) && <dl className="grid gap-3 sm:grid-cols-2">
                             <div className="rounded-md border p-3">
-                                <dt className="text-xs text-muted-foreground">Connected phone</dt>
+                                <dt className="text-xs text-muted-foreground">{connected ? "Connected phone" : "Saved phone"}</dt>
                                 <dd className="mt-1 font-medium">{session?.phone || "Not shown yet"}</dd>
                             </div>
                             <div className="rounded-md border p-3">
                                 <dt className="text-xs text-muted-foreground">Last connected or seen</dt>
                                 <dd className="mt-1 font-medium">{friendlyTime(session?.lastSeenAt || session?.lastReadyAt)}</dd>
                             </div>
-                        </dl>
+                        </dl>}
+                        {route && <p className="text-sm text-muted-foreground">Current network · {route}</p>}
 
                         {qrVisible && (
                             <div className="flex flex-col items-center gap-3 rounded-lg border bg-muted/30 p-4 text-center">
+                                <p className="text-sm">Open WhatsApp on the phone. Choose Settings → <strong>Linked devices</strong> → <strong>Link a device</strong>.</p>
                                 <img src={session?.qrCode} alt="QR code for linking this WhatsApp phone" className="aspect-square w-80 max-w-full rounded bg-white p-3" />
                                 <p className="text-sm text-muted-foreground">Keep this page open while you scan. The code refreshes when the service creates a new one.</p>
                             </div>
                         )}
 
-                        {!block && session?.lastError && (
+                        {!block && !connected && needsRestart && session?.lastError && (
                             <Alert variant="destructive">
                                 <CircleAlert className="h-4 w-4" aria-hidden="true" />
                                 <AlertTitle>Connection needs attention</AlertTitle>

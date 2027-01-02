@@ -232,13 +232,13 @@ export async function upsertWhatsAppWebBridgeSession(locationId: string, data?: 
         update: {
             sessionId,
             ...(data?.status ? { status: data.status } : {}),
-            ...(data && "phone" in data ? { phone: data.phone || null } : {}),
-            ...(data && "qrCode" in data ? { qrCode: data.qrCode || null } : {}),
-            ...(data && "lastReadyAt" in data ? { lastReadyAt: data.lastReadyAt || null } : {}),
-            ...(data && "lastSeenAt" in data ? { lastSeenAt: data.lastSeenAt || null } : {}),
-            ...(data && "lastError" in data ? { lastError: data.lastError || null } : {}),
-            ...(data && "isDefaultOutbound" in data ? { isDefaultOutbound: Boolean(data.isDefaultOutbound) } : {}),
-            ...(data && "metadata" in data ? { metadata: data.metadata || undefined } : {}),
+            ...(data?.phone !== undefined ? { phone: data.phone || null } : {}),
+            ...(data?.qrCode !== undefined ? { qrCode: data.qrCode || null } : {}),
+            ...(data?.lastReadyAt !== undefined ? { lastReadyAt: data.lastReadyAt || null } : {}),
+            ...(data?.lastSeenAt !== undefined ? { lastSeenAt: data.lastSeenAt || null } : {}),
+            ...(data?.lastError !== undefined ? { lastError: data.lastError || null } : {}),
+            ...(data?.isDefaultOutbound !== undefined ? { isDefaultOutbound: Boolean(data.isDefaultOutbound) } : {}),
+            ...(data?.metadata !== undefined ? { metadata: data.metadata || undefined } : {}),
         },
     });
     return serializeSession(row)!;
@@ -289,14 +289,15 @@ async function bridgeFetch(path: string, init?: RequestInit & { timeoutMs?: numb
     }
 }
 
-export async function getWhatsAppWebBridgeHealth(timeoutMs = 5_000): Promise<WhatsAppWebBridgeHealth> {
+export async function getWhatsAppWebBridgeHealth(timeoutMs = 5_000, mode: 'snapshot' | 'probe' = 'probe'): Promise<WhatsAppWebBridgeHealth> {
     const baseUrl = getWhatsAppWebBridgeBaseUrl();
     const secret = getWhatsAppWebBridgeSecret();
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), Math.max(250, timeoutMs));
 
     try {
-        const response = await fetch(`${baseUrl}/health`, {
+        const response = await fetch(`${baseUrl}/health${mode === "snapshot" ? "?snapshot=1" : ""}`, {
+            cache: "no-store",
             method: "GET",
             signal: controller.signal,
             headers: {

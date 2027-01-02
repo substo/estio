@@ -174,7 +174,7 @@ test("server actions use the correct boundary for their route and service", () =
         const module = file.slice("app/(main)/".length);
         assert.equal(first, `await assertCrmActionAllowed("${module}", "${statement.name!.text}");`);
         const approved = module === "settings/connections/whatsapp/actions.ts" && [
-          "getWhatsAppSettings", "connectWhatsAppWebBridge", "restartWhatsAppWebBridge",
+          "getWhatsAppSettings", "getLinkedPhoneSettings", "connectWhatsAppWebBridge", "restartWhatsAppWebBridge",
     "disconnectWhatsAppWebBridge", "clearWhatsAppWebBridge", "setWhatsAppWebBridgeDefault",
         ].includes(statement.name!.text) || module === "settings/devices/mobile/actions.ts" && [
           "getSmsRelayDevices", "getSmsRelayStats", "getSmsRelayToggle", "getDeviceActivityStats",

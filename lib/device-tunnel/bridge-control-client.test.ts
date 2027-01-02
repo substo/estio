@@ -32,3 +32,26 @@ test("bridge control fails closed without credentials or on rejected starts", as
     });
     await assert.rejects(() => client.startSession({ sessionId: "session-1", locationId: "location-1", ownership }), /start_rejected_409/);
 });
+
+test("bridge replacement requires a successful authenticated process identity", async () => {
+    let instance = "2027-01-02T10:00:00.000Z";
+    let status = 200;
+    const client = createDeviceTunnelBridgeControlClient({
+        baseUrl: "http://127.0.0.1:3218", secret: "fixture",
+        fetchImpl: async (url, init) => {
+            assert.equal(new Headers(init?.headers).get("x-whatsapp-web-bridge-secret"), "fixture");
+            if (init?.method !== "POST") assert.equal(String(url), "http://127.0.0.1:3218/health?snapshot=1");
+            return new Response("{}", { status, headers: { "x-bridge-instance": instance } });
+        },
+    });
+    const first = await client.startSession({ sessionId: "session-1", locationId: "location-1", ownership });
+    assert.equal(first, instance);
+    assert.equal(await client.instance(), first);
+    instance = "invalid";
+    assert.equal(await client.instance(), null);
+    instance = "2027-01-02T10:01:00.000Z";
+    status = 503;
+    assert.equal(await client.instance(), null);
+    status = 200;
+    assert.equal(await client.instance(), instance);
+});

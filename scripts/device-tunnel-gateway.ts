@@ -125,6 +125,7 @@ type TunnelFrame = {
 };
 
 type ConnectedDevice = {
+    bridgeInstance?: string | null;
     iphoneFilter: ReturnType<typeof iphoneConnectionFilter> | null;
     lastControlAt: number;
     bindingId: string;
@@ -193,10 +194,11 @@ function extractBearer(req: IncomingMessage) {
 }
 
 async function ensureWhatsAppBrowserStarted(sessionId: string, locationId: string, ownership: DeviceTunnelRuntimeOwnership | null) {
-    await WHATSAPP_BRIDGE_CONTROL.startSession({ sessionId, locationId, ownership });
+    const instance = await WHATSAPP_BRIDGE_CONTROL.startSession({ sessionId, locationId, ownership });
     console.info("[Device Tunnel] Requested WhatsApp browser start", {
         sessionRef: redactOperationalIdentifier(sessionId, "session"),
     });
+    return instance;
 }
 
 async function stopFencedWhatsAppBrowser(device: ConnectedDevice) {
@@ -636,7 +638,9 @@ async function startBinding(ws: WebSocket | StoRouter, req: IncomingMessage | nu
     });
     void (async () => {
         if (ws instanceof StoRouter && (!await ws.initialRoute() || !await hasCurrentRuntimeOwnership(device))) return;
-        await ensureWhatsAppBrowserStarted(device.bridgeSessionId, binding.locationId, device.ownership);
+        // Preserve an explicit Disconnect even if a network change renews the lease.
+        if (binding.session.status === "disconnected" && binding.session.isDefaultOutbound === false) return;
+        device.bridgeInstance = await ensureWhatsAppBrowserStarted(device.bridgeSessionId, binding.locationId, device.ownership);
     })().catch((error) => {
         console.warn(
             "[Device Tunnel] Failed to start WhatsApp browser",
@@ -1269,6 +1273,27 @@ const drainController = new DeviceTunnelGatewayDrainController({
     },
     closeServer: () => server.close(),
 });
+
+// A replacement browser process cannot reattach a profile owned by a live
+// lease. Fence once and let the normal authorized reconnect acquire a new epoch.
+// Timeouts, failed probes and an intentional browser close are not process changes.
+let checkingBridge = false;
+setInterval(async () => {
+    if (checkingBridge || drainController.isDraining) return;
+    const monitored = [...devicesByBridgeSession.values()].filter(d => d.ownership && d.bridgeInstance);
+    if (!monitored.length) return;
+    checkingBridge = true;
+    try {
+        const instance = await WHATSAPP_BRIDGE_CONTROL.instance();
+        if (!instance || drainController.isDraining) return;
+        await Promise.allSettled(monitored.map(async device => {
+            if (device.bridgeInstance !== instance && devicesByBridgeSession.get(device.bridgeSessionId) === device)
+                await disconnectDevice(device, "WhatsApp bridge process replaced");
+        }));
+    } catch {
+        // A temporarily unreachable bridge can still own a healthy browser.
+    } finally { checkingBridge = false; }
+}, 15_000).unref();
 
 setInterval(() => void refreshOrderedRoutes(), 4_000).unref();
 

@@ -2,7 +2,7 @@
  * Providers, property workflows, GHL, public sites and legacy team writes stay Estio-only. */
 const ALLOWED: Record<string, readonly string[]> = {
   "settings/connections/whatsapp/actions.ts": [
-    "getWhatsAppSettings", "connectWhatsAppWebBridge", "restartWhatsAppWebBridge",
+    "getWhatsAppSettings", "getLinkedPhoneSettings", "connectWhatsAppWebBridge", "restartWhatsAppWebBridge",
     "disconnectWhatsAppWebBridge", "clearWhatsAppWebBridge", "setWhatsAppWebBridgeDefault",
   ],
   "settings/devices/mobile/actions.ts": [

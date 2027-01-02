@@ -2,7 +2,6 @@ import { NextRequest, NextResponse } from "next/server";
 import db from "@/lib/db";
 import { processNormalizedMessage, processStatusUpdate } from "@/lib/whatsapp/sync";
 import {
-    getWhatsAppWebBridgeSession,
     getWhatsAppWebBridgeSecret,
     upsertWhatsAppWebBridgeSession,
     WHATSAPP_WEB_BRIDGE_PROVIDER,
@@ -153,7 +152,6 @@ export async function POST(req: NextRequest) {
 
         if (["qr", "ready", "authenticated", "auth_failure", "disconnected", "loading", "stale", "restarting"].includes(event)) {
             const now = new Date();
-            const currentSession = await getWhatsAppWebBridgeSession(locationId);
             const eventStatus = event === "qr"
                 ? "qr"
                 : event === "ready"
@@ -167,12 +165,19 @@ export async function POST(req: NextRequest) {
                                 : event === "auth_failure"
                                     ? "failed"
                                     : "disconnected";
-            const keepReadyForLateStartupEvent = currentSession?.status === "ready"
-                && currentSession.lastReadyAt
-                && (event === "loading" || event === "authenticated");
+            // Match and update in one statement. A late startup event must never
+            // erase a live QR, undo a successful login or reopen a stopped session.
+            if (event === "loading" || event === "authenticated") {
+                await db.whatsAppWebBridgeSession.updateMany({
+                    where: { locationId, sessionId, status: { in: event === "loading"
+                        ? ["starting", "restarting"] : ["starting", "restarting", "qr", "authenticated"] } },
+                    data: { status: eventStatus, lastSeenAt: now, qrCode: null },
+                });
+                return NextResponse.json({ status: "processed" });
+            }
             await upsertWhatsAppWebBridgeSession(locationId, {
                 sessionId,
-                status: keepReadyForLateStartupEvent ? "ready" : eventStatus,
+                status: eventStatus,
                 qrCode: event === "qr" ? String(body?.qrCode || "") : null,
                 phone: body?.phone ? String(body.phone) : undefined,
                 lastReadyAt: event === "ready" ? now : undefined,

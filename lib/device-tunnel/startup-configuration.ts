@@ -107,11 +107,12 @@ export function validateWhatsAppDeviceEgressStartupConfiguration(
         throw new WhatsAppDeviceEgressConfigurationError("production_scope_invalid");
     }
 
-    // A one-phone test must not restart any historical, unscoped session.
+    // A device pin restricts a single route, including after explicit production
+    // approval. Never extend a trial, mix scope lists or enable other devices.
     const pin = env.DEVICE_TUNNEL_TEST_DEVICE_ID;
     if (pin !== undefined && (!/^[A-Za-z0-9_-]{1,128}$/.test(pin) || !distributedPlacement
-        || scopes.length !== 1 || productionScopes.length !== 0
-        || Date.parse(scopes[0].expiresAt) - now.getTime() > 86_400_000)) {
+        || scopes.length + productionScopes.length !== 1
+        || (scopes.length === 1 && Date.parse(scopes[0].expiresAt) - now.getTime() > 86_400_000))) {
         throw new WhatsAppDeviceEgressConfigurationError("canary_scope_invalid");
     }
 
