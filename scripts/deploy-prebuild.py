@@ -4,8 +4,8 @@ import os
 from pathlib import Path
 import shutil
 import signal
-import sys
 import subprocess
+import sys
 import time
 
 OUTPUT = Path(".next")
@@ -38,9 +38,11 @@ def prepare(key, cold):
     if OUTPUT.exists():
         for child in OUTPUT.iterdir():
             if child == CACHE and warm:
-                # Keep only webpack packs. Never carry forward preview,
-                # fetch, action encryption or other runtime cache entries.
+                # Next includes its RSC cache key in the webpack version.
+                # Preserve Next's own expiry/rotation. Never upload this cache.
                 for item in CACHE.iterdir():
+                    if item.name == ".rscinfo" and item.is_file():
+                        continue
                     if item.name != "webpack":
                         if item.is_dir():
                             shutil.rmtree(item)

@@ -6,6 +6,12 @@ The release keeper owns rollout and release artifacts. The disk thread owns diag
 
 Check free bytes on the target volume before starting a batch, adding a worktree, installing dependencies or building. Include pending work and the applied Companion reserve. Use 32,884,901,888 bytes as the default release advisory. Increase it for a higher reserve or measured peak. Budget at least the measured size of a comparable checkout per worker. Below the advisory, defer optional fan-out. Reuse an idle checkout only within the same task and ownership. Link approved dependencies. Recheck after each batch.
 
+## Mac disk alerts during a release
+
+The owner clarified on 2 January 2027 that local disk targets guide monitoring and cleanup. Continue approved releases when a Mac disk advisory fires. Never mark a request blocked, delay upload for cleanup, require another approval or discard a verified build solely because a local target was missed. Record the free bytes, alert the disk coordinator and review safe cleanup independently. Preserve active builds and prebuilt artifacts.
+
+Use the 12 GiB estimate for planning a new compile only. A verified prebuilt upload streams from the existing output. Do not budget another compile before taking the lease. Report the Companion's actual processing readiness separately. Its free-space setting governs local jobs. A local write failure, a missing or invalid artifact or a failed release check still needs investigation. Keep worktree allocation limits, Hetzner disk and memory checks, lease, migrations, backup and rollback safeguards unchanged.
+
 ## Respond immediately
 
 1. Read recent keeper messages, including holds, overrides and pending artifacts. Check the canonical heavy-work gate and free space. Report any threat to an active build. Never start a second deploy.

@@ -103,8 +103,13 @@ const nextConfig = {
       type: "json",
       use: [require.resolve("./scripts/build/source-graph.cjs")],
     });
-    // Opt in for a constrained release build. Avoid writing multi-GiB compiler packs.
-    if (dev === false && process.env.ESTIO_SKIP_WEBPACK_CACHE === '1') config.cache = false;
+    // The full server pack alone costs 3.57 GB on the 8 GiB release Mac.
+    // Avoid serializing that graph under swap pressure. Retain the client cache.
+    const smallRelease = process.env.ESTIO_RELEASE_BUILD === '1' &&
+      require('node:os').totalmem() <= 8 * 1024 ** 3;
+    if (dev === false && (process.env.ESTIO_SKIP_WEBPACK_CACHE === '1' || (smallRelease && isServer))) {
+      config.cache = false;
+    }
     config.resolve.alias = {
       ...config.resolve.alias,
       '@tiptap/pm/history': 'prosemirror-history',

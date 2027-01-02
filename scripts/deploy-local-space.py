@@ -66,6 +66,8 @@ def inventory(checkout):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--prebuilt", action="store_true",
+                        help="report free space only, without inventory or cleanup during upload")
     parser.add_argument("--quick", action="store_true", help="skip the full inventory when space is sufficient")
     parser.add_argument("--limit", type=int, default=12, help="maximum rows to display")
     parser.add_argument("--min-free-bytes", type=int, default=DEFAULT_MAC_HEADROOM,
@@ -78,6 +80,11 @@ def main():
     checkout = Path.cwd().resolve()
     free = shutil.disk_usage(checkout).free
     print(f"Local release volume has {free} bytes ({free / GIB:.2f} GiB) free", flush=True)
+    if args.prebuilt:
+        if free < args.min_free_bytes:
+            print(f"Mac disk advisory: {args.min_free_bytes - free} bytes below the build target. "
+                  "Continue prebuilt checks. Review cleanup separately.")
+        return
     if args.quick and free >= args.min_free_bytes:
         return
     rows, unreadable = inventory(checkout)
@@ -89,7 +96,7 @@ def main():
     if unreadable:
         print(f"Could not measure {unreadable} directories that were inaccessible or changed during the scan.")
     if free < args.min_free_bytes:
-        print(f"Below the {args.min_free_bytes}-byte advisory threshold. Review closeout before building or acquiring a lease.")
+        print(f"Below the {args.min_free_bytes}-byte advisory threshold. Continue release checks. Report cleanup candidates separately.")
         if args.reclaim_cache:
             cache_cleanup(checkout, apply=True, target=args.min_free_bytes)
             print(f"Free after cache preflight: {shutil.disk_usage(checkout).free} bytes")
