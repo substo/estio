@@ -1,10 +1,12 @@
 """Destructive cases run only on disposable trees. No live credentials or SSH."""
 import contextlib
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch, Mock
@@ -25,6 +27,7 @@ deps = load("deploy-deps")
 live = load("deploy-live-check")
 prebuild = load("deploy-prebuild")
 web = load("web-slot")
+space = load("deploy-local-space")
 
 
 def write(path, data):
@@ -211,6 +214,30 @@ assert.equal(cache(false), false)
                 self.assertFalse(verify())
         self.assertLess(SHELL.index("deploy-guard.py publish"), SHELL.index("scripts/deploy-live-check.py"))
         self.assertLess(SHELL.index("scripts/deploy-live-check.py"), SHELL.index("mark_rollout saved"))
+
+    def test_disk_shortfall_does_not_hold_a_prebuilt_release(self):
+        # Exercise the reported incident and a degraded Companion separately.
+        for free in (29_266_255_872, 19_000_000_000, space.DEFAULT_MAC_HEADROOM):
+            output = io.StringIO()
+            with patch.object(sys, "argv", ["report", "--prebuilt"]), \
+                 patch.object(space.shutil, "disk_usage", return_value=Mock(free=free)), \
+                 patch.object(space, "inventory") as inventory, \
+                 patch.object(space, "cache_cleanup") as cleanup, contextlib.redirect_stdout(output):
+                self.assertIsNone(space.main())
+            inventory.assert_not_called()
+            cleanup.assert_not_called()
+            self.assertEqual("Mac disk advisory" in output.getvalue(), free < space.DEFAULT_MAC_HEADROOM)
+            if free < space.DEFAULT_MAC_HEADROOM:
+                self.assertIn(str(space.DEFAULT_MAC_HEADROOM - free), output.getvalue())
+
+    def test_release_selects_report_only_for_prebuilt_upload(self):
+        selection = SHELL[SHELL.index("SPACE_ARGS="):SHELL.index("if ! python3 scripts/deploy-local-space.py")]
+        for build, expected in (("", "--limit 8 --reclaim-cache --quick"), ("verified", "--prebuilt")):
+            result = subprocess.check_output(["bash", "-ec", selection + 'echo "${SPACE_ARGS[@]}"'],
+                                             env={"DEPLOY_PREBUILT_BUILD_ID": build}, text=True)
+            self.assertEqual(result.strip(), expected)
+        self.assertIn('if ! python3 scripts/deploy-local-space.py "${SPACE_ARGS[@]}"', SHELL)
+        self.assertLess(SHELL.index('cat .next/estio-source.sha256'), SHELL.index('release_time upload_start'))
 
     def test_memory_wait_has_a_deadline_and_preserves_threshold(self):
         info = Mock()

@@ -82,9 +82,14 @@ if [ ! -s Caddyfile ]; then
     exit 1
 fi
 
-# Check retained output and reclaim verified compiler caches before acquiring the production lease.
-if ! python3 scripts/deploy-local-space.py --limit 8 --reclaim-cache --quick; then
-    echo "⚠️ Local build-output inventory unavailable. Check local space and worktree closeout before building."
+# Report disk pressure without making a prebuilt upload wait for an inventory.
+# The build ID and fingerprint are still mandatory before upload.
+SPACE_ARGS=(--limit 8 --reclaim-cache --quick)
+if [ -n "${DEPLOY_PREBUILT_BUILD_ID:-}" ]; then
+    SPACE_ARGS=(--prebuilt)
+fi
+if ! python3 scripts/deploy-local-space.py "${SPACE_ARGS[@]}"; then
+    echo "⚠️ Local disk report unavailable. Continue release checks and notify the disk coordinator."
 fi
 
 # Task worktrees belong under ~/.t3/worktrees/Estio; ~/Projects holds only the shared root and this canonical checkout.
